@@ -88,6 +88,10 @@ pub unsafe extern "C" fn typy_rt_any_get_item(
 unsafe fn dict_value(dict: *mut DictObject, key: *mut ObjectHeader) -> Raising<*mut ObjectHeader> {
     // SAFETY: the caller's guarantee.
     unsafe {
+        let refused = unhashable(key, "dict key");
+        if !refused.is_null() {
+            return Raising::error(core::ptr::null_mut(), refused);
+        }
         let key_type = (*dict).key_type();
         if let Some(item) = key_type.sought(key) {
             let found = crate::dict::find(dict, item, key_type.hash(item));
@@ -135,6 +139,10 @@ pub unsafe extern "C" fn typy_rt_any_set_item(
                 }
             }
             DICT_TYPE_ID => {
+                let refused = unhashable(key, "dict key");
+                if !refused.is_null() {
+                    return Raising::error(false, refused);
+                }
                 let dict = container.cast::<DictObject>();
                 let (key_type, value_type) = ((*dict).key_type(), (*dict).value_type());
                 let Some(entry_key) = key_type.taken(key) else {
@@ -216,6 +224,10 @@ pub unsafe extern "C" fn typy_rt_any_contains(
                 Raising::ok(found)
             }
             DICT_TYPE_ID => {
+                let refused = unhashable(value, "dict key");
+                if !refused.is_null() {
+                    return Raising::error(false, refused);
+                }
                 let dict = container.cast::<DictObject>();
                 let key_type = (*dict).key_type();
                 let Some(item) = key_type.sought(value) else {
@@ -225,7 +237,13 @@ pub unsafe extern "C" fn typy_rt_any_contains(
                 key_type.release(item);
                 Raising::ok(held)
             }
+            // CPython looks for a set in a set as a `frozenset`, which no set holds in TyPy.
+            SET_TYPE_ID if (*value).type_id == SET_TYPE_ID => Raising::ok(false),
             SET_TYPE_ID => {
+                let refused = unhashable(value, "set element");
+                if !refused.is_null() {
+                    return Raising::error(false, refused);
+                }
                 let set = container.cast::<SetObject>();
                 let item_type = (*set).item_type();
                 let Some(item) = item_type.sought(value) else {
@@ -237,10 +255,14 @@ pub unsafe extern "C" fn typy_rt_any_contains(
             }
             RANGE_TYPE_ID => Raising::ok(range_contains(container.cast::<RangeObject>(), value)),
             BYTES_TYPE_ID | BYTEARRAY_TYPE_ID => bytes_contains(container, value),
-            DICT_VIEW_TYPE_ID => Raising::ok(view_contains(
-                container.cast::<crate::dict::view::ViewObject>(),
-                value,
-            )),
+            DICT_VIEW_TYPE_ID => {
+                let view = container.cast::<crate::dict::view::ViewObject>();
+                let refused = view_key_unhashable(view, value);
+                if !refused.is_null() {
+                    return Raising::error(false, refused);
+                }
+                Raising::ok(view_contains(view, value))
+            }
             STR_TYPE_ID => {
                 if (*value).type_id != STR_TYPE_ID {
                     let mut message = MessageBuffer::new();
@@ -395,6 +417,82 @@ unsafe fn view_contains(
                 found
             }
         }
+    }
+}
+
+/// Returns CPython's `TypeError` for a value looked for in a view of a dict's keys, or for
+/// the key of a pair looked for in a view of its items, that cannot be hashed; null otherwise.
+///
+/// # Safety
+///
+/// `view` points to a live view and `value` to a live object.
+unsafe fn view_key_unhashable(
+    view: *const crate::dict::view::ViewObject,
+    value: *mut ObjectHeader,
+) -> *mut ExceptionObject {
+    // SAFETY: the caller's guarantee; a tuple object is laid out as a list.
+    unsafe {
+        match (*view).kind {
+            0 => unhashable(value, "dict key"),
+            2 if (*value).type_id == TUPLE_TYPE_ID && (*value.cast::<ListObject>()).length == 2 => {
+                let pair = &*value.cast::<ListObject>();
+                let key = pair.item_type().object(pair.item(0));
+                let refused = unhashable(key, "dict key");
+                typy_rt_decrement(key);
+                refused
+            }
+            _ => core::ptr::null_mut(),
+        }
+    }
+}
+
+/// Returns CPython 3.15's `TypeError` for `object` used as a `place`, a dict key or a set
+/// element, when it cannot be hashed: `cannot use 'list' as a dict key (unhashable type:
+/// 'list')`, naming a tuple and the item in it that has no hash; null for an object that can.
+///
+/// # Safety
+///
+/// `object` points to a live object.
+pub(crate) unsafe fn unhashable(object: *mut ObjectHeader, place: &str) -> *mut ExceptionObject {
+    // SAFETY: the caller's guarantee.
+    let Some(part) = (unsafe { unhashable_part(object) }) else {
+        return core::ptr::null_mut();
+    };
+    let mut message = MessageBuffer::new();
+    message.push_str("cannot use '");
+    // SAFETY: the caller's guarantee.
+    message.push_str(unsafe { type_of(object) }.name());
+    message.push_str("' as a ");
+    message.push_str(place);
+    message.push_str(" (unhashable type: '");
+    message.push_str(part.name());
+    message.push_str("')");
+    message.raise(ExceptionKind::TypeError)
+}
+
+/// Returns the type of the first part of `object` that has no hash: the object itself, or an
+/// item of a tuple, looked for item by item; `None` when every part has one.
+///
+/// # Safety
+///
+/// `object` points to a live object.
+unsafe fn unhashable_part(
+    object: *mut ObjectHeader,
+) -> Option<&'static crate::type_object::TypeObject> {
+    // SAFETY: the caller's guarantee; a tuple object is laid out as a list of live items.
+    unsafe {
+        if (*object).type_id == TUPLE_TYPE_ID {
+            let tuple = &*object.cast::<ListObject>();
+            let item_type = tuple.item_type();
+            return (0..tuple.length).find_map(|index| {
+                let item = item_type.object(tuple.item(index));
+                let part = unhashable_part(item);
+                typy_rt_decrement(item);
+                part
+            });
+        }
+        let found = type_of(object);
+        found.hash.is_none().then_some(found)
     }
 }
 

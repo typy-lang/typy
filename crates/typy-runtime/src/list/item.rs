@@ -825,26 +825,78 @@ pub(crate) unsafe fn objects_equal(left: *mut ObjectHeader, right: *mut ObjectHe
     }
 }
 
-/// Returns whether two objects of one type stand in the comparison `comparison`; sets order as
-/// subsets and supersets.
+/// Returns whether two objects stand in the comparison `comparison`, as CPython orders them:
+/// two of one type, or two instances of a class and a class derived from it, through the
+/// type's function, and two numbers by their values; sets order as subsets and supersets. Any
+/// other pair, which an `object` or an `Any` value may hold, is not ordered: CPython's
+/// `TypeError` waits with the runtime, as the error of a slot's method does (ADR-0039,
+/// TYP-25).
 ///
 /// # Safety
 ///
-/// Both point to live objects of one ordered type.
+/// Both point to live objects.
 unsafe fn objects_order(
     left: *mut ObjectHeader,
     right: *mut ObjectHeader,
     comparison: i64,
 ) -> bool {
-    // SAFETY: the caller passes live objects of one type, and its function takes them.
+    // SAFETY: the caller passes live objects, and a type's function takes two of its kind.
     unsafe {
-        match type_of(left).order {
-            Some(order) => order(left, right, comparison),
-            None => {
-                crate::libc::abort_with(b"typy runtime: a list holds an object it cannot order\n")
-            }
+        let (left_type, right_type) = (type_of(left), type_of(right));
+        if let Some(order) = left_type.order
+            && ordered_alike(left, right)
+        {
+            return order(left, right, comparison);
         }
+        if crate::boxed::holds_number(left) && crate::boxed::holds_number(right) {
+            return crate::boxed::numbers_compared(left, right, comparison);
+        }
+        crate::slot::typy_rt_slot_failed(crate::not_implemented::unordered(
+            crate::compare::symbol(comparison),
+            left_type,
+            right_type,
+        ));
+        false
     }
+}
+
+/// Returns true when the order function of `left`'s type takes `right`: an object of the same
+/// type, or an instance when both are instances of a class and a class derived from it.
+///
+/// # Safety
+///
+/// Both point to live objects.
+unsafe fn ordered_alike(left: *mut ObjectHeader, right: *mut ObjectHeader) -> bool {
+    // SAFETY: the caller's guarantee; a type's base is null or a live type.
+    unsafe {
+        let (left_type, right_type) = (type_of(left), type_of(right));
+        if core::ptr::eq(left_type, right_type) {
+            return true;
+        }
+        let instances = (*left).type_id == crate::header::INSTANCE_TYPE_ID
+            && (*right).type_id == crate::header::INSTANCE_TYPE_ID;
+        instances && (derives(left_type, right_type) || derives(right_type, left_type))
+    }
+}
+
+/// Returns true when the class `class` is `base` or derives from it.
+///
+/// # Safety
+///
+/// `class` is a live type, whose bases are live or null.
+unsafe fn derives(
+    class: &crate::type_object::TypeObject,
+    base: &crate::type_object::TypeObject,
+) -> bool {
+    let mut current: *const crate::type_object::TypeObject = class;
+    while !current.is_null() {
+        if core::ptr::eq(current, base) {
+            return true;
+        }
+        // SAFETY: the caller's guarantee.
+        current = unsafe { (*current).base };
+    }
+    false
 }
 
 /// Returns `repr(object)` with the function of the object's type.

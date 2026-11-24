@@ -154,7 +154,9 @@ an assignment through `Any` puts any value into it. A collection whose
 items are `int`, `float` or `bool` takes only a value of that type, and
 one of object items of a declared type, such as a `list[str]`, takes none
 through `Any`, since TyPy reads each item by the layout its type gives:
-both raise `TypeError` where CPython goes on (ADR-0126).
+both raise `TypeError` where CPython goes on (ADR-0126). A key or a
+member that cannot be hashed, such as a list, raises CPython's
+`TypeError`, `cannot use 'list' as a dict key (unhashable type: 'list')`.
 
 <!-- typy-expect: accepted -->
 ```python

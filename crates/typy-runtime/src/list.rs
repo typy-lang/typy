@@ -21,6 +21,8 @@ mod mixed_tests;
 mod optional_tests;
 mod order;
 #[cfg(test)]
+mod order_tests;
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

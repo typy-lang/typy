@@ -150,16 +150,31 @@ pub unsafe extern "C" fn typy_rt_ordering_unsupported(
     left: *const TypeObject,
     right: *const TypeObject,
 ) -> *mut ExceptionObject {
-    let mut message = MessageBuffer::new();
-    message.push_str("'");
     // SAFETY: the caller's guarantee.
     unsafe {
-        message.push_text(symbol);
-        message.push_str("' not supported between instances of '");
-        message.push_str((*left).name());
-        message.push_str("' and '");
-        message.push_str((*right).name());
+        let symbol = crate::string::ascii_bytes(symbol).unwrap_or_default();
+        unordered(
+            core::str::from_utf8(symbol).unwrap_or_default(),
+            &*left,
+            &*right,
+        )
     }
+}
+
+/// Returns the `TypeError` of an ordering `symbol` of objects of the types `left` and `right`
+/// that neither defines.
+pub(crate) fn unordered(
+    symbol: &str,
+    left: &TypeObject,
+    right: &TypeObject,
+) -> *mut ExceptionObject {
+    let mut message = MessageBuffer::new();
+    message.push_str("'");
+    message.push_str(symbol);
+    message.push_str("' not supported between instances of '");
+    message.push_str(left.name());
+    message.push_str("' and '");
+    message.push_str(right.name());
     message.push_str("'");
     message.raise(ExceptionKind::TypeError)
 }

@@ -1969,7 +1969,13 @@ types compare item by item: `values_equal` boxes an object item and the other
 item and compares the objects, and a dict or a set looks for each key of the
 other by `ItemType::sought`, which gives any object among object items, a value
 `taken` gives among items held by value, and the equal number among numbers of
-another type, so `1.0` is found among `int` keys.
+another type, so `1.0` is found among `int` keys. A key or a member looked for
+or stored through `Any` is first checked by `unhashable`, which names the object,
+or the item of a tuple, whose type has no hash function. `objects_order` orders
+two objects through the order function of their type only when they are of one
+type, or instances of a class and a class derived from it; two numbers compare
+through `numbers_compared`, and any other pair leaves CPython's `TypeError` with
+the runtime through `typy_rt_slot_failed`, as a slot's method does (ADR-0039).
 
 Unions (TYP-14, ADR-0027) add `Type::Union(members)`, which `Type::union` builds
 in normal form in `union_type`: nested unions flatten, `None` makes the union

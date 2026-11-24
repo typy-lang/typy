@@ -16,5 +16,28 @@ pub(crate) fn holds(ordering: Ordering, comparison: i64) -> bool {
     }
 }
 
+/// Returns the code of the comparison with its operands swapped: `<` for `>`, `<=` for `>=`,
+/// and `==` and `!=` as they are, as tagged `int` words.
+pub(crate) fn reflected(comparison: i64) -> i64 {
+    let code = match inline_value(comparison) {
+        2 => 4,
+        3 => 5,
+        4 => 2,
+        5 => 3,
+        other => other,
+    };
+    crate::word::inline(code).unwrap_or(comparison)
+}
+
+/// Returns the operator of an ordering, as CPython names it in its errors.
+pub(crate) fn symbol(comparison: i64) -> &'static str {
+    match inline_value(comparison) {
+        2 => "<",
+        3 => "<=",
+        4 => ">",
+        _ => ">=",
+    }
+}
+
 #[cfg(test)]
 mod tests;

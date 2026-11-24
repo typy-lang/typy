@@ -222,7 +222,22 @@ pub(crate) unsafe extern "C" fn numbers_equal(
     left: *mut ObjectHeader,
     right: *mut ObjectHeader,
 ) -> bool {
-    let equal = inline(0).unwrap_or(1);
+    // SAFETY: the caller's guarantee.
+    unsafe { numbers_compared(left, right, inline(0).unwrap_or(1)) }
+}
+
+/// Returns whether two objects hold numbers that stand in the comparison whose code is the
+/// tagged `int` `comparison`, compared exactly as CPython compares an `int`, a `float` and a
+/// `bool`; false when either holds no number.
+///
+/// # Safety
+///
+/// Each points to a live object.
+pub(crate) unsafe fn numbers_compared(
+    left: *mut ObjectHeader,
+    right: *mut ObjectHeader,
+    comparison: i64,
+) -> bool {
     // SAFETY: the caller's guarantee.
     let (Some(left), Some(right)) = (unsafe { number(left) }, unsafe { number(right) }) else {
         return false;
@@ -230,15 +245,28 @@ pub(crate) unsafe extern "C" fn numbers_equal(
     match (left, right) {
         // SAFETY: the words come from live objects.
         (Number::Int(left), Number::Int(right)) => unsafe {
-            crate::int::typy_rt_int_compare(left, right, equal)
+            crate::int::typy_rt_int_compare(left, right, comparison)
         },
         // SAFETY: the word comes from a live object.
-        (Number::Int(word), Number::Float(value)) | (Number::Float(value), Number::Int(word)) => unsafe {
-            crate::float::convert::typy_rt_compare_int_float(word, value, equal)
+        (Number::Int(word), Number::Float(value)) => unsafe {
+            crate::float::convert::typy_rt_compare_int_float(word, value, comparison)
         },
-        // Two `float`s are equal when their values are, as in CPython.
-        #[allow(clippy::float_cmp, reason = "CPython compares floats exactly")]
-        (Number::Float(left), Number::Float(right)) => left == right,
+        // SAFETY: the word comes from a live object.
+        (Number::Float(value), Number::Int(word)) => unsafe {
+            crate::float::convert::typy_rt_compare_int_float(
+                word,
+                value,
+                crate::compare::reflected(comparison),
+            )
+        },
+        // SAFETY: two `float` items are their bits.
+        (Number::Float(left), Number::Float(right)) => unsafe {
+            crate::list::ItemType::from(crate::list::ItemKind::Float).order(
+                left.to_bits(),
+                right.to_bits(),
+                comparison,
+            )
+        },
     }
 }
 

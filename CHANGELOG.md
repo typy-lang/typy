@@ -32,7 +32,8 @@ All notable changes to TyPy are recorded here. The format follows
   holds, and a display built where `Any` is expected holds `Any` items
   (ADR-0126). A `for` loop, a comprehension, `yield from`, unpacking and
   the builtins that take an iterable go over an `Any` value as its type
-  does, with CPython's `TypeError` for a value that is not iterable.
+  does, with CPython's `TypeError` for a value that is not iterable. A key
+  or a member that cannot be hashed raises CPython's `TypeError`.
 
 ### Changed
 

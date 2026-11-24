@@ -495,3 +495,72 @@ fn typ_25_a_larger_set_of_another_item_type_is_no_subset() {
         }
     }
 }
+
+#[test]
+fn typ_25_a_key_or_member_without_a_hash_raises_cpython_s_type_error() {
+    let typed = dict(&[(1, 10)], false);
+    let numbers = crate::set::typy_rt_set_new(word(ItemKind::Int as i64), 0);
+    let list = int_list(&[1], false);
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        let pair = crate::list::typy_rt_list_new(word(i64::from(OPEN_ITEMS)), word(0), 0);
+        let one = int(1);
+        crate::list::typy_rt_list_append(pair, one.expose_provenance() as u64);
+        crate::list::typy_rt_list_append(pair, list.expose_provenance() as u64);
+        crate::list::typy_rt_tuple_seal(pair);
+        let keys = crate::dict::typy_rt_dict_view(typed, word(0));
+        let items = crate::dict::typy_rt_dict_view(typed, word(2));
+        let key_pair = int_list(&[1, 2], true);
+        let first_list = crate::list::typy_rt_list_new(word(i64::from(OPEN_ITEMS)), word(0), 0);
+        crate::list::typy_rt_list_append(first_list, list.expose_provenance() as u64);
+        crate::list::typy_rt_list_append(first_list, one.expose_provenance() as u64);
+        crate::list::typy_rt_tuple_seal(first_list);
+        let dict_key = "cannot use 'list' as a dict key (unhashable type: 'list')";
+        let set_element = "cannot use 'list' as a set element (unhashable type: 'list')";
+        let cases = [
+            (
+                super::typy_rt_any_get_item(typed.cast(), list).exception,
+                dict_key,
+            ),
+            (
+                super::typy_rt_any_contains(typed.cast(), list).exception,
+                dict_key,
+            ),
+            (
+                super::typy_rt_any_contains(numbers.cast(), list).exception,
+                set_element,
+            ),
+            (
+                super::typy_rt_any_contains(keys.cast(), list).exception,
+                dict_key,
+            ),
+            (
+                super::typy_rt_any_contains(items.cast(), first_list.cast()).exception,
+                dict_key,
+            ),
+            (
+                super::typy_rt_any_set_item(typed.cast(), pair.cast(), one).exception,
+                "cannot use 'tuple' as a dict key (unhashable type: 'list')",
+            ),
+        ];
+        for (exception, message) in cases {
+            assert_eq!(raised(exception, ExceptionKind::TypeError), message);
+        }
+        assert!(!super::typy_rt_any_contains(numbers.cast(), numbers.cast()).value);
+        assert!(!super::typy_rt_any_contains(items.cast(), key_pair).value);
+        assert!(!super::typy_rt_any_contains(items.cast(), one).value);
+        for object in [
+            typed.cast(),
+            numbers.cast(),
+            list,
+            pair.cast(),
+            keys.cast(),
+            items.cast(),
+            key_pair,
+            first_list.cast(),
+            one,
+        ] {
+            typy_rt_decrement(object);
+        }
+    }
+}
