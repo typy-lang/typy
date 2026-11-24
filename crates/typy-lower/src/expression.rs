@@ -101,6 +101,12 @@ impl FunctionLowerer<'_> {
                 operation,
                 operands,
             } => self.any_failure(operation, operands, ty, span),
+            TypedExprKind::Stored { target, value } => {
+                let lowered = self.expression(value);
+                self.assign_target(target, lowered, span);
+                let none = self.constant(Constant::Unit, span);
+                Self::borrowed(none, ty)
+            }
             TypedExprKind::Dict { keys, values } => {
                 self.dict_display(keys, values, &expression.ty, span)
             }

@@ -244,3 +244,13 @@ fn typ_25_a_cast_of_an_object_to_an_optional_union_tags_its_member() {
                   print(cast(int | str | None, value))\n\n\nf(None)\nf(1)\nf('a')\n";
     assert_eq!(app(source), Vec::<String>::new());
 }
+
+#[test]
+fn typ_25_an_attribute_of_an_any_value_is_assigned_through_each_type_that_has_it() {
+    let source = "from typing import Any\n\n\nclass Box:\n    def __init__(self) -> None:\n        \
+                  self.count = 0\n\n\ndef f(box: Any) -> None:\n    box.count = 3\n    \
+                  box.count += 1\n\n\nf(Box())\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    assert_eq!(tree.matches("Assign attribute of Any").count(), 2, "{tree}");
+}

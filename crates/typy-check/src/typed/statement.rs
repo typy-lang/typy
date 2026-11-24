@@ -94,6 +94,15 @@ pub enum AssignTarget {
         /// What is written.
         place: super::cdata::CDataPlace,
     },
+    /// An attribute of an `Any` value, `object.name = value`, which the value's type picks
+    /// when the program runs: the value is stored in the hidden variable `holder`, which each
+    /// arm of `dispatch` reads (TYP-25, ADR-0125).
+    Dispatched {
+        /// The hidden variable that holds the value.
+        holder: SymbolId,
+        /// The assignment checked for each type the object may have.
+        dispatch: Box<super::expression::TypedExpr>,
+    },
     /// A property, `object.name = value`, through its setter; the object is evaluated after
     /// the value, as CPython does (CLS-06).
     Property {
@@ -107,6 +116,15 @@ pub enum AssignTarget {
 }
 
 impl AssignTarget {
+    /// Returns the instance an attribute or a property target stores into, when it is one.
+    #[must_use]
+    pub fn object(&self) -> Option<&super::expression::TypedExpr> {
+        match self {
+            Self::Attribute { object, .. } | Self::Property { object, .. } => Some(object),
+            _ => None,
+        }
+    }
+
     /// Returns the targets an unpacking target holds, in order, or none for any other.
     #[must_use]
     pub fn nested(&self) -> Vec<&Self> {

@@ -28,6 +28,10 @@ impl FunctionLowerer<'_> {
                 let name = self.string(name, span);
                 (RuntimeFunction::AnyAttributeError, vec![types[0], name])
             }
+            AnyOperation::Store(name) => {
+                let name = self.string(name, span);
+                (RuntimeFunction::AnyStoreError, vec![types[0], name])
+            }
             AnyOperation::Binary(symbol) => {
                 let symbol = self.string(symbol, span);
                 (

@@ -381,6 +381,11 @@ impl BodyChecker<'_> {
                     super::class_value::ClassValueAssignment::Refused => None,
                 };
             }
+            // An attribute of an `Any` object is assigned as the object's type has it (TYP-25,
+            // ADR-0125).
+            if self.peek_type(object) == Some(Type::Any) {
+                return Some(self.any_attribute_target(object, attribute, &ty, *span));
+            }
             if let Some(declared) = self.conversion_for(target, &ty) {
                 let inner = self.attribute_target(object, attribute, &declared, None, *span)?;
                 // A value that is not `None` narrows the attribute's path (TYP-38).

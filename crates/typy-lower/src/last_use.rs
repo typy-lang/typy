@@ -412,6 +412,7 @@ fn target_reads(target: &AssignTarget, reads: &mut Vec<SymbolId>) {
             expression_reads(value, reads);
             target_reads(target, reads);
         }
+        AssignTarget::Dispatched { dispatch, .. } => expression_reads(dispatch, reads),
         AssignTarget::Tuple(_) | AssignTarget::Unpack { .. } => {
             for each in target.nested() {
                 target_reads(each, reads);

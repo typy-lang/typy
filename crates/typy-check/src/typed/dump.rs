@@ -167,6 +167,7 @@ impl Dump<'_> {
             AssignTarget::Converted { value, target, .. } => {
                 format!("{} as {}", self.target(target), value.ty)
             }
+            AssignTarget::Dispatched { .. } => "attribute of Any".to_owned(),
         }
     }
 
@@ -669,6 +670,7 @@ impl Dump<'_> {
             TypedExprKind::Unwrap(_) => "Unwrap".to_owned(),
             TypedExprKind::NoneChecked { .. } => "NoneChecked".to_owned(),
             TypedExprKind::AnyFailure { operation, .. } => format!("AnyFailure {operation:?}"),
+            TypedExprKind::Stored { target, .. } => format!("Stored {}", self.target(target)),
             TypedExprKind::Comprehension { .. } => "Comprehension".to_owned(),
             TypedExprKind::DictOf(_) => "DictOf".to_owned(),
             TypedExprKind::DictWith { entries, .. } => {

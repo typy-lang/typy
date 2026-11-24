@@ -51,3 +51,24 @@ fn typ_25_an_argument_the_type_of_the_any_value_does_not_take_raises_type_error(
         "1\nargument `item` must be a str, and this is an int\n"
     );
 }
+
+#[test]
+fn typ_25_an_attribute_of_an_any_value_its_type_does_not_take_raises() {
+    let source = "from typing import Any\n\
+                  class Box:\n    def __init__(self) -> None:\n        self.count = 0\n\
+                  def f(box: Any, value: Any) -> None:\n    try:\n        box.count = value\n    \
+                  except (TypeError, AttributeError) as error:\n        print(error)\n\
+                  f(Box(), 'many')\nf(7, 1)\n";
+    let (_guard, main) = program(source);
+    let request = BuildRequest::new(&main).unwrap();
+    let Ok(Outcome::Executable(artifact)) = pipeline().run(&request).map(|success| success.outcome)
+    else {
+        panic!("no executable; run `make runtime`");
+    };
+    let output = std::process::Command::new(&artifact.path).output().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Any holds str, not int\n\
+         'int' object has no attribute 'count' and no __dict__ for setting new attributes\n"
+    );
+}

@@ -278,6 +278,7 @@ fn assign_target(target: &AssignTarget, callees: &mut BTreeSet<FunctionId>) {
             expression(value, callees);
             assign_target(target, callees);
         }
+        AssignTarget::Dispatched { dispatch, .. } => expression(dispatch, callees),
         AssignTarget::CData { object, place } => {
             expression(object, callees);
             if let typy_check::CDataPlace::Item(index) = place {
@@ -375,6 +376,10 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             for operand in operands {
                 expression(operand, callees);
             }
+        }
+        TypedExprKind::Stored { target, value } => {
+            expression(value, callees);
+            assign_target(target, callees);
         }
         TypedExprKind::OperatorCall(call) => {
             callees.extend(call.forward);

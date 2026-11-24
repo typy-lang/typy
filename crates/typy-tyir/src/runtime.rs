@@ -381,6 +381,9 @@ pub enum RuntimeFunction {
     AnyFailed,
     /// Raises the `AttributeError` of an attribute no type of an `Any` value has (TYP-25).
     AnyAttributeError,
+    /// Raises the `AttributeError` of assigning an attribute no type of an `Any` value has
+    /// (TYP-25).
+    AnyStoreError,
     /// Raises the `TypeError` of a binary operator no type of its `Any` operands defines
     /// (TYP-25).
     AnyOperandsError,
@@ -623,7 +626,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 443] = [
+    pub const ALL: [Self; 444] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -926,6 +929,7 @@ impl RuntimeFunction {
         Self::CastFailed,
         Self::AnyFailed,
         Self::AnyAttributeError,
+        Self::AnyStoreError,
         Self::AnyOperandsError,
         Self::AnyUnaryError,
         Self::GuardFailed,
@@ -1441,7 +1445,7 @@ impl RuntimeFunction {
             Self::OperandsUnsupported | Self::OrderingUnsupported | Self::AnyOperandsError => {
                 signature(&[STR, TYPE, TYPE], Unit, true)
             }
-            Self::AnyAttributeError => signature(&[TYPE, STR], Unit, true),
+            Self::AnyAttributeError | Self::AnyStoreError => signature(&[TYPE, STR], Unit, true),
             Self::CastFailed | Self::AnyFailed | Self::AnyUnaryError => {
                 signature(&[STR, TYPE], Unit, true)
             }
@@ -1872,6 +1876,7 @@ impl RuntimeFunction {
             Self::CastFailed => "cast_failed",
             Self::AnyFailed => "any_failed",
             Self::AnyAttributeError => "any_attribute_error",
+            Self::AnyStoreError => "any_store_error",
             Self::AnyOperandsError => "any_operands_error",
             Self::AnyUnaryError => "any_unary_error",
             Self::GuardFailed => "guard_failed",

@@ -533,10 +533,16 @@ pub enum TypedExprKind {
     /// variables that is bound, from the class read through up to the class whose body gives
     /// it (CLS-25, ADR-0037).
     ClassVariable(Vec<SymbolId>),
+    /// `target = value` as an expression that gives `None`: an arm of an assignment through
+    /// an `Any` value, which the value's type picks (TYP-25, ADR-0125).
+    Stored {
+        target: Box<super::statement::AssignTarget>,
+        value: Box<TypedExpr>,
+    },
     /// The exception CPython raises for `operation` on `operands`, of which no type defines
     /// it, made from the operands' types when the program runs (TYP-25, ADR-0125).
     AnyFailure {
-        operation: AnyOperation,
+        operation: Box<AnyOperation>,
         operands: Vec<TypedExpr>,
     },
     /// `first`, evaluated for its effects and dropped, then `then`, which gives the value: a
@@ -863,6 +869,8 @@ pub struct EachMember {
 pub enum AnyOperation {
     /// Reading the attribute, or calling the method, of this name.
     Attribute(String),
+    /// Assigning the attribute of this name.
+    Store(String),
     /// A binary operator, by its symbol, such as `+`.
     Binary(&'static str),
     /// An ordering, by its symbol, such as `<`.
@@ -1042,6 +1050,9 @@ impl TypedExpr {
                 .chain(each.otherwise.as_deref())
                 .collect(),
             TypedExprKind::AnyFailure { operands, .. } => operands.iter().collect(),
+            TypedExprKind::Stored { target, value } => std::iter::once(value.as_ref())
+                .chain(target.object())
+                .collect(),
             TypedExprKind::OperatorCall(call) => vec![&call.left, &call.right],
             TypedExprKind::IterContains {
                 value,

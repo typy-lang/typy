@@ -13,8 +13,8 @@ use super::each_member::Split;
 use super::flow::Fact;
 use crate::exception::{BuiltinException, ExceptionClass};
 use crate::typed::{
-    AnyOperation, ClassId, EachMember, MemberTest, SymbolId, TypedConstant, TypedExpr,
-    TypedExprKind,
+    AnyOperation, AssignTarget, ClassId, EachMember, MemberTest, SymbolId, TypedConstant,
+    TypedExpr, TypedExprKind,
 };
 use crate::types::{Type, TypeObjectOf};
 
@@ -46,6 +46,20 @@ struct Operands {
     reads: Vec<TypedExpr>,
 }
 
+/// The operation an arm checks for its candidate type.
+enum Checked {
+    /// An expression, written as the source would write it.
+    Written(Expr),
+    /// The assignment of the value the hidden variable `holder` holds, of type `value`, to
+    /// the attribute `attribute` of `receiver`.
+    Stored {
+        receiver: Expr,
+        attribute: Identifier,
+        holder: SymbolId,
+        value: Type,
+    },
+}
+
 impl Held {
     /// Returns the read of the variable.
     fn read(&self) -> TypedExpr {
@@ -68,8 +82,8 @@ impl Held {
 
 /// What an operation on `Any` values checks for each candidate type.
 struct Operation<'source> {
-    /// The operation, written with each operand replaced by the name of its variable.
-    written: Expr,
+    /// The operation, with each operand replaced by the name of its variable.
+    checked: Checked,
     /// The places whose undefined-operation errors say a candidate does not define it.
     places: &'source [Span],
     /// The operation, for CPython's error when no candidate defines it.
@@ -93,7 +107,7 @@ impl BodyChecker<'_> {
         };
         let candidates = self.named_candidates(&attribute.name);
         let operation = Operation {
-            written,
+            checked: Checked::Written(written),
             places: &places,
             failure: AnyOperation::Attribute(attribute.name.clone()),
         };
@@ -123,7 +137,7 @@ impl BodyChecker<'_> {
         };
         let candidates = self.named_candidates(&name.name);
         let operation = Operation {
-            written,
+            checked: Checked::Written(written),
             places: &places,
             failure: AnyOperation::Attribute(name.name.clone()),
         };
@@ -149,7 +163,7 @@ impl BodyChecker<'_> {
         let (forward, reflected) = super::operator_method::binary_names(operator);
         let candidates = self.operator_candidates(&[forward, reflected]);
         let operation = Operation {
-            written,
+            checked: Checked::Written(written),
             places: &places,
             failure: AnyOperation::Binary(super::operator_method::binary_symbol(operator, false)),
         };
@@ -181,7 +195,7 @@ impl BodyChecker<'_> {
         };
         let candidates = self.operator_candidates(&[forward, reflected]);
         let operation = Operation {
-            written,
+            checked: Checked::Written(written),
             places: &places,
             failure: AnyOperation::Ordering(symbol),
         };
@@ -210,11 +224,80 @@ impl BodyChecker<'_> {
         };
         let candidates = self.operator_candidates(&[name]);
         let operation = Operation {
-            written,
+            checked: Checked::Written(written),
             places: &places,
             failure: AnyOperation::Unary(symbol),
         };
         self.dispatched(held.alone(), candidates, &operation, span)
+    }
+
+    /// Returns the target `object.attribute = value` of an `Any` object: the value, of type
+    /// `value`, is stored in a hidden variable, then assigned to the attribute of the type the
+    /// object's type picks, or raises CPython's `AttributeError` for a type without it.
+    pub(super) fn any_attribute_target(
+        &mut self,
+        object: &Expr,
+        attribute: &Identifier,
+        value: &Type,
+        span: Span,
+    ) -> AssignTarget {
+        let holder = self.hidden_variable("any", value.clone(), span);
+        if let Some(facts) = &mut self.assigned {
+            facts.insert(Fact::Assigned(holder));
+        }
+        let object = self.expression(object);
+        let places = [object.span, attribute.span, span];
+        let receiver = self.held(object);
+        let candidates = self.named_candidates(&attribute.name);
+        let operation = Operation {
+            checked: Checked::Stored {
+                receiver: receiver.name.clone(),
+                attribute: attribute.clone(),
+                holder,
+                value: value.clone(),
+            },
+            places: &places,
+            failure: AnyOperation::Store(attribute.name.clone()),
+        };
+        let dispatch = self.dispatched(receiver.alone(), candidates, &operation, span);
+        AssignTarget::Dispatched {
+            holder,
+            dispatch: Box::new(dispatch),
+        }
+    }
+
+    /// Returns the assignment of the value `holder` holds to `receiver.attribute`, the
+    /// receiver read as its candidate type, converted to the attribute's own type.
+    fn stored_arm(
+        &mut self,
+        (receiver, attribute): (&Expr, &Identifier),
+        (holder, value): (SymbolId, &Type),
+        span: Span,
+    ) -> TypedExpr {
+        let read = Self::typed(TypedExprKind::Local(holder), value.clone(), span);
+        let Some(target) = self.attribute_target(receiver, attribute, value, None, span) else {
+            return Self::typed(
+                TypedExprKind::Constant(TypedConstant::None),
+                Type::Error,
+                span,
+            );
+        };
+        let declared = match &target {
+            AssignTarget::Attribute { object, index } => object
+                .ty
+                .class_id()
+                .and_then(|class| self.program.attribute_ty(class, *index)),
+            _ => None,
+        };
+        let value = Self::converted(read, declared.as_ref());
+        Self::typed(
+            TypedExprKind::Stored {
+                target: Box::new(target),
+                value: Box::new(value),
+            },
+            Type::NoneType,
+            span,
+        )
     }
 
     /// Returns the two operands of a binary operation evaluated in order, the `Any` one, or
@@ -306,7 +389,15 @@ impl BodyChecker<'_> {
         for (candidate, test) in candidates {
             self.splitting
                 .push((Split::variable(symbol), candidate.clone()));
-            let body = self.expression(&operation.written);
+            let body = match &operation.checked {
+                Checked::Written(written) => self.expression(written),
+                Checked::Stored {
+                    receiver,
+                    attribute,
+                    holder,
+                    value,
+                } => self.stored_arm((receiver, attribute), (*holder, value), span),
+            };
             self.splitting.pop();
             self.assigned.clone_from(&before);
             let found: Vec<Diagnostic> = self
@@ -345,7 +436,7 @@ impl BodyChecker<'_> {
         let value = Self::typed(TypedExprKind::Local(symbol), Type::Any, span);
         let otherwise = Self::typed(
             TypedExprKind::AnyFailure {
-                operation: operation.failure.clone(),
+                operation: Box::new(operation.failure.clone()),
                 operands: operands.reads,
             },
             Type::Any,

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.138 |
+| Version | 2.139 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-24 |
@@ -1924,10 +1924,16 @@ when no candidate passes, the first failure is reported. The result is
 `any_failure` turns into `typy_rt_any_attribute_error`,
 `typy_rt_any_operands_error`, `typy_rt_ordering_unsupported` or
 `typy_rt_any_unary_error` of the operands' type objects; with `otherwise`,
-every arm is tested. `x += y` of a variable and an `Any` value is
-`x = x + y`. `objects_compared` boxes two fixed tuples whose items differ in
-being open, and reads a fixed tuple an open value is looked for in as the
-`tuple[object, ...]` its boxing makes.
+every arm is tested. `x += y` with an `Any` operand is `x = x + y`, the item or
+attribute of an expression read and assigned through hidden variables.
+Assigning an attribute of an `Any` object is `AssignTarget::Dispatched`: the
+value goes to the hidden variable `holder`, and each arm of `dispatch` is
+`TypedExprKind::Stored` of the target `attribute_target` gives for the
+candidate, the value converted to the attribute's type; `AnyOperation::Store`
+raises `typy_rt_any_store_error`, worded as CPython 3.15 words it.
+`objects_compared` boxes two fixed tuples whose items differ in being open, and
+reads a fixed tuple an open value is looked for in as the `tuple[object, ...]`
+its boxing makes.
 
 Unions (TYP-14, ADR-0027) add `Type::Union(members)`, which `Type::union` builds
 in normal form in `union_type`: nested unions flatten, `None` makes the union

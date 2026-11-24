@@ -30,6 +30,30 @@ pub unsafe extern "C" fn typy_rt_any_attribute_error(
     message.raise(ExceptionKind::AttributeError)
 }
 
+/// Returns the `AttributeError` of assigning `name` on a value whose type has no such
+/// attribute, as CPython 3.15 words it: `'int' object has no attribute 'x' and no __dict__
+/// for setting new attributes` (STD-05).
+///
+/// # Safety
+///
+/// `found` points to a live type object, and `name` to a live `str`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_any_store_error(
+    found: *const TypeObject,
+    name: *const StrObject,
+) -> *mut ExceptionObject {
+    let mut message = MessageBuffer::new();
+    message.push_str("'");
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        message.push_str((*found).name());
+        message.push_str("' object has no attribute '");
+        message.push_text(name);
+    }
+    message.push_str("' and no __dict__ for setting new attributes");
+    message.raise(ExceptionKind::AttributeError)
+}
+
 /// Returns the `TypeError` of a binary operator that neither operand's type defines for the
 /// other, worded as CPython words it: `can only concatenate str (not "int") to str` for `+`
 /// of a `str`, a list or a tuple, `can't concat int to bytes` for `+` of bytes, `can't

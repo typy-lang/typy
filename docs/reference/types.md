@@ -110,9 +110,10 @@ print(describe(head.data), describe(items[1]), count + 1)
 
 An attribute, a method, an operator and an ordering of an `Any` value
 bind to the value's type when the program runs, also in an augmented
-assignment such as `total += value`. Each is checked once for each type
-that defines it, and the value's type picks which runs, so it behaves as
-in typed code (ADR-0125). A type that does not define the operation
+assignment such as `total += value`, and so does assigning an attribute
+of an `Any` value, through a property's setter too. Each is checked once
+for each type that defines it, and the value's type picks which runs, so
+it behaves as in typed code (ADR-0125). A type that does not define the operation
 raises CPython's error with its text, such as `AttributeError: 'int'
 object has no attribute 'upper'`. A type that defines it but does not
 take the other operands raises `TypeError` with the reason, where
@@ -141,10 +142,13 @@ def total(values: list[Any]) -> int:
 print(describe("ada"), describe(3), total([1, 2, True]))
 ```
 
+Assigning an attribute a type does not have raises CPython 3.15's
+`AttributeError`, such as `'int' object has no attribute 'x' and no
+__dict__ for setting new attributes`.
+
 An item, a call, iteration, `len` and the other builtins that read an
-`Any` value as the type it holds, `in` with a collection of typed items,
-and assignment to an attribute of an `Any` value are planned for 0.13
-(TYP-25).
+`Any` value as the type it holds, and `in` with a collection of typed
+items, are planned for 0.13 (TYP-25).
 
 ## Literal types
 

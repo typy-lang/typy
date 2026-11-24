@@ -28,6 +28,9 @@ fn target(assigned: &AssignTarget, found: &mut BTreeSet<SymbolId>) {
             found.insert(*holder);
             target(inner, found);
         }
+        AssignTarget::Dispatched { holder, .. } => {
+            found.insert(*holder);
+        }
         AssignTarget::Item { .. }
         | AssignTarget::Slice { .. }
         | AssignTarget::Entry { .. }

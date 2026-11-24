@@ -23,10 +23,10 @@ All notable changes to TyPy are recorded here. The format follows
   type is declared through a test of its class, which raises `TypeError`,
   such as `Any holds str, not int`, for a value of another type.
   `isinstance` narrows it, and it does what every object does. An
-  attribute, a method, an operator and an ordering of an `Any` value bind
-  to the value's type when the program runs, with CPython's
-  `AttributeError` and `TypeError` for a type that does not define them
-  (TYP-25, ADR-0125).
+  attribute, a method, an operator and an ordering of an `Any` value, and
+  assigning an attribute of one, bind to the value's type when the program
+  runs, with CPython's `AttributeError` and `TypeError` for a type that
+  does not define them (TYP-25, ADR-0125).
 
 ### Changed
 

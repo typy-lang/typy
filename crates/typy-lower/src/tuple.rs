@@ -149,6 +149,13 @@ impl FunctionLowerer<'_> {
     pub(crate) fn assign_target(&mut self, target: &AssignTarget, value: Lowered, span: Span) {
         match target {
             AssignTarget::Name(symbol) => self.assign_name(*symbol, value, span),
+            // The value is kept in its hidden variable, which the arm the object's type picks
+            // stores (TYP-25).
+            AssignTarget::Dispatched { holder, dispatch } => {
+                self.assign_name(*holder, value, span);
+                let done = self.expression(dispatch);
+                self.release(done, span);
+            }
             // The value is kept in its hidden variable, whose converted read the target takes
             // (TYP-16).
             AssignTarget::Converted {

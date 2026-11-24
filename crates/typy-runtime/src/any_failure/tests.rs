@@ -48,6 +48,19 @@ fn typ_25_an_attribute_no_type_has_raises_attribute_error() {
 }
 
 #[test]
+fn typ_25_assigning_an_attribute_no_type_has_raises_attribute_error() {
+    let name = crate::string::from_str("x");
+    // SAFETY: the string is live, and the type object is the runtime's static.
+    unsafe {
+        assert_eq!(
+            shown(super::typy_rt_any_store_error(&raw const INT, name)),
+            "'int' object has no attribute 'x' and no __dict__ for setting new attributes"
+        );
+        crate::refcount::typy_rt_decrement(name.cast());
+    }
+}
+
+#[test]
 fn typ_25_a_binary_operator_no_type_defines_raises_cpythons_type_error() {
     let cases: [(&str, &TypeObject, &TypeObject, &str); 10] = [
         (
