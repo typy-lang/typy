@@ -1989,6 +1989,11 @@ CPython 3.15 does, and calls the collection's own function on items converted
 by `taken` for a write and `sought` for a lookup; a set operation whose result
 holds items the set's kind does not take builds a set of open items.
 
+An f-string field of a value held as an object, `object` or `Any`, is
+formatted by `typy_rt_format_object`, which reads the object's type: an `int`,
+a `bool`, a `float` and a `str` by their own functions, and any other by
+`object.__format__`'s rule, which `typy_rt_format_other` applies.
+
 `Type::can_order` accepts `Any`, and `BodyChecker::orders` notes a program that
 orders a type `Type::orders_when_run` finds `Any` in (`orders_any_values`). Such
 a program tests for the runtime's pending exception after each runtime call

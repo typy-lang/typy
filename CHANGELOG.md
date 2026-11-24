@@ -64,6 +64,9 @@ All notable changes to TyPy are recorded here. The format follows
   different types compare item by item, where the program crashed, and a
   number is found among keys of another numeric type, so
   `{1, 2} == {1.0, 2.0}` is `True` (TYP-23).
+- A format specification of a value held as `object`, as in
+  `f"{value:03}"`, formats it by its own type, where it raised
+  `TypeError: unsupported format string passed to int.__format__` (TYP-23).
 - `list.sort()` of items that have no order, such as dicts, `object` or
   `Any` values, is E0407, as `sorted` of them is, where the program
   stopped with `typy runtime: a list holds an object it cannot order`

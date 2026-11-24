@@ -361,6 +361,9 @@ pub enum RuntimeFunction {
     FormatFloat,
     FormatStr,
     FormatOther,
+    /// `format(object, spec)` of an object held as `object` or `Any`, by its own type's
+    /// rules (TYP-23, TYP-25).
+    FormatObject,
     PercentInt,
     PercentFloat,
     PercentStr,
@@ -644,7 +647,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 452] = [
+    pub const ALL: [Self; 453] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -933,6 +936,7 @@ impl RuntimeFunction {
         Self::FormatFloat,
         Self::FormatStr,
         Self::FormatOther,
+        Self::FormatObject,
         Self::PercentInt,
         Self::PercentFloat,
         Self::PercentStr,
@@ -1464,6 +1468,7 @@ impl RuntimeFunction {
             Self::FormatFloat => signature(&[Float, STR], STR, true),
             Self::FormatStr | Self::PercentStr => signature(&[STR, STR], STR, true),
             Self::FormatOther | Self::PercentCharStr => signature(&[STR, STR, STR], STR, true),
+            Self::FormatObject => signature(&[TyirType::UNION, STR], STR, true),
             Self::PercentInt => signature(&[Int, STR, Int], STR, true),
             Self::SysArgv => signature(&[], LIST, false),
             Self::SysVersionInfo => signature(&[], TyirType::VERSION_INFO, false),
@@ -1912,6 +1917,7 @@ impl RuntimeFunction {
             Self::FormatFloat => "format_float",
             Self::FormatStr => "format_str",
             Self::FormatOther => "format_other",
+            Self::FormatObject => "format_object",
             Self::PercentInt => "percent_int",
             Self::PercentFloat => "percent_float",
             Self::PercentStr => "percent_str",

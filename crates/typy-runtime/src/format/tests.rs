@@ -239,3 +239,49 @@ fn an_int_of_more_than_4300_digits_is_not_formatted_in_decimal() {
         "{message}"
     );
 }
+
+#[test]
+fn typ_25_an_object_is_formatted_by_its_own_type() {
+    let spec = |text: &str| from_str(text);
+    // SAFETY: each object and string is live, and each is released.
+    unsafe {
+        let large = {
+            let power =
+                crate::int::typy_rt_int_power(crate::word::small(2), crate::word::small(70));
+            let boxed = crate::boxed::typy_rt_box_int(power.value);
+            crate::refcount::typy_rt_int_decrement(power.value);
+            boxed
+        };
+        let cases = [
+            (crate::boxed::typy_rt_box_bool(true), ">5", ("ok", "    1")),
+            (
+                crate::boxed::typy_rt_box_int(crate::word::small(7)),
+                "03",
+                ("ok", "007"),
+            ),
+            (large, ",", ("ok", "1,180,591,620,717,411,303,424")),
+            (crate::boxed::typy_rt_box_float(2.5), ".2f", ("ok", "2.50")),
+            (from_str("ab").cast(), "^6", ("ok", "  ab  ")),
+            (crate::boxed::typy_rt_box_none(), "", ("ok", "None")),
+            (
+                crate::boxed::typy_rt_box_none(),
+                ">5",
+                (
+                    "TypeError",
+                    "unsupported format string passed to NoneType.__format__",
+                ),
+            ),
+        ];
+        for (object, written, (kind, expected)) in cases {
+            let given = spec(written);
+            let found = outcome(super::typy_rt_format_object(object, given));
+            assert_eq!(
+                (found.0.as_str(), found.1.as_str()),
+                (kind, expected),
+                "{written}"
+            );
+            crate::refcount::typy_rt_decrement(given.cast());
+            crate::refcount::typy_rt_decrement(object);
+        }
+    }
+}

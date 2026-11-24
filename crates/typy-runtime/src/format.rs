@@ -157,6 +157,53 @@ pub unsafe extern "C" fn typy_rt_format_other(
     }
 }
 
+/// Returns `format(object, spec)` of an object held as `object` or `Any`: an `int`, a `bool`,
+/// a `float` and a `str` by the rules of its own type, as CPython calls the type's
+/// `__format__`, and any other by `object.__format__`'s.
+///
+/// # Safety
+///
+/// `object` points to a live object, and `spec` to a live string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_format_object(
+    object: *mut crate::header::ObjectHeader,
+    spec: *const StrObject,
+) -> Raising<*mut StrObject> {
+    use crate::header::{
+        BIG_INT_TYPE_ID, BOOL_OBJECT_TYPE_ID, BOXED_FLOAT_TYPE_ID, BOXED_INT_TYPE_ID, STR_TYPE_ID,
+    };
+    // SAFETY: the caller's guarantee; the type ID says how the object is laid out.
+    unsafe {
+        match (*object).type_id {
+            BOOL_OBJECT_TYPE_ID => {
+                let truth = usize::from(crate::boxed::typy_rt_unbox_bool(object));
+                typy_rt_format_bool(crate::word::small(truth), spec)
+            }
+            BOXED_INT_TYPE_ID | BIG_INT_TYPE_ID => {
+                let word = crate::boxed::typy_rt_unbox_int(object);
+                let formatted = typy_rt_format_int(word, spec);
+                crate::refcount::typy_rt_int_decrement(word);
+                formatted
+            }
+            BOXED_FLOAT_TYPE_ID => {
+                typy_rt_format_float(crate::boxed::typy_rt_unbox_float(object), spec)
+            }
+            STR_TYPE_ID => typy_rt_format_str(object.cast(), spec),
+            _ => {
+                let text = crate::type_object::typy_rt_object_str(object);
+                if text.value.is_null() {
+                    return text;
+                }
+                let name = from_str(crate::type_object::type_of(object).name());
+                let formatted = typy_rt_format_other(text.value, spec, name);
+                crate::refcount::typy_rt_decrement(name.cast());
+                crate::refcount::typy_rt_decrement(text.value.cast());
+                formatted
+            }
+        }
+    }
+}
+
 /// Returns `text` with each code point outside ASCII escaped as `\xhh`, `\uhhhh` or
 /// `\Uhhhhhhhh`, which makes `ascii(value)` of `repr(value)` (LEX-07).
 ///

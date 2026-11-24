@@ -41,7 +41,8 @@ type `object` holds a value of any type, as Java's `Object` does (TYP-23,
 ADR-0090). Without a test it does what every value does: `==`, `!=`,
 `is`, `str`, `repr`, an f-string, a truth test, `type()` and
 `isinstance`. An `int`, a `float` and a `bool` compare by their numbers,
-as in CPython, so `1 == 1.0 == True`.
+as in CPython, so `1 == 1.0 == True`, and a format specification in an
+f-string formats the value by its own type, as in `f"{value:03}"`.
 
 <!-- typy-expect: accepted -->
 ```python

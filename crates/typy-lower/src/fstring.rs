@@ -145,6 +145,12 @@ impl FunctionLowerer<'_> {
                     |lowerer, held| lowerer.format_value(held, inner, spec, span),
                 )
             }
+            // A value held as an object is formatted by its own type's rules (TYP-23, TYP-25).
+            TyirType::OPEN | TyirType::UNION => self.call_runtime(
+                RuntimeFunction::FormatObject,
+                vec![value.value, spec.value],
+                span,
+            ),
             _ => {
                 let text = self.string_of(value, span);
                 // The error names the value's own class, as `type(value).__name__` does, and a
