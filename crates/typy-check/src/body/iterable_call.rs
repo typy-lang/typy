@@ -313,8 +313,8 @@ impl BodyChecker<'_> {
                     format!("{} cannot be iterated over", other.with_article()),
                 )
                 .with_rule(RuleId::CST_03);
-                if *other == Type::Object {
-                    diagnostic = diagnostic.with_help(super::operator::OBJECT_HELP);
+                if let Some(help) = super::operator::open_help(other) {
+                    diagnostic = diagnostic.with_help(help);
                 }
                 self.diagnostics.push(diagnostic);
                 Type::Error

@@ -126,6 +126,7 @@ impl Type {
                 | Self::TypeObject(_)
                 | Self::Union(_)
                 | Self::Object
+                | Self::Any
         )
     }
 

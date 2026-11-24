@@ -136,6 +136,10 @@ pub enum Type {
     /// held by value boxed, and narrowed before any operation `object` does not define
     /// (TYP-23, ADR-0090).
     Object,
+    /// `typing.Any`: a value of any type, held as an `object` is, which converts to a
+    /// declared type through a check and whose other operations bind to the value's type
+    /// when the program runs (TYP-25, ADR-0125).
+    Any,
     /// A typing value, such as `list[int]` or `int | None` read as a value, which every
     /// oracle from the Python floor `3.N` writes alike, `N` being the number held (TYP-18,
     /// ADR-0087).
@@ -289,6 +293,7 @@ impl TypeObjectOf {
             | Type::Optional(_)
             | Type::Union(_)
             | Type::Object
+            | Type::Any
             | Type::Typing(_)
             | Type::Parameter(_)
             | Type::Error => {
@@ -451,7 +456,7 @@ impl Type {
     pub fn optional(inner: Self) -> Self {
         match inner {
             // `object` holds `None` already.
-            Self::NoneType | Self::Optional(_) | Self::Error | Self::Object => inner,
+            Self::NoneType | Self::Optional(_) | Self::Error | Self::Object | Self::Any => inner,
             other => Self::Optional(Box::new(other)),
         }
     }
@@ -479,6 +484,39 @@ impl Type {
         !matches!(self, Self::ForeignLibrary(_) | Self::CDataClass(_))
     }
 
+    /// Returns true for `object` and `Any`, the open types, whose values are held as objects
+    /// whose header says what they are (TYP-23, TYP-25).
+    #[must_use]
+    pub const fn is_open(&self) -> bool {
+        matches!(self, Self::Object | Self::Any)
+    }
+
+    /// Returns true when a value held as `Any` converts to this type through a test of the
+    /// value's class, as a cast is tested (ADR-0091): a type each of whose members a class
+    /// decides, also with `None`.
+    #[must_use]
+    pub fn is_decided_by_class(&self) -> bool {
+        let members = match self {
+            Self::Optional(inner) => inner.members(),
+            other => other.members(),
+        };
+        members.iter().all(|member| {
+            matches!(
+                member,
+                Self::Int
+                    | Self::Float
+                    | Self::Bool
+                    | Self::Str
+                    | Self::Bytes
+                    | Self::Range
+                    | Self::Slice
+                    | Self::NoneType
+                    | Self::Instance(_)
+                    | Self::Exception(_)
+            )
+        })
+    }
+
     /// The floor a typing value's type names when every oracle from the program's floor writes
     /// it alike (TYP-18).
     pub const TYPING_ALIKE: u8 = 12;
@@ -491,11 +529,15 @@ impl Type {
         match (self, target) {
             // A typing value an oracle from the program's floor writes otherwise is no
             // `object`, which a program may write anywhere (TYP-18).
-            (Self::Typing(floor) | Self::TypeAlias(floor), Self::Object) => {
+            (Self::Typing(floor) | Self::TypeAlias(floor), Self::Object | Self::Any) => {
                 *floor == Self::TYPING_ALIKE
             }
-            // An `object` holds any value that exists when the program runs (TYP-23).
-            (_, Self::Object) => self.has_value(),
+            // An `object`, and an `Any`, holds any value that exists when the program runs
+            // (TYP-23, TYP-25).
+            (_, Self::Object | Self::Any) => self.has_value(),
+            // An `Any` value converts to a type a test of its class decides, through the test
+            // (TYP-25, ADR-0125).
+            (Self::Any, _) => target.is_decided_by_class(),
             (Self::Error, _)
             | (_, Self::Error)
             | (Self::NoneType, Self::Optional(_))
@@ -568,9 +610,11 @@ impl Type {
     #[must_use]
     pub fn is_upcast_to(&self, target: &Self) -> bool {
         match (self, target) {
-            // Any other value becomes an `object`, boxed when it is held by value (TYP-23).
-            (_, Self::Object) => {
-                !matches!(self, Self::Object | Self::Error) && self.is_assignable_to(target)
+            // Any other value becomes an `object` or an `Any`, boxed when it is held by value
+            // (TYP-23, TYP-25).
+            (_, Self::Object | Self::Any) => {
+                !matches!(self, Self::Object | Self::Any | Self::Error)
+                    && self.is_assignable_to(target)
             }
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
             (Self::Optional(inner), Self::Optional(base)) => inner.is_upcast_to(base),
@@ -717,8 +761,11 @@ impl Type {
     #[must_use]
     pub fn can_test_equality(&self, other: &Self) -> bool {
         match (self, other) {
-            // An `object` compares with any value, as the value's own type compares (TYP-23).
-            (Self::Object, other) | (other, Self::Object) => other.has_value(),
+            // An `object`, and an `Any`, compares with any value, as the value's own type
+            // compares (TYP-23, TYP-25).
+            (Self::Object | Self::Any, other) | (other, Self::Object | Self::Any) => {
+                other.has_value()
+            }
             // Two type objects are equal when they are one object (CLS-12), and so are two
             // functions, so any two function values compare (FUN-05).
             (Self::Error, _)
@@ -817,6 +864,7 @@ impl Type {
             (
                 Self::Parameter(_)
                 | Self::Object
+                | Self::Any
                 | Self::Union(_)
                 | Self::NoneType
                 | Self::Dict(..)
@@ -845,6 +893,7 @@ impl Type {
                 _,
                 Self::Parameter(_)
                 | Self::Object
+                | Self::Any
                 | Self::Union(_)
                 | Self::NoneType
                 | Self::Dict(..)
@@ -1037,6 +1086,7 @@ impl Type {
                 format!("an {class}")
             }
             Self::Iterator(_) | Self::Iterable(_) | Self::Object => format!("an {self}"),
+            Self::Any => "an `Any` value".to_owned(),
             Self::Parameter(parameter) => format!("a value of type {}", parameter.name),
             // A union of literal types is written as one `Literal[...]` (TYP-28).
             Self::Union(members) if matches!(members.first(), Some(Self::Literal(_))) => {
@@ -1072,6 +1122,7 @@ impl fmt::Display for Type {
             Self::SelfType(_) => formatter.write_str("Self"),
             Self::Guard(guard) => write!(formatter, "{guard}"),
             Self::Object => formatter.write_str("object"),
+            Self::Any => formatter.write_str("Any"),
             Self::Int => formatter.write_str("int"),
             Self::Float => formatter.write_str("float"),
             Self::Bool => formatter.write_str("bool"),

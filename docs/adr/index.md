@@ -99,7 +99,7 @@ supersedes it.
 | [ADR-0091](0091-check-a-typing-cast-when-the-program-runs.md) | Check a `typing.cast` when the program runs | Accepted | 2026-11-21 |
 | [ADR-0092](0092-infer-a-functions-result-and-an-empty-collections-items.md) | Infer a function's result and an empty collection's items | Accepted | 2026-11-21 |
 | [ADR-0093](0093-expand-enum-and-abc-classes-in-the-checker.md) | Expand `enum` and `abc` classes in the checker | Accepted | 2026-11-21 |
-| [ADR-0094](0094-bind-the-operations-of-an-any-value-when-the-program-runs.md) | Bind the operations of an `Any` value when the program runs | Accepted | 2026-11-21 |
+| [ADR-0094](0094-bind-the-operations-of-an-any-value-when-the-program-runs.md) | Bind the operations of an `Any` value when the program runs | Superseded by ADR-0125 | 2026-11-21 |
 | [ADR-0095](0095-follow-each-cpython-version-from-its-final-release-to-its-end-of-life.md) | Follow each CPython version from its final release to its end of life | Accepted | 2026-11-21 |
 | [ADR-0096](0096-run-threads-in-parallel-over-shared-objects-with-biased-reference-counts.md) | Run threads in parallel over shared objects with biased reference counts | Accepted | 2026-11-21 |
 | [ADR-0097](0097-check-the-standard-librarys-signatures-against-typeshed.md) | Check the standard library's signatures against typeshed | Superseded by ADR-0119 | 2026-11-21 |
@@ -130,3 +130,5 @@ supersedes it.
 | [ADR-0122](0122-give-hash-as-the-hash-a-dict-keeps-a-key-by.md) | Give hash as the hash a dict keeps a key by | Accepted | 2026-11-23 |
 | [ADR-0123](0123-write-frozendict-as-a-class-every-module-of-the-floor-imports.md) | Write frozendict as a class every module of the floor imports | Accepted | 2026-11-24 |
 | [ADR-0124](0124-narrow-attributes-as-mypy-does-and-read-them-through-a-check.md) | Narrow attributes as mypy does, and read them through a check | Accepted | 2026-11-24 |
+| [ADR-0125](0125-bind-an-operation-on-any-by-a-test-of-the-value-s-type-at-each-site.md) | Bind an operation on `Any` by a test of the value's type at each site | Accepted | 2026-11-24 |
+| [ADR-0126](0126-check-a-write-through-any-by-the-item-kind-a-collection-records.md) | Check a write through `Any` by the item kind a collection records | Accepted | 2026-11-24 |

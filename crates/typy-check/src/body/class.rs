@@ -102,8 +102,8 @@ impl BodyChecker<'_> {
                 let mut diagnostic =
                     Diagnostic::new(DiagnosticCode::error(412), object.span, message)
                         .with_rule(RuleId::LIB_03);
-                if *other == Type::Object {
-                    diagnostic = diagnostic.with_help(super::operator::OBJECT_HELP);
+                if let Some(help) = super::operator::open_help(other) {
+                    diagnostic = diagnostic.with_help(help);
                 }
                 self.diagnostics.push(diagnostic);
                 None

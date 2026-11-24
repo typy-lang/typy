@@ -638,6 +638,7 @@ fn named_text(name: AnnotationName) -> Option<NamedText> {
         AnnotationName::Final => typing("Final"),
         AnnotationName::Literal => typing("Literal"),
         AnnotationName::SelfType => typing("Self"),
+        AnnotationName::Any => typing("Any"),
         AnnotationName::Guard(kind) => typing(kind.name()),
         AnnotationName::Optional => typing("Optional"),
         AnnotationName::Union => NamedText {

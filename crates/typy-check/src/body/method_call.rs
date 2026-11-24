@@ -231,11 +231,11 @@ impl BodyChecker<'_> {
                 ),
             })
             .collect();
-        // `get` without a default gives `None` for a missing key (TYP-06). For an optional value
-        // type that is `get(key, None)`, since `None` is already one of its values.
+        // `get` without a default gives `None` for a missing key (TYP-06). For a value type
+        // that holds `None` already, an optional, `object` or `Any`, that is `get(key, None)`.
         let mut arguments = arguments;
         let result = match (method, arguments.len(), &signature.result) {
-            (Method::DictGet, 1, Type::Optional(_)) => {
+            (Method::DictGet, 1, Type::Optional(_) | Type::Object | Type::Any) => {
                 let none = Self::typed(
                     TypedExprKind::Constant(TypedConstant::None),
                     Type::NoneType,
@@ -446,8 +446,8 @@ impl BodyChecker<'_> {
             ),
         )
         .with_rule(RuleId::LIB_03);
-        if *receiver == Type::Object {
-            diagnostic = diagnostic.with_help(super::operator::OBJECT_HELP);
+        if let Some(help) = super::operator::open_help(receiver) {
+            diagnostic = diagnostic.with_help(help);
         }
         if matches!(receiver, Type::Iterator(_) | Type::Iterable(_))
             && matches!(name.name.as_str(), "send" | "throw" | "close")

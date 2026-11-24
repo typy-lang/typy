@@ -1,0 +1,32 @@
+//! Tests of an `Any` value converted to a declared type, checked when the program runs
+//! (TYP-25, ADR-0125): a value of another type raises `TypeError`, which CPython, holding the
+//! value as it is, does not, so the conformance suite cannot compare it.
+
+use typy_build::BuildRequest;
+use typy_driver::Outcome;
+
+use crate::pipeline::{pipeline, program};
+
+#[test]
+fn typ_25_an_any_value_of_another_type_raises_type_error_where_it_is_converted() {
+    let source = "from typing import Any\n\
+                  def as_int(value: Any) -> int:\n    return value\n\
+                  def as_text(value: Any) -> str | None:\n    return value\n\
+                  values: list[Any] = ['ada', True, 2.5]\n\
+                  for value in values:\n    try:\n        as_int(value)\n    \
+                  except TypeError as error:\n        print(error)\n\
+                  try:\n    as_text(3)\nexcept TypeError as error:\n    print(error)\n\
+                  print(as_int(4) + 1, as_text(None), as_text('x'))\n";
+    let (_guard, main) = program(source);
+    let request = BuildRequest::new(&main).unwrap();
+    let Ok(Outcome::Executable(artifact)) = pipeline().run(&request).map(|success| success.outcome)
+    else {
+        panic!("no executable; run `make runtime`");
+    };
+    let output = std::process::Command::new(&artifact.path).output().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Any holds str, not int\nAny holds bool, not int\nAny holds float, not int\n\
+         Any holds int, not str | None\n5 None x\n"
+    );
+}

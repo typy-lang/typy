@@ -18,6 +18,12 @@ All notable changes to TyPy are recorded here. The format follows
   narrowing, so each read checks the value, and a read of an attribute a
   call set back to `None` raises CPython's `AttributeError` or
   `TypeError` (TYP-38, ADR-0124).
+- `typing.Any`: a value of any type, held as an `object` is. Any value
+  passes where `Any` is declared, and an `Any` value passes where another
+  type is declared through a test of its class, which raises `TypeError`,
+  such as `Any holds str, not int`, for a value of another type.
+  `isinstance` narrows it, and it does what every object does (TYP-25,
+  ADR-0125).
 
 ### Changed
 
@@ -36,6 +42,10 @@ All notable changes to TyPy are recorded here. The format follows
   loop does, where it was E0411, and asks `iter()` of an `Iterator[T]`
   source, so one that holds an instance of an iterator class steps its
   `__next__`, where the program crashed (FUN-07, TYP-20).
+- `dict.get(key)` of a dict whose values are `object`, and `cast` of an
+  `object` to an optional type, such as `cast(str | None, value)`, give
+  the value or `None`, where they stopped the compiler with an internal
+  error (TYP-23, TYP-24).
 
 ## [0.12.0] - 2026-11-24
 

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.136 |
+| Version | 2.137 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-24 |
@@ -1895,6 +1895,20 @@ finds its class before the branch, calls `typy_rt_cast_failed`, which raises
 value: unboxed from an `object`, unwrapped from an optional, read from a
 tagged union, or downcast. A `T` no test decides, such as `list[int]`, and a
 cast that can never hold are E0404.
+
+`typing.Any` (TYP-25, ADR-0125) is `AnnotationName::Any` and `Type::Any`, which
+lowering holds as `TyirType::UNION`, as it holds `Type::Object`; `Type::is_open`
+is true for both, and the conversions, narrowings and comparisons of an
+`object` take an `Any` alike. Any value is assignable to `Any`, and an `Any`
+value to a type `Type::is_decided_by_class` accepts: `converted` gives it as
+`TypedExprKind::Cast` of a `CastCheck` whose `from_any` is set, built by
+`BodyChecker::from_any`, and lowering calls `typy_rt_any_failed`, which raises
+`TypeError: Any holds C, not T`, when the test fails. `member_checks` adds a
+test for `None` when the value is open and the target holds `None`, since an
+open value holds `None` as an object, and `member_unboxed` gives `None` or
+wraps the member for an optional target that is not tagged. `dict.get(key)` of
+a value type that holds `None`, an optional, `object` or `Any`, is
+`get(key, None)`.
 
 Unions (TYP-14, ADR-0027) add `Type::Union(members)`, which `Type::union` builds
 in normal form in `union_type`: nested unions flatten, `None` makes the union

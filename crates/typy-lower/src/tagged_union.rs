@@ -319,13 +319,13 @@ impl FunctionLowerer<'_> {
         up: bool,
         span: Span,
     ) -> Lowered {
-        // A value becomes an `object`, and an `object` a test narrowed becomes the value again
-        // (TYP-23, ADR-0090).
-        if up && *target == Type::Object {
+        // A value becomes an `object` or an `Any`, and one a test narrowed becomes the value
+        // again (TYP-23, TYP-25, ADR-0090).
+        if up && target.is_open() {
             let value = self.expression(inner);
             return self.boxed(value, &inner.ty, span);
         }
-        if !up && inner.ty == Type::Object {
+        if !up && inner.ty.is_open() {
             let value = self.expression(inner);
             return self.unboxed(value, target, ty, span);
         }

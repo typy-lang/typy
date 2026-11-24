@@ -190,6 +190,23 @@ impl FunctionLowerer<'_> {
     ) -> Lowered {
         let member_ty = self.lowered_type(member);
         let held = self.unboxed(value, member, member_ty, span);
+        // An optional that is not tagged holds `None` as a value of its own and any other
+        // member wrapped (ADR-0011).
+        if matches!(ty, TyirType::Optional(_)) && !self.involves_tag(ty) {
+            if *member == Type::NoneType {
+                self.release(held, span);
+                return Self::borrowed(self.none_of(ty, span), ty);
+            }
+            let wrapped = self.builder.push_value(
+                Operation::Wrap {
+                    value: held.value,
+                    ty,
+                },
+                ty,
+                span,
+            );
+            return self.transfer(held, wrapped, ty);
+        }
         self.union_converted(held, member, target, ty, true, span)
     }
 

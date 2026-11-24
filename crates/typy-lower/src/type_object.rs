@@ -87,7 +87,8 @@ impl FunctionLowerer<'_> {
                 | Type::Traceback
                 | Type::Callable { .. }
                 | Type::Union(_)
-                | Type::Object,
+                | Type::Object
+                | Type::Any,
                 _,
             ) => {
                 let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);

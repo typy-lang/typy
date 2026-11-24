@@ -47,7 +47,7 @@ impl BodyChecker<'_> {
         if value.ty.is_assignable_to(&target) {
             return Self::converted(value, Some(&target));
         }
-        let Some(checks) = member_checks(&target) else {
+        let Some(checks) = member_checks(&target, &value.ty) else {
             return self.cast_error(
                 annotation.span(),
                 format!(
@@ -103,6 +103,7 @@ impl BodyChecker<'_> {
             TypedExprKind::Cast(Box::new(CastCheck {
                 test,
                 target: target.to_string(),
+                from_any: false,
             })),
             target,
             span,
@@ -117,7 +118,7 @@ impl BodyChecker<'_> {
         if value.ty.is_assignable_to(target) {
             return Some(Self::converted(value, Some(target)));
         }
-        let checks = member_checks(target);
+        let checks = member_checks(target, &value.ty);
         let inner = match &value.ty {
             Type::Optional(inner) => inner.as_ref().clone(),
             other => other.clone(),
@@ -131,6 +132,36 @@ impl BodyChecker<'_> {
         Some(Self::tested(value, target.clone(), checks, span))
     }
 
+    /// Returns the `Any` value `value` read as `target`, tested when the program runs as a
+    /// cast is, raising `TypeError` when it holds a value of another type (TYP-25,
+    /// ADR-0125); gives back the value for a target no test of a class decides.
+    pub(super) fn from_any(value: TypedExpr, target: &Type) -> Result<TypedExpr, TypedExpr> {
+        let Some(checks) = member_checks(target, &value.ty) else {
+            return Err(value);
+        };
+        let span = value.span;
+        let test = IsInstanceTest {
+            none_matches: target_holds_none(target),
+            always: false,
+            members: Vec::new(),
+            checks,
+            narrowed: None,
+            otherwise: None,
+            held: Vec::new(),
+            guard: None,
+            value,
+        };
+        Ok(Self::typed(
+            TypedExprKind::Cast(Box::new(CastCheck {
+                test,
+                target: target.to_string(),
+                from_any: true,
+            })),
+            target.clone(),
+            span,
+        ))
+    }
+
     fn cast_error(&mut self, span: Span, message: String) -> TypedExpr {
         self.error(
             Diagnostic::new(DiagnosticCode::error(404), span, message).with_rule(RuleId::TYP_24),
@@ -139,10 +170,11 @@ impl BodyChecker<'_> {
     }
 }
 
-/// Returns the tests that find a value of `target` among objects: the class of each member,
-/// `int` itself rather than any instance of it, since a `bool` is no `int` in TyPy (TYP-03);
+/// Returns the tests that find a value of `target` among the values of `source`: the class of
+/// each member, `int` itself rather than any instance of it, since a `bool` is no `int` in
+/// TyPy (TYP-03), and `None` when `source` is `object` or `Any`, which hold it as an object;
 /// `None` for a member no test decides, such as `list[int]`.
-fn member_checks(target: &Type) -> Option<Vec<MemberTest>> {
+fn member_checks(target: &Type, source: &Type) -> Option<Vec<MemberTest>> {
     let members: Vec<Type> = match target {
         Type::Optional(inner) => inner.members().to_vec(),
         other => other.members().to_vec(),
@@ -163,19 +195,27 @@ fn member_checks(target: &Type) -> Option<Vec<MemberTest>> {
             | Type::Object => crate::body::each_member::member_test(member),
             _ => None,
         })
+        .chain(
+            // An `object` or `Any` holds `None` as an object, which a test of its class finds.
+            (source.is_open() && target_holds_none(target))
+                .then(|| crate::body::each_member::member_test(&Type::NoneType)),
+        )
         .collect()
 }
 
 /// Returns true when `target` takes `None`.
 fn target_holds_none(target: &Type) -> bool {
-    matches!(target, Type::Optional(_) | Type::NoneType | Type::Object)
+    matches!(
+        target,
+        Type::Optional(_) | Type::NoneType | Type::Object | Type::Any
+    )
 }
 
 /// Returns true when a value of `source` may be a `target`: an `object`, an instance of a
 /// class `target` derives from, or a union with a member that may be.
 fn may_hold(source: &Type, target: &Type) -> bool {
     match source {
-        Type::Object => true,
+        Type::Object | Type::Any => true,
         Type::Optional(inner) => may_hold(inner, target),
         Type::Union(members) => members.iter().any(|member| may_hold(member, target)),
         Type::Instance(base) => target
@@ -206,7 +246,7 @@ fn member_outcome(member: &Type, target: &Type, checks: &[MemberTest]) -> (bool,
 /// runs: it is one already, or a test of its class, or of the members of its union, tells
 /// whether it is one (TYP-29).
 pub(crate) fn can_test(source: &Type, target: &Type) -> bool {
-    if source.is_assignable_to(target) || member_checks(target).is_some() {
+    if source.is_assignable_to(target) || member_checks(target, source).is_some() {
         return true;
     }
     let inner = match source {

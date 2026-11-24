@@ -211,13 +211,16 @@ impl BodyChecker<'_> {
             }
             other => other,
         };
-        let expected = match expected {
-            None => return value,
-            Some(Type::Abstract(collection)) => {
-                return Self::converted_to_abstract(value, collection);
-            }
-            Some(expected) => expected,
+        let Some(expected) = expected else {
+            return value;
         };
+        let value = match Self::converted_open(value, expected) {
+            Ok(held) => return held,
+            Err(value) => value,
+        };
+        if let Type::Abstract(collection) = expected {
+            return Self::converted_to_abstract(value, collection);
+        }
         let value = match Self::converted_to_object_member(value, expected) {
             Ok(held) => return held,
             Err(value) => value,
@@ -302,6 +305,22 @@ impl BodyChecker<'_> {
             },
             _ => value,
         }
+    }
+
+    /// Returns `value` held as `expected` when an open type is involved: `object` and `Any`
+    /// hold a value alike, and an `Any` value converts to a declared type through the test of
+    /// a cast (TYP-25, ADR-0125). Gives back the value for any other conversion.
+    fn converted_open(value: TypedExpr, expected: &Type) -> Result<TypedExpr, TypedExpr> {
+        if expected.is_open() && value.ty.is_open() {
+            return Ok(TypedExpr {
+                ty: expected.clone(),
+                ..value
+            });
+        }
+        if value.ty == Type::Any && !expected.has_error() {
+            return Self::from_any(value, expected);
+        }
+        Err(value)
     }
 
     /// Returns `value` held as the union `expected` through the member that holds it as

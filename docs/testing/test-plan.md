@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.65 |
+| Version | 1.66 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-24 |
@@ -355,7 +355,7 @@ that the specification does not define.
 | TYP-22 | 1.0 | UT, IT | `typy-check` tests of each refusal while it is planned; `tests/conformance/typ/TYP-22_*.py` |
 | TYP-23 | 0.11 | UT, IT | `typy-check` tests of each operation an `object` takes and refuses before narrowing, and of narrowing by `isinstance`, a class pattern and `type(x) is C`; runtime tests of boxing and unboxing each type held by value; `tests/conformance/typ/TYP-23_*.py` for `__eq__(self, other: object)`, `list[object]` and `dict[str, object]` |
 | TYP-24 | 0.11 | UT, IT | `typy-check` tests of the types a cast decides and refuses; `tests/conformance/typ/TYP-24_*.py` for a right cast and a wrong one that raises `TypeError` |
-| TYP-25 | 0.13 | UT, IT | `typy-check` tests of the refusal while it is planned; runtime tests of binding an attribute, an operator and a call by type, with the cache; `tests/conformance/typ/TYP-25_*.py` for each operation and each error CPython raises |
+| TYP-25 | 0.13 | UT, IT | `crates/typy-check/tests/integration/any_values.rs` for the values `Any` takes and the types it converts to; a runtime test and `crates/typy-driver/tests/integration/any_values.rs` for a conversion of a value of another type, which raises `TypeError`; `tests/conformance/typ/TYP-25_*.py` for each operation and each error CPython raises |
 | TYP-26 | 0.12 | IT | `crates/typy-check/tests/integration/result_inference.rs` for a result inferred from one `return`, from several, and from none, and each case that keeps the annotation; `tests/conformance/typ/TYP-26_*.py` |
 | TYP-27 | 0.12 | UT, IT | `crates/typy-check/src/body/first_add/tests.rs` for the scan of a body's assignments; `crates/typy-check/tests/integration/first_add.rs` for each statement that adds to an empty list, dict or set, a read before it, a value without a type, and no such statement; `tests/conformance/typ/TYP-27_*.py` |
 | TYP-28 | 0.12 | UT, IT | `crates/typy-check/src/literal_type/tests.rs` for literal values, their text and which values a literal type takes; `crates/typy-check/tests/integration/literal_types.rs` for each literal kind, a constant, variable, attribute and result that pass, values that are E0431, annotations that are E0408, and narrowing by `==`, `in` and `match`; `tests/conformance/typ/TYP-28_*.py` |

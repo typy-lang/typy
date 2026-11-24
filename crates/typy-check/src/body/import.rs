@@ -475,11 +475,10 @@ fn not_given(module: &ModuleName, alias: &Alias) -> Diagnostic {
         .with_help("write `def first[T](items: list[T]) -> T:` or `class Box[T]:`");
     }
     // The names a later release gives, with the release and the requirement that plans them
-    // (ADR-0086, ADR-0090, ADR-0091, ADR-0094).
+    // (ADR-0086, ADR-0090, ADR-0091).
     let typing = module.as_str() == "typing";
     let planned = match name.as_str() {
         "Sized" | "Hashable" | "MappingView" => Some(("0.14", RuleId::LIB_24)),
-        "Any" if typing => Some(("0.13", RuleId::TYP_25)),
         "TypedDict" | "Required" | "NotRequired" | "ReadOnly" if typing => {
             Some(("0.13", RuleId::TYP_32))
         }
@@ -577,6 +576,7 @@ fn given_names(module: &str) -> &'static [&'static str] {
             "KeysView",
             "ValuesView",
             "ItemsView",
+            "Any",
             "cast",
         ],
     }

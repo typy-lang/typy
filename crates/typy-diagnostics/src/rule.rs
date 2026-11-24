@@ -480,7 +480,7 @@ impl RuleId {
     pub const TYP_23: Self = Self("TYP-23");
     /// `typing.cast(T, value)` shall give `value` as a `T` when it is one, and raise `TypeError` when it is not (ADR-0091).
     pub const TYP_24: Self = Self("TYP-24");
-    /// A value of type `typing.Any` shall support every operation, bound when the program runs, and raise the `TypeError` or `AttributeError` CPython raises for an operation it does not support (ADR-0094).
+    /// A value of type `typing.Any` shall support every operation, bound when the program runs, and raise the `TypeError` or `AttributeError` CPython raises for an operation it does not support (ADR-0125, ADR-0126).
     pub const TYP_25: Self = Self("TYP-25");
     /// A function without a result annotation, other than a generator function, one that calls itself, a method that overrides or is overridden, and a function a library exports, shall return the type its `return` statements give (ADR-0092).
     pub const TYP_26: Self = Self("TYP-26");

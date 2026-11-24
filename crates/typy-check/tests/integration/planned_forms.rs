@@ -21,14 +21,10 @@ fn planned_module(name: &str, release: &str, rule: &str) -> (String, String, Str
 
 #[test]
 fn each_typing_form_of_a_later_release_names_it() {
-    let found = messages(
-        "from typing import Any\n\
-         from typing import TypedDict, Required, NotRequired, ReadOnly\n",
-    );
+    let found = messages("from typing import TypedDict, Required, NotRequired, ReadOnly\n");
     assert_eq!(
         found,
         [
-            planned("typing.Any", "0.13", "TYP-25"),
             planned("typing.TypedDict", "0.13", "TYP-32"),
             planned("typing.Required", "0.13", "TYP-32"),
             planned("typing.NotRequired", "0.13", "TYP-32"),
@@ -69,19 +65,6 @@ fn doctest_is_planned_for_after_1_0() {
             "E0201".to_owned(),
             "the module `doctest` is planned for a release after TyPy 1.0".to_owned(),
             "LIB-08".to_owned(),
-        )]
-    );
-}
-
-#[test]
-fn any_as_a_type_is_planned_for_0_13() {
-    let found = messages("def show(value: Any) -> None:\n    pass\n");
-    assert_eq!(
-        found,
-        [(
-            "E0201".to_owned(),
-            "`Any` as a type is planned for TyPy 0.13 (TYP-25)".to_owned(),
-            "TYP-25".to_owned(),
         )]
     );
 }

@@ -273,13 +273,13 @@ impl BodyChecker<'_> {
                     | CompareOperator::IsNot
             )
         });
-        if identity_or_equality && operands.iter().any(|operand| operand.ty == Type::Object) {
+        if identity_or_equality && operands.iter().any(|operand| operand.ty.is_open()) {
             return operands.into_iter().map(as_object).collect();
         }
         if let ([CompareOperator::In | CompareOperator::NotIn], [value, container]) =
             (operators, operands.as_slice())
-            && value.ty != Type::Object
-            && matches!(&container.ty, Type::List(item) | Type::TupleOf(item) | Type::Set(item) | Type::Dict(item, _) if **item == Type::Object)
+            && !value.ty.is_open()
+            && matches!(&container.ty, Type::List(item) | Type::TupleOf(item) | Type::Set(item) | Type::Dict(item, _) if item.is_open())
         {
             let mut operands = operands;
             let container = operands
@@ -454,10 +454,25 @@ impl BodyChecker<'_> {
 pub(super) const OBJECT_HELP: &str =
     "an `object` is narrowed first, such as `if isinstance(value, int):`";
 
+/// The help for an operation on an `Any` value that binds when the program runs, which comes
+/// later in 0.13 (TYP-25).
+pub(super) const ANY_HELP: &str = "operations on an `Any` value beyond those every object has \
+                                   are planned for TyPy 0.13 (TYP-25); narrow it first, such \
+                                   as `if isinstance(value, int):`";
+
+/// Returns the help for an operation an open type does not define, `object` or `Any`.
+pub(super) const fn open_help(ty: &Type) -> Option<&'static str> {
+    match ty {
+        Type::Object => Some(OBJECT_HELP),
+        Type::Any => Some(ANY_HELP),
+        _ => None,
+    }
+}
+
 fn with_narrowing_help(diagnostic: Diagnostic, left: &Type, right: &Type) -> Diagnostic {
-    if *left == Type::Object || *right == Type::Object {
+    if let Some(help) = open_help(left).or_else(|| open_help(right)) {
         // An `object` does only what every value does; a test narrows it first (TYP-23).
-        diagnostic.with_help(OBJECT_HELP)
+        diagnostic.with_help(help)
     } else if matches!(left, Type::Optional(_)) || matches!(right, Type::Optional(_)) {
         diagnostic.with_help(
             "an optional value is used after a test shows it is not None, such as `if value is not None:`",
@@ -536,8 +551,8 @@ impl BodyChecker<'_> {
 fn has_identity(ty: &Type) -> bool {
     match ty {
         Type::Union(members) => members.iter().all(has_identity),
-        // An `object` is an object, and `is` compares two by their addresses (TYP-23).
-        Type::Object => true,
+        // An `object` is an object, and `is` compares two by their addresses (TYP-23, TYP-25).
+        Type::Object | Type::Any => true,
         other => matches!(
             other,
             Type::Instance(..)

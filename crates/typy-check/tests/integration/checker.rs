@@ -377,7 +377,7 @@ fn rejected_programs_give_their_codes() {
             "class A:\n    @staticmethod\n    def f():\n        pass\n",
             &["E0204"],
         ),
-        ("def f(x: Any) -> None:\n    pass\n", &["E0201"]),
+        ("def f(x: Any) -> None:\n    pass\n", &["E0205"]),
         ("def f(x: Thing) -> None:\n    pass\n", &["E0205"]),
         ("print(undefined)\n", &["E0205"]),
         ("print(eval(\"1\"))\n", &["E0202"]),

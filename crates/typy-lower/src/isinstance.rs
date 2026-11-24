@@ -143,7 +143,12 @@ impl FunctionLowerer<'_> {
             otherwise: fails,
         });
         self.builder.switch_to(fails);
-        self.call_runtime(RuntimeFunction::CastFailed, vec![name, found.value], span);
+        let failed = if cast.from_any {
+            RuntimeFunction::AnyFailed
+        } else {
+            RuntimeFunction::CastFailed
+        };
+        self.call_runtime(failed, vec![name, found.value], span);
         self.builder.terminate(typy_tyir::Terminator::Unreachable);
         self.builder.switch_to(passes);
         self.cast_narrowed(value, &cast.test.value.ty, target, ty, span)
@@ -162,7 +167,7 @@ impl FunctionLowerer<'_> {
         if value.ty == ty {
             return value;
         }
-        if *source == Type::Object {
+        if source.is_open() {
             return self.unboxed(value, target, ty, span);
         }
         if let Type::Optional(inner) = source

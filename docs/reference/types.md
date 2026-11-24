@@ -31,6 +31,7 @@ value.
 | `TracebackType` and `ModuleType` from `types` | CST-10, MOD-10 |
 | `Callable[[A, ...], R]` from `typing` or `collections.abc`, the type of a function value; see [Functions as values](functions.md#functions-as-values) | FUN-05, NFR-19 |
 | `object`: a value of any type, narrowed by `isinstance`, a class pattern or `type(x) is C` before an operation `object` does not define; see [Objects](#objects) | TYP-23 |
+| `typing.Any`: a value of any type, held as an `object` is, which passes to a declared type through a test; see [Any](#any) | TYP-25 |
 | `Literal` of `int`, `str`, `bytes` and `bool` constants and `None`, narrowed by `==`, `in` and `match`; see [Literal types](#literal-types) | TYP-28 |
 
 ## Objects
@@ -69,6 +70,47 @@ narrows to `int | bool`, since a `bool` is an `int` and stays a `bool`;
 `isinstance(x, list)`, is E0201: its items would be of type `Any`, which
 is planned for 0.13 (TYP-25). Sorting a list of `object` items is E0407,
 as an `object` has no order.
+
+## Any
+
+`typing.Any` holds a value of any type, as `object` does (TYP-25,
+ADR-0125). Any value passes where `Any` is declared, and an `Any` value
+does what every object does: `str`, `repr`, `print`, `==`, `is`, `hash`
+and a truth test. `isinstance` and `type(x) is C` narrow it as they
+narrow an `object`.
+
+An `Any` value also passes where another type is declared, as in typed
+Python. TyPy reads a value by the layout of its type, so the value is
+tested there as a cast is, and one of another type raises `TypeError`,
+such as `Any holds str, not int`, where CPython goes on with the value.
+The declared type is one a test of the value's class decides, as for a
+cast.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+class Node:
+    def __init__(self, data: Any) -> None:
+        self.data = data
+
+
+def describe(value: Any) -> str:
+    if isinstance(value, int):
+        return f"int {value + 1}"
+    return repr(value)
+
+
+items: list[Any] = [1, "a", None]
+head = Node(3)
+count: int = head.data
+print(describe(head.data), describe(items[1]), count + 1)
+```
+
+The attributes, methods, operators, items, calls and iteration of an
+`Any` value, bound to the value's type when the program runs, are planned
+for 0.13 (TYP-25).
 
 ## Literal types
 

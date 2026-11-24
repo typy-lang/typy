@@ -97,7 +97,7 @@ fn a_pattern_a_target_or_an_import_cpython_refuses_is_refused() {
             `Optional`, `Union`, `List`, `Dict`, `Set`, `Tuple`, `Type`, `Final`, `ClassVar`, \
             `Protocol`, `NamedTuple`, `Literal`, `overload`, `Self`, `TypeGuard`, `TypeIs`, `Sequence`, `MutableSequence`, `Mapping`, \
             `MutableMapping`, `AbstractSet`, `MutableSet`, `Collection`, `Container`, \
-            `Reversible`, `KeysView`, `ValuesView`, `ItemsView` and `cast`, not `Awaitable`",
+            `Reversible`, `KeysView`, `ValuesView`, `ItemsView`, `Any` and `cast`, not `Awaitable`",
         ),
         (
             "from dataclasses import asdict\n",

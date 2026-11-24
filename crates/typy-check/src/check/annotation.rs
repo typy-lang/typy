@@ -114,6 +114,9 @@ pub(crate) enum AnnotationName {
     /// `typing.TypeGuard` and `typing.TypeIs`, a function's result that narrows its
     /// argument (TYP-31).
     Guard(crate::guard_type::GuardKind),
+    /// `typing.Any`, a value of any type whose operations bind when the program runs
+    /// (TYP-25, ADR-0125).
+    Any,
 }
 
 /// The module a name of both `typing` and `collections.abc` comes from: the class of
@@ -161,6 +164,7 @@ pub(crate) fn annotation_name(module: &str, name: &str) -> Option<AnnotationName
         ("typing", "Self") => Some(AnnotationName::SelfType),
         ("typing", "TypeGuard") => Some(AnnotationName::Guard(GuardKind::TypeGuard)),
         ("typing", "TypeIs") => Some(AnnotationName::Guard(GuardKind::TypeIs)),
+        ("typing", "Any") => Some(AnnotationName::Any),
         ("typing", "NamedTuple") => Some(AnnotationName::NamedTuple),
         ("typing", "Optional") => Some(AnnotationName::Optional),
         ("typing", "Union") => Some(AnnotationName::Union),
@@ -431,6 +435,7 @@ fn bare_standard(
         }
         AnnotationName::SelfType => self_annotation(annotation, scope, diagnostics),
         AnnotationName::Guard(kind) => guard_form(kind, annotation, diagnostics),
+        AnnotationName::Any => Type::Any,
     }
 }
 
@@ -992,7 +997,6 @@ fn named_type(
         "slice" => Type::Slice,
         // A value of any type, narrowed before use, as Java holds `Object` (TYP-23, ADR-0090).
         "object" => Type::Object,
-        "Any" => planned_open_type(id, span, diagnostics),
         "tuple" => {
             diagnostics.push(
                 Diagnostic::new(
@@ -1161,26 +1165,6 @@ fn tuple_annotation(
             .map(|item| annotation_type(item, scope, diagnostics))
             .collect(),
     )
-}
-
-/// Returns the error type after reporting `Any` as a type, which a later release gives, bound
-/// when the program runs (ADR-0094).
-fn planned_open_type(
-    id: &str,
-    span: typy_diagnostics::Span,
-    diagnostics: &mut Diagnostics,
-) -> Type {
-    let (release, rule) = ("0.13", RuleId::TYP_25);
-    diagnostics.push(
-        Diagnostic::new(
-            DiagnosticCode::error(201),
-            span,
-            format!("`{id}` as a type is planned for TyPy {release} ({rule})"),
-        )
-        .with_rule(rule)
-        .with_help("annotate the value with its type, or a union of its types"),
-    );
-    Type::Error
 }
 
 /// Returns the error type after reporting a name of `dataclasses` or `typing.cast` used as a

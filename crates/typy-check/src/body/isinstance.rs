@@ -438,7 +438,7 @@ impl BodyChecker<'_> {
                 return None;
             }
             Type::union(kept)
-        } else if *inner == Type::Object {
+        } else if inner.is_open() {
             self.object_narrowed(classes, value.span)?
         } else if let Type::Exception(own) = inner {
             let mut tested = Vec::new();
@@ -518,7 +518,7 @@ impl BodyChecker<'_> {
         else {
             return None;
         };
-        if value.ty != Type::Object || super::flow::narrowable_variable(value).is_none() {
+        if !value.ty.is_open() || super::flow::narrowable_variable(value).is_none() {
             return None;
         }
         let class = class.as_ref().clone();
@@ -792,17 +792,16 @@ fn abstract_outcome(
 /// Returns what testing a value of type `ty`, which is not optional, against `class` gives.
 fn outcome(ty: &Type, class: &TypeObjectOf) -> Outcome {
     if let TypeObjectOf::Abstract { kind, implementers } = class
-        && !matches!(ty, Type::Union(_) | Type::Object)
+        && !matches!(ty, Type::Union(_) | Type::Object | Type::Any)
     {
         return abstract_outcome(ty, *kind, implementers);
     }
     match (ty, class) {
         // An `object` may hold an instance of any class (TYP-23), and `None` is the one
         // instance of its class.
-        (Type::Object, TypeObjectOf::Object) | (Type::NoneType, TypeObjectOf::NoneType) => {
-            Outcome::Always
-        }
-        (Type::Object, _) => Outcome::Checked,
+        (Type::Object | Type::Any, TypeObjectOf::Object)
+        | (Type::NoneType, TypeObjectOf::NoneType) => Outcome::Always,
+        (Type::Object | Type::Any, _) => Outcome::Checked,
         // A union is an instance when each member is, and is not when no member is.
         (Type::Union(members), _) => {
             let each: Vec<Outcome> = members

@@ -819,6 +819,9 @@ pub struct CastCheck {
     pub test: IsInstanceTest,
     /// The cast's type, written as messages write types.
     pub target: String,
+    /// True when the value is an `Any` converted to a declared type, whose message names
+    /// `Any` rather than a cast (TYP-25, ADR-0125).
+    pub from_any: bool,
 }
 
 /// What a call with a `key` does with the items of its list (FUN-05).

@@ -258,6 +258,8 @@ nav:
           - adr/0122-give-hash-as-the-hash-a-dict-keeps-a-key-by.md
           - adr/0123-write-frozendict-as-a-class-every-module-of-the-floor-imports.md
           - adr/0124-narrow-attributes-as-mypy-does-and-read-them-through-a-check.md
+          - adr/0125-bind-an-operation-on-any-by-a-test-of-the-value-s-type-at-each-site.md
+          - adr/0126-check-a-write-through-any-by-the-item-kind-a-collection-records.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md
