@@ -198,9 +198,29 @@ compares them, also when their items are of different types, so
 `[1, 2] == [1.0, 2.0]` and `{1: "a"} == {1.0: "a"}` are `True` through
 `Any` and through `object`.
 
-A slice, a call, the methods of a built-in collection, and the other
-builtins that read an `Any` value as the type it holds are planned for
-0.13 (TYP-25).
+The methods of a list, a tuple, a dict and a set run on an `Any` value
+as on its type: each argument is written as the collection's item kind
+takes it, by the rule above, or looked for as `==` compares it, and a
+method the value's type does not have raises CPython's `AttributeError`
+before the arguments are evaluated.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def grow(data: Any) -> Any:
+    data.append(4)
+    return data.copy()
+
+
+table: Any = {"a": 1}
+table.update(b=2)
+print(grow([3]), table.get("b"), table.pop("a"), table)
+```
+
+A key function of `sort`, a slice, a call, and the other builtins that
+read an `Any` value as the type it holds are planned for 0.13 (TYP-25).
 
 ## Literal types
 

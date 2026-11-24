@@ -400,6 +400,12 @@ pub enum RuntimeFunction {
     AnyContains,
     /// An iterator over an `Any` value that gives each item as an object (TYP-25).
     AnyIterator,
+    /// Raises the `AttributeError` of a method no built-in collection an `Any` value holds
+    /// has, before the call's arguments are evaluated (TYP-25).
+    AnyMethodFound,
+    /// A method of a built-in collection an `Any` value holds, given a list of objects and a
+    /// dict of keywords (TYP-25).
+    AnyMethod,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -636,7 +642,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 449] = [
+    pub const ALL: [Self; 451] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -947,6 +953,8 @@ impl RuntimeFunction {
         Self::AnyLength,
         Self::AnyContains,
         Self::AnyIterator,
+        Self::AnyMethodFound,
+        Self::AnyMethod,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1471,6 +1479,12 @@ impl RuntimeFunction {
             ),
             Self::AnyLength => signature(&[TyirType::UNION], Int, true),
             Self::AnyIterator => signature(&[TyirType::UNION], TyirType::ITERATOR, true),
+            Self::AnyMethodFound => signature(&[STR, TyirType::UNION], Unit, true),
+            Self::AnyMethod => signature(
+                &[STR, TyirType::UNION, TyirType::LIST, TyirType::DICT],
+                TyirType::UNION,
+                true,
+            ),
             Self::AnyContains => {
                 signature(&[TyirType::UNION, TyirType::UNION], TyirType::Bool, true)
             }
@@ -1912,6 +1926,8 @@ impl RuntimeFunction {
             Self::AnyLength => "any_length",
             Self::AnyContains => "any_contains",
             Self::AnyIterator => "any_iterator",
+            Self::AnyMethodFound => "any_method_found",
+            Self::AnyMethod => "any_method",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

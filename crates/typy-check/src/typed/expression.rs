@@ -885,6 +885,12 @@ pub enum CollectionOperation {
     Length,
     /// `value in container`, a `bool`; its operands are the container, then the value.
     Contains,
+    /// Raises CPython's `AttributeError` unless the container has the method its name, the
+    /// first operand, names; the second operand is the container.
+    MethodFound,
+    /// `container.name(*arguments, **keywords)`, an object; its operands are the name, the
+    /// container, a list of the arguments and a dict of the keywords.
+    Method,
 }
 
 /// An operation on `Any` values whose failure CPython reports with the types of the values

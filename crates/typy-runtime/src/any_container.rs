@@ -560,5 +560,6 @@ unsafe fn untaken(collection: &str, value: *mut ObjectHeader) -> *mut ExceptionO
     message.raise(ExceptionKind::TypeError)
 }
 
+mod method;
 #[cfg(test)]
 mod tests;

@@ -33,7 +33,9 @@ All notable changes to TyPy are recorded here. The format follows
   (ADR-0126). A `for` loop, a comprehension, `yield from`, unpacking and
   the builtins that take an iterable go over an `Any` value as its type
   does, with CPython's `TypeError` for a value that is not iterable. A key
-  or a member that cannot be hashed raises CPython's `TypeError`.
+  or a member that cannot be hashed raises CPython's `TypeError`. The
+  methods of a list, a tuple, a dict and a set run on an `Any` value as on
+  its type, with CPython's errors for other arguments.
 
 ### Changed
 

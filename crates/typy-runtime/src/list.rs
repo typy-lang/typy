@@ -9,7 +9,6 @@ mod item_object;
 mod listsort;
 mod methods;
 mod operations;
-#[cfg(test)]
 pub(crate) use methods::typy_rt_list_insert_moved;
 pub(crate) use operations::typy_rt_list_append_moved;
 #[cfg(test)]
@@ -25,14 +24,17 @@ mod order_tests;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use aggregate::typy_rt_list_sort;
 #[cfg(test)]
-pub(crate) use aggregate::{typy_rt_list_any, typy_rt_list_extreme, typy_rt_list_sort};
+pub(crate) use aggregate::{typy_rt_list_any, typy_rt_list_extreme};
 pub(crate) use item::{ItemKind, ItemType, OPEN_ITEMS, objects_equal, values_equal};
 pub(crate) use methods::typy_rt_list_reverse;
+pub(crate) use methods::{
+    typy_rt_list_clear, typy_rt_list_copy, typy_rt_list_extend, typy_rt_list_pop,
+};
 #[cfg(test)]
 pub(crate) use methods::{
-    typy_rt_list_clear, typy_rt_list_count, typy_rt_list_extend, typy_rt_list_index,
-    typy_rt_list_insert, typy_rt_list_pop, typy_rt_list_remove,
+    typy_rt_list_count, typy_rt_list_index, typy_rt_list_insert, typy_rt_list_remove,
 };
 pub(crate) use operations::join_reprs;
 #[cfg(test)]

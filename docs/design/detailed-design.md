@@ -1977,6 +1977,18 @@ type, or instances of a class and a class derived from it; two numbers compare
 through `numbers_compared`, and any other pair leaves CPython's `TypeError` with
 the runtime through `typy_rt_slot_failed`, as a slot's method does (ADR-0039).
 
+A method call on an `Any` value whose name a list, a tuple, a dict or a set has
+(`body::any_method::COLLECTION_METHODS`) falls back to `Fallback::Method`: after
+the arms of the candidate types, among them `bytearray` and `range`, the
+`otherwise` arm runs `CollectionOperation::MethodFound`, which raises CPython's
+`AttributeError` before the arguments are evaluated, then
+`CollectionOperation::Method` with the name, the receiver, a `list[Any]` of the
+arguments and a `dict[str, Any]` of the keywords. The runtime's
+`any_container::method` finds the method in its table, checks the arguments as
+CPython 3.15 does, and calls the collection's own function on items converted
+by `taken` for a write and `sought` for a lookup; a set operation whose result
+holds items the set's kind does not take builds a set of open items.
+
 Unions (TYP-14, ADR-0027) add `Type::Union(members)`, which `Type::union` builds
 in normal form in `union_type`: nested unions flatten, `None` makes the union
 optional, a member another member accepts is dropped, the members are sorted by

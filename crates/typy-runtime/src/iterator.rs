@@ -2,6 +2,7 @@
 //! with the source's own rules, as CPython's iterators are (CST-09, ADR-0014).
 
 mod boxed;
+pub(crate) use boxed::typy_rt_any_iterator;
 mod instance;
 mod reversed;
 #[cfg(test)]

@@ -308,3 +308,34 @@ fn typ_25_the_items_of_an_unpacked_any_value_are_any() {
                   return left + right\n\n\nprint(f((1, 2)))\n";
     assert_eq!(app(source), Vec::<String>::new());
 }
+
+#[test]
+fn typ_25_a_method_of_a_collection_held_as_any_is_called_through_the_runtime() {
+    let source = "from typing import Any\n\n\ndef f(data: Any) -> None:\n    data.append(1)\n    \
+                  print(data.get('a', 0), data.upper())\n\n\nf([1])\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    for part in ["AnyCollection MethodFound", "AnyCollection Method"] {
+        assert!(tree.contains(part), "{part}\n{tree}");
+    }
+}
+
+#[test]
+fn typ_25_unpacked_arguments_and_a_sort_key_through_any_name_their_release() {
+    for call in [
+        "data.append(*items)",
+        "data.update(**extra)",
+        "data.sort(key=len)",
+    ] {
+        let source = format!(
+            "from typing import Any\n\n\ndef f(data: Any, items: list[int], extra: dict[str, \
+             int]) -> None:\n    {call}\n"
+        );
+        let found = messages(&source);
+        assert_eq!(found.len(), 1, "{call}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].2.as_str()),
+            ("E0201", "TYP-25")
+        );
+    }
+}

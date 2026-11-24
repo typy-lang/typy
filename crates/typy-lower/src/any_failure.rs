@@ -29,12 +29,17 @@ impl FunctionLowerer<'_> {
             CollectionOperation::SetItem => RuntimeFunction::AnySetItem,
             CollectionOperation::Length => RuntimeFunction::AnyLength,
             CollectionOperation::Contains => RuntimeFunction::AnyContains,
+            CollectionOperation::MethodFound => RuntimeFunction::AnyMethodFound,
+            CollectionOperation::Method => RuntimeFunction::AnyMethod,
         };
         let result = self.call_runtime(function, arguments, span);
         for value in lowered.into_iter().rev() {
             self.release(value, span);
         }
-        if operation == CollectionOperation::SetItem {
+        if matches!(
+            operation,
+            CollectionOperation::SetItem | CollectionOperation::MethodFound
+        ) {
             let none = self.constant(typy_tyir::Constant::Unit, span);
             return Self::borrowed(none, ty);
         }

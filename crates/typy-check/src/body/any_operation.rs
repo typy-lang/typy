@@ -18,8 +18,17 @@ use crate::typed::{
 };
 use crate::types::{Type, TypeObjectOf};
 
-/// The scalar types an `Any` value may hold, tested in this order: `bool` before `int`.
-const SCALARS: [Type; 5] = [Type::Bool, Type::Int, Type::Float, Type::Str, Type::Bytes];
+/// The types an `Any` value may hold that have one layout, tested in this order: `bool`
+/// before `int`.
+const SCALARS: [Type; 7] = [
+    Type::Bool,
+    Type::Int,
+    Type::Float,
+    Type::Str,
+    Type::Bytes,
+    Type::Bytearray,
+    Type::Range,
+];
 
 /// The codes of the errors that say a type does not define an operation, rather than that it
 /// was given values it does not take.
@@ -96,6 +105,9 @@ pub(super) struct Operation<'source> {
 pub(super) enum Fallback {
     /// Raises CPython's error for the operation, named by the operands' types.
     Failure(AnyOperation),
+    /// Runs the expression, checked by the caller, which calls a method of a built-in
+    /// collection through the runtime.
+    Method(Box<TypedExpr>),
     /// Performs the operation on a built-in collection by the item kind it records, which
     /// raises CPython's error for any other object (ADR-0126).
     Collection(CollectionOperation),
@@ -148,10 +160,24 @@ impl BodyChecker<'_> {
             span,
         };
         let candidates = self.named_candidates(&name.name);
+        let fallback = if super::any_method::COLLECTION_METHODS.contains(&name.name.as_str()) {
+            match self.collection_method(&receiver, name, (arguments, keywords), span) {
+                Some(called) => Fallback::Method(Box::new(called)),
+                None => {
+                    return Self::typed(
+                        TypedExprKind::Constant(TypedConstant::None),
+                        Type::Error,
+                        span,
+                    );
+                }
+            }
+        } else {
+            Fallback::Failure(AnyOperation::Attribute(name.name.clone()))
+        };
         let operation = Operation {
             checked: Checked::Written(written),
             places: &places,
-            fallback: Fallback::Failure(AnyOperation::Attribute(name.name.clone())),
+            fallback,
             result: Type::Any,
         };
         self.dispatched(receiver.alone(), candidates, &operation, span)
@@ -472,6 +498,7 @@ impl BodyChecker<'_> {
                     .map(|read| Self::converted(read, Some(&Type::Any)))
                     .collect(),
             },
+            Fallback::Method(called) => called.kind.clone(),
         };
         let otherwise = Self::typed(kind, result.clone(), span);
         let dispatch = Self::typed(
