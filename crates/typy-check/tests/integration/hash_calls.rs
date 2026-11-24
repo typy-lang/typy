@@ -64,3 +64,9 @@ print(hash(Point(1)), hash((1, 'a', None, 2.5, b'x')), hash(True))
 ";
     assert_eq!(messages(source), Vec::new());
 }
+
+#[test]
+fn hash_of_a_value_that_is_already_an_error_reports_nothing_more() {
+    let found = messages("print(hash(missing))\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+}

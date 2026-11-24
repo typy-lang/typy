@@ -114,3 +114,34 @@ fn is_integer_holds_for_finite_whole_values() {
     assert!(!typy_rt_float_is_integer(f64::INFINITY));
     assert!(!typy_rt_float_is_integer(f64::NAN));
 }
+
+#[test]
+fn to_bytes_fits_a_negative_value_of_several_limbs_exactly() {
+    let big = crate::string::from_str("big");
+    // SAFETY: the words and strings are live.
+    unsafe {
+        let written = typy_rt_int_to_bytes(word(-(1 << 71)), word(9), big, true);
+        assert_eq!(bytes_of(written.value), b"\x80\0\0\0\0\0\0\0\0");
+        let written = typy_rt_int_to_bytes(word(-(1 << 64)), word(9), big, true);
+        assert_eq!(bytes_of(written.value), b"\xff\0\0\0\0\0\0\0\0");
+        let written = typy_rt_int_to_bytes(word(0), word(0), big, true);
+        assert_eq!(bytes_of(written.value), b"");
+        for (value, length) in [(-(1 << 71) - 1, 9), (1, 0), (1, 1 << 63), (1, 1 << 70)] {
+            let written = typy_rt_int_to_bytes(word(value), word(length), big, true);
+            assert!(!written.exception.is_null(), "{value} {length}");
+        }
+    }
+}
+
+#[test]
+fn from_bytes_refuses_another_byteorder_and_stops_carrying_early() {
+    let big = crate::string::from_str("big");
+    let middle = crate::string::from_str("middle");
+    // SAFETY: the bytes and strings are live.
+    unsafe {
+        let read = typy_rt_int_from_bytes(crate::bytes::from_slice(b"\xff\xfe\xff"), big, true);
+        assert_eq!(small(read.value), -257);
+        let read = typy_rt_int_from_bytes(crate::bytes::from_slice(b"\x01"), middle, false);
+        assert!(!read.exception.is_null());
+    }
+}

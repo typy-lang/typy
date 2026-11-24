@@ -29,3 +29,16 @@ fn from_bytes_needs_bytes_and_a_tuple_of_two_types_has_no_count() {
         assert_eq!(found[0].0, code, "{source}: {found:?}");
     }
 }
+
+#[test]
+fn tuples_without_one_item_type_and_other_names_keep_their_refusals() {
+    for (source, code) in [
+        ("print(int.from_bytes(['a']))\n", "E0404"),
+        ("print(().count(1))\n", "E0412"),
+        ("print((1, 2).total())\n", "E0412"),
+    ] {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(found[0].0, code, "{source}: {found:?}");
+    }
+}
