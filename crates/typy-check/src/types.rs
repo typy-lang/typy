@@ -535,14 +535,14 @@ impl Type {
             // An `object`, and an `Any`, holds any value that exists when the program runs
             // (TYP-23, TYP-25).
             (_, Self::Object | Self::Any) => self.has_value(),
-            // An `Any` value converts to a type a test of its class decides, through the test
-            // (TYP-25, ADR-0125).
-            (Self::Any, _) => target.is_decided_by_class(),
             (Self::Error, _)
             | (_, Self::Error)
             | (Self::NoneType, Self::Optional(_))
             | (Self::Module(_), Self::AnyModule)
             | (Self::TypeObject(_), Self::TypeObject(None)) => true,
+            // An `Any` value converts to a type a test of its class decides, through the test
+            // (TYP-25, ADR-0125).
+            (Self::Any, _) => target.is_decided_by_class(),
             // A declared abstract collection takes each built-in collection it holds, and
             // one that only reads its items a collection of a derived class's instances
             // (LIB-20, ADR-0086).

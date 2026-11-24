@@ -218,6 +218,7 @@ impl Program {
                     TypedExprKind::EachMember(Box::new(EachMember {
                         value: receiver,
                         arms,
+                        otherwise: None,
                     })),
                     signature.returns.clone(),
                 )),

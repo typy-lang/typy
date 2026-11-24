@@ -97,6 +97,10 @@ impl FunctionLowerer<'_> {
             TypedExprKind::NoneChecked { value, raised } => {
                 self.none_checked((value, raised), ty, span)
             }
+            TypedExprKind::AnyFailure {
+                operation,
+                operands,
+            } => self.any_failure(operation, operands, ty, span),
             TypedExprKind::Dict { keys, values } => {
                 self.dict_display(keys, values, &expression.ty, span)
             }

@@ -70,6 +70,15 @@ impl BodyChecker<'_> {
             .with_rule(RuleId::EXP_09);
             return self.error(diagnostic, span);
         }
+        // An operand that is not of an open result type is held as it, boxed (TYP-25).
+        let typed = if ty.is_open() {
+            typed
+                .into_iter()
+                .map(|value| Self::converted(value, Some(&ty)))
+                .collect()
+        } else {
+            typed
+        };
         Self::typed(
             TypedExprKind::BoolOp {
                 operator,

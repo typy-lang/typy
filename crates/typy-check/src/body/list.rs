@@ -86,7 +86,8 @@ impl BodyChecker<'_> {
                     returns: Some(returns),
                 },
             ),
-            // Each branch of a conditional gets the `Callable` expected, as a `lambda` needs.
+            // Each branch of a conditional gets the `Callable` expected, as a `lambda` needs,
+            // and an open type, which holds either branch (TYP-25).
             (
                 Expr::IfExp {
                     test,
@@ -94,8 +95,8 @@ impl BodyChecker<'_> {
                     orelse,
                     span,
                 },
-                Some(callable @ Type::Callable { .. }),
-            ) => self.conditional((test, body, orelse), Some(callable), *span),
+                Some(given @ (Type::Callable { .. } | Type::Object | Type::Any)),
+            ) => self.conditional((test, body, orelse), Some(given), *span),
             _ => self.expression_for(expression, target),
         };
         // A value where a literal type is declared must be one of its values (TYP-28), and

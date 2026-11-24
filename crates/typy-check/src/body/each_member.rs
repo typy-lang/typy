@@ -111,7 +111,11 @@ impl BodyChecker<'_> {
             })
             .collect();
         Some(Self::typed(
-            TypedExprKind::EachMember(Box::new(EachMember { value, arms })),
+            TypedExprKind::EachMember(Box::new(EachMember {
+                value,
+                arms,
+                otherwise: None,
+            })),
             ty,
             span,
         ))
@@ -348,7 +352,7 @@ impl Split {
 }
 
 /// Returns true for a builtin that takes any object, as a union is.
-const fn takes_any_object(builtin: Builtin) -> bool {
+pub(super) const fn takes_any_object(builtin: Builtin) -> bool {
     matches!(
         builtin,
         Builtin::Print

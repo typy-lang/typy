@@ -22,8 +22,11 @@ All notable changes to TyPy are recorded here. The format follows
   passes where `Any` is declared, and an `Any` value passes where another
   type is declared through a test of its class, which raises `TypeError`,
   such as `Any holds str, not int`, for a value of another type.
-  `isinstance` narrows it, and it does what every object does (TYP-25,
-  ADR-0125).
+  `isinstance` narrows it, and it does what every object does. An
+  attribute, a method, an operator and an ordering of an `Any` value bind
+  to the value's type when the program runs, with CPython's
+  `AttributeError` and `TypeError` for a type that does not define them
+  (TYP-25, ADR-0125).
 
 ### Changed
 
@@ -42,6 +45,9 @@ All notable changes to TyPy are recorded here. The format follows
   loop does, where it was E0411, and asks `iter()` of an `Iterator[T]`
   source, so one that holds an instance of an iterator class steps its
   `__next__`, where the program crashed (FUN-07, TYP-20).
+- A fixed tuple that holds an `object` compared with a tuple of other
+  types, and an `object` looked for in such a tuple, compare item by
+  item, where the program crashed (TYP-23).
 - `dict.get(key)` of a dict whose values are `object`, and `cast` of an
   `object` to an optional type, such as `cast(str | None, value)`, give
   the value or `None`, where they stopped the compiler with an internal

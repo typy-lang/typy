@@ -379,6 +379,14 @@ pub enum RuntimeFunction {
     /// Raises the `TypeError` of an `Any` value of another type than the one declared where
     /// it is converted (TYP-25).
     AnyFailed,
+    /// Raises the `AttributeError` of an attribute no type of an `Any` value has (TYP-25).
+    AnyAttributeError,
+    /// Raises the `TypeError` of a binary operator no type of its `Any` operands defines
+    /// (TYP-25).
+    AnyOperandsError,
+    /// Raises the `TypeError` of a unary operator the type of its `Any` operand does not
+    /// define (TYP-25).
+    AnyUnaryError,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -615,7 +623,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 440] = [
+    pub const ALL: [Self; 443] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -917,6 +925,9 @@ impl RuntimeFunction {
         Self::OperandsUnsupported,
         Self::CastFailed,
         Self::AnyFailed,
+        Self::AnyAttributeError,
+        Self::AnyOperandsError,
+        Self::AnyUnaryError,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1427,10 +1438,13 @@ impl RuntimeFunction {
             Self::SysArgv => signature(&[], LIST, false),
             Self::SysVersionInfo => signature(&[], TyirType::VERSION_INFO, false),
             Self::NotImplemented => signature(&[], TyirType::NOT_IMPLEMENTED, false),
-            Self::OperandsUnsupported | Self::OrderingUnsupported => {
+            Self::OperandsUnsupported | Self::OrderingUnsupported | Self::AnyOperandsError => {
                 signature(&[STR, TYPE, TYPE], Unit, true)
             }
-            Self::CastFailed | Self::AnyFailed => signature(&[STR, TYPE], Unit, true),
+            Self::AnyAttributeError => signature(&[TYPE, STR], Unit, true),
+            Self::CastFailed | Self::AnyFailed | Self::AnyUnaryError => {
+                signature(&[STR, TYPE], Unit, true)
+            }
             Self::GuardFailed => signature(&[STR, TYPE, TyirType::Bool], Unit, true),
             Self::SysStdout | Self::SysStderr | Self::SysStdin => {
                 signature(&[], TyirType::TEXT_FILE, false)
@@ -1857,6 +1871,9 @@ impl RuntimeFunction {
             Self::OperandsUnsupported => "operands_unsupported",
             Self::CastFailed => "cast_failed",
             Self::AnyFailed => "any_failed",
+            Self::AnyAttributeError => "any_attribute_error",
+            Self::AnyOperandsError => "any_operands_error",
+            Self::AnyUnaryError => "any_unary_error",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

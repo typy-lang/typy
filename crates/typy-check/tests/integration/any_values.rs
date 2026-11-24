@@ -48,12 +48,12 @@ fn typ_25_isinstance_narrows_an_any_value() {
 }
 
 #[test]
-fn typ_25_an_operation_beyond_those_of_every_object_names_its_release() {
-    let found = messages(
-        "from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(value.upper())\n",
-    );
+fn typ_25_a_builtin_that_reads_an_any_argument_names_its_release() {
+    let found =
+        messages("from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(len(value))\n");
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].0, "E0412");
+    assert_eq!(found[0].0, "E0201");
+    assert_eq!(found[0].2, "TYP-25");
 }
 
 #[test]
@@ -61,5 +61,186 @@ fn get_of_a_dict_whose_values_hold_none_gives_them_or_none() {
     let source = "from typing import Any\n\n\ntable: dict[str, Any] = {'n': 1}\n\
                   objects: dict[str, object] = {'n': 2}\n\
                   print(table.get('n'), table.get('x'), objects.get('n'), objects.get('x'))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_an_operation_is_checked_for_each_type_that_defines_it() {
+    let tree = dump(
+        "from typing import Any\n\n\ndef f(value: Any) -> None:\n    \
+         print(value.upper(), value + 1, -value, value < 2)\n\n\nf('a')\n",
+    );
+    for part in [
+        "EachMember",
+        "AnyFailure Attribute(\"upper\")",
+        "AnyFailure Binary(\"+\")",
+        "AnyFailure Unary(\"-\")",
+        "AnyFailure Ordering(\"<\")",
+    ] {
+        assert!(tree.contains(part), "{part}\n{tree}");
+    }
+}
+
+#[test]
+fn typ_25_an_operation_no_type_takes_with_these_operands_is_refused() {
+    // `upper` of a `str` and of `bytes` takes no argument, so the call cannot run.
+    let found = messages(
+        "from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(value.upper(1))\n",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "E0404");
+}
+
+#[test]
+fn typ_25_an_operation_a_type_does_not_take_these_operands_raises_for_it() {
+    let source = "from typing import Any\n\n\nclass Text:\n    def put(self, item: str) -> str:\n        \
+                  return item\n\n\nclass Number:\n    def put(self, item: int) -> int:\n        \
+                  return item\n\n\ndef f(value: Any) -> None:\n    print(value.put(1))\n\n\n\
+                  f(Number())\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    assert!(dump(source).contains("must be a str"));
+}
+
+#[test]
+fn typ_25_an_augmented_assignment_binds_to_the_type_of_its_any_value() {
+    let source = "from typing import Any\n\n\ndef f(values: list[Any]) -> int:\n    total = 0\n    \
+                  for value in values:\n        total += value\n    return total\n\n\n\
+                  print(f([1, 2]))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_an_any_value_in_a_collection_of_typed_items_names_its_release() {
+    let found = messages(
+        "from typing import Any\n\n\ndef f(value: Any) -> bool:\n    return value in [1, 2]\n",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "E0201");
+    assert_eq!(found[0].2, "TYP-25");
+}
+
+#[test]
+fn typ_25_a_conditional_expression_holds_its_branches_as_an_open_type() {
+    let cases = [
+        "def f(value: Any, flag: bool) -> None:\n    print(value if flag else 0, 0 if flag else value)\n",
+        "def f(value: object, flag: bool) -> None:\n    print(value if flag else 0, 0 if flag else value)\n",
+        "def f(flag: bool) -> None:\n    held: Any = 7 if flag else 's'\n    print(held)\n",
+    ];
+    for case in cases {
+        let source = format!("from typing import Any\n\n\n{case}");
+        assert_eq!(app(&source), Vec::<String>::new(), "{source}");
+    }
+}
+
+#[test]
+fn typ_25_and_and_or_of_an_any_value_hold_each_operand_as_one() {
+    let source = "from typing import Any\n\n\ndef f(value: Any) -> None:\n    \
+                  print(value or 1, value and 'x', 0 or value)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_an_any_value_passes_to_each_type_a_class_test_decides() {
+    let source = "from typing import Any\n\n\ndef f(value: Any) -> None:\n    \
+                  a: range = value\n    b: slice = value\n    c: bytes = value\n    \
+                  d: ValueError = value\n    e: float | None = value\n    f: bool = value\n    \
+                  print(a, b, c, d, e, f)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let refused = messages(
+        "from typing import Any\n\n\ndef f(value: Any) -> None:\n    \
+         a: list[int] | None = value\n    print(a)\n",
+    );
+    assert_eq!(refused.len(), 1, "{refused:?}");
+}
+
+#[test]
+fn typ_25_an_augmented_assignment_of_an_any_variable_binds_to_its_type() {
+    let source = "from typing import Any\n\n\ndef f(value: Any) -> Any:\n    value += 1\n    \
+                  value -= 2.5\n    return value\n\n\nprint(f(3))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_a_class_that_inherits_the_name_is_reached_through_its_base() {
+    let source = "from typing import Any\n\n\nclass Base:\n    def size(self) -> int:\n        \
+                  return 1\n\n\nclass Derived(Base):\n    def size(self) -> int:\n        \
+                  return 2\n\n\ndef f(value: Any) -> None:\n    print(value.size())\n\n\n\
+                  f(Base())\nf(Derived())\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    assert_eq!(tree.matches("Class Derived").count(), 0, "{tree}");
+}
+
+#[test]
+fn typ_25_an_operand_beside_an_any_value_is_held_unless_it_is_a_literal() {
+    let source = "from typing import Any\n\n\ndef f(value: Any, other: int) -> None:\n    \
+                  print(value + -1, value + -other, value ** 2, 2 ** value, value < -other)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_an_error_inside_an_argument_is_the_programs_own() {
+    let found = messages(
+        "from typing import Any\n\n\ndef f(value: Any, text: str) -> None:\n    \
+         print(value.startswith(text.missing))\n",
+    );
+    assert!(
+        found.iter().any(|(code, _, _)| code == "E0412"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn typ_25_a_cast_of_an_any_value_to_an_optional_tests_none_as_an_object() {
+    let source = "from typing import Any, cast\n\n\ndef f(value: Any) -> None:\n    \
+                  print(cast(int | None, value), cast(str, value))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_an_augmented_attribute_or_item_with_an_any_value_binds_to_its_type() {
+    let source = "from typing import Any\n\n\nclass Box:\n    def __init__(self) -> None:\n        \
+                  self.total = 0\n        self.items = [1]\n\n\ndef make() -> Box:\n    \
+                  return Box()\n\n\ndef f(box: Box, value: Any) -> None:\n    \
+                  box.total += value\n    make().total += value\n    box.items[0] += value\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_a_protocol_or_a_generic_class_is_no_candidate_of_its_own() {
+    let source = "from typing import Any, Protocol\n\n\nclass Sized(Protocol):\n    \
+                  def size(self) -> int: ...\n\n\nclass Box[T]:\n    def __init__(self, item: T) -> None:\n        \
+                  self.item = item\n\n    def size(self) -> int:\n        return 1\n\n\n\
+                  def f(value: Any) -> None:\n    print(value.size())\n\n\nf(Box(3))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_not_tests_the_truth_of_an_any_value() {
+    let source = "from typing import Any\n\n\ndef f(value: Any, values: list[Any]) -> None:\n    \
+                  print(not value, value in values, value not in values)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_a_number_builtin_that_reads_an_any_argument_names_its_release() {
+    let found = messages(
+        "from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(divmod(value, 2))\n",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].2, "TYP-25");
+}
+
+#[test]
+fn typ_25_an_operation_on_an_any_value_where_no_path_reaches_is_checked() {
+    let source = "from typing import Any\n\n\ndef f(value: Any) -> None:\n    \
+                  print(value.upper() if False else 1)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_a_cast_of_an_object_to_an_optional_union_tags_its_member() {
+    let source = "from typing import cast\n\n\ndef f(value: object) -> None:\n    \
+                  print(cast(int | str | None, value))\n\n\nf(None)\nf(1)\nf('a')\n";
     assert_eq!(app(source), Vec::<String>::new());
 }

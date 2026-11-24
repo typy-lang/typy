@@ -51,10 +51,10 @@ pub use method::Method;
 pub use open::OpenAccess;
 pub use sys::SysValue;
 pub use typed::{
-    Argument, AssignTarget, Attribute, BuiltinValue, CDataExpr, CDataPlace, CapturedVariable,
-    CastCheck, ClassId, Conversion, DictPart, EachMember, ExceptionPart, ExceptionValues,
-    FStringPart, FileAttribute, FormattedValue, FunctionId, FunctionSignature, Generator,
-    GeneratorTypes, GuardCall, ImportBinding, InitCall, IsInstanceTest, KeyedOperation,
+    AnyOperation, Argument, AssignTarget, Attribute, BuiltinValue, CDataExpr, CDataPlace,
+    CapturedVariable, CastCheck, ClassId, Conversion, DictPart, EachMember, ExceptionPart,
+    ExceptionValues, FStringPart, FileAttribute, FormattedValue, FunctionId, FunctionSignature,
+    Generator, GeneratorTypes, GuardCall, ImportBinding, InitCall, IsInstanceTest, KeyedOperation,
     LiteralOutcome, LiteralTest, LoopSource, MemberTest, OpenOptions, OperatorCall, OperatorKind,
     PartOperation, Passed, PercentConversion, PercentField, PercentNumber, PercentPart,
     PercentValue, PrintCall, RaiseCause, RuntimeKind, SignatureParameter, SpreadKind, SpreadPart,

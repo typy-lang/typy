@@ -668,6 +668,7 @@ impl Dump<'_> {
             TypedExprKind::OperatorCall(_) => "OperatorCall".to_owned(),
             TypedExprKind::Unwrap(_) => "Unwrap".to_owned(),
             TypedExprKind::NoneChecked { .. } => "NoneChecked".to_owned(),
+            TypedExprKind::AnyFailure { operation, .. } => format!("AnyFailure {operation:?}"),
             TypedExprKind::Comprehension { .. } => "Comprehension".to_owned(),
             TypedExprKind::DictOf(_) => "DictOf".to_owned(),
             TypedExprKind::DictWith { entries, .. } => {

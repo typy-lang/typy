@@ -137,6 +137,7 @@ impl BodyChecker<'_> {
             TypedExprKind::EachMember(Box::new(EachMember {
                 value: arguments(first, raw),
                 arms,
+                otherwise: None,
             })),
             ty,
             span,

@@ -53,6 +53,11 @@ impl BodyChecker<'_> {
         if values.iter().any(|value| value.ty.has_error()) {
             return Self::invalid_call(span);
         }
+        if let Some(any) = values.iter().find(|value| value.ty == Type::Any) {
+            let subject = format!("an `Any` argument of `{}`", builtin.name());
+            let diagnostic = super::any_operation::planned(any.span, &subject);
+            return self.error(diagnostic, span);
+        }
         match builtin {
             Builtin::Divmod => self.divmod(values, span),
             Builtin::Format => self.format(values, span),

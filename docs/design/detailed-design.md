@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.137 |
+| Version | 2.138 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-24 |
@@ -1909,6 +1909,25 @@ open value holds `None` as an object, and `member_unboxed` gives `None` or
 wraps the member for an optional target that is not tagged. `dict.get(key)` of
 a value type that holds `None`, an optional, `object` or `Any`, is
 `get(key, None)`.
+
+`body::any_operation` binds an attribute, a method, a binary operator, an
+ordering and a unary operator of an `Any` value (ADR-0125). It stores each
+operand in a hidden variable with `Named`, in source order, except a literal,
+which stays as written since some checks read its value, then checks the
+operation, written with the variables' names, once for each candidate: the
+scalar types, `bool` before `int`, and each class that defines the name where
+its base does not. A candidate whose check gives E0401, E0407, E0411 or E0412
+at the operation's own places does not define it and has no arm; one whose
+check fails otherwise gets an arm that raises `TypeError` with the reason; and
+when no candidate passes, the first failure is reported. The result is
+`EachMember` whose `otherwise` is `TypedExprKind::AnyFailure`, which lowering's
+`any_failure` turns into `typy_rt_any_attribute_error`,
+`typy_rt_any_operands_error`, `typy_rt_ordering_unsupported` or
+`typy_rt_any_unary_error` of the operands' type objects; with `otherwise`,
+every arm is tested. `x += y` of a variable and an `Any` value is
+`x = x + y`. `objects_compared` boxes two fixed tuples whose items differ in
+being open, and reads a fixed tuple an open value is looked for in as the
+`tuple[object, ...]` its boxing makes.
 
 Unions (TYP-14, ADR-0027) add `Type::Union(members)`, which `Type::union` builds
 in normal form in `union_type`: nested unions flatten, `None` makes the union

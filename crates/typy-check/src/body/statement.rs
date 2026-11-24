@@ -277,6 +277,23 @@ impl BodyChecker<'_> {
                     let result = self.expression(&combined);
                     return self.rebound(target, result, *span);
                 }
+                // An `Any` operand binds the operator to its type, as `x = x + y` does; the item
+                // or attribute of an expression is read and assigned through hidden variables
+                // (TYP-25).
+                if current.ty == Type::Any || checked_value.ty == Type::Any {
+                    if let super::in_place::Pinned::Checked(pinned) =
+                        self.pinned_augmented(target, *operator, value, *span)
+                    {
+                        return *pinned;
+                    }
+                    let result = self.any_binary(
+                        *operator,
+                        (current, checked_value),
+                        (target, value),
+                        *span,
+                    );
+                    return self.rebound(target, result, *span);
+                }
                 let instance_item = self.is_instance_item(&current);
                 let property = self.is_property_read(target, &current);
                 // A `ctypes` object's value, item or field is read, combined and written back, as an

@@ -30,6 +30,9 @@ impl BodyChecker<'_> {
         // A branch of `None` and one of `T` give `T | None`, as Python's typing joins
         // them (TYP-06).
         let joined = match (&body.ty, &orelse.ty) {
+            // An open type holds either branch, as `Any` expected here does (TYP-23, TYP-25).
+            _ if expected.is_some_and(Type::is_open) => expected.cloned(),
+            (open, _) | (_, open) if open.is_open() => Some(open.clone()),
             (Type::NoneType, other) | (other, Type::NoneType)
                 if !matches!(other, Type::NoneType) =>
             {

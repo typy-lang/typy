@@ -8,7 +8,7 @@ mod builtin;
 mod tests;
 
 #[cfg(test)]
-pub(crate) use builtin::{BOOL, FLOAT, NONE_TYPE};
+pub(crate) use builtin::{BOOL, BYTEARRAY, FLOAT, NONE_TYPE};
 pub(crate) use builtin::{
     BYTES, DICT, DICT_ITEMS, DICT_KEYS, DICT_VALUES, INT, LIST, SET, STR, TUPLE,
 };

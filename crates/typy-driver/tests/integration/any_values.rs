@@ -30,3 +30,24 @@ fn typ_25_an_any_value_of_another_type_raises_type_error_where_it_is_converted()
          Any holds int, not str | None\n5 None x\n"
     );
 }
+
+#[test]
+fn typ_25_an_argument_the_type_of_the_any_value_does_not_take_raises_type_error() {
+    let source = "from typing import Any\n\
+                  class Text:\n    def put(self, item: str) -> str:\n        return item\n\
+                  class Number:\n    def put(self, item: int) -> int:\n        return item\n\
+                  def f(value: Any) -> None:\n    try:\n        print(value.put(1))\n    \
+                  except TypeError as error:\n        print(error)\n\
+                  f(Number())\nf(Text())\n";
+    let (_guard, main) = program(source);
+    let request = BuildRequest::new(&main).unwrap();
+    let Ok(Outcome::Executable(artifact)) = pipeline().run(&request).map(|success| success.outcome)
+    else {
+        panic!("no executable; run `make runtime`");
+    };
+    let output = std::process::Command::new(&artifact.path).output().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "1\nargument `item` must be a str, and this is an int\n"
+    );
+}

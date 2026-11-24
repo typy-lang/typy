@@ -12,4 +12,9 @@ def as_number(value: object) -> int | None:
     return cast(int | None, value)
 
 
+def as_either(value: object) -> int | str | None:
+    return cast(int | str | None, value)
+
+
 print(as_text(None), as_text("x"), as_number(None), as_number(3))
+print(as_either(None), as_either(1), as_either("a"))

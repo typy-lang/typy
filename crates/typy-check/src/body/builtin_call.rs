@@ -115,6 +115,15 @@ impl BodyChecker<'_> {
                 }
             })
             .collect();
+        // A builtin that reads an `Any` argument as the type it holds comes later in 0.13
+        // (TYP-25).
+        if !super::each_member::takes_any_object(builtin)
+            && let Some(any) = values.iter().find(|value| value.ty == Type::Any)
+        {
+            let subject = format!("an `Any` argument of `{}`", builtin.name());
+            let diagnostic = super::any_operation::planned(any.span, &subject);
+            return self.error(diagnostic, span);
+        }
         // `len` of a `ctypes` array is its number of items (FFI-03).
         if builtin == Builtin::Len
             && keywords.is_empty()

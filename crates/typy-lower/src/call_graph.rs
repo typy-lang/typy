@@ -367,6 +367,14 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             for (_, body) in &each.arms {
                 expression(body, callees);
             }
+            if let Some(otherwise) = &each.otherwise {
+                expression(otherwise, callees);
+            }
+        }
+        TypedExprKind::AnyFailure { operands, .. } => {
+            for operand in operands {
+                expression(operand, callees);
+            }
         }
         TypedExprKind::OperatorCall(call) => {
             callees.extend(call.forward);

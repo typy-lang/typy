@@ -108,9 +108,43 @@ count: int = head.data
 print(describe(head.data), describe(items[1]), count + 1)
 ```
 
-The attributes, methods, operators, items, calls and iteration of an
-`Any` value, bound to the value's type when the program runs, are planned
-for 0.13 (TYP-25).
+An attribute, a method, an operator and an ordering of an `Any` value
+bind to the value's type when the program runs, also in an augmented
+assignment such as `total += value`. Each is checked once for each type
+that defines it, and the value's type picks which runs, so it behaves as
+in typed code (ADR-0125). A type that does not define the operation
+raises CPython's error with its text, such as `AttributeError: 'int'
+object has no attribute 'upper'`. A type that defines it but does not
+take the other operands raises `TypeError` with the reason, where
+CPython would go on, and an operation no type takes these operands for
+is an error when the program is compiled.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def describe(value: Any) -> str:
+    try:
+        return value.upper()
+    except AttributeError as error:
+        return str(error)
+
+
+def total(values: list[Any]) -> int:
+    found = 0
+    for value in values:
+        found += value
+    return found
+
+
+print(describe("ada"), describe(3), total([1, 2, True]))
+```
+
+An item, a call, iteration, `len` and the other builtins that read an
+`Any` value as the type it holds, `in` with a collection of typed items,
+and assignment to an attribute of an `Any` value are planned for 0.13
+(TYP-25).
 
 ## Literal types
 

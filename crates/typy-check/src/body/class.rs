@@ -92,6 +92,27 @@ impl BodyChecker<'_> {
         self.through_union_base(object)
     }
 
+    /// Returns the checked object an attribute is read from, or the read itself of an
+    /// attribute of a module, or of an `Any` object, which is bound to the object's type
+    /// (TYP-25, ADR-0125).
+    fn attribute_object(
+        &mut self,
+        value: &Expr,
+        attribute: &Identifier,
+        span: Span,
+    ) -> Result<TypedExpr, TypedExpr> {
+        if let Some(read) = self.attribute_of_module(value, attribute, span) {
+            return Err(read);
+        }
+        let object = self.instance_object(value);
+        // A narrowed attribute read from a path a call reset raises CPython's error (TYP-38).
+        let object = Self::checked_for_attribute(object, &attribute.name);
+        if object.ty == Type::Any {
+            return Err(self.any_attribute(object, attribute, span));
+        }
+        Ok(object)
+    }
+
     /// Returns an instance with its class, after reporting a value that is not an instance.
     fn as_instance(&mut self, object: TypedExpr) -> Option<(TypedExpr, ClassId)> {
         match &object.ty {
@@ -161,12 +182,10 @@ impl BodyChecker<'_> {
         attribute: &Identifier,
         span: Span,
     ) -> TypedExpr {
-        if let Some(read) = self.attribute_of_module(value, attribute, span) {
-            return read;
-        }
-        let object = self.instance_object(value);
-        // A narrowed attribute read from a path a call reset raises CPython's error (TYP-38).
-        let object = Self::checked_for_attribute(object, &attribute.name);
+        let object = match self.attribute_object(value, attribute, span) {
+            Ok(object) => object,
+            Err(read) => return read,
+        };
         if let Some(refused) = self.refused_member(&object, attribute) {
             return refused;
         }

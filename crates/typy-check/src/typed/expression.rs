@@ -533,6 +533,12 @@ pub enum TypedExprKind {
     /// variables that is bound, from the class read through up to the class whose body gives
     /// it (CLS-25, ADR-0037).
     ClassVariable(Vec<SymbolId>),
+    /// The exception CPython raises for `operation` on `operands`, of which no type defines
+    /// it, made from the operands' types when the program runs (TYP-25, ADR-0125).
+    AnyFailure {
+        operation: AnyOperation,
+        operands: Vec<TypedExpr>,
+    },
     /// `first`, evaluated for its effects and dropped, then `then`, which gives the value: a
     /// static method called through an instance that is not a variable (CLS-25).
     Sequence {
@@ -843,9 +849,26 @@ pub enum KeyedOperation {
 pub struct EachMember {
     /// The read of the variable, whose object decides which member it is.
     pub value: TypedExpr,
-    /// Each member's test with the operation checked for it; the last runs when no test
-    /// before it holds.
+    /// Each member's test with the operation checked for it; without `otherwise`, the last
+    /// runs when no test before it holds.
     pub arms: Vec<(MemberTest, TypedExpr)>,
+    /// What runs when no arm's test holds, for an `Any` value, whose type may be any; every
+    /// arm is then tested (TYP-25, ADR-0125).
+    pub otherwise: Option<Box<TypedExpr>>,
+}
+
+/// An operation on `Any` values whose failure CPython reports with the types of the values
+/// it was given (TYP-25, ADR-0125).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnyOperation {
+    /// Reading the attribute, or calling the method, of this name.
+    Attribute(String),
+    /// A binary operator, by its symbol, such as `+`.
+    Binary(&'static str),
+    /// An ordering, by its symbol, such as `<`.
+    Ordering(&'static str),
+    /// A unary operator, by its symbol, such as `-`.
+    Unary(&'static str),
 }
 
 /// How the runtime finds that the object a union holds is of one member (TYP-14).
@@ -1016,7 +1039,9 @@ impl TypedExpr {
             }
             TypedExprKind::EachMember(each) => std::iter::once(&each.value)
                 .chain(each.arms.iter().map(|(_, body)| body))
+                .chain(each.otherwise.as_deref())
                 .collect(),
+            TypedExprKind::AnyFailure { operands, .. } => operands.iter().collect(),
             TypedExprKind::OperatorCall(call) => vec![&call.left, &call.right],
             TypedExprKind::IterContains {
                 value,

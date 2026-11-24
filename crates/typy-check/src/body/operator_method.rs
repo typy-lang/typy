@@ -306,7 +306,9 @@ impl BodyChecker<'_> {
 
 /// Returns the method a comparison calls, the reflected one, `a > b` being `b < a`, and the
 /// kind of operator it is.
-fn method_names(operator: CompareOperator) -> Option<(&'static str, &'static str, OperatorKind)> {
+pub(super) fn method_names(
+    operator: CompareOperator,
+) -> Option<(&'static str, &'static str, OperatorKind)> {
     Some(match operator {
         CompareOperator::Eq => (
             "__eq__",

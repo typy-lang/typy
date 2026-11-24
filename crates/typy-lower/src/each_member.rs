@@ -24,7 +24,11 @@ impl FunctionLowerer<'_> {
         let join = self.builder.create_block();
         let gives = ty != TyirType::Unit;
         let result = gives.then(|| self.builder.add_block_parameter(join, ty));
-        let last = each.arms.len() - 1;
+        // With what runs when no arm's test holds, every arm is tested (TYP-25).
+        let last = match &each.otherwise {
+            Some(_) => each.arms.len(),
+            None => each.arms.len() - 1,
+        };
         for (position, (class, body)) in each.arms.iter().enumerate() {
             if position < last {
                 let found = self.member_found(value, class, span);
@@ -41,6 +45,9 @@ impl FunctionLowerer<'_> {
             } else {
                 self.member_arm(body, join, gives, span);
             }
+        }
+        if let Some(otherwise) = &each.otherwise {
+            self.member_arm(otherwise, join, gives, span);
         }
         let result = self.joined(join, result, ty, span);
         self.release(value, span);

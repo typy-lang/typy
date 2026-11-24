@@ -222,7 +222,11 @@ impl BodyChecker<'_> {
             })
             .collect();
         Self::typed(
-            TypedExprKind::EachMember(Box::new(EachMember { value, arms })),
+            TypedExprKind::EachMember(Box::new(EachMember {
+                value,
+                arms,
+                otherwise: None,
+            })),
             ty,
             span,
         )

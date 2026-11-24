@@ -1,7 +1,7 @@
 //! Checks expressions and gives each its type.
 
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId};
-use typy_source::syntax::{Constant, Expr};
+use typy_source::syntax::{CompareOperator, Constant, Expr};
 
 use super::BodyChecker;
 use super::slice::Bounds;
@@ -98,6 +98,7 @@ impl BodyChecker<'_> {
                 right,
                 ..
             } => {
+                let (written_left, written_right) = (left.as_ref(), right.as_ref());
                 let left = self.expression_or_class(left);
                 let right = self.expression_or_class(right);
                 // `T * length` and `length * T` make an array class (FFI-03).
@@ -111,6 +112,15 @@ impl BodyChecker<'_> {
                 }
                 let left = self.refuse_class(left);
                 let right = self.refuse_class(right);
+                // An operator on an `Any` value is bound to the value's type (TYP-25).
+                if left.ty == Type::Any || right.ty == Type::Any {
+                    return self.any_binary(
+                        *operator,
+                        (left, right),
+                        (written_left, written_right),
+                        span,
+                    );
+                }
                 let left = Self::version_tuple(left);
                 let right = Self::version_tuple(right);
                 // A member of an `IntEnum` or a `StrEnum` is its value here (CLS-44).
@@ -150,6 +160,9 @@ impl BodyChecker<'_> {
                 operator, operand, ..
             } => {
                 let operand = self.expression(operand);
+                if operand.ty == Type::Any && *operator != typy_source::syntax::UnaryOperator::Not {
+                    return self.any_unary(*operator, operand, span);
+                }
                 // `~` of a flag makes a flag (CLS-44).
                 let operand = match operator {
                     typy_source::syntax::UnaryOperator::Not => operand,
@@ -190,7 +203,28 @@ impl BodyChecker<'_> {
                 comparators,
                 ..
             } => {
+                let left_written = left.as_ref();
                 let operands = self.comparison_operands(left, comparators, operators);
+                // An ordering of an `Any` value is bound to the value's type (TYP-25).
+                if let [
+                    operator @ (CompareOperator::Lt
+                    | CompareOperator::LtE
+                    | CompareOperator::Gt
+                    | CompareOperator::GtE),
+                ] = operators.as_slice()
+                    && operands.len() == 2
+                    && operands.iter().any(|operand| operand.ty == Type::Any)
+                {
+                    let mut operands = operands;
+                    let right = operands
+                        .pop()
+                        .unwrap_or_else(|| unreachable!("two operands"));
+                    let left = operands
+                        .pop()
+                        .unwrap_or_else(|| unreachable!("two operands"));
+                    let written = (left_written, &comparators[0]);
+                    return self.any_ordering(*operator, (left, right), written, span);
+                }
                 let operands = self.enum_containers(operators, operands);
                 let operands = self.enum_values_compared(operators, operands);
                 // What the comparison shows of a variable, read before a `bool` is compared as
@@ -498,6 +532,13 @@ impl BodyChecker<'_> {
 
     /// Reports a value whose type is not `expected`.
     pub(super) fn expect(&mut self, value: &TypedExpr, expected: Type, what: &str) {
+        // An `Any` value read here as the type it holds comes later in 0.13 (TYP-25).
+        if value.ty == Type::Any && !expected.is_open() && !expected.has_error() {
+            let subject = format!("{what} that is an `Any` value");
+            self.diagnostics
+                .push(super::any_operation::planned(value.span, &subject));
+            return;
+        }
         // A type that holds an error was already reported where the error arose.
         if value.ty.has_error() || value.ty.is_assignable_to(&expected) {
             return;

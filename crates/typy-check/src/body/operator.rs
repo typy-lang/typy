@@ -220,6 +220,16 @@ impl BodyChecker<'_> {
             CompareOperator::In | CompareOperator::NotIn => match &r {
                 // The runtime compares the value with each item by the item's kind, so the value
                 // has the item type.
+                // An `Any` value looked for among items that are not open is found by the item
+                // kind of its type, which comes later in 0.13 (TYP-25).
+                Type::List(item) | Type::TupleOf(item) | Type::Set(item) | Type::Dict(item, _)
+                    if l == Type::Any && !item.is_open() =>
+                {
+                    self.diagnostics.push(super::any_operation::planned(
+                        span,
+                        "`in` with an `Any` value and a collection of typed items",
+                    ));
+                }
                 Type::List(item) | Type::TupleOf(item) | Type::Set(item) | Type::Dict(item, _)
                     if l.is_assignable_to(item) => {}
                 // A view finds a key, a value, or a `(key, value)` pair.
@@ -275,6 +285,48 @@ impl BodyChecker<'_> {
         });
         if identity_or_equality && operands.iter().any(|operand| operand.ty.is_open()) {
             return operands.into_iter().map(as_object).collect();
+        }
+        // Fixed tuples whose items differ in being open compare as the objects they make, each
+        // item an object, as CPython compares tuples item by item (TYP-23).
+        if let (
+            [CompareOperator::Eq | CompareOperator::NotEq],
+            [
+                TypedExpr {
+                    ty: left @ Type::Tuple(_),
+                    ..
+                },
+                TypedExpr {
+                    ty: right @ Type::Tuple(_),
+                    ..
+                },
+            ],
+        ) = (operators, operands.as_slice())
+            && left != right
+            && (holds_open(left) || holds_open(right))
+        {
+            return operands.into_iter().map(as_object).collect();
+        }
+        // A fixed tuple with open items, or one an open value is looked for in, is looked
+        // through as a `tuple[object, ...]` (TYP-23).
+        if let ([CompareOperator::In | CompareOperator::NotIn], [value, container]) =
+            (operators, operands.as_slice())
+            && let Type::Tuple(items) = &container.ty
+            && (value.ty.is_open() || items.iter().any(holds_open))
+            && items.iter().any(|item| *item != value.ty)
+        {
+            let mut operands = operands;
+            let container = operands
+                .pop()
+                .unwrap_or_else(|| unreachable!("two operands"));
+            let value = operands
+                .pop()
+                .unwrap_or_else(|| unreachable!("two operands"));
+            // The tuple object boxing makes, each item an object, is the `tuple[object, ...]`.
+            let boxed = as_object(container);
+            let span = boxed.span;
+            let objects = Type::TupleOf(Box::new(Type::Object));
+            let container = Self::typed(TypedExprKind::Downcast(Box::new(boxed)), objects, span);
+            return vec![as_object(value), container];
         }
         if let ([CompareOperator::In | CompareOperator::NotIn], [value, container]) =
             (operators, operands.as_slice())
@@ -543,6 +595,13 @@ impl BodyChecker<'_> {
             );
         }
     }
+}
+
+/// Returns true when a value of the type holds an `object` or an `Any`, itself or inside.
+fn holds_open(ty: &Type) -> bool {
+    let mut found = false;
+    ty.visit(&mut |each| found |= each.is_open());
+    found
 }
 
 /// Returns true when CPython defines the identity of every value of the type, as it does for

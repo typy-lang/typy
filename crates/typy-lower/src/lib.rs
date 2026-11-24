@@ -1,6 +1,7 @@
 //! Lowers a checked program to TyIR, with reference counting and error returns (the Lowering context).
 #![forbid(unsafe_code)]
 
+mod any_failure;
 mod arithmetic;
 mod augmented;
 mod borrow;
