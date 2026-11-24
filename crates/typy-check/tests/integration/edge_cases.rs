@@ -196,3 +196,61 @@ fn enumerate_zip_and_reversed_as_values_are_planned_with_or_without_keywords() {
         assert_eq!(messages(source), Vec::new(), "{source}");
     }
 }
+
+#[test]
+fn an_augmented_union_that_is_not_all_numbers_is_refused() {
+    let cases = [
+        "def f(step: int | str) -> None:\n    total = 1.5\n    total += step\n",
+        "def f(n: int | float) -> None:\n    text = 'a'\n    text += n\n",
+    ];
+    for source in cases {
+        assert_eq!(app(source), ["E0401"], "{source}");
+    }
+}
+
+#[test]
+fn an_augmented_item_of_a_list_takes_any_index() {
+    let source = "items = [1, 2]\nitems[0] += 1\nitems[len(items) - 1] += 1\nprint(items)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn cast_and_isinstance_take_no_keyword_arguments() {
+    let cases = [
+        "from typing import cast\nprint(cast(int, value=3))\n",
+        "print(isinstance(1, int, extra=2))\n",
+    ];
+    for source in cases {
+        assert_eq!(app(source), ["E0404"], "{source}");
+    }
+}
+
+#[test]
+fn list_takes_one_iterable_by_position_or_none() {
+    assert_eq!(
+        app("made: list[int] = list()\nprint(made)\n"),
+        Vec::<String>::new()
+    );
+    for source in ["print(list([1], [2]))\n", "print(list(iterable=[1]))\n"] {
+        assert_eq!(app(source), ["E0404"], "{source}");
+    }
+}
+
+#[test]
+fn an_object_is_looked_for_in_a_tuple_of_objects_as_it_is() {
+    let source = "def f(o: object) -> bool:\n    return o in (o, o)\n\n\nprint(f(1))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn map_takes_a_named_function_and_more_than_one_iterable() {
+    let source = "def increment(value: int) -> int:\n    return value + 1\n\n\n\
+                  print(list(map(increment, [1, 2])), list(map(lambda a, b: a + b, [1], [2])))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn filter_with_a_builtin_of_many_signatures_as_its_result_is_refused() {
+    let found = app("print(list(filter(lambda value: print, [1])))\n");
+    assert_eq!(found, ["E0203"]);
+}
