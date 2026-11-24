@@ -120,7 +120,10 @@ their own, so the main workspace never needs nightly.
 coverage-branches` uses the pinned nightly in a target directory of its own;
 profiles from the stable build of `make coverage` would not match its build.
 Both leave out `typy-conformance`, which is test code; NFR-11 covers the
-compiler and the runtime. The runtime's branches are measured by its unit tests,
+compiler and the runtime. A passing `make coverage-branches` deletes its raw
+profiles, about 900 MB; a failing one keeps them, so `cargo llvm-cov report`
+with `CARGO_LLVM_COV_TARGET_DIR` set to its directory shows what the tests
+missed. The runtime's branches are measured by its unit tests,
 because the programs the other tests build link the runtime archive without
 instrumentation. `make bench` builds the compiler in release mode and times it
 on generated 10,000-line projects against the budgets of NFR-04, NFR-05 and

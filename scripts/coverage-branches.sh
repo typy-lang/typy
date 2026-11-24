@@ -29,3 +29,7 @@ printf '%s\n' "${report}" | awk '
         if (lines < 96 || branches < 96) exit 1
     }
     END { if (!found) exit 1 }'
+# The raw profiles, about 900 MB, serve only the report above. A passing run
+# deletes them; a failing one keeps them, so `cargo llvm-cov report` can show
+# the lines and branches the tests missed.
+find "${coverage}" -maxdepth 1 -name '*.profraw' -delete
