@@ -2,7 +2,7 @@
 
 Cargo writes a new copy of a crate's library or a test program whenever its code,
 version or flags change, and keeps every old copy; a test program that links LLVM is
-about 200 MB, so the copies fill the disk. In each deps directory this keeps the newest
+about 140 MB, so the copies fill the disk. In each deps directory this keeps the newest
 copy of each file and any copy rebuilt in the last 12 hours, so two variants in use on
 the same day do not rebuild each other, and deletes the rest; it deletes incremental
 caches untouched for 12 hours too.
