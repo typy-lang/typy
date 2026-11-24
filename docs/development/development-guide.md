@@ -121,6 +121,15 @@ panic or a backtrace names the file and the line. The variables a debugger
 shows would make up four fifths of each test program, so they are left out;
 `CARGO_PROFILE_DEV_DEBUG=true make test` builds with them.
 
+`make build` and `make test` share one copy of each crate. Cargo resolves the
+features of the packages a command selects, and a crate is compiled again for
+each different set: the tests' `proptest` turns on features of `getrandom`,
+which `typy-build` asks for as well, and build scripts keep the same debug
+information as the other builds, since Cargo would otherwise compile a crate
+a build script shares with the tests twice. To run one crate's tests, filter
+the workspace run, as in `cargo nextest run --workspace -E 'package(typy-check)'`;
+`-p typy-check` selects fewer features and compiles the crates below it again.
+
 `cargo llvm-cov` measures branch coverage only on a nightly toolchain, so `make
 coverage-branches` uses the pinned nightly in a target directory of its own;
 profiles from the stable build of `make coverage` would not match its build.

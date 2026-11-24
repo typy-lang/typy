@@ -1153,6 +1153,7 @@ name = "typy-build"
 version = "0.12.0"
 dependencies = [
  "camino",
+ "getrandom",
  "tempfile",
  "typy-check",
  "typy-codegen",
