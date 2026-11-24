@@ -13,6 +13,13 @@ All notable changes to TyPy are recorded here. The format follows
   `int.from_bytes`, and `float.as_integer_ratio` and `is_integer`, with
   CPython's results and errors (LIB-37).
 
+### Fixed
+
+- Assigning an attribute read through another attribute, as in
+  `holder.child.left = Leaf()`, holds the value as the attribute's
+  `Leaf | None`, where it stopped the compiler with an internal error
+  (CLS-02).
+
 ## [0.12.0] - 2026-11-24
 
 ### Added

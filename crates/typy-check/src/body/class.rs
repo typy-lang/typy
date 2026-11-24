@@ -295,12 +295,10 @@ impl BodyChecker<'_> {
     /// Returns the type an attribute target already has, which a value without a type of its
     /// own, such as `[]`, takes.
     pub(super) fn attribute_type(&self, value: &Expr, attribute: &Identifier) -> Option<Type> {
-        let Expr::Name { id, .. } = value else {
-            return None;
-        };
+        // The object may itself be an attribute, as in `tree.left.right = node`.
         let class = match self.initialized_instance(value) {
             Some((initializing, _)) => initializing.class,
-            None => self.types.get(self.locals.get(id)?)?.class_id()?,
+            None => self.peek_type(value)?.class_id()?,
         };
         let index = self.program.classes[class.0 as usize].attribute(&attribute.name)?;
         self.program.attribute_ty(class, index)
