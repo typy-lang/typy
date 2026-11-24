@@ -89,6 +89,7 @@ fn typ_23_operations_an_object_does_not_define_are_refused_until_it_is_narrowed(
         ("for c in x:\n    print(c)", "E0411"),
         ("y: int = x", "E0402"),
         ("print(sorted([x, x]))", "E0407"),
+        ("items = [x, x]\nitems.sort()", "E0407"),
     ] {
         let found = messages(&format!("x: object = 3\n{statement}\n"));
         assert_eq!(found.len(), 1, "{statement}: {found:?}");
@@ -160,4 +161,19 @@ fn typ_23_type_is_narrows_an_object_to_each_kind_of_class() {
     );
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].2, "TYP-25");
+}
+
+#[test]
+fn lib_02_list_sort_takes_only_items_with_an_order_as_sorted_does() {
+    for source in [
+        "x: list[dict[int, int]] = [{1: 2}, {3: 4}]\nx.sort()\n",
+        "from typing import Any\n\nx: list[Any] = [3, 'a']\nx.sort(reverse=True)\n",
+    ] {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(found[0].0, "E0407", "{source}");
+    }
+    let generic = "def ordered[T: (int, str)](items: list[T]) -> list[T]:\n    items.sort()\n    \
+                   return items\n\n\nprint(ordered([3, 1]), ordered(['b', 'a']))\n";
+    assert_eq!(messages(generic), Vec::new());
 }

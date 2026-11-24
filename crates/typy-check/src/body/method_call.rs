@@ -191,6 +191,18 @@ impl BodyChecker<'_> {
         if let Some(position) = Self::sort_key(method, keywords) {
             return self.keyed_sort(receiver, arguments, keywords, position, span);
         }
+        // `list.sort` orders the items as `sorted` does, so it takes only items with an order
+        // (LIB-02).
+        if method == Method::ListSort
+            && let Type::List(item) = &receiver.ty
+            && !item.can_order(item)
+        {
+            let before = self.diagnostics.len();
+            self.comparison_error(item, item, span);
+            if self.diagnostics.len() > before {
+                return Self::invalid_call(span);
+            }
+        }
         // A program that may close a text file may close `sys.stdout`, so its `print` checks
         // that standard output is open (LIB-14).
         if method == Method::TextClose && receiver.ty == Type::TextFile {
