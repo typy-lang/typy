@@ -353,6 +353,11 @@ impl BodyChecker<'_> {
             span,
         } = target
         {
+            // An item of an `Any` container is assigned as the container's type takes it
+            // (TYP-25, ADR-0126).
+            if self.peek_type(list) == Some(Type::Any) {
+                return Some(self.any_item_target(list, index, &ty, *span));
+            }
             return self.item_target(list, index, &ty, *span);
         }
         if let Expr::Attribute {

@@ -1,14 +1,58 @@
 //! Lowers the error CPython raises for an operation on `Any` values that no type of theirs
 //! defines, written from the values' types when the program runs (TYP-25, ADR-0125).
 
-use typy_check::{AnyOperation, TypedExpr};
+use typy_check::{AnyOperation, CollectionOperation, TypedExpr};
 use typy_diagnostics::Span;
-use typy_tyir::{RuntimeFunction, Terminator, TyirType};
+use typy_tyir::{Operation, RuntimeFunction, Terminator, TyirType};
 
 use crate::function::FunctionLowerer;
 use crate::ownership::Lowered;
 
 impl FunctionLowerer<'_> {
+    /// Returns `operation` on a built-in collection an `Any` value holds, which the runtime
+    /// performs by the collection's item kind, as `ty`: an object, an `int`, a `bool`, or
+    /// nothing for an assignment (TYP-25, ADR-0126).
+    pub(crate) fn any_collection(
+        &mut self,
+        operation: CollectionOperation,
+        operands: &[TypedExpr],
+        ty: TyirType,
+        span: Span,
+    ) -> Lowered {
+        let lowered: Vec<Lowered> = operands
+            .iter()
+            .map(|operand| self.expression(operand))
+            .collect();
+        let arguments = lowered.iter().map(|value| value.value).collect();
+        let function = match operation {
+            CollectionOperation::GetItem => RuntimeFunction::AnyGetItem,
+            CollectionOperation::SetItem => RuntimeFunction::AnySetItem,
+            CollectionOperation::Length => RuntimeFunction::AnyLength,
+            CollectionOperation::Contains => RuntimeFunction::AnyContains,
+        };
+        let result = self.call_runtime(function, arguments, span);
+        for value in lowered.into_iter().rev() {
+            self.release(value, span);
+        }
+        if operation == CollectionOperation::SetItem {
+            let none = self.constant(typy_tyir::Constant::Unit, span);
+            return Self::borrowed(none, ty);
+        }
+        if result.ty == ty {
+            return result;
+        }
+        // The runtime gives an object, which the program holds as a value of the open type.
+        let open = self.builder.push_value(
+            Operation::Upcast {
+                value: result.value,
+                ty,
+            },
+            ty,
+            span,
+        );
+        self.transfer(result, open, ty)
+    }
+
     /// Raises the error of `operation` on `operands` where a value of `ty` stands. No path goes
     /// on from it, so the value given after it is a zero value no code reads.
     pub(crate) fn any_failure(

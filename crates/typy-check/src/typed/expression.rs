@@ -533,6 +533,12 @@ pub enum TypedExprKind {
     /// variables that is bound, from the class read through up to the class whose body gives
     /// it (CLS-25, ADR-0037).
     ClassVariable(Vec<SymbolId>),
+    /// `operation` on a built-in collection an `Any` value holds, its operands each an object,
+    /// which the runtime performs by the collection's item kind (TYP-25, ADR-0126).
+    AnyCollection {
+        operation: CollectionOperation,
+        operands: Vec<TypedExpr>,
+    },
     /// `target = value` as an expression that gives `None`: an arm of an assignment through
     /// an `Any` value, which the value's type picks (TYP-25, ADR-0125).
     Stored {
@@ -863,6 +869,21 @@ pub struct EachMember {
     pub otherwise: Option<Box<TypedExpr>>,
 }
 
+/// An operation on a built-in collection an `Any` value holds, which the runtime performs by
+/// the item kind the collection records, raising CPython's error for any other object (TYP-25,
+/// ADR-0126).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CollectionOperation {
+    /// `container[key]`, an object.
+    GetItem,
+    /// `container[key] = value`.
+    SetItem,
+    /// `len(container)`, an `int`.
+    Length,
+    /// `value in container`, a `bool`; its operands are the container, then the value.
+    Contains,
+}
+
 /// An operation on `Any` values whose failure CPython reports with the types of the values
 /// it was given (TYP-25, ADR-0125).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1049,7 +1070,8 @@ impl TypedExpr {
                 .chain(each.arms.iter().map(|(_, body)| body))
                 .chain(each.otherwise.as_deref())
                 .collect(),
-            TypedExprKind::AnyFailure { operands, .. } => operands.iter().collect(),
+            TypedExprKind::AnyFailure { operands, .. }
+            | TypedExprKind::AnyCollection { operands, .. } => operands.iter().collect(),
             TypedExprKind::Stored { target, value } => std::iter::once(value.as_ref())
                 .chain(target.object())
                 .collect(),

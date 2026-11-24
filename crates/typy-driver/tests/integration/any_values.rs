@@ -72,3 +72,28 @@ fn typ_25_an_attribute_of_an_any_value_its_type_does_not_take_raises() {
          'int' object has no attribute 'count' and no __dict__ for setting new attributes\n"
     );
 }
+
+#[test]
+fn typ_25_a_write_through_any_takes_a_value_the_collection_holds() {
+    let source = "from typing import Any\n\
+                  def put(data: Any, key: Any, value: Any) -> None:\n    try:\n        \
+                  data[key] = value\n        print(data)\n    except TypeError as error:\n        \
+                  print(error)\n\
+                  numbers = [1, 2]\nnames = ['a']\nflexible: Any = [1, 2]\n\
+                  put(numbers, 0, 5)\nput(numbers, 0, 'x')\nput(names, 0, 'b')\n\
+                  put(flexible, 0, 'x')\n";
+    let (_guard, main) = program(source);
+    let request = BuildRequest::new(&main).unwrap();
+    let Ok(Outcome::Executable(artifact)) = pipeline().run(&request).map(|success| success.outcome)
+    else {
+        panic!("no executable; run `make runtime`");
+    };
+    let output = std::process::Command::new(&artifact.path).output().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "[5, 2]\n\
+         this list holds items of one declared type, which takes no str through Any\n\
+         this list holds items of one declared type, which takes no str through Any\n\
+         ['x', 2]\n"
+    );
+}

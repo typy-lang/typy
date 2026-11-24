@@ -113,7 +113,7 @@ impl Checker<'_> {
 
     fn expect(&self, value: ValueId, expected: TyirType, what: &str) -> Result<(), VerifyError> {
         let actual = self.ty(value)?;
-        if actual == expected {
+        if actual == expected || held_alike(actual, expected) {
             Ok(())
         } else {
             Err(self.error(format!("{what} v{} is {actual}, not {expected}", value.0)))
@@ -547,11 +547,12 @@ impl Checker<'_> {
     /// Returns true when `from` holds instances of a class of the module that is `to`'s class
     /// or derives from it, both optional or neither.
     fn derives_from(&self, from: TyirType, to: TyirType) -> bool {
-        // Every object is held as a union of objects as it is (TYP-14).
-        if let (TyirType::Object(_), TyirType::UNION)
+        // Every object is held as a union of objects as it is (TYP-14), and as a value of an
+        // open type (TYP-25).
+        if let (TyirType::Object(_), TyirType::UNION | TyirType::OPEN)
         | (
             TyirType::Optional(crate::types::OptionalBase::Object(_)),
-            TyirType::Optional(crate::types::OptionalBase::Object(TypeId::UNION)),
+            TyirType::Optional(crate::types::OptionalBase::Object(TypeId::UNION | TypeId::OPEN)),
         ) = (from, to)
         {
             return true;
@@ -833,4 +834,16 @@ impl Checker<'_> {
             }
         }
     }
+}
+
+/// Returns true when one type is a union of objects and the other a value of an open type, or
+/// optional ones: both are any object, held alike (TYP-25).
+fn held_alike(left: TyirType, right: TyirType) -> bool {
+    use crate::types::OptionalBase;
+    let open = |ty: TyirType| match ty {
+        TyirType::UNION | TyirType::OPEN => Some(false),
+        TyirType::Optional(OptionalBase::Object(TypeId::UNION | TypeId::OPEN)) => Some(true),
+        _ => None,
+    };
+    open(left).is_some() && open(left) == open(right)
 }

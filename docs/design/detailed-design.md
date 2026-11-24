@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.139 |
+| Version | 2.141 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-24 |
@@ -1897,8 +1897,12 @@ tagged union, or downcast. A `T` no test decides, such as `list[int]`, and a
 cast that can never hold are E0404.
 
 `typing.Any` (TYP-25, ADR-0125) is `AnnotationName::Any` and `Type::Any`, which
-lowering holds as `TyirType::UNION`, as it holds `Type::Object`; `Type::is_open`
-is true for both, and the conversions, narrowings and comparisons of an
+lowering holds as `TyirType::OPEN`, as it holds `Type::Object`: any object, held
+as `TyirType::UNION` is, which the verifier takes for it (`held_alike`); a list,
+a set or a dict of such items records the item kind code 12, which the
+runtime's `ItemType::of` reads as `Object` with `is_open` set, so a write
+through `Any` may add any object to it (ADR-0126). `Type::is_open` is true for
+both, and the conversions, narrowings and comparisons of an
 `object` take an `Any` alike. Any value is assignable to `Any`, and an `Any`
 value to a type `Type::is_decided_by_class` accepts: `converted` gives it as
 `TypedExprKind::Cast` of a `CastCheck` whose `from_any` is set, built by
@@ -1934,6 +1938,22 @@ raises `typy_rt_any_store_error`, worded as CPython 3.15 words it.
 `objects_compared` boxes two fixed tuples whose items differ in being open, and
 reads a fixed tuple an open value is looked for in as the `tuple[object, ...]`
 its boxing makes.
+
+`body::any_collection` binds an item, an item assignment, `len` and `in` of an
+`Any` value: each class that defines `__getitem__`, `__setitem__`, `__len__` or
+`__contains__` gets an arm that calls the method, and `Fallback::Collection`
+makes the `otherwise` arm `TypedExprKind::AnyCollection`, which lowering's
+`any_collection` turns into `typy_rt_any_get_item`, `typy_rt_any_set_item`,
+`typy_rt_any_length` or `typy_rt_any_contains`. Those read a list, a tuple, a
+dict, a set, a dict's view, `str`, `bytes`, a bytearray or a range by its type
+ID, raising CPython's error for any other object, and use
+`ItemType::object`, which boxes an item, a tuple held in place as a tuple
+object, and `ItemType::taken`, which gives an object as an item of the kind:
+any object for open items, a number of the kind for items held by value, and
+nothing for object items of one declared type. `x in c` of an `Any` value and
+a built-in collection of typed items is `AnyCollection` itself. A list, set or
+dict display, or comprehension, where `Any` is expected is built with `Any`
+items (`open_display`).
 
 Unions (TYP-14, ADR-0027) add `Type::Union(members)`, which `Type::union` builds
 in normal form in `union_type`: nested unions flatten, `None` makes the union

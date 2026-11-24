@@ -146,9 +146,33 @@ Assigning an attribute a type does not have raises CPython 3.15's
 `AttributeError`, such as `'int' object has no attribute 'x' and no
 __dict__ for setting new attributes`.
 
-An item, a call, iteration, `len` and the other builtins that read an
-`Any` value as the type it holds, and `in` with a collection of typed
-items, are planned for 0.13 (TYP-25).
+An item, an item assignment, `len` and `in` of an `Any` value bind the
+same way: a class's operator method, such as `__getitem__`, or a
+built-in collection, read by the items it holds. A display built where
+`Any` is expected, such as `data: Any = [1, 2]`, holds `Any` items, and
+an assignment through `Any` puts any value into it. A collection whose
+items are `int`, `float` or `bool` takes only a value of that type, and
+one of object items of a declared type, such as a `list[str]`, takes none
+through `Any`, since TyPy reads each item by the layout its type gives:
+both raise `TypeError` where CPython goes on (ADR-0126).
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def first(data: Any) -> Any:
+    return data[0] if len(data) > 0 else None
+
+
+record: Any = {"name": "ada", 0: "zero"}
+record["year"] = 1815
+print(first([3, 4]), first("xy"), first(record), "name" in record)
+```
+
+A slice, iteration, a call, the methods of a built-in collection, and the
+other builtins that read an `Any` value as the type it holds are planned
+for 0.13 (TYP-25).
 
 ## Literal types
 

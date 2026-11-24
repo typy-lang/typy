@@ -390,6 +390,14 @@ pub enum RuntimeFunction {
     /// Raises the `TypeError` of a unary operator the type of its `Any` operand does not
     /// define (TYP-25).
     AnyUnaryError,
+    /// `container[key]` of a built-in collection an `Any` value holds (TYP-25).
+    AnyGetItem,
+    /// `container[key] = value` of a built-in collection an `Any` value holds (TYP-25).
+    AnySetItem,
+    /// `len(object)` of a built-in collection an `Any` value holds (TYP-25).
+    AnyLength,
+    /// `value in container` of a built-in collection an `Any` value holds (TYP-25).
+    AnyContains,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -626,7 +634,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 444] = [
+    pub const ALL: [Self; 448] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -932,6 +940,10 @@ impl RuntimeFunction {
         Self::AnyStoreError,
         Self::AnyOperandsError,
         Self::AnyUnaryError,
+        Self::AnyGetItem,
+        Self::AnySetItem,
+        Self::AnyLength,
+        Self::AnyContains,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1446,6 +1458,18 @@ impl RuntimeFunction {
                 signature(&[STR, TYPE, TYPE], Unit, true)
             }
             Self::AnyAttributeError | Self::AnyStoreError => signature(&[TYPE, STR], Unit, true),
+            Self::AnyGetItem => {
+                signature(&[TyirType::UNION, TyirType::UNION], TyirType::UNION, true)
+            }
+            Self::AnySetItem => signature(
+                &[TyirType::UNION, TyirType::UNION, TyirType::UNION],
+                TyirType::Bool,
+                true,
+            ),
+            Self::AnyLength => signature(&[TyirType::UNION], Int, true),
+            Self::AnyContains => {
+                signature(&[TyirType::UNION, TyirType::UNION], TyirType::Bool, true)
+            }
             Self::CastFailed | Self::AnyFailed | Self::AnyUnaryError => {
                 signature(&[STR, TYPE], Unit, true)
             }
@@ -1879,6 +1903,10 @@ impl RuntimeFunction {
             Self::AnyStoreError => "any_store_error",
             Self::AnyOperandsError => "any_operands_error",
             Self::AnyUnaryError => "any_unary_error",
+            Self::AnyGetItem => "any_get_item",
+            Self::AnySetItem => "any_set_item",
+            Self::AnyLength => "any_length",
+            Self::AnyContains => "any_contains",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

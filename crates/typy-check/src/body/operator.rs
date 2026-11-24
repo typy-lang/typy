@@ -220,16 +220,6 @@ impl BodyChecker<'_> {
             CompareOperator::In | CompareOperator::NotIn => match &r {
                 // The runtime compares the value with each item by the item's kind, so the value
                 // has the item type.
-                // An `Any` value looked for among items that are not open is found by the item
-                // kind of its type, which comes later in 0.13 (TYP-25).
-                Type::List(item) | Type::TupleOf(item) | Type::Set(item) | Type::Dict(item, _)
-                    if l == Type::Any && !item.is_open() =>
-                {
-                    self.diagnostics.push(super::any_operation::planned(
-                        span,
-                        "`in` with an `Any` value and a collection of typed items",
-                    ));
-                }
                 Type::List(item) | Type::TupleOf(item) | Type::Set(item) | Type::Dict(item, _)
                     if l.is_assignable_to(item) => {}
                 // A view finds a key, a value, or a `(key, value)` pair.

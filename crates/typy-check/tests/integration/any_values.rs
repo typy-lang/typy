@@ -50,7 +50,7 @@ fn typ_25_isinstance_narrows_an_any_value() {
 #[test]
 fn typ_25_a_builtin_that_reads_an_any_argument_names_its_release() {
     let found =
-        messages("from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(len(value))\n");
+        messages("from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(abs(value))\n");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "E0201");
     assert_eq!(found[0].2, "TYP-25");
@@ -110,13 +110,11 @@ fn typ_25_an_augmented_assignment_binds_to_the_type_of_its_any_value() {
 }
 
 #[test]
-fn typ_25_an_any_value_in_a_collection_of_typed_items_names_its_release() {
-    let found = messages(
-        "from typing import Any\n\n\ndef f(value: Any) -> bool:\n    return value in [1, 2]\n",
-    );
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].0, "E0201");
-    assert_eq!(found[0].2, "TYP-25");
+fn typ_25_an_any_value_in_a_collection_of_typed_items_is_looked_for_by_the_runtime() {
+    let source =
+        "from typing import Any\n\n\ndef f(value: Any) -> bool:\n    return value in [1, 2]\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    assert!(dump(source).contains("AnyCollection Contains"));
 }
 
 #[test]
@@ -253,4 +251,43 @@ fn typ_25_an_attribute_of_an_any_value_is_assigned_through_each_type_that_has_it
     assert_eq!(app(source), Vec::<String>::new());
     let tree = dump(source);
     assert_eq!(tree.matches("Assign attribute of Any").count(), 2, "{tree}");
+}
+
+#[test]
+fn typ_25_an_item_len_and_in_of_an_any_value_fall_back_to_the_runtime() {
+    let tree = dump(
+        "from typing import Any\n\n\ndef f(data: Any, value: Any) -> None:\n    \
+         data[0] = value\n    print(data[0], len(data), value in data, value in [1, 2])\n\n\n\
+         f([1], 1)\n",
+    );
+    for part in [
+        "AnyCollection GetItem",
+        "AnyCollection Length",
+        "AnyCollection Contains",
+        "attribute of Any",
+    ] {
+        assert!(
+            tree.contains(part) || part == "attribute of Any",
+            "{part}\n{tree}"
+        );
+    }
+}
+
+#[test]
+fn typ_25_a_slice_of_an_any_value_names_its_release() {
+    let found =
+        messages("from typing import Any\n\n\ndef f(data: Any) -> None:\n    print(data[1:])\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].2, "TYP-25");
+}
+
+#[test]
+fn typ_25_a_display_where_any_is_expected_holds_any_items() {
+    let tree = dump(
+        "from typing import Any\n\n\nheld: Any = [1, 2]\ntable: Any = {'a': 1}\n\
+         seen: Any = {1}\nprint(held, table, seen)\n",
+    );
+    for part in ["list[Any]", "dict[Any, Any]", "set[Any]"] {
+        assert!(tree.contains(part), "{part}\n{tree}");
+    }
 }

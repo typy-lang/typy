@@ -205,6 +205,28 @@ impl BodyChecker<'_> {
             } => {
                 let left_written = left.as_ref();
                 let operands = self.comparison_operands(left, comparators, operators);
+                // `in` with an `Any` container, or an `Any` value and a built-in collection,
+                // looks by the type when the program runs (TYP-25).
+                if let [operator @ (CompareOperator::In | CompareOperator::NotIn)] =
+                    operators.as_slice()
+                    && let [value, container] = operands.as_slice()
+                    && (container.ty == Type::Any
+                        || (value.ty == Type::Any && is_collection(&container.ty)))
+                {
+                    let negated = *operator == CompareOperator::NotIn;
+                    let mut operands = operands;
+                    let container = operands
+                        .pop()
+                        .unwrap_or_else(|| unreachable!("two operands"));
+                    let value = operands
+                        .pop()
+                        .unwrap_or_else(|| unreachable!("two operands"));
+                    return if container.ty == Type::Any {
+                        self.any_contains((value, container), negated, span)
+                    } else {
+                        Self::any_value_in((value, container), negated, span)
+                    };
+                }
                 // An ordering of an `Any` value is bound to the value's type (TYP-25).
                 if let [
                     operator @ (CompareOperator::Lt
@@ -313,6 +335,10 @@ impl BodyChecker<'_> {
             }
             Expr::Subscript { value, index, .. } => {
                 let value = self.tuple_expression(value);
+                // An item of an `Any` value is read as the value's type has it (TYP-25).
+                if value.ty == Type::Any {
+                    return self.any_item(value, index, span);
+                }
                 if let Type::CData(class) = value.ty.clone() {
                     return self.cdata_item((value, &class), index, span);
                 }
@@ -592,4 +618,22 @@ pub(super) fn has_starred(elements: &[Expr]) -> bool {
     elements
         .iter()
         .any(|element| matches!(element, Expr::Starred { .. }))
+}
+
+/// Returns true for a built-in collection the runtime looks through by its item kind: a list,
+/// a tuple, a set, a dict, one of its views, a `str`, `bytes`, a bytearray or a range.
+fn is_collection(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::List(_)
+            | Type::TupleOf(_)
+            | Type::Tuple(_)
+            | Type::Set(_)
+            | Type::Dict(..)
+            | Type::DictView(..)
+            | Type::Str
+            | Type::Bytes
+            | Type::Bytearray
+            | Type::Range
+    )
 }

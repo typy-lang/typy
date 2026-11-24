@@ -101,6 +101,10 @@ impl FunctionLowerer<'_> {
                 operation,
                 operands,
             } => self.any_failure(operation, operands, ty, span),
+            TypedExprKind::AnyCollection {
+                operation,
+                operands,
+            } => self.any_collection(*operation, operands, ty, span),
             TypedExprKind::Stored { target, value } => {
                 let lowered = self.expression(value);
                 self.assign_target(target, lowered, span);
@@ -536,7 +540,7 @@ impl FunctionLowerer<'_> {
             }
             // The object's type tests it, as CPython's truth test does (TYP-14); a `ctypes`
             // object's class decides (FFI-03), and an iterable is any of its collections.
-            TyirType::UNION | TyirType::CDATA | TyirType::ITERABLE => {
+            TyirType::UNION | TyirType::OPEN | TyirType::CDATA | TyirType::ITERABLE => {
                 let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);
                 return self
                     .call_runtime(RuntimeFunction::ObjectIsTrue, vec![object], span)

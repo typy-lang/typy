@@ -115,6 +115,15 @@ impl BodyChecker<'_> {
                 }
             })
             .collect();
+        // `len` of an `Any` value is the length its type gives (TYP-25).
+        if builtin == Builtin::Len
+            && keywords.is_empty()
+            && let [value] = values.as_slice()
+            && value.ty == Type::Any
+        {
+            let value = values.into_iter().next().unwrap_or_else(|| unreachable!());
+            return self.any_length(value, span);
+        }
         // A builtin that reads an `Any` argument as the type it holds comes later in 0.13
         // (TYP-25).
         if !super::each_member::takes_any_object(builtin)

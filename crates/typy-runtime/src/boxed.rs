@@ -169,7 +169,7 @@ enum Number {
     clippy::cast_ptr_alignment,
     reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
 )]
-unsafe fn int_word(object: *mut ObjectHeader) -> Option<i64> {
+pub(crate) unsafe fn int_word(object: *mut ObjectHeader) -> Option<i64> {
     // SAFETY: the caller's guarantee; the type ID says how the object is laid out.
     unsafe {
         match (*object).type_id {

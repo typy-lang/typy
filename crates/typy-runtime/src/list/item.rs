@@ -42,6 +42,9 @@ pub(crate) enum ItemKind {
     Union = 11,
 }
 
+/// The code of items of an open type, `object` or `Any`, held as objects (TYP-25).
+pub(crate) const OPEN_ITEMS: u32 = 12;
+
 impl ItemKind {
     /// Returns the kind with this code; an unknown code is a defect in the compiler.
     pub(crate) fn from_code(code: u32) -> Self {
@@ -49,7 +52,9 @@ impl ItemKind {
             0 => Self::Int,
             1 => Self::Float,
             2 => Self::Bool,
-            3 => Self::Object,
+            // Items of an open type, `object` or `Any`, are objects too; the code a collection
+            // keeps tells a write through `Any` that any value fits (TYP-25, ADR-0126).
+            3 | OPEN_ITEMS => Self::Object,
             4 => Self::NoneValue,
             5 => Self::Tuple,
             6 => Self::OptionalInt,
@@ -68,6 +73,9 @@ impl ItemKind {
 pub(crate) struct ItemType {
     kind: ItemKind,
     tuple: *const TupleType,
+    /// Whether the items are of an open type, `object` or `Any`: objects of any type, which
+    /// a write through `Any` may add to (TYP-25, ADR-0126).
+    open: bool,
 }
 
 impl From<ItemKind> for ItemType {
@@ -75,6 +83,7 @@ impl From<ItemKind> for ItemType {
         Self {
             kind,
             tuple: core::ptr::null(),
+            open: false,
         }
     }
 }
@@ -82,11 +91,36 @@ impl From<ItemKind> for ItemType {
 impl ItemType {
     /// Returns the type whose kind has the code `kind`, with the descriptor `tuple` for tuples.
     pub(crate) fn of(kind: u32, tuple: *const TupleType) -> Self {
+        if kind == OPEN_ITEMS {
+            return Self {
+                open: true,
+                ..Self::from(ItemKind::Object)
+            };
+        }
         match ItemKind::from_code(kind) {
             ItemKind::Tuple => Self::tuple(tuple),
-            kind @ (ItemKind::OptionalTuple | ItemKind::Union) => Self { kind, tuple },
+            kind @ (ItemKind::OptionalTuple | ItemKind::Union) => Self {
+                kind,
+                tuple,
+                open: false,
+            },
             kind => Self::from(kind),
         }
+    }
+
+    /// Returns the code a collection keeps for this type: its kind's, or the code of open
+    /// items.
+    pub(crate) fn code(self) -> u32 {
+        if self.open {
+            OPEN_ITEMS
+        } else {
+            self.kind as u32
+        }
+    }
+
+    /// Returns whether the items are of an open type, which takes any object.
+    pub(crate) const fn is_open(self) -> bool {
+        self.open
     }
 
     /// Returns the type of the values an optional item holds when it is not `None`, or `None`
@@ -189,6 +223,7 @@ impl ItemType {
         Self {
             kind: ItemKind::Tuple,
             tuple,
+            open: false,
         }
     }
 

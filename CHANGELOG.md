@@ -26,7 +26,11 @@ All notable changes to TyPy are recorded here. The format follows
   attribute, a method, an operator and an ordering of an `Any` value, and
   assigning an attribute of one, bind to the value's type when the program
   runs, with CPython's `AttributeError` and `TypeError` for a type that
-  does not define them (TYP-25, ADR-0125).
+  does not define them (TYP-25, ADR-0125). An item, an item assignment,
+  `len` and `in` of an `Any` value read a built-in collection by the items
+  it holds; a write through `Any` takes a value the collection's item kind
+  holds, and a display built where `Any` is expected holds `Any` items
+  (ADR-0126).
 
 ### Changed
 

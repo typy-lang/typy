@@ -39,6 +39,9 @@ impl BodyChecker<'_> {
         // An empty display where an iterable is expected is a list, or a set, of its items.
         let iterable_list;
         let iterable_set;
+        // A display where `Any` is expected is built with `Any` items, so a write through
+        // `Any` may add any value to it, as CPython's may (TYP-25, ADR-0126).
+        let open_items;
         // A display where an abstract collection is expected is built as the built-in types
         // it holds (LIB-20).
         let held = expected.map(|expected| match expected {
@@ -47,6 +50,10 @@ impl BodyChecker<'_> {
         });
         let target = match (held.as_ref(), expression) {
             (Some(Type::Optional(inner)), _) => Some(inner.as_ref()),
+            (Some(Type::Any), _) if open_display(expression).is_some() => {
+                open_items = open_display(expression);
+                open_items.as_ref()
+            }
             (Some(Type::Iterable(item)), Expr::Set { .. } | Expr::SetComp { .. }) => {
                 iterable_set = Type::Set(item.clone());
                 Some(&iterable_set)
@@ -757,4 +764,16 @@ fn empty_type(
         };
     }
     kind.holds(&neighbour.ty).then(|| neighbour.ty.clone())
+}
+
+/// Returns the collection of `Any` items a list, set or dict display, or comprehension, is
+/// built as where `Any` is expected (ADR-0126); `None` for any other expression.
+fn open_display(expression: &Expr) -> Option<Type> {
+    let any = || Box::new(Type::Any);
+    match expression {
+        Expr::List { .. } | Expr::ListComp { .. } => Some(Type::List(any())),
+        Expr::Set { .. } | Expr::SetComp { .. } => Some(Type::Set(any())),
+        Expr::Dict { .. } | Expr::DictComp { .. } => Some(Type::Dict(any(), any())),
+        _ => None,
+    }
 }

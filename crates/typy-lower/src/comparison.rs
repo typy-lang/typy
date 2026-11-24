@@ -510,8 +510,12 @@ fn mirrored(comparison: Comparison) -> Comparison {
 /// class (ADR-0041); a `ctypes` object, equal only to itself (FFI-03); and a function object
 /// (FUN-05).
 fn equal_by_type(left: TyirType, right: TyirType, comparison: Comparison) -> bool {
-    let by_type =
-        |ty: TyirType| matches!(ty, TyirType::UNION | TyirType::CDATA | TyirType::FUNCTION);
+    let by_type = |ty: TyirType| {
+        matches!(
+            ty,
+            TyirType::UNION | TyirType::OPEN | TyirType::CDATA | TyirType::FUNCTION
+        )
+    };
     matches!(comparison, Comparison::Equal | Comparison::NotEqual)
         && (by_type(left) || by_type(right))
 }

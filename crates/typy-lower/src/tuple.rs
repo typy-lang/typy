@@ -403,7 +403,8 @@ impl FunctionLowerer<'_> {
                     || id == typy_tyir::TypeId::CDATA
                     || id == typy_tyir::TypeId::FUNCTION
                     || id == typy_tyir::TypeId::CELL
-                    || id == typy_tyir::TypeId::UNION =>
+                    || id == typy_tyir::TypeId::UNION
+                    || id == typy_tyir::TypeId::OPEN =>
             {
                 self.constant(Constant::NoInstance(id), span)
             }

@@ -20,8 +20,9 @@ pub(crate) use view::{ViewObject, destroy as destroy_view, length as view_length
 #[cfg(test)]
 pub(crate) use operations::typy_rt_dict_new;
 pub(crate) use operations::{
-    typy_rt_dict_contains, typy_rt_dict_copy, typy_rt_dict_equal, typy_rt_dict_key,
-    typy_rt_dict_length, typy_rt_dict_next, typy_rt_dict_pop, typy_rt_dict_set, typy_rt_dict_value,
+    typy_rt_dict_contains, typy_rt_dict_copy, typy_rt_dict_equal, typy_rt_dict_has_item,
+    typy_rt_dict_key, typy_rt_dict_length, typy_rt_dict_next, typy_rt_dict_pop, typy_rt_dict_set,
+    typy_rt_dict_value,
 };
 pub(crate) use text::typy_rt_dict_repr;
 
@@ -280,8 +281,8 @@ pub(crate) fn new_dict(
             filled: 0,
             usable: 0,
             log2: 0,
-            key_kind: key_type.kind() as u32,
-            value_kind: value_type.kind() as u32,
+            key_kind: key_type.code(),
+            value_kind: value_type.code(),
             key_words: u32::try_from(key_type.words()).unwrap_or(1),
             key_tuple: key_type.descriptor(),
             value_tuple: value_type.descriptor(),

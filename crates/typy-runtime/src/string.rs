@@ -6,7 +6,6 @@ mod character;
 mod methods;
 pub(crate) mod narrow;
 mod operations;
-#[cfg(test)]
 pub(crate) use operations::typy_rt_str_index;
 mod points;
 mod repr;

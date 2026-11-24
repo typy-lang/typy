@@ -12,7 +12,7 @@ mod views;
 #[cfg(test)]
 pub(crate) use operations::{typy_rt_set_add, typy_rt_set_new};
 pub(crate) use operations::{
-    typy_rt_set_compare, typy_rt_set_item, typy_rt_set_next, typy_rt_set_repr,
+    typy_rt_set_compare, typy_rt_set_contains, typy_rt_set_item, typy_rt_set_next, typy_rt_set_repr,
 };
 #[cfg(test)]
 mod tests;
@@ -185,7 +185,7 @@ pub(crate) fn new_set(item_type: ItemType) -> *mut SetObject {
             used: 0,
             mask: MINIMUM_SIZE - 1,
             finger: 0,
-            kind: item_type.kind() as u32,
+            kind: item_type.code(),
             words,
             tuple: item_type.descriptor(),
             table,

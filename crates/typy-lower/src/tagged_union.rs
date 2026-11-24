@@ -323,7 +323,21 @@ impl FunctionLowerer<'_> {
         // again (TYP-23, TYP-25, ADR-0090).
         if up && target.is_open() {
             let value = self.expression(inner);
-            return self.boxed(value, &inner.ty, span);
+            let boxed = self.boxed(value, &inner.ty, span);
+            // The object is held as a value of the open type, which a collection of them
+            // records as its item kind (TYP-25).
+            if boxed.ty == ty {
+                return boxed;
+            }
+            let open = self.builder.push_value(
+                Operation::Upcast {
+                    value: boxed.value,
+                    ty,
+                },
+                ty,
+                span,
+            );
+            return self.transfer(boxed, open, ty);
         }
         if !up && inner.ty.is_open() {
             let value = self.expression(inner);

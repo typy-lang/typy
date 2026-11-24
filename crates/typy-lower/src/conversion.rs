@@ -42,7 +42,7 @@ impl FunctionLowerer<'_> {
             }
             TyirType::EXCEPTION => self.exception_text(lowered, false, span),
             // The object's type writes it, as `str` does in CPython (TYP-14).
-            TyirType::UNION => {
+            TyirType::UNION | TyirType::OPEN => {
                 let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);
                 self.call_runtime(RuntimeFunction::ObjectStr, vec![object], span)
             }
@@ -97,7 +97,7 @@ impl FunctionLowerer<'_> {
             self.tag_switch(lowered, TyirType::STR, span, |this, _, slot| {
                 this.repr_of(slot, span)
             })
-        } else if lowered.ty == TyirType::UNION {
+        } else if matches!(lowered.ty, TyirType::UNION | TyirType::OPEN) {
             let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);
             self.call_runtime(RuntimeFunction::ObjectRepr, vec![object], span)
         } else if let TyirType::Object(id) = lowered.ty

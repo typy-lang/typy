@@ -372,7 +372,8 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
                 expression(otherwise, callees);
             }
         }
-        TypedExprKind::AnyFailure { operands, .. } => {
+        TypedExprKind::AnyFailure { operands, .. }
+        | TypedExprKind::AnyCollection { operands, .. } => {
             for operand in operands {
                 expression(operand, callees);
             }

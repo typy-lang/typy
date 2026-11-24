@@ -135,3 +135,19 @@ fn an_optional_compares_with_another_type_as_the_value_it_holds() {
         assert!(!super::values_equal(optional, 0, int, word(0)));
     }
 }
+
+#[test]
+fn typ_25_open_items_are_objects_a_list_keeps_as_open() {
+    let open = ItemType::of(super::item::OPEN_ITEMS, core::ptr::null());
+    assert!(open.is_open());
+    assert_eq!(open.kind(), ItemKind::Object);
+    assert_eq!(open.code(), super::item::OPEN_ITEMS);
+    assert!(!ItemType::from(ItemKind::Object).is_open());
+    let list = super::new_list(open, 0);
+    // SAFETY: the list was just made, and nothing else refers to it.
+    unsafe {
+        assert_eq!((*list).kind, super::item::OPEN_ITEMS);
+        assert!((*list).item_type().is_open());
+        crate::refcount::typy_rt_decrement(list.cast());
+    }
+}

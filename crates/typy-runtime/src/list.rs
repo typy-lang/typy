@@ -5,6 +5,7 @@
 mod aggregate;
 mod delete;
 mod item;
+mod item_object;
 mod listsort;
 mod methods;
 mod operations;
@@ -12,7 +13,8 @@ mod operations;
 pub(crate) use methods::typy_rt_list_insert_moved;
 pub(crate) use operations::typy_rt_list_append_moved;
 #[cfg(test)]
-pub(crate) use operations::{typy_rt_list_set, typy_rt_list_set_moved};
+pub(crate) use operations::typy_rt_list_set_moved;
+pub(crate) use operations::{typy_rt_list_get, typy_rt_list_set};
 #[cfg(test)]
 mod mixed_tests;
 #[cfg(test)]
@@ -23,7 +25,7 @@ mod tests;
 
 #[cfg(test)]
 pub(crate) use aggregate::{typy_rt_list_any, typy_rt_list_extreme, typy_rt_list_sort};
-pub(crate) use item::{ItemKind, ItemType, objects_equal, values_equal};
+pub(crate) use item::{ItemKind, ItemType, OPEN_ITEMS, objects_equal, values_equal};
 pub(crate) use methods::typy_rt_list_reverse;
 #[cfg(test)]
 pub(crate) use methods::{
@@ -147,7 +149,7 @@ pub(crate) fn new_list(item_type: impl Into<ItemType>, capacity: usize) -> *mut 
             header: ObjectHeader::new(LIST_TYPE_ID),
             length: 0,
             capacity,
-            kind: item_type.kind() as u32,
+            kind: item_type.code(),
             words: u32::try_from(words).unwrap_or(u32::MAX),
             items,
             tuple: item_type.descriptor(),

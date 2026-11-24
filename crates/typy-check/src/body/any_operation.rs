@@ -13,8 +13,8 @@ use super::each_member::Split;
 use super::flow::Fact;
 use crate::exception::{BuiltinException, ExceptionClass};
 use crate::typed::{
-    AnyOperation, AssignTarget, ClassId, EachMember, MemberTest, SymbolId, TypedConstant,
-    TypedExpr, TypedExprKind,
+    AnyOperation, AssignTarget, ClassId, CollectionOperation, EachMember, MemberTest, SymbolId,
+    TypedConstant, TypedExpr, TypedExprKind,
 };
 use crate::types::{Type, TypeObjectOf};
 
@@ -27,27 +27,27 @@ const UNDEFINED: [u16; 4] = [401, 407, 411, 412];
 
 /// An operand of an operation on `Any` values, evaluated once into a hidden variable that
 /// each arm reads.
-struct Held {
+pub(super) struct Held {
     /// The assignment of the operand to its variable.
-    store: TypedExpr,
+    pub(super) store: TypedExpr,
     /// The variable.
-    symbol: SymbolId,
+    pub(super) symbol: SymbolId,
     /// The expression that names the variable, which each arm checks.
-    name: Expr,
+    pub(super) name: Expr,
 }
 
 /// The operands of an operation on `Any` values once they are evaluated.
-struct Operands {
+pub(super) struct Operands {
     /// The assignments of the operands to their variables, run first, in order.
-    stores: Vec<TypedExpr>,
+    pub(super) stores: Vec<TypedExpr>,
     /// The variable of the `Any` operand whose type picks the arm.
-    split: SymbolId,
-    /// Each operand as CPython's error names its type.
-    reads: Vec<TypedExpr>,
+    pub(super) split: SymbolId,
+    /// Each operand as CPython's error, or the runtime's collection operation, takes it.
+    pub(super) reads: Vec<TypedExpr>,
 }
 
 /// The operation an arm checks for its candidate type.
-enum Checked {
+pub(super) enum Checked {
     /// An expression, written as the source would write it.
     Written(Expr),
     /// The assignment of the value the hidden variable `holder` holds, of type `value`, to
@@ -62,7 +62,7 @@ enum Checked {
 
 impl Held {
     /// Returns the read of the variable.
-    fn read(&self) -> TypedExpr {
+    pub(super) fn read(&self) -> TypedExpr {
         BodyChecker::typed(
             TypedExprKind::Local(self.symbol),
             self.store.ty.clone(),
@@ -71,7 +71,7 @@ impl Held {
     }
 
     /// Returns the operands of an operation whose one operand this is.
-    fn alone(self) -> Operands {
+    pub(super) fn alone(self) -> Operands {
         Operands {
             reads: vec![self.read()],
             split: self.symbol,
@@ -81,13 +81,24 @@ impl Held {
 }
 
 /// What an operation on `Any` values checks for each candidate type.
-struct Operation<'source> {
+pub(super) struct Operation<'source> {
     /// The operation, with each operand replaced by the name of its variable.
-    checked: Checked,
+    pub(super) checked: Checked,
     /// The places whose undefined-operation errors say a candidate does not define it.
-    places: &'source [Span],
-    /// The operation, for CPython's error when no candidate defines it.
-    failure: AnyOperation,
+    pub(super) places: &'source [Span],
+    /// What runs when no candidate's test holds.
+    pub(super) fallback: Fallback,
+    /// The type the operation gives: `Any`, or for `len` an `int` and for `in` a `bool`.
+    pub(super) result: Type,
+}
+
+/// What an operation on `Any` values does when the value is of no candidate type.
+pub(super) enum Fallback {
+    /// Raises CPython's error for the operation, named by the operands' types.
+    Failure(AnyOperation),
+    /// Performs the operation on a built-in collection by the item kind it records, which
+    /// raises CPython's error for any other object (ADR-0126).
+    Collection(CollectionOperation),
 }
 
 impl BodyChecker<'_> {
@@ -109,7 +120,8 @@ impl BodyChecker<'_> {
         let operation = Operation {
             checked: Checked::Written(written),
             places: &places,
-            failure: AnyOperation::Attribute(attribute.name.clone()),
+            fallback: Fallback::Failure(AnyOperation::Attribute(attribute.name.clone())),
+            result: Type::Any,
         };
         self.dispatched(receiver.alone(), candidates, &operation, span)
     }
@@ -139,7 +151,8 @@ impl BodyChecker<'_> {
         let operation = Operation {
             checked: Checked::Written(written),
             places: &places,
-            failure: AnyOperation::Attribute(name.name.clone()),
+            fallback: Fallback::Failure(AnyOperation::Attribute(name.name.clone())),
+            result: Type::Any,
         };
         self.dispatched(receiver.alone(), candidates, &operation, span)
     }
@@ -165,7 +178,10 @@ impl BodyChecker<'_> {
         let operation = Operation {
             checked: Checked::Written(written),
             places: &places,
-            failure: AnyOperation::Binary(super::operator_method::binary_symbol(operator, false)),
+            fallback: Fallback::Failure(AnyOperation::Binary(
+                super::operator_method::binary_symbol(operator, false),
+            )),
+            result: Type::Any,
         };
         self.dispatched(operands, candidates, &operation, span)
     }
@@ -197,7 +213,8 @@ impl BodyChecker<'_> {
         let operation = Operation {
             checked: Checked::Written(written),
             places: &places,
-            failure: AnyOperation::Ordering(symbol),
+            fallback: Fallback::Failure(AnyOperation::Ordering(symbol)),
+            result: Type::Any,
         };
         self.dispatched(operands, candidates, &operation, span)
     }
@@ -226,7 +243,8 @@ impl BodyChecker<'_> {
         let operation = Operation {
             checked: Checked::Written(written),
             places: &places,
-            failure: AnyOperation::Unary(symbol),
+            fallback: Fallback::Failure(AnyOperation::Unary(symbol)),
+            result: Type::Any,
         };
         self.dispatched(held.alone(), candidates, &operation, span)
     }
@@ -257,7 +275,8 @@ impl BodyChecker<'_> {
                 value: value.clone(),
             },
             places: &places,
-            failure: AnyOperation::Store(attribute.name.clone()),
+            fallback: Fallback::Failure(AnyOperation::Store(attribute.name.clone())),
+            result: Type::Any,
         };
         let dispatch = self.dispatched(receiver.alone(), candidates, &operation, span);
         AssignTarget::Dispatched {
@@ -345,7 +364,7 @@ impl BodyChecker<'_> {
     }
 
     /// Returns `operand` stored in a new hidden variable, which counts as assigned from here.
-    fn held(&mut self, operand: TypedExpr) -> Held {
+    pub(super) fn held(&mut self, operand: TypedExpr) -> Held {
         let (ty, span) = (operand.ty.clone(), operand.span);
         let symbol = self.hidden_variable("any", ty.clone(), span);
         if let Some(facts) = &mut self.assigned {
@@ -375,7 +394,7 @@ impl BodyChecker<'_> {
     /// operation has no arm; one whose check fails otherwise raises `TypeError` with the
     /// reason. When no candidate passes, the operation cannot run in TyPy, and the first
     /// failure is the program's error.
-    fn dispatched(
+    pub(super) fn dispatched(
         &mut self,
         operands: Operands,
         candidates: Vec<(Type, MemberTest)>,
@@ -416,7 +435,12 @@ impl BodyChecker<'_> {
             }
             checked.push((test, body, found));
         }
-        if !checked.is_empty() && checked.iter().all(|(_, _, found)| !found.is_empty()) {
+        // With a collection to fall back on, the runtime may still take the operands.
+        let no_fallback = matches!(operation.fallback, Fallback::Failure(_));
+        if no_fallback
+            && !checked.is_empty()
+            && checked.iter().all(|(_, _, found)| !found.is_empty())
+        {
             for diagnostic in checked.swap_remove(0).2 {
                 self.diagnostics.push(diagnostic);
             }
@@ -426,29 +450,37 @@ impl BodyChecker<'_> {
                 span,
             );
         }
+        let result = &operation.result;
         let arms = checked
             .into_iter()
             .map(|(test, body, found)| match found.first() {
-                None => (test, Self::converted(body, Some(&Type::Any))),
-                Some(reason) => (test, type_error(reason.message(), span)),
+                None => (test, Self::converted(body, Some(result))),
+                Some(reason) => (test, type_error(reason.message(), result, span)),
             })
             .collect();
         let value = Self::typed(TypedExprKind::Local(symbol), Type::Any, span);
-        let otherwise = Self::typed(
-            TypedExprKind::AnyFailure {
-                operation: Box::new(operation.failure.clone()),
+        let kind = match &operation.fallback {
+            Fallback::Failure(failure) => TypedExprKind::AnyFailure {
+                operation: Box::new(failure.clone()),
                 operands: operands.reads,
             },
-            Type::Any,
-            span,
-        );
+            Fallback::Collection(collection) => TypedExprKind::AnyCollection {
+                operation: *collection,
+                operands: operands
+                    .reads
+                    .into_iter()
+                    .map(|read| Self::converted(read, Some(&Type::Any)))
+                    .collect(),
+            },
+        };
+        let otherwise = Self::typed(kind, result.clone(), span);
         let dispatch = Self::typed(
             TypedExprKind::EachMember(Box::new(EachMember {
                 value,
                 arms,
                 otherwise: Some(Box::new(otherwise)),
             })),
-            Type::Any,
+            result.clone(),
             span,
         );
         operands
@@ -461,7 +493,7 @@ impl BodyChecker<'_> {
                         first: Box::new(store),
                         then: Box::new(then),
                     },
-                    Type::Any,
+                    result.clone(),
                     span,
                 )
             })
@@ -492,14 +524,29 @@ impl BodyChecker<'_> {
     /// `defines` the operation where its base does not, which covers the classes derived
     /// from it, each with the test that finds its values.
     fn candidates(&self, defines: impl Fn(&Self, ClassId) -> bool) -> Vec<(Type, MemberTest)> {
-        let classes = self.program.classes.iter().filter(|info| {
-            !self.program.is_opaque_class(info.id)
-                && defines(self, info.id)
-                && !info.base.is_some_and(|base| defines(self, base))
-        });
         SCALARS
             .into_iter()
-            .chain(classes.filter_map(|info| self.program.instances.get(&info.id).cloned()))
+            .filter_map(|scalar| candidate_test(&scalar).map(|test| (scalar, test)))
+            .chain(self.class_candidates(defines))
+            .collect()
+    }
+
+    /// Returns the instances of each class of the program that `defines` the operation where
+    /// its base does not, each with the test that finds its values; the built-in collections
+    /// are left to the runtime.
+    pub(super) fn class_candidates(
+        &self,
+        defines: impl Fn(&Self, ClassId) -> bool,
+    ) -> Vec<(Type, MemberTest)> {
+        self.program
+            .classes
+            .iter()
+            .filter(|info| {
+                !self.program.is_opaque_class(info.id)
+                    && defines(self, info.id)
+                    && !info.base.is_some_and(|base| defines(self, base))
+            })
+            .filter_map(|info| self.program.instances.get(&info.id).cloned())
             .filter_map(|candidate| candidate_test(&candidate).map(|test| (candidate, test)))
             .collect()
     }
@@ -548,8 +595,8 @@ fn is_literal(written: &Expr) -> bool {
     }
 }
 
-/// Returns the raise of a `TypeError` with `message`, where an `Any` value stands.
-fn type_error(message: &str, span: Span) -> TypedExpr {
+/// Returns the raise of a `TypeError` with `message`, where a value of `result` stands.
+fn type_error(message: &str, result: &Type, span: Span) -> TypedExpr {
     let class = ExceptionClass::Builtin(BuiltinException::TypeError);
     let exception = BodyChecker::typed(
         TypedExprKind::NewException {
@@ -564,5 +611,9 @@ fn type_error(message: &str, span: Span) -> TypedExpr {
         Type::Exception(class),
         span,
     );
-    BodyChecker::typed(TypedExprKind::Raise(Box::new(exception)), Type::Any, span)
+    BodyChecker::typed(
+        TypedExprKind::Raise(Box::new(exception)),
+        result.clone(),
+        span,
+    )
 }
