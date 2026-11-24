@@ -180,6 +180,21 @@ pub enum Method {
     BytesDecode,
     /// `bytes.hex()`.
     BytesHex,
+    /// `int.bit_length()`: the number of bits of the magnitude (LIB-37).
+    IntBitLength,
+    /// `int.bit_count()`: the number of ones in the magnitude (LIB-37).
+    IntBitCount,
+    /// `int.to_bytes(length=1, byteorder='big', *, signed=False)` (LIB-37).
+    IntToBytes,
+    /// `int.as_integer_ratio()`: the value and 1 (LIB-37).
+    IntAsIntegerRatio,
+    /// `int.from_bytes(bytes, byteorder='big', *, signed=False)`, called with the bytes as
+    /// its receiver (LIB-37).
+    IntFromBytes,
+    /// `float.as_integer_ratio()`: the reduced fraction equal to the value (LIB-37).
+    FloatAsIntegerRatio,
+    /// `float.is_integer()`: whether a finite value has no fraction (LIB-37).
+    FloatIsInteger,
     /// `slice.indices(length)`: the start, stop and step adjusted to a sequence of `length`
     /// items (CLS-23).
     SliceIndices,
@@ -346,6 +361,19 @@ const SET_METHODS: [Method; 17] = [
     Method::SetIsdisjoint,
 ];
 
+/// Returns the method `name` of an `int` or a `float` (LIB-37).
+fn of_number(receiver: &Type, name: &str) -> Option<Method> {
+    match (receiver, name) {
+        (Type::Int, "bit_length") => Some(Method::IntBitLength),
+        (Type::Int, "bit_count") => Some(Method::IntBitCount),
+        (Type::Int, "to_bytes") => Some(Method::IntToBytes),
+        (Type::Int, "as_integer_ratio") => Some(Method::IntAsIntegerRatio),
+        (Type::Float, "as_integer_ratio") => Some(Method::FloatAsIntegerRatio),
+        (Type::Float, "is_integer") => Some(Method::FloatIsInteger),
+        _ => None,
+    }
+}
+
 impl Method {
     /// Returns the method `name` of a value of type `receiver`, if the release provides it.
     #[must_use]
@@ -424,6 +452,9 @@ impl Method {
                 "close" => Some(Self::GeneratorClose),
                 _ => None,
             };
+        }
+        if matches!(receiver, Type::Int | Type::Float) {
+            return of_number(receiver, name);
         }
         if let Type::TupleOf(_) = receiver {
             return match name {
@@ -528,6 +559,12 @@ impl Method {
             Self::StrEncode => "encode",
             Self::BytesDecode => "decode",
             Self::BytesHex => "hex",
+            Self::IntBitLength => "bit_length",
+            Self::IntBitCount => "bit_count",
+            Self::IntToBytes => "to_bytes",
+            Self::IntAsIntegerRatio | Self::FloatAsIntegerRatio => "as_integer_ratio",
+            Self::IntFromBytes => "from_bytes",
+            Self::FloatIsInteger => "is_integer",
             Self::SliceIndices => "indices",
             Self::TextWrite => "write",
             Self::TextFlush => "flush",

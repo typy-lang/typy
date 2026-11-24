@@ -388,6 +388,8 @@ impl RuleId {
     pub const LIB_35: Self = Self("LIB-35");
     /// `json`, `functools`, `argparse`, `logging` and `csv` shall be available, written in typed Python that CPython also runs, with signatures a test compares with typeshed's (ADR-0119).
     pub const LIB_36: Self = Self("LIB-36");
+    /// `tuple.count`, `tuple.index`, `int.bit_length`, `int.bit_count`, `int.to_bytes`, `int.from_bytes`, `int.as_integer_ratio`, `float.as_integer_ratio` and `float.is_integer` shall be available with CPython's results and errors.
+    pub const LIB_37: Self = Self("LIB-37");
     /// `warnings.warn` shall be available with the warning categories, writing CPython's text of a warning, `file:line: Category: message` and the source line, to standard error once for each place under the default filter, and a standard library module TyPy writes in Python shall warn where CPython's does.
     pub const LIB_38: Self = Self("LIB-38");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
@@ -694,6 +696,7 @@ impl RuleId {
         Self::LIB_34,
         Self::LIB_35,
         Self::LIB_36,
+        Self::LIB_37,
         Self::LIB_38,
         Self::MEM_08,
         Self::MOD_01,

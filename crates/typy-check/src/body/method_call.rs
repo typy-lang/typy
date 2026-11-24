@@ -152,6 +152,14 @@ impl BodyChecker<'_> {
         // A member of an `IntEnum` or a `StrEnum` has the methods of its value (CLS-44).
         let receiver = self.enum_receiver(receiver, &name.name);
         let receiver = self.frozendict_receiver(receiver, &name.name);
+        // `count` and `index` of a fixed tuple read it as a `tuple[T, ...]` (LIB-37).
+        let receiver = Self::tuple_receiver(receiver, &name.name);
+        if name.name == "from_bytes"
+            && let Type::TypeObject(Some(of)) = &receiver.ty
+            && **of == crate::types::TypeObjectOf::Int
+        {
+            return self.call_from_bytes(arguments, keywords, span);
+        }
         if name.name == "fromkeys"
             && let Type::TypeObject(Some(of)) = &receiver.ty
             && **of == crate::types::TypeObjectOf::Dict
@@ -188,6 +196,18 @@ impl BodyChecker<'_> {
         {
             return refused;
         }
+        self.bound_method(receiver, method, (arguments, keywords), span)
+    }
+
+    /// Returns `receiver.method(arguments)` with the arguments bound to the method's
+    /// parameters and checked against them, once the method is known.
+    pub(super) fn bound_method(
+        &mut self,
+        receiver: TypedExpr,
+        method: Method,
+        (arguments, keywords): (&[Expr], &[Keyword]),
+        span: Span,
+    ) -> TypedExpr {
         let signature = method.signature(&receiver.ty);
         let Some(bound) = self.bind(method, &signature, arguments, keywords, span) else {
             return Self::invalid_call(span);

@@ -46,6 +46,7 @@ mod math;
 mod math_iterable;
 mod methods;
 mod module_variable;
+mod number_method;
 mod object_value;
 mod operator_call;
 mod optional;

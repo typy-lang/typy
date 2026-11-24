@@ -48,6 +48,8 @@ impl FunctionLowerer<'_> {
             self.dict_method(receiver.value, method, &values, result, span)
         } else if receiver.ty == TyirType::SET {
             self.set_method(receiver.value, method, &values, result, span)
+        } else if receiver.ty == TyirType::Int || receiver.ty == TyirType::Float {
+            self.number_method(receiver, method, &given, result, span)
         } else if receiver.ty == TyirType::GENERATOR {
             self.generator_method(receiver.value, method, &values, result, span)
         } else if receiver.ty == TyirType::TEXT_FILE {

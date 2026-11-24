@@ -8,6 +8,7 @@
 | `list`, `dict`, `set`, `tuple`, `sorted`, `reversed`, `enumerate`, `zip`, `sum`, `any`, `all`, `round` and `type` | LIB-02, CLS-12 |
 | The `key` argument of `sorted`, `list.sort`, `min` and `max`, a function value of one item | FUN-05 |
 | The methods of `str`, `bytes`, `list`, `tuple`, `dict` and `set`, with CPython's results | LIB-03, DAT-15 |
+| `int.bit_length`, `bit_count`, `to_bytes`, `as_integer_ratio` and `int.from_bytes`; `float.as_integer_ratio` and `is_integer`; see [Bits of numbers](#bits-of-numbers) | LIB-37 |
 | `format % values`, printf-style formatting of a string literal | LIB-10 |
 | The `math` module: its constants and its functions of numbers | LIB-05 |
 | `sys.argv`, `sys.exit`, `sys.stdout` and `sys.stderr`, `print` with `file` and `flush`, and `input` | LIB-04 |
@@ -136,6 +137,31 @@ and `format(value, spec)` formats a value as the f-string `f"{value:spec}"`
 does. A modulus of zero, or a negative exponent whose base has no inverse,
 raises `ValueError`. `bytearray` is described in
 [Built-in types](built-in-types.md#bytearrays).
+
+## Bits of numbers
+
+`int` and `float` have the methods that read or make their bits (LIB-37).
+`bit_length` and `bit_count` count the bits of an `int`'s magnitude,
+`to_bytes(length=1, byteorder="big", *, signed=False)` writes it in
+`length` bytes, two's complement when `signed`, and `int.from_bytes`
+reads a `bytes`, a bytearray or a list of `int`s back. `as_integer_ratio`
+gives the smallest fraction equal to a number, and `float.is_integer`
+whether a float has no fraction. Errors are CPython's: a value that does
+not fit raises `OverflowError`, and a `byteorder` other than `"little"`
+or `"big"` raises `ValueError`:
+
+<!-- typy-expect: accepted -->
+```python
+data = (1000).to_bytes(2, "big")
+print(data, int.from_bytes(data, "big"), (255).bit_length())
+print((0.75).as_integer_ratio(), (2.0).is_integer())
+point = (1.5, 2.5, 1.5)
+print(point.count(1.5), point.index(2.5))
+```
+
+`count` and `index` take a fixed tuple whose items have one type, as
+above, or a `tuple[T, ...]`; a fixed tuple of items of several types has
+neither.
 
 ## Hashing
 

@@ -6,6 +6,13 @@ All notable changes to TyPy are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `tuple.count` and `tuple.index` of a fixed tuple whose items have one
+  type, `int.bit_length`, `bit_count`, `to_bytes`, `as_integer_ratio` and
+  `int.from_bytes`, and `float.as_integer_ratio` and `is_integer`, with
+  CPython's results and errors (LIB-37).
+
 ## [0.12.0] - 2026-11-24
 
 ### Added

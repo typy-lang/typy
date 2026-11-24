@@ -1,6 +1,7 @@
 //! Integers without a size limit (DAT-01): inline words, and large integers on the heap.
 
 mod arithmetic;
+mod bits;
 mod bitwise;
 mod fixed;
 mod length;

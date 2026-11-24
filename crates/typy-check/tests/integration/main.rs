@@ -39,6 +39,7 @@ mod modules;
 mod named_tuples;
 mod nested_functions;
 mod nonlocal_statement;
+mod number_methods;
 mod object_values;
 mod open;
 mod operands;

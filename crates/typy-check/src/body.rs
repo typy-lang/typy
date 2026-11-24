@@ -59,6 +59,7 @@ mod flow;
 mod fstring;
 mod import;
 mod in_place;
+mod int_call;
 mod isinstance;
 mod iterable_call;
 mod iterator;

@@ -27,6 +27,18 @@ pub enum RuntimeFunction {
     FloatPower,
     FloatAbsolute,
     FloatToInt,
+    /// Part 0 or 1 of `float.as_integer_ratio()` (LIB-37).
+    FloatRatio,
+    /// `float.is_integer()` (LIB-37).
+    FloatIsInteger,
+    /// `int.bit_length()` (LIB-37).
+    IntBitLength,
+    /// `int.bit_count()` (LIB-37).
+    IntBitCount,
+    /// `int.to_bytes(length, byteorder, signed=...)` (LIB-37).
+    IntToBytes,
+    /// `int.from_bytes(data, byteorder, signed=...)` (LIB-37).
+    IntFromBytes,
     FloatToStr,
     FloatFromStr,
     StrConcat,
@@ -600,7 +612,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 433] = [
+    pub const ALL: [Self; 439] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -619,6 +631,12 @@ impl RuntimeFunction {
         Self::FloatPower,
         Self::FloatAbsolute,
         Self::FloatToInt,
+        Self::FloatRatio,
+        Self::FloatIsInteger,
+        Self::IntBitLength,
+        Self::IntBitCount,
+        Self::IntToBytes,
+        Self::IntFromBytes,
         Self::FloatToStr,
         Self::FloatFromStr,
         Self::StrConcat,
@@ -1087,7 +1105,9 @@ impl RuntimeFunction {
             Self::IntPowerModulo => signature(&[Int, Int, Int], Int, true),
             Self::IntTrueDivide => signature(INT_INT, Float, true),
             Self::IntToFloat => signature(&[Int], Float, true),
-            Self::IntAbsolute => signature(&[Int], Int, false),
+            Self::IntAbsolute | Self::IntBitLength | Self::IntBitCount => {
+                signature(&[Int], Int, false)
+            }
             // CPython refuses to convert an int of more than 4300 digits (sys.int_info), and
             // `chr` refuses a code point outside Unicode.
             Self::IntToStr | Self::Chr => signature(&[Int], STR, true),
@@ -1107,6 +1127,9 @@ impl RuntimeFunction {
             | Self::MathModfIntegral
             | Self::MathUlp => signature(&[Float], Float, false),
             Self::FloatToInt | Self::FloatRound => signature(&[Float], Int, true),
+            Self::FloatRatio => signature(&[Float, Int], Int, true),
+            Self::IntToBytes => signature(&[Int, Int, STR, Bool], BYTES, true),
+            Self::IntFromBytes => signature(&[BYTES, STR, Bool], Int, true),
             Self::FloatToStr => signature(&[Float], STR, false),
             Self::FloatFromStr => signature(&[STR], Float, true),
             Self::StrConcat => signature(&[STR, STR], STR, false),
@@ -1473,7 +1496,8 @@ impl RuntimeFunction {
             | Self::MathIsnan
             | Self::MathIsnormal
             | Self::MathIssubnormal
-            | Self::MathSignbit => signature(&[Float], Bool, false),
+            | Self::MathSignbit
+            | Self::FloatIsInteger => signature(&[Float], Bool, false),
             Self::MathAtan2
             | Self::MathCopysign
             | Self::MathFmod
@@ -1546,6 +1570,12 @@ impl RuntimeFunction {
             Self::FloatPower => "float_power",
             Self::FloatAbsolute => "float_absolute",
             Self::FloatToInt => "float_to_int",
+            Self::FloatRatio => "float_ratio",
+            Self::FloatIsInteger => "float_is_integer",
+            Self::IntBitLength => "int_bit_length",
+            Self::IntBitCount => "int_bit_count",
+            Self::IntToBytes => "int_to_bytes",
+            Self::IntFromBytes => "int_from_bytes",
             Self::FloatToStr => "float_to_str",
             Self::FloatFromStr => "float_from_str",
             Self::StrConcat => "str_concat",
