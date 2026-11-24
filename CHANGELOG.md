@@ -32,6 +32,10 @@ All notable changes to TyPy are recorded here. The format follows
   `holder.child.left = Leaf()`, holds the value as the attribute's
   `Leaf | None`, where it stopped the compiler with an internal error
   (CLS-02).
+- `yield from` takes an instance of a class with `__iter__`, as a `for`
+  loop does, where it was E0411, and asks `iter()` of an `Iterator[T]`
+  source, so one that holds an instance of an iterator class steps its
+  `__next__`, where the program crashed (FUN-07, TYP-20).
 
 ## [0.12.0] - 2026-11-24
 
