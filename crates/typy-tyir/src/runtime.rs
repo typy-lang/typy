@@ -398,6 +398,8 @@ pub enum RuntimeFunction {
     AnyLength,
     /// `value in container` of a built-in collection an `Any` value holds (TYP-25).
     AnyContains,
+    /// An iterator over an `Any` value that gives each item as an object (TYP-25).
+    AnyIterator,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -634,7 +636,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 448] = [
+    pub const ALL: [Self; 449] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -944,6 +946,7 @@ impl RuntimeFunction {
         Self::AnySetItem,
         Self::AnyLength,
         Self::AnyContains,
+        Self::AnyIterator,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1467,6 +1470,7 @@ impl RuntimeFunction {
                 true,
             ),
             Self::AnyLength => signature(&[TyirType::UNION], Int, true),
+            Self::AnyIterator => signature(&[TyirType::UNION], TyirType::ITERATOR, true),
             Self::AnyContains => {
                 signature(&[TyirType::UNION, TyirType::UNION], TyirType::Bool, true)
             }
@@ -1907,6 +1911,7 @@ impl RuntimeFunction {
             Self::AnySetItem => "any_set_item",
             Self::AnyLength => "any_length",
             Self::AnyContains => "any_contains",
+            Self::AnyIterator => "any_iterator",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

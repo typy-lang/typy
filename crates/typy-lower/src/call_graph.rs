@@ -395,6 +395,7 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             expression(raised, callees);
         }
         TypedExprKind::Wrap(operand)
+        | TypedExprKind::AnyIterator(operand)
         | TypedExprKind::CheckedLength(operand)
         | TypedExprKind::Upcast(operand)
         | TypedExprKind::Downcast(operand)

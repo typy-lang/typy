@@ -89,7 +89,7 @@ unsafe fn dict_value(dict: *mut DictObject, key: *mut ObjectHeader) -> Raising<*
     // SAFETY: the caller's guarantee.
     unsafe {
         let key_type = (*dict).key_type();
-        if let Some(item) = key_type.taken(key) {
+        if let Some(item) = key_type.sought(key) {
             let found = crate::dict::find(dict, item, key_type.hash(item));
             key_type.release(item);
             if let Some(position) = found {
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn typy_rt_any_contains(
             DICT_TYPE_ID => {
                 let dict = container.cast::<DictObject>();
                 let key_type = (*dict).key_type();
-                let Some(item) = key_type.taken(value) else {
+                let Some(item) = key_type.sought(value) else {
                     return Raising::ok(false);
                 };
                 let held = crate::dict::typy_rt_dict_contains(dict, item);
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn typy_rt_any_contains(
             SET_TYPE_ID => {
                 let set = container.cast::<SetObject>();
                 let item_type = (*set).item_type();
-                let Some(item) = item_type.taken(value) else {
+                let Some(item) = item_type.sought(value) else {
                     return Raising::ok(false);
                 };
                 let held = crate::set::typy_rt_set_contains(set, item);
@@ -343,7 +343,7 @@ unsafe fn view_contains(
         let (key_type, value_type) = ((*dict).key_type(), (*dict).value_type());
         match (*view).kind {
             0 => {
-                let Some(key) = key_type.taken(value) else {
+                let Some(key) = key_type.sought(value) else {
                     return false;
                 };
                 let found = crate::dict::typy_rt_dict_contains(dict, key);
@@ -372,7 +372,7 @@ unsafe fn view_contains(
                     item_type.object(pair.item(0)),
                     item_type.object(pair.item(1)),
                 );
-                let found = match (key_type.taken(key), value_type.taken(held)) {
+                let found = match (key_type.sought(key), value_type.sought(held)) {
                     (Some(entry_key), Some(entry_value)) => {
                         let found =
                             crate::dict::typy_rt_dict_has_item(dict, entry_key, entry_value);

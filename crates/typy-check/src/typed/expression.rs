@@ -533,6 +533,9 @@ pub enum TypedExprKind {
     /// variables that is bound, from the class read through up to the class whose body gives
     /// it (CLS-25, ADR-0037).
     ClassVariable(Vec<SymbolId>),
+    /// An iterator over an `Any` value, which gives each item as an object, boxed as the
+    /// value's iterator holds it (TYP-25, ADR-0126).
+    AnyIterator(Box<TypedExpr>),
     /// `operation` on a built-in collection an `Any` value holds, its operands each an object,
     /// which the runtime performs by the collection's item kind (TYP-25, ADR-0126).
     AnyCollection {
@@ -1086,6 +1089,7 @@ impl TypedExpr {
                 .chain(std::iter::once(test.as_ref()))
                 .collect(),
             TypedExprKind::Wrap(inner)
+            | TypedExprKind::AnyIterator(inner)
             | TypedExprKind::CheckedLength(inner)
             | TypedExprKind::Upcast(inner)
             | TypedExprKind::Downcast(inner)

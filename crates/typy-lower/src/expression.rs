@@ -105,6 +105,13 @@ impl FunctionLowerer<'_> {
                 operation,
                 operands,
             } => self.any_collection(*operation, operands, ty, span),
+            TypedExprKind::AnyIterator(value) => {
+                let lowered = self.expression(value);
+                let iterator =
+                    self.call_runtime(RuntimeFunction::AnyIterator, vec![lowered.value], span);
+                self.release(lowered, span);
+                iterator
+            }
             TypedExprKind::Stored { target, value } => {
                 let lowered = self.expression(value);
                 self.assign_target(target, lowered, span);

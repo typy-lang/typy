@@ -19,13 +19,13 @@ use crate::type_object::TypeObject;
 /// # Safety
 ///
 /// `iterator` wraps a live instance.
-unsafe fn class(iterator: &IteratorObject) -> &'static TypeObject {
+pub(super) unsafe fn class(iterator: &IteratorObject) -> &'static TypeObject {
     // SAFETY: the caller's guarantee.
     unsafe { crate::instance::class_of(iterator.source.cast()) }
 }
 
 /// Returns how the items of `class`'s `__next__` are held.
-fn item_type(class: &TypeObject) -> ItemType {
+pub(super) fn item_type(class: &TypeObject) -> ItemType {
     ItemType::of(
         u32::try_from(class.next_kind).unwrap_or(0),
         class.next_tuple,

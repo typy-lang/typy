@@ -367,6 +367,16 @@ impl BodyChecker<'_> {
 
     /// Returns the checked `value` as the sequence a loop reads, as `sequence` does.
     pub(super) fn sequence_of(value: TypedExpr) -> TypedExpr {
+        // An `Any` value is gone over through an iterator that gives each item as an object
+        // (TYP-25).
+        if value.ty == Type::Any {
+            let span = value.span;
+            return Self::typed(
+                TypedExprKind::AnyIterator(Box::new(value)),
+                Type::Iterator(Box::new(Type::Any)),
+                span,
+            );
+        }
         // A narrowed attribute a call reset to `None` raises CPython's error (TYP-38).
         let value = Self::as_iterator(Self::checked_for_iteration(value));
         // A union of built-in iterables of one item type, such as a `Sequence[int]`, is gone

@@ -291,3 +291,20 @@ fn typ_25_a_display_where_any_is_expected_holds_any_items() {
         assert!(tree.contains(part), "{part}\n{tree}");
     }
 }
+
+#[test]
+fn typ_25_going_over_an_any_value_gives_any_items_through_the_runtime() {
+    let source = "from typing import Any\n\n\ndef f(data: Any) -> None:\n    for item in data:\n        \
+                  print(item.upper())\n    print([key for key in data])\n    first, *rest = data\n    \
+                  print(first, rest)\n\n\nf('ab')\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    assert!(tree.matches("AnyIterator").count() >= 2, "{tree}");
+}
+
+#[test]
+fn typ_25_the_items_of_an_unpacked_any_value_are_any() {
+    let source = "from typing import Any\n\n\ndef f(data: Any) -> int:\n    left, right = data\n    \
+                  return left + right\n\n\nprint(f((1, 2)))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}

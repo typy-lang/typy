@@ -670,6 +670,7 @@ impl Dump<'_> {
             TypedExprKind::Unwrap(_) => "Unwrap".to_owned(),
             TypedExprKind::NoneChecked { .. } => "NoneChecked".to_owned(),
             TypedExprKind::AnyFailure { operation, .. } => format!("AnyFailure {operation:?}"),
+            TypedExprKind::AnyIterator(_) => "AnyIterator".to_owned(),
             TypedExprKind::AnyCollection { operation, .. } => {
                 format!("AnyCollection {operation:?}")
             }

@@ -1955,6 +1955,22 @@ a built-in collection of typed items is `AnyCollection` itself. A list, set or
 dict display, or comprehension, where `Any` is expected is built with `Any`
 items (`open_display`).
 
+A loop, a comprehension, `yield from` and unpacking go over an `Any` value
+through `TypedExprKind::AnyIterator`, of type `Iterator[Any]`, which
+`body::loop_source` makes for the source and lowering's `assign_unpacked` makes
+for an unpacked value. It calls `typy_rt_any_iterator`, which wraps the
+iterator of the value's type in one of `IteratorKind::Boxed`: each step steps
+the wrapped iterator and boxes its item by the item type of the source, which
+a generator's descriptor, an iterator class's `__next__`, or the collection
+gives. A view of a dict's items is gone over as a list of tuple objects that
+`pairs` builds, and a bytearray through `IteratorKind::Bytearray`, which reads
+the bytearray's buffer at each step. Two lists, dicts or sets of different item
+types compare item by item: `values_equal` boxes an object item and the other
+item and compares the objects, and a dict or a set looks for each key of the
+other by `ItemType::sought`, which gives any object among object items, a value
+`taken` gives among items held by value, and the equal number among numbers of
+another type, so `1.0` is found among `int` keys.
+
 Unions (TYP-14, ADR-0027) add `Type::Union(members)`, which `Type::union` builds
 in normal form in `union_type`: nested unions flatten, `None` makes the union
 optional, a member another member accepts is dropped, the members are sorted by

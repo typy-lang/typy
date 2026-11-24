@@ -1,6 +1,7 @@
 //! Iterators that `iter()` makes of the built-in iterables: a source and a position, stepped
 //! with the source's own rules, as CPython's iterators are (CST-09, ADR-0014).
 
+mod boxed;
 mod instance;
 mod reversed;
 #[cfg(test)]
@@ -69,6 +70,12 @@ pub(crate) enum IteratorKind {
     /// `zip(*iterables)` of as many iterables as a list holds (EXP-22); only the runtime
     /// makes it.
     ZipMany = 21,
+    /// Each item of another iterator, its source, as an object, for an `Any` value gone over
+    /// (TYP-25); only the runtime makes it.
+    Boxed = 22,
+    /// A bytearray, read through its buffer at each step, so a change to the bytearray shows;
+    /// only the runtime makes it, for an `Any` value gone over (TYP-25).
+    Bytearray = 23,
 }
 
 impl IteratorKind {
@@ -136,6 +143,7 @@ static TUPLE_ITERATOR: TypeObject = iterator_type("tuple_iterator");
 static STR_ITERATOR: TypeObject = iterator_type("str_iterator");
 static STR_ASCII_ITERATOR: TypeObject = iterator_type("str_ascii_iterator");
 static BYTES_ITERATOR: TypeObject = iterator_type("bytes_iterator");
+static BYTEARRAY_ITERATOR: TypeObject = iterator_type("bytearray_iterator");
 static SET_ITERATOR: TypeObject = iterator_type("set_iterator");
 static DICT_KEY_ITERATOR: TypeObject = iterator_type("dict_keyiterator");
 static DICT_VALUE_ITERATOR: TypeObject = iterator_type("dict_valueiterator");
@@ -167,10 +175,22 @@ pub(crate) unsafe fn type_of(iterator: *const IteratorObject) -> &'static TypeOb
     match unsafe { (*iterator).kind } {
         IteratorKind::List => &LIST_ITERATOR,
         IteratorKind::ZipMany => &ZIP,
+        // An iterator of `Any` items is the one it wraps, for `type()` and `repr`.
+        IteratorKind::Boxed => {
+            // SAFETY: the caller's guarantee; a wrapped iterator is live until dropped.
+            let source = unsafe { (*iterator).source };
+            if source.is_null() {
+                &INSTANCE_ITERATOR
+            } else {
+                // SAFETY: the source is a live iterator or generator.
+                unsafe { crate::type_object::type_of(source) }
+            }
+        }
         IteratorKind::Tuple => &TUPLE_ITERATOR,
         IteratorKind::Str => &STR_ITERATOR,
         IteratorKind::StrAscii => &STR_ASCII_ITERATOR,
         IteratorKind::Bytes => &BYTES_ITERATOR,
+        IteratorKind::Bytearray => &BYTEARRAY_ITERATOR,
         IteratorKind::Set => &SET_ITERATOR,
         IteratorKind::DictKeys => &DICT_KEY_ITERATOR,
         IteratorKind::DictValues => &DICT_VALUE_ITERATOR,
@@ -460,6 +480,11 @@ pub unsafe extern "C" fn typy_rt_iterator_advance(
         // SAFETY: the kind says the iterator wraps an instance.
         return unsafe { instance::advance(&mut *iterator, inline_value(stop) == 1) };
     }
+    // SAFETY: the caller's guarantee.
+    if unsafe { (*iterator).kind } == IteratorKind::Boxed {
+        // SAFETY: the kind says the iterator wraps another.
+        return unsafe { boxed::advance(&mut *iterator, inline_value(stop) == 1) };
+    }
     // SAFETY: the caller's guarantee; the iterator owns a reference to its source.
     let stepped = unsafe { step(&mut *iterator) };
     match stepped {
@@ -521,8 +546,9 @@ unsafe fn step(iterator: &mut IteratorObject) -> Result<bool, *mut crate::Except
     // SAFETY: the source is live and of the kind's type.
     unsafe {
         match iterator.kind {
-            // `typy_rt_iterator_advance` steps a wrapped instance itself.
-            IteratorKind::Instance => {
+            // `typy_rt_iterator_advance` steps a wrapped instance, and a wrapped iterator,
+            // itself.
+            IteratorKind::Instance | IteratorKind::Boxed => {
                 crate::libc::abort_with(b"typy runtime: an instance is stepped as a collection\n")
             }
             IteratorKind::ZipMany => return zip_many::step(iterator),
@@ -535,6 +561,13 @@ unsafe fn step(iterator: &mut IteratorObject) -> Result<bool, *mut crate::Except
             }
             IteratorKind::Str | IteratorKind::StrAscii | IteratorKind::Bytes => {
                 let text = source.cast::<StrObject>();
+                if position >= length(text) {
+                    return Ok(false);
+                }
+                text_item(iterator, text, position);
+            }
+            IteratorKind::Bytearray => {
+                let text = (*source.cast::<crate::bytearray::BytearrayObject>()).buffer;
                 if position >= length(text) {
                     return Ok(false);
                 }
@@ -591,7 +624,7 @@ unsafe fn text_item(iterator: &mut IteratorObject, text: *const StrObject, index
     let point = unsafe { code_point(text, index) };
     if matches!(
         iterator.kind,
-        IteratorKind::Bytes | IteratorKind::ReversedBytes
+        IteratorKind::Bytes | IteratorKind::ReversedBytes | IteratorKind::Bytearray
     ) {
         iterator.current = inline(i64::from(point)).unwrap_or(1).cast_unsigned();
         return;

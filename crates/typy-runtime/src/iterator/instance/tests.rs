@@ -286,3 +286,39 @@ fn a_wrapper_holds_each_item_until_the_next_step_and_frees_it() {
         typy_rt_decrement(words);
     }
 }
+
+#[test]
+fn typ_25_an_instance_held_as_any_gives_its_items_as_objects_or_raises() {
+    let steps = instance(class(Some(count_next), Some(own_iter), ItemKind::Int), 2);
+    let stepper = instance(class(Some(count_next), None, ItemKind::Int), 1);
+    let refusing = instance(class(Some(count_next), Some(broken), ItemKind::Int), 1);
+    let plain = instance(class(None, None, ItemKind::Int), 1);
+    // SAFETY: the instances are live and owned here, and each item is read before the next
+    // step.
+    unsafe {
+        for (object, expected) in [(steps, vec![2, 1]), (stepper, vec![1])] {
+            let iterator = crate::iterator::boxed::typy_rt_any_iterator(object).value;
+            let mut found = Vec::new();
+            while typy_rt_iterator_advance(iterator, word(0)).value {
+                let item = typy_rt_iterator_item(iterator);
+                let boxed = core::ptr::with_exposed_provenance_mut::<ObjectHeader>(
+                    usize::try_from(item).unwrap(),
+                );
+                found.push(inline_value(crate::boxed::typy_rt_unbox_int(boxed)));
+            }
+            assert_eq!(found, expected);
+            typy_rt_decrement(iterator.cast());
+        }
+        for (object, kind) in [
+            (refusing, ExceptionKind::ValueError),
+            (plain, ExceptionKind::TypeError),
+        ] {
+            let raised = crate::iterator::boxed::typy_rt_any_iterator(object).exception;
+            assert_eq!((*raised).kind(), kind);
+            typy_rt_decrement(raised.cast());
+        }
+        for object in [steps, stepper, refusing, plain] {
+            typy_rt_decrement(object);
+        }
+    }
+}

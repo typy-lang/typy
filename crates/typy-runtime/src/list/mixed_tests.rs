@@ -151,3 +151,45 @@ fn typ_25_open_items_are_objects_a_list_keeps_as_open() {
         crate::refcount::typy_rt_decrement(list.cast());
     }
 }
+
+#[test]
+fn typ_25_an_object_item_equals_an_item_held_by_value_as_the_objects_do() {
+    let int = ItemType::from(ItemKind::Int);
+    let objects = ItemType::of(super::item::OPEN_ITEMS, core::ptr::null());
+    let three = crate::word::inline(3).unwrap().cast_unsigned();
+    // SAFETY: each item is live, and each object is released.
+    unsafe {
+        let boxed = crate::boxed::typy_rt_box_int(three.cast_signed());
+        let item = boxed.expose_provenance() as u64;
+        assert!(super::values_equal(objects, item, int, three));
+        assert!(super::values_equal(int, three, objects, item));
+        let text = from_str("3").expose_provenance() as u64;
+        assert!(!super::values_equal(objects, text, int, three));
+        crate::refcount::typy_rt_decrement(boxed);
+        crate::refcount::typy_rt_decrement(core::ptr::with_exposed_provenance_mut::<
+            crate::header::ObjectHeader,
+        >(usize::try_from(text).unwrap()));
+    }
+}
+
+#[test]
+fn typ_25_lists_of_two_item_types_compare_item_by_item() {
+    let word = |value: i64| crate::word::inline(value).unwrap();
+    let typed = crate::list::typy_rt_list_new(word(ItemKind::Int as i64), word(0), 0);
+    let open = crate::list::typy_rt_list_new(word(i64::from(super::item::OPEN_ITEMS)), word(0), 0);
+    // SAFETY: each list is live, and each object is released.
+    unsafe {
+        for value in [1, 2] {
+            crate::list::typy_rt_list_append(typed, word(value).cast_unsigned());
+            let boxed = crate::boxed::typy_rt_box_int(word(value));
+            crate::list::typy_rt_list_append(open, boxed.expose_provenance() as u64);
+            crate::refcount::typy_rt_decrement(boxed);
+        }
+        assert!(crate::list::typy_rt_list_equal(typed, open));
+        assert!(crate::list::typy_rt_list_equal(open, typed));
+        crate::list::typy_rt_list_append(typed, word(3).cast_unsigned());
+        assert!(!crate::list::typy_rt_list_equal(typed, open));
+        crate::refcount::typy_rt_decrement(typed.cast());
+        crate::refcount::typy_rt_decrement(open.cast());
+    }
+}

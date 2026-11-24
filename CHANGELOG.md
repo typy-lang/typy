@@ -30,7 +30,9 @@ All notable changes to TyPy are recorded here. The format follows
   `len` and `in` of an `Any` value read a built-in collection by the items
   it holds; a write through `Any` takes a value the collection's item kind
   holds, and a display built where `Any` is expected holds `Any` items
-  (ADR-0126).
+  (ADR-0126). A `for` loop, a comprehension, `yield from`, unpacking and
+  the builtins that take an iterable go over an `Any` value as its type
+  does, with CPython's `TypeError` for a value that is not iterable.
 
 ### Changed
 
@@ -52,6 +54,10 @@ All notable changes to TyPy are recorded here. The format follows
 - A fixed tuple that holds an `object` compared with a tuple of other
   types, and an `object` looked for in such a tuple, compare item by
   item, where the program crashed (TYP-23).
+- Two lists, two dicts or two sets passed as `object` whose items are of
+  different types compare item by item, where the program crashed, and a
+  number is found among keys of another numeric type, so
+  `{1, 2} == {1.0, 2.0}` is `True` (TYP-23).
 - `dict.get(key)` of a dict whose values are `object`, and `cast` of an
   `object` to an optional type, such as `cast(str | None, value)`, give
   the value or `None`, where they stopped the compiler with an internal

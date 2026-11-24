@@ -452,6 +452,27 @@ pub unsafe extern "C" fn typy_rt_dict_equal(
             return false;
         }
         let value_type = left.value_type();
+        // Dicts of two key or value types, as an `object` or an `Any` value compares them, find
+        // each key as the other holds keys and compare the values as each holds them (TYP-25).
+        if left.key_type() != right.key_type() || value_type != right.value_type() {
+            return left.live_entries().all(|index| {
+                let key = left.key_type().object(left.key(index));
+                let found = right.key_type().sought(key).and_then(|sought| {
+                    let position = find(right, sought, right.key_type().hash(sought));
+                    right.key_type().release(sought);
+                    position
+                });
+                crate::refcount::typy_rt_decrement(key);
+                found.is_some_and(|other| {
+                    crate::list::values_equal(
+                        value_type,
+                        left.value(index),
+                        right.value_type(),
+                        right.value(other),
+                    )
+                })
+            });
+        }
         left.live_entries().all(|index| {
             find(right, left.key(index), left.hash(index))
                 .is_some_and(|other| value_type.equal(left.value(index), right.value(other)))

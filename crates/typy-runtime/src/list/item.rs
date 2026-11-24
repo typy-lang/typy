@@ -733,6 +733,18 @@ pub(crate) unsafe fn values_equal(
         (ItemKind::Float, ItemKind::Int) => unsafe {
             int_equals_float(right, f64::from_bits(left))
         },
+        // An object item, as a collection of open items holds one, equals an item held
+        // otherwise when the objects they make are equal (TYP-25).
+        (ItemKind::Object, _) | (_, ItemKind::Object) => {
+            // SAFETY: the caller passes live items of these types; each object is released.
+            unsafe {
+                let (left, right) = (left_type.object(left), right_type.object(right));
+                let equal = objects_equal(left, right);
+                crate::refcount::typy_rt_decrement(left);
+                crate::refcount::typy_rt_decrement(right);
+                equal
+            }
+        }
         _ => false,
     }
 }
@@ -744,7 +756,7 @@ pub(crate) unsafe fn values_equal(
     clippy::float_cmp,
     reason = "below 2**63 a float converts to an i64 and back unchanged exactly when it is whole"
 )]
-fn is_whole(float: f64) -> bool {
+pub(super) fn is_whole(float: f64) -> bool {
     float.abs() >= 9_223_372_036_854_775_808.0 || (float as i64) as f64 == float
 }
 
@@ -759,7 +771,7 @@ fn int_of_bool(item: u64) -> u64 {
 /// # Safety
 ///
 /// `word` is an `int` word whose large integer is live.
-unsafe fn int_equals_float(word: u64, float: f64) -> bool {
+pub(super) unsafe fn int_equals_float(word: u64, float: f64) -> bool {
     if !float.is_finite() || !is_whole(float) {
         return false;
     }

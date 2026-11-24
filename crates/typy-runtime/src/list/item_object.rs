@@ -3,6 +3,7 @@
 
 use super::item::{NONE_FLOAT, OPEN_ITEMS};
 use super::{ItemKind, ItemType};
+use crate::boxed::typy_rt_unbox_int;
 use crate::header::{
     BIG_INT_TYPE_ID, BOOL_OBJECT_TYPE_ID, BOXED_FLOAT_TYPE_ID, BOXED_INT_TYPE_ID,
     NONE_OBJECT_TYPE_ID, ObjectHeader,
@@ -41,6 +42,70 @@ impl ItemType {
         }
     }
 
+    /// Returns `object` as an item of this type to look for, with a reference of its own: any
+    /// object among object items, which compare through their types' own functions, as
+    /// `taken` gives it among items held by value, and the equal number among numbers of
+    /// another type; `None` for one no item can equal.
+    ///
+    /// # Safety
+    ///
+    /// `object` points to a live object.
+    pub(crate) unsafe fn sought(self, object: *mut ObjectHeader) -> Option<u64> {
+        if self.kind() == ItemKind::Object {
+            // SAFETY: the caller's guarantee.
+            unsafe { typy_rt_increment(object) };
+            return Some(object.expose_provenance() as u64);
+        }
+        // SAFETY: the caller's guarantee.
+        unsafe { self.taken(object).or_else(|| self.equal_number(object)) }
+    }
+
+    /// Returns the item of this numeric type equal to `object`, a number of another type, as
+    /// CPython finds `1.0` among `int` keys and `True` among `float` items; `None` when no
+    /// item of this type equals it.
+    ///
+    /// # Safety
+    ///
+    /// `object` points to a live object.
+    unsafe fn equal_number(self, object: *mut ObjectHeader) -> Option<u64> {
+        let item_type = match self.kind() {
+            ItemKind::OptionalInt | ItemKind::OptionalFloat | ItemKind::OptionalBool => {
+                self.base()?
+            }
+            _ => self,
+        };
+        // SAFETY: the caller's guarantee.
+        let type_id = unsafe { (*object).type_id };
+        if type_id == BOXED_FLOAT_TYPE_ID {
+            // SAFETY: the object is a live `float`.
+            let float = unsafe { crate::boxed::typy_rt_unbox_float(object) };
+            return match item_type.kind() {
+                ItemKind::Int => whole_number(float),
+                ItemKind::Bool => bool_of_float(float),
+                _ => None,
+            };
+        }
+        if !matches!(
+            type_id,
+            BOXED_INT_TYPE_ID | BIG_INT_TYPE_ID | BOOL_OBJECT_TYPE_ID
+        ) {
+            return None;
+        }
+        // SAFETY: the object is a live `int` or `bool`, and each function takes the word.
+        unsafe {
+            let word = typy_rt_unbox_int(object);
+            match item_type.kind() {
+                ItemKind::Int => Some(word.cast_unsigned()),
+                ItemKind::Float => float_of_int(word),
+                ItemKind::Bool => bool_of_int(word),
+                _ => {
+                    crate::refcount::typy_rt_int_decrement(word);
+                    None
+                }
+            }
+        }
+    }
+
     /// Returns `object` as an item of this type, with a reference of its own, when the item
     /// kind takes it: any object for items of an open type, an `int`, a `float`, a `bool` or
     /// `None` for items held by value of that type, also optional ones; `None` for any other,
@@ -61,7 +126,7 @@ impl ItemType {
         match self.kind() {
             ItemKind::Int if matches!(type_id, BOXED_INT_TYPE_ID | BIG_INT_TYPE_ID) => {
                 // SAFETY: the object is a live `int`.
-                Some(unsafe { crate::boxed::typy_rt_unbox_int(object) }.cast_unsigned())
+                Some(unsafe { typy_rt_unbox_int(object) }.cast_unsigned())
             }
             ItemKind::Float if type_id == BOXED_FLOAT_TYPE_ID => {
                 // SAFETY: the object is a live boxed `float`.
@@ -82,6 +147,65 @@ impl ItemType {
             _ => None,
         }
     }
+}
+
+/// Returns the `int` word equal to `float`, with a reference of its own, or `None` for a float
+/// that is not a whole number.
+fn whole_number(float: f64) -> Option<u64> {
+    (float.is_finite() && super::item::is_whole(float)).then(|| {
+        crate::float::typy_rt_float_to_int(float)
+            .value
+            .cast_unsigned()
+    })
+}
+
+/// Returns the `float` item equal to the `int` word `word`, which it releases, or `None` for
+/// an integer no float equals.
+///
+/// # Safety
+///
+/// `word` is an `int` word with a reference of its own to a large integer.
+unsafe fn float_of_int(word: i64) -> Option<u64> {
+    // SAFETY: the caller's guarantee; the word and any exception are released here.
+    unsafe {
+        let converted = crate::float::int_to_float(word);
+        let found = if converted.exception.is_null() {
+            super::item::int_equals_float(word.cast_unsigned(), converted.value)
+                .then(|| converted.value.to_bits())
+        } else {
+            typy_rt_decrement(converted.exception.cast());
+            None
+        };
+        crate::refcount::typy_rt_int_decrement(word);
+        found
+    }
+}
+
+/// Returns the `bool` item equal to the `int` word `word`, which it releases: `0` for `0` and
+/// `1` for `1`, or `None` for any other integer.
+///
+/// # Safety
+///
+/// `word` is an `int` word with a reference of its own to a large integer.
+unsafe fn bool_of_int(word: i64) -> Option<u64> {
+    let found = [0, 1]
+        .into_iter()
+        .find(|value| crate::word::inline(*value) == Some(word));
+    // SAFETY: the caller's guarantee.
+    unsafe { crate::refcount::typy_rt_int_decrement(word) };
+    found.map(i64::cast_unsigned)
+}
+
+/// Returns the `bool` item equal to `float`: `0` for `0.0` and `1` for `1.0`, or `None`.
+#[allow(
+    clippy::float_cmp,
+    reason = "a float equals `False` or `True` only when it is exactly 0.0 or 1.0"
+)]
+fn bool_of_float(float: f64) -> Option<u64> {
+    [0_u32, 1]
+        .into_iter()
+        .find(|value| f64::from(*value) == float)
+        .map(u64::from)
 }
 
 /// Returns the tuple at `address`, laid out by the descriptor of `tuple`, as a tuple object

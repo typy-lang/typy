@@ -379,6 +379,22 @@ pub unsafe extern "C" fn typy_rt_generator_close(
     }
 }
 
+/// Returns how the items of `generator` are held, as its descriptor says.
+///
+/// # Safety
+///
+/// `generator` points to a live generator.
+pub(crate) unsafe fn item_type(generator: *const GeneratorObject) -> ItemType {
+    // SAFETY: the caller's guarantee; the descriptor lives as long as the program.
+    unsafe {
+        let descriptor = &*(*generator).descriptor;
+        ItemType::of(
+            u32::try_from(descriptor.item_kind).unwrap_or(0),
+            descriptor.item_tuple,
+        )
+    }
+}
+
 /// Returns the item the last step of `generator` yielded, borrowed until the next step.
 ///
 /// # Safety

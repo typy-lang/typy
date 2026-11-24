@@ -170,9 +170,35 @@ record["year"] = 1815
 print(first([3, 4]), first("xy"), first(record), "name" in record)
 ```
 
-A slice, iteration, a call, the methods of a built-in collection, and the
-other builtins that read an `Any` value as the type it holds are planned
-for 0.13 (TYP-25).
+A `for` loop, a comprehension, `yield from`, unpacking, and the builtins
+that take an iterable, such as `list`, `enumerate` and `zip`, go over an
+`Any` value as its type does: the items of a built-in collection, the
+keys of a dict, the values a generator yields, and the items of an
+instance whose class defines `__iter__` or `__next__`. Each item is
+`Any`. Any other value raises CPython's `TypeError`, such as `'int'
+object is not iterable`.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def keys(data: Any) -> list[Any]:
+    return [key for key in data]
+
+
+left, right = keys({"a": 1, "b": 2})
+print(left, right, keys(range(3)), keys(b"hi"))
+```
+
+Two lists, two dicts or two sets compare item by item, as CPython
+compares them, also when their items are of different types, so
+`[1, 2] == [1.0, 2.0]` and `{1: "a"} == {1.0: "a"}` are `True` through
+`Any` and through `object`.
+
+A slice, a call, the methods of a built-in collection, and the other
+builtins that read an `Any` value as the type it holds are planned for
+0.13 (TYP-25).
 
 ## Literal types
 

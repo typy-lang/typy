@@ -390,3 +390,108 @@ fn typ_25_a_view_holds_a_key_a_value_or_a_pair() {
         }
     }
 }
+
+#[test]
+fn typ_25_dicts_and_sets_of_two_item_types_compare_entry_by_entry() {
+    let typed = dict(&[(1, 10)], false);
+    let open = dict(&[(1, 10)], true);
+    let other = dict(&[(1, 11)], true);
+    let typed_set = crate::set::typy_rt_set_new(word(ItemKind::Int as i64), 0);
+    let open_set = crate::set::typy_rt_set_new(word(i64::from(OPEN_ITEMS)), 0);
+    let one = int(1);
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        assert!(crate::dict::typy_rt_dict_equal(typed, open));
+        assert!(crate::dict::typy_rt_dict_equal(open, typed));
+        assert!(!crate::dict::typy_rt_dict_equal(typed, other));
+        crate::set::typy_rt_set_add(typed_set, word(1).cast_unsigned());
+        crate::set::typy_rt_set_add(open_set, one.expose_provenance() as u64);
+        let equal = word(0);
+        assert!(crate::set::typy_rt_set_compare(typed_set, open_set, equal));
+        assert!(crate::set::typy_rt_set_compare(open_set, typed_set, equal));
+        let text_set = crate::set::typy_rt_set_new(word(ItemKind::Object as i64), 0);
+        let named = text("x");
+        crate::set::typy_rt_set_add(text_set, named.expose_provenance() as u64);
+        assert!(!crate::set::typy_rt_set_compare(typed_set, text_set, equal));
+        for object in [
+            typed.cast(),
+            open.cast(),
+            other.cast(),
+            typed_set.cast(),
+            open_set.cast(),
+        ] {
+            typy_rt_decrement(object);
+        }
+        for object in [text_set.cast(), named, one] {
+            typy_rt_decrement(object);
+        }
+    }
+}
+
+#[test]
+fn typ_25_a_pair_is_in_a_view_of_items_only_when_both_parts_are() {
+    let typed = dict(&[(1, 10)], false);
+    let (one, ten, word_x) = (int(1), int(10), text("x"));
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        let items = crate::dict::typy_rt_dict_view(typed, word(2));
+        for (key, value) in [(one, word_x), (word_x, ten)] {
+            let pair = crate::list::typy_rt_list_new(word(i64::from(OPEN_ITEMS)), word(0), 0);
+            crate::list::typy_rt_list_append(pair, key.expose_provenance() as u64);
+            crate::list::typy_rt_list_append(pair, value.expose_provenance() as u64);
+            crate::list::typy_rt_tuple_seal(pair);
+            assert!(!super::typy_rt_any_contains(items.cast(), pair.cast()).value);
+            typy_rt_decrement(pair.cast());
+        }
+        for object in [items.cast(), typed.cast(), one, ten, word_x] {
+            typy_rt_decrement(object);
+        }
+    }
+}
+
+#[test]
+fn typ_25_dicts_of_one_key_type_and_two_value_types_compare_value_by_value() {
+    let typed = dict(&[(1, 10)], false);
+    let open_values = crate::dict::typy_rt_dict_new(
+        word(ItemKind::Int as i64),
+        0,
+        word(i64::from(OPEN_ITEMS)),
+        0,
+        word(0),
+    );
+    let ten = int(10);
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        crate::dict::typy_rt_dict_set(
+            open_values,
+            word(1).cast_unsigned(),
+            ten.expose_provenance() as u64,
+        );
+        assert!(crate::dict::typy_rt_dict_equal(typed, open_values));
+        assert!(crate::dict::typy_rt_dict_equal(open_values, typed));
+        for object in [typed.cast(), open_values.cast(), ten] {
+            typy_rt_decrement(object);
+        }
+    }
+}
+
+#[test]
+fn typ_25_a_larger_set_of_another_item_type_is_no_subset() {
+    let typed_set = crate::set::typy_rt_set_new(word(ItemKind::Int as i64), 0);
+    let open_set = crate::set::typy_rt_set_new(word(i64::from(OPEN_ITEMS)), 0);
+    let one = int(1);
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        crate::set::typy_rt_set_add(typed_set, word(1).cast_unsigned());
+        crate::set::typy_rt_set_add(typed_set, word(2).cast_unsigned());
+        crate::set::typy_rt_set_add(open_set, one.expose_provenance() as u64);
+        let subset = word(3);
+        assert!(!crate::set::typy_rt_set_compare(
+            typed_set, open_set, subset
+        ));
+        assert!(crate::set::typy_rt_set_compare(open_set, typed_set, subset));
+        for object in [typed_set.cast(), open_set.cast(), one] {
+            typy_rt_decrement(object);
+        }
+    }
+}
