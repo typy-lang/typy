@@ -105,9 +105,8 @@ pub(super) struct Operation<'source> {
 pub(super) enum Fallback {
     /// Raises CPython's error for the operation, named by the operands' types.
     Failure(AnyOperation),
-    /// Runs the expression, checked by the caller, which calls a method of a built-in
-    /// collection through the runtime.
-    Method(Box<TypedExpr>),
+    /// Runs the arm the caller checked, which asks the runtime to perform the operation.
+    Arm(Box<TypedExpr>),
     /// Performs the operation on a built-in collection by the item kind it records, which
     /// raises CPython's error for any other object (ADR-0126).
     Collection(CollectionOperation),
@@ -162,7 +161,7 @@ impl BodyChecker<'_> {
         let candidates = self.named_candidates(&name.name);
         let fallback = if super::any_method::COLLECTION_METHODS.contains(&name.name.as_str()) {
             match self.collection_method(&receiver, name, (arguments, keywords), span) {
-                Some(called) => Fallback::Method(Box::new(called)),
+                Some(called) => Fallback::Arm(Box::new(called)),
                 None => {
                     return Self::typed(
                         TypedExprKind::Constant(TypedConstant::None),
@@ -221,11 +220,11 @@ impl BodyChecker<'_> {
         written: (&Expr, &Expr),
         span: Span,
     ) -> TypedExpr {
-        let (forward, reflected, symbol) = match operator {
-            CompareOperator::Lt => ("__lt__", "__gt__", "<"),
-            CompareOperator::LtE => ("__le__", "__ge__", "<="),
-            CompareOperator::Gt => ("__gt__", "__lt__", ">"),
-            _ => ("__ge__", "__le__", ">="),
+        let (forward, reflected, code) = match operator {
+            CompareOperator::Lt => ("__lt__", "__gt__", 2),
+            CompareOperator::LtE => ("__le__", "__ge__", 3),
+            CompareOperator::Gt => ("__gt__", "__lt__", 4),
+            _ => ("__ge__", "__le__", 5),
         };
         let places = [left.span, right.span, span];
         let (operands, (left, right)) = self.pair((left, right), written);
@@ -236,10 +235,29 @@ impl BodyChecker<'_> {
             span,
         };
         let candidates = self.operator_candidates(&[forward, reflected]);
+        // Any other pair the runtime orders as CPython does, raising its `TypeError` for
+        // types that do not order.
+        let objects = operands
+            .reads
+            .iter()
+            .map(|read| Self::converted(read.clone(), Some(&Type::Any)));
+        let code = Self::typed(
+            TypedExprKind::Constant(TypedConstant::Int(code.to_string())),
+            Type::Int,
+            span,
+        );
+        let ordered = Self::typed(
+            TypedExprKind::AnyCollection {
+                operation: CollectionOperation::Order,
+                operands: objects.chain([code]).collect(),
+            },
+            Type::Bool,
+            span,
+        );
         let operation = Operation {
             checked: Checked::Written(written),
             places: &places,
-            fallback: Fallback::Failure(AnyOperation::Ordering(symbol)),
+            fallback: Fallback::Arm(Box::new(Self::converted(ordered, Some(&Type::Any)))),
             result: Type::Any,
         };
         self.dispatched(operands, candidates, &operation, span)
@@ -498,7 +516,7 @@ impl BodyChecker<'_> {
                     .map(|read| Self::converted(read, Some(&Type::Any)))
                     .collect(),
             },
-            Fallback::Method(called) => called.kind.clone(),
+            Fallback::Arm(arm) => arm.kind.clone(),
         };
         let otherwise = Self::typed(kind, result.clone(), span);
         let dispatch = Self::typed(

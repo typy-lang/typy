@@ -706,6 +706,18 @@ impl Type {
         }
     }
 
+    /// Returns true when the type is `Any`, or a list or a tuple that holds it, whose order
+    /// the runtime decides when the program runs (TYP-25).
+    #[must_use]
+    pub fn orders_when_run(&self) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Tuple(items) => items.iter().any(Self::orders_when_run),
+            Self::List(item) | Self::TupleOf(item) => item.orders_when_run(),
+            _ => false,
+        }
+    }
+
     /// Returns true when the type is `Error`, or holds it, so a check of it would repeat an error.
     #[must_use]
     pub fn has_error(&self) -> bool {
@@ -839,7 +851,9 @@ impl Type {
     #[must_use]
     pub fn can_order(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Error, _) | (_, Self::Error) => true,
+            // An `Any` value orders as the value it holds, which the runtime compares as
+            // CPython does, raising `TypeError` for types that do not order (TYP-25).
+            (Self::Error | Self::Any, _) | (_, Self::Error | Self::Any) => true,
             (left, right) if left.is_bytes_like() && right.is_bytes_like() => true,
             // Two lists or tuples of any length order item by item, so their items must order.
             (Self::TupleOf(left), Self::TupleOf(right)) | (Self::List(left), Self::List(right)) => {
@@ -864,7 +878,6 @@ impl Type {
             (
                 Self::Parameter(_)
                 | Self::Object
-                | Self::Any
                 | Self::Union(_)
                 | Self::NoneType
                 | Self::Dict(..)
@@ -893,7 +906,6 @@ impl Type {
                 _,
                 Self::Parameter(_)
                 | Self::Object
-                | Self::Any
                 | Self::Union(_)
                 | Self::NoneType
                 | Self::Dict(..)

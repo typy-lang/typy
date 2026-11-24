@@ -211,7 +211,7 @@ impl BodyChecker<'_> {
             | CompareOperator::LtE
             | CompareOperator::Gt
             | CompareOperator::GtE => {
-                if !l.can_order(&r) {
+                if !self.orders(&l, &r) {
                     self.comparison_error(&l, &r, span);
                 }
             }
@@ -470,6 +470,16 @@ impl BodyChecker<'_> {
             .iter()
             .any(|name| self.program.method(class, name).is_some())
             .then(|| exception.name().to_owned())
+    }
+
+    /// Returns whether values of `left` order against values of `right`, and notes a program
+    /// that orders `Any` values, whose comparison inside the runtime may raise (TYP-25).
+    pub(super) fn orders(&mut self, left: &Type, right: &Type) -> bool {
+        let ordered = left.can_order(right);
+        if ordered && (left.orders_when_run() || right.orders_when_run()) {
+            self.program.orders_any_values = true;
+        }
+        ordered
     }
 
     pub(super) fn comparison_error(&mut self, left: &Type, right: &Type, span: Span) {

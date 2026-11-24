@@ -124,6 +124,8 @@ pub(crate) struct Program {
     pub(super) builtin_modules: BTreeSet<String>,
     /// Whether the program closes a text file, by `close()` or a `with` block (LIB-14).
     pub(super) closes_text_files: bool,
+    /// Whether the program orders `Any` values (TYP-25).
+    pub(super) orders_any_values: bool,
     /// Whether the program can make a `str` with a surrogate standard output cannot write
     /// (LEX-10).
     pub(super) makes_surrogates: bool,
@@ -263,6 +265,7 @@ impl Program {
             module_functions: BTreeMap::new(),
             builtin_modules: BTreeSet::new(),
             closes_text_files: false,
+            orders_any_values: false,
             makes_surrogates: false,
             floor: 12,
             platform: typy_source::Platform::host(),
@@ -1128,6 +1131,7 @@ impl Program {
             type_aliases: self.type_alias_objects,
             typing_values: self.typing_value_objects,
             closes_text_files: self.closes_text_files,
+            orders_any_values: self.orders_any_values,
             makes_surrogates: self.makes_surrogates
                 || self.signatures.iter().any(|signature| {
                     signature.parameters.iter().any(|parameter| {

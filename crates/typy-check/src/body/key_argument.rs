@@ -54,7 +54,7 @@ impl BodyChecker<'_> {
             self.key_error(&value, name, item);
             return Key::Refused;
         }
-        if !returns.can_order(&returns) {
+        if !self.orders(&returns, &returns) {
             self.comparison_error(&returns, &returns, value.span);
             return Key::Refused;
         }

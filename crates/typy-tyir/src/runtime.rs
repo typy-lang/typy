@@ -406,6 +406,8 @@ pub enum RuntimeFunction {
     /// A method of a built-in collection an `Any` value holds, given a list of objects and a
     /// dict of keywords (TYP-25).
     AnyMethod,
+    /// An ordering of two objects `Any` values hold, as CPython orders them (TYP-25).
+    AnyOrder,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -642,7 +644,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 451] = [
+    pub const ALL: [Self; 452] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -955,6 +957,7 @@ impl RuntimeFunction {
         Self::AnyIterator,
         Self::AnyMethodFound,
         Self::AnyMethod,
+        Self::AnyOrder,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1480,6 +1483,11 @@ impl RuntimeFunction {
             Self::AnyLength => signature(&[TyirType::UNION], Int, true),
             Self::AnyIterator => signature(&[TyirType::UNION], TyirType::ITERATOR, true),
             Self::AnyMethodFound => signature(&[STR, TyirType::UNION], Unit, true),
+            Self::AnyOrder => signature(
+                &[TyirType::UNION, TyirType::UNION, Int],
+                TyirType::Bool,
+                true,
+            ),
             Self::AnyMethod => signature(
                 &[STR, TyirType::UNION, TyirType::LIST, TyirType::DICT],
                 TyirType::UNION,
@@ -1928,6 +1936,7 @@ impl RuntimeFunction {
             Self::AnyIterator => "any_iterator",
             Self::AnyMethodFound => "any_method_found",
             Self::AnyMethod => "any_method",
+            Self::AnyOrder => "any_order",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

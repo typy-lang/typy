@@ -891,6 +891,9 @@ pub enum CollectionOperation {
     /// `container.name(*arguments, **keywords)`, an object; its operands are the name, the
     /// container, a list of the arguments and a dict of the keywords.
     Method,
+    /// `left < right`, or another ordering, of two objects, a `bool`; its operands are the
+    /// two objects and the comparison's code, numbered as TyIR's `Comparison::code`.
+    Order,
 }
 
 /// An operation on `Any` values whose failure CPython reports with the types of the values
@@ -903,8 +906,6 @@ pub enum AnyOperation {
     Store(String),
     /// A binary operator, by its symbol, such as `+`.
     Binary(&'static str),
-    /// An ordering, by its symbol, such as `<`.
-    Ordering(&'static str),
     /// A unary operator, by its symbol, such as `-`.
     Unary(&'static str),
 }

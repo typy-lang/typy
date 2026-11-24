@@ -31,6 +31,7 @@ impl FunctionLowerer<'_> {
             CollectionOperation::Contains => RuntimeFunction::AnyContains,
             CollectionOperation::MethodFound => RuntimeFunction::AnyMethodFound,
             CollectionOperation::Method => RuntimeFunction::AnyMethod,
+            CollectionOperation::Order => RuntimeFunction::AnyOrder,
         };
         let result = self.call_runtime(function, arguments, span);
         for value in lowered.into_iter().rev() {
@@ -85,13 +86,6 @@ impl FunctionLowerer<'_> {
                 let symbol = self.string(symbol, span);
                 (
                     RuntimeFunction::AnyOperandsError,
-                    vec![symbol, types[0], types[1]],
-                )
-            }
-            AnyOperation::Ordering(symbol) => {
-                let symbol = self.string(symbol, span);
-                (
-                    RuntimeFunction::OrderingUnsupported,
                     vec![symbol, types[0], types[1]],
                 )
             }

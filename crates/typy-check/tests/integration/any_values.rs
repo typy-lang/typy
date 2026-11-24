@@ -75,7 +75,7 @@ fn typ_25_an_operation_is_checked_for_each_type_that_defines_it() {
         "AnyFailure Attribute(\"upper\")",
         "AnyFailure Binary(\"+\")",
         "AnyFailure Unary(\"-\")",
-        "AnyFailure Ordering(\"<\")",
+        "AnyCollection Order",
     ] {
         assert!(tree.contains(part), "{part}\n{tree}");
     }
@@ -338,4 +338,25 @@ fn typ_25_unpacked_arguments_and_a_sort_key_through_any_name_their_release() {
             ("E0201", "TYP-25")
         );
     }
+}
+
+#[test]
+fn typ_25_any_values_and_the_collections_that_hold_them_order_when_the_program_runs() {
+    let source = "from typing import Any\n\n\ndef f(items: list[Any], pair: tuple[int, Any]) -> None:\n    \
+                  items.sort()\n    print(sorted(items), min(items), max(items, key=str))\n    \
+                  print(pair < (1, 'a'), items < items)\n\n\nf([2, 1], (1, 'b'))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_several_any_arguments_of_min_and_max_name_their_release() {
+    let found = messages(
+        "from typing import Any\n\n\ndef f(left: Any, right: Any) -> None:\n    \
+         print(max(left, right))\n",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].0.as_str(), found[0].2.as_str()),
+        ("E0201", "TYP-25")
+    );
 }

@@ -1989,6 +1989,15 @@ CPython 3.15 does, and calls the collection's own function on items converted
 by `taken` for a write and `sought` for a lookup; a set operation whose result
 holds items the set's kind does not take builds a set of open items.
 
+`Type::can_order` accepts `Any`, and `BodyChecker::orders` notes a program that
+orders a type `Type::orders_when_run` finds `Any` in (`orders_any_values`). Such
+a program tests for the runtime's pending exception after each runtime call
+that may compare items, as one whose slot methods may raise does (ADR-0039), so
+`objects_order`'s `TypeError` for two types that do not order reaches the
+program from `sort`, `sorted`, `min`, `max` and the comparisons of lists and
+tuples. An ordering of two `Any` values that no candidate type defines falls
+back on `CollectionOperation::Order`, which `typy_rt_any_order` performs.
+
 Unions (TYP-14, ADR-0027) add `Type::Union(members)`, which `Type::union` builds
 in normal form in `union_type`: nested unions flatten, `None` makes the union
 optional, a member another member accepts is dropped, the members are sorted by

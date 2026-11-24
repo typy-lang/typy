@@ -195,7 +195,7 @@ impl BodyChecker<'_> {
         // (LIB-02).
         if method == Method::ListSort
             && let Type::List(item) = &receiver.ty
-            && !item.can_order(item)
+            && !self.orders(item, item)
         {
             let before = self.diagnostics.len();
             self.comparison_error(item, item, span);

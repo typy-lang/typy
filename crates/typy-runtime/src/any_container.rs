@@ -286,6 +286,36 @@ pub unsafe extern "C" fn typy_rt_any_contains(
     }
 }
 
+/// Returns whether `left` and `right`, objects `Any` values hold, stand in the comparison
+/// whose code is the `int` word `comparison`, as CPython orders them, or CPython's
+/// `TypeError` for objects whose types do not order.
+///
+/// # Safety
+///
+/// Both point to live objects.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_any_order(
+    left: *mut ObjectHeader,
+    right: *mut ObjectHeader,
+    comparison: i64,
+) -> Raising<bool> {
+    let open = ItemType::of(crate::list::OPEN_ITEMS, core::ptr::null());
+    // SAFETY: the caller's guarantee; open items are objects.
+    let ordered = unsafe {
+        open.order(
+            left.expose_provenance() as u64,
+            right.expose_provenance() as u64,
+            comparison,
+        )
+    };
+    let raised = crate::slot::or_pending(core::ptr::null_mut());
+    if raised.is_null() {
+        Raising::ok(ordered)
+    } else {
+        Raising::error(false, raised)
+    }
+}
+
 /// Returns whether a range holds `value`: an `int` by its arithmetic, and any other object
 /// when one of the range's numbers equals it, as CPython compares them.
 ///

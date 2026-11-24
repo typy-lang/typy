@@ -564,3 +564,22 @@ fn typ_25_a_key_or_member_without_a_hash_raises_cpython_s_type_error() {
         }
     }
 }
+
+#[test]
+fn typ_25_two_objects_order_as_cpython_orders_them_or_raise_type_error() {
+    let (one, half, letter) = (int(1), crate::boxed::typy_rt_box_float(0.5), text("a"));
+    let less = word(2);
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        assert!(!super::typy_rt_any_order(one, half, less).value);
+        assert!(super::typy_rt_any_order(half, one, less).value);
+        let failed = super::typy_rt_any_order(one, letter, word(5));
+        assert_eq!(
+            raised(failed.exception, ExceptionKind::TypeError),
+            "'>=' not supported between instances of 'int' and 'str'"
+        );
+        for object in [one, half, letter] {
+            typy_rt_decrement(object);
+        }
+    }
+}

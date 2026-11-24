@@ -219,7 +219,23 @@ table.update(b=2)
 print(grow([3]), table.get("b"), table.pop("a"), table)
 ```
 
-A key function of `sort`, a slice, a call, and the other builtins that
+An ordering of `Any` values, and `sort`, `sorted`, `min` and `max` of
+items that hold them, compare as the values' types do: numbers by their
+values, strings and lists item by item, and instances through `__lt__`.
+Values of types that do not order raise CPython's `TypeError`, such as
+`'<' not supported between instances of 'str' and 'int'`.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+scores: list[Any] = [3, 1.5, True]
+scores.sort()
+print(scores, max(scores), sorted(["b", "a"]))
+```
+
+A key function of `sort` through an `Any` value, `min` and `max` of
+several `Any` values, a slice, a call, and the other builtins that
 read an `Any` value as the type it holds are planned for 0.13 (TYP-25).
 
 ## Literal types

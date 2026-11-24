@@ -218,7 +218,7 @@ impl BodyChecker<'_> {
                 Some(Type::Bool)
             }
             Builtin::Sorted | Builtin::Min | Builtin::Max => {
-                if !item.can_order(item) {
+                if !self.orders(item, item) {
                     self.comparison_error(item, item, span);
                     return None;
                 }

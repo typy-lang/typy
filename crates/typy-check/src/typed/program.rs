@@ -52,6 +52,9 @@ pub struct TypedProgram {
     /// Whether the program closes a text file, by `close()` or a `with` block, which may be
     /// `sys.stdout`; `print` then checks that standard output is open (LIB-14).
     pub closes_text_files: bool,
+    /// Whether the program orders `Any` values, whose comparison inside the runtime may
+    /// raise `TypeError`, which the program then raises after the call (TYP-25, ADR-0039).
+    pub orders_any_values: bool,
     /// Whether the program can make a `str` with a surrogate that standard output's
     /// `surrogateescape` cannot write: it calls `chr`, or a literal holds one outside U+DC80
     /// to U+DCFF; `print` then checks what it writes and may raise `UnicodeEncodeError`

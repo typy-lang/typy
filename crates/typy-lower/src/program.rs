@@ -39,10 +39,12 @@ pub fn lower(program: &TypedProgram) -> Result<TyirModule, Diagnostics> {
         .collect();
     loop {
         // A slot's method that may raise leaves its exception with the runtime, which each
-        // runtime call that may run a slot is then followed by a test of (CLS-22, ADR-0039).
-        let raising_slots = slot_methods
-            .iter()
-            .any(|method| may_raise[method.0 as usize]);
+        // runtime call that may run a slot is then followed by a test of (CLS-22, ADR-0039);
+        // so does an ordering of objects of two types `Any` values hold (TYP-25).
+        let raising_slots = program.orders_any_values
+            || slot_methods
+                .iter()
+                .any(|method| may_raise[method.0 as usize]);
         let mut strings = StringPool::default();
         let mut tuple_types = TupleTypes::default();
         let mut cdata_classes = crate::cdata::CDataClasses::default();

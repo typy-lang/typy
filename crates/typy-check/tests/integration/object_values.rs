@@ -167,7 +167,7 @@ fn typ_23_type_is_narrows_an_object_to_each_kind_of_class() {
 fn lib_02_list_sort_takes_only_items_with_an_order_as_sorted_does() {
     for source in [
         "x: list[dict[int, int]] = [{1: 2}, {3: 4}]\nx.sort()\n",
-        "from typing import Any\n\nx: list[Any] = [3, 'a']\nx.sort(reverse=True)\n",
+        "x: list[object] = [3, 'a']\nx.sort(reverse=True)\n",
     ] {
         let found = messages(source);
         assert_eq!(found.len(), 1, "{source}: {found:?}");

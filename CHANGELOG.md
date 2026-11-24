@@ -35,7 +35,10 @@ All notable changes to TyPy are recorded here. The format follows
   does, with CPython's `TypeError` for a value that is not iterable. A key
   or a member that cannot be hashed raises CPython's `TypeError`. The
   methods of a list, a tuple, a dict and a set run on an `Any` value as on
-  its type, with CPython's errors for other arguments.
+  its type, with CPython's errors for other arguments. Orderings of `Any`
+  values, and `sort`, `sorted`, `min` and `max` of items that hold them,
+  compare as the values' types do, with CPython's `TypeError` for types
+  that do not order.
 
 ### Changed
 
