@@ -8,7 +8,6 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::{Expr, Identifier, Pattern};
 
 use super::BodyChecker;
-use super::flow::test_facts;
 use crate::typed::{TypedExpr, TypedPattern};
 use crate::types::Type;
 
@@ -54,7 +53,8 @@ impl BodyChecker<'_> {
         let value = self.expression(subject);
         let test = self.isinstance_test(value, &[], span);
         let test = self.with_held_classes(test, vec![held]);
-        self.add_facts(test_facts(&test).0);
+        let facts = self.test_facts(&test).0;
+        self.add_facts(facts);
         steps.push(TypedPattern::Test(test));
         for (attribute, pattern) in keywords {
             let value = Expr::Attribute {

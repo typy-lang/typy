@@ -360,14 +360,15 @@ impl BodyChecker<'_> {
         // A loop over an enum class reads the list of its members (CLS-44), and one over a
         // `frozendict` the dict it holds, which gives the same keys in the same order
         // (DAT-18).
-        let value = self.tuple_expression(expression);
+        let value = Self::checked_for_iteration(self.tuple_expression(expression));
         let value = self.frozendict_items(value);
         Self::sequence_of(self.enum_members(value))
     }
 
     /// Returns the checked `value` as the sequence a loop reads, as `sequence` does.
     pub(super) fn sequence_of(value: TypedExpr) -> TypedExpr {
-        let value = Self::as_iterator(value);
+        // A narrowed attribute a call reset to `None` raises CPython's error (TYP-38).
+        let value = Self::as_iterator(Self::checked_for_iteration(value));
         // A union of built-in iterables of one item type, such as a `Sequence[int]`, is gone
         // over through the runtime's iterator of the member it holds (LIB-20, ADR-0086).
         if let Type::Union(members) = &value.ty

@@ -354,7 +354,7 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> TypedStmt {
         let test = self.truth_test(test);
-        let (holds, _) = super::flow::test_facts(&test);
+        let (holds, _) = self.test_facts(&test);
         let exception = self.new_exception(
             BuiltinException::AssertionError,
             message.map(std::slice::from_ref).unwrap_or_default(),

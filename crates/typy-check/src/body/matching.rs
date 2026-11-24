@@ -6,7 +6,7 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Severity, Span};
 use typy_source::syntax::{CompareOperator, Expr, MatchCase, Pattern};
 
 use super::BodyChecker;
-use super::flow::{meet, test_facts};
+use super::flow::meet;
 use super::pattern_coverage::{Member, members};
 use crate::typed::{
     SymbolId, SymbolKind, TypedCase, TypedExpr, TypedExprKind, TypedPattern, TypedStmt,
@@ -53,7 +53,8 @@ impl BodyChecker<'_> {
             }
             let guard = case.guard.as_ref().map(|guard| {
                 let guard = self.truth_test(guard);
-                self.add_facts(test_facts(&guard).0);
+                let facts = self.test_facts(&guard).0;
+                self.add_facts(facts);
                 guard
             });
             let body = self.block(&case.body);
@@ -79,7 +80,8 @@ impl BodyChecker<'_> {
                 };
                 if every {
                     for test in tests {
-                        self.add_facts(test_facts(test).1);
+                        let facts = self.test_facts(test).1;
+                        self.add_facts(facts);
                     }
                 }
             }
@@ -281,7 +283,8 @@ impl BodyChecker<'_> {
             span,
         };
         let test = self.expression(&comparison);
-        self.add_facts(test_facts(&test).0);
+        let facts = self.test_facts(&test).0;
+        self.add_facts(facts);
         TypedPattern::Test(test)
     }
 }

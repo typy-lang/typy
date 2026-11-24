@@ -2,6 +2,7 @@
 //! crate links its tests once.
 
 mod abstract_classes;
+mod attribute_narrowing;
 mod call_arguments;
 mod call_unpacking;
 mod callable_adapters;

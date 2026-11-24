@@ -4,7 +4,7 @@
 use typy_check::{Type, TypedExpr};
 use typy_diagnostics::Span;
 use typy_source::syntax::CompareOperator;
-use typy_tyir::{Constant, Operation, Terminator, TyirType, ValueId};
+use typy_tyir::{Constant, Operation, RuntimeFunction, Terminator, TyirType, ValueId};
 
 use crate::function::FunctionLowerer;
 use crate::ownership::Lowered;
@@ -104,6 +104,37 @@ impl FunctionLowerer<'_> {
             .builder
             .push_value(Operation::Unwrap(value.value), ty, span);
         self.transfer(value, unwrapped, ty)
+    }
+
+    /// Returns the value an optional attribute holds, which a test or an assignment narrowed,
+    /// raising the exception `raised` makes when a call has set it to `None` since (TYP-38,
+    /// ADR-0124); it takes over the optional's reference.
+    pub(crate) fn none_checked(
+        &mut self,
+        (value, raised): (&TypedExpr, &TypedExpr),
+        ty: TyirType,
+        span: Span,
+    ) -> Lowered {
+        let optional = self.expression(value);
+        let condition = self.is_none(optional, span);
+        let none = self.builder.create_block();
+        let some = self.builder.create_block();
+        self.builder.terminate(Terminator::Branch {
+            condition,
+            then: none,
+            otherwise: some,
+        });
+        self.builder.switch_to(none);
+        let exception = self.expression(raised);
+        self.call_runtime(RuntimeFunction::ExceptionThrow, vec![exception.value], span);
+        // The error path released the exception with the other temporaries.
+        self.untrack(exception.value);
+        self.builder.terminate(Terminator::Unreachable);
+        self.builder.switch_to(some);
+        let unwrapped = self
+            .builder
+            .push_value(Operation::Unwrap(optional.value), ty, span);
+        self.transfer(optional, unwrapped, ty)
     }
 
     /// Returns whether an optional value is `None`; the value is not released.

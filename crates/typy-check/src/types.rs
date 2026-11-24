@@ -456,6 +456,16 @@ impl Type {
         }
     }
 
+    /// Returns the type a value of this type has when it is not `None`: `T` for `T | None`,
+    /// and any other type as it is.
+    #[must_use]
+    pub fn without_none(&self) -> Self {
+        match self {
+            Self::Optional(inner) => (**inner).clone(),
+            other => other.clone(),
+        }
+    }
+
     /// Returns true for `int`, `float` and `bool`, which arithmetic takes (DAT-19).
     #[must_use]
     pub const fn is_numeric_or_bool(&self) -> bool {

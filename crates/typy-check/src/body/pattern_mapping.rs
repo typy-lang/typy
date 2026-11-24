@@ -6,7 +6,6 @@ use typy_diagnostics::Span;
 use typy_source::syntax::{CompareOperator, Comprehension, Expr, Identifier, Pattern};
 
 use super::BodyChecker;
-use super::flow::test_facts;
 use crate::typed::TypedPattern;
 use crate::types::TypeObjectOf;
 
@@ -41,7 +40,8 @@ impl BodyChecker<'_> {
                 span,
             };
             let test = self.expression(&contains);
-            self.add_facts(test_facts(&test).0);
+            let facts = self.test_facts(&test).0;
+            self.add_facts(facts);
             steps.push(TypedPattern::Test(test));
             let value = Expr::Subscript {
                 value: Box::new(subject.clone()),

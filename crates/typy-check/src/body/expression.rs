@@ -1,10 +1,9 @@
 //! Checks expressions and gives each its type.
 
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId};
-use typy_source::syntax::{BoolOperator, Constant, Expr};
+use typy_source::syntax::{Constant, Expr};
 
 use super::BodyChecker;
-use super::flow::test_facts;
 use super::slice::Bounds;
 use crate::typed::{SpreadKind, TypedConstant, TypedExpr, TypedExprKind};
 use crate::types::Type;
@@ -184,53 +183,7 @@ impl BodyChecker<'_> {
             }
             Expr::BoolOp {
                 operator, values, ..
-            } => {
-                // Each operand is read only when the ones before it held for `and`, or failed
-                // for `or`, so it is checked with what that shows (TYP-13).
-                let outer = self.assigned.clone();
-                let values: Vec<TypedExpr> = values
-                    .iter()
-                    .map(|value| {
-                        let value = self.truth_test(value);
-                        let (holds, fails) = test_facts(&value);
-                        self.add_facts(if *operator == BoolOperator::And {
-                            holds
-                        } else {
-                            fails
-                        });
-                        value
-                    })
-                    .collect();
-                self.assigned = outer;
-                let ty = values[0].ty.clone();
-                if let Some(other) = values.iter().find(|value| !value.ty.is_assignable_to(&ty)) {
-                    let word = if *operator == BoolOperator::And {
-                        "and"
-                    } else {
-                        "or"
-                    };
-                    return self.error(
-                        Diagnostic::new(
-                            DiagnosticCode::error(303),
-                            other.span,
-                            format!(
-                                "the operands of `{word}` must have one type; they are {ty} and {}",
-                                other.ty
-                            ),
-                        )
-                        .with_rule(RuleId::EXP_09),
-                        span,
-                    );
-                }
-                Self::typed(
-                    TypedExprKind::BoolOp {
-                        operator: *operator,
-                        values,
-                    },
-                    ty,
-                    span,
-                )
-            }
+            } => self.bool_operation(*operator, values, span),
             Expr::Compare {
                 left,
                 operators,

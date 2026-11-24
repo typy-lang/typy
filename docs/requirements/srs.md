@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.144 |
+| Version | 1.145 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-24 |
@@ -239,7 +239,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | TYP-35 | `typing.overload` shall be accepted on static, class and special methods, inside functions and blocks, with decorated or generic implementations, in generic and protocol classes, on a method a derived class overrides, and in calls that unpack with `*` or `**` (ADR-0112). | S | 0.13 | |
 | TYP-36 | `typing.Self` shall be accepted in a static method, in a generic or a protocol class, in an attribute's annotation, and inside another type such as `list[Self]` (ADR-0113). | S | 0.13 | |
 | TYP-37 | `TypeGuard[T]` and `TypeIs[T]` shall be accepted of a `T` a test of the value's class does not tell apart, such as `list[int]`, and as a method's result (ADR-0114). | S | 0.13 | |
-| TYP-38 | Each narrowing of an optional value that `mypy --strict` applies in the modules the 0.12 corpus run refused with E0411 or E0412 (OI-51), such as in a loop over linked nodes, shall narrow the value in TyPy as well. | S | 0.13 | |
+| TYP-38 | Each narrowing of an optional value that `mypy --strict` applies in the modules the 0.12 corpus run refused with E0411 or E0412 (OI-51), such as in a loop over linked nodes, shall narrow the value in TyPy as well (ADR-0124). | S | 0.13 | |
 
 ### 3.5 Built-in types and values (DAT)
 

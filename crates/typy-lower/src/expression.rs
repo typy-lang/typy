@@ -94,6 +94,9 @@ impl FunctionLowerer<'_> {
             }
             TypedExprKind::OperatorCall(call) => self.operator_call(call, &expression.ty, ty, span),
             TypedExprKind::Unwrap(inner) => self.unwrap(inner, ty, span),
+            TypedExprKind::NoneChecked { value, raised } => {
+                self.none_checked((value, raised), ty, span)
+            }
             TypedExprKind::Dict { keys, values } => {
                 self.dict_display(keys, values, &expression.ty, span)
             }
@@ -658,12 +661,23 @@ impl FunctionLowerer<'_> {
                 otherwise,
             });
             self.builder.switch_to(decided);
+            // An optional operand that held is not `None`, and an `or` whose result is not
+            // optional gives the value it holds (TYP-38).
+            let given = if matches!(lowered.ty, TyirType::Optional(_))
+                && !matches!(ty, TyirType::Optional(_))
+            {
+                let base = self.base_type(lowered.ty);
+                self.builder
+                    .push_value(Operation::Unwrap(owned), base, span)
+            } else {
+                owned
+            };
             self.builder.terminate(Terminator::Jump {
                 target: join,
-                arguments: vec![owned],
+                arguments: vec![given],
             });
             self.builder.switch_to(next);
-            if self.counted(ty) {
+            if self.counted(lowered.ty) {
                 self.builder.push(Operation::Decrement(owned), span);
             }
         }

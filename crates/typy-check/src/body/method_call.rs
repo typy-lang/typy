@@ -139,7 +139,8 @@ impl BodyChecker<'_> {
             return call;
         }
         let receiver = {
-            let receiver = self.expression(receiver);
+            // A narrowed attribute a call reset to `None` raises CPython's error (TYP-38).
+            let receiver = Self::checked_for_attribute(self.expression(receiver), &name.name);
             self.through_union_base(receiver)
         };
         if receiver.ty.has_error() {

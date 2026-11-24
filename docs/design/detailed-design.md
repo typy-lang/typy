@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.135 |
+| Version | 2.136 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-24 |
@@ -2003,6 +2003,29 @@ starts from what the body left. A name whose fact holds reads as
 `TypedExprKind::Unwrap(local)` of type `T`. `dict.get(key)` without a default
 gives `V | None`, or `V` when `V` is optional, as `get(key, None)`;
 `setdefault(key)` without a default needs an optional `V`, E0404 otherwise.
+
+Attribute paths extend the flow state (TYP-38, ADR-0124).
+`body::attribute_path::AttributePath` is a variable followed by
+`(ClassId, index)` steps, and `Paths` numbers the paths of a function, so
+`Fact::PathNotNone(position)` joins as the other facts do. `test_facts`
+gives the fact for the tests that show a path is not `None`, and
+`narrow_assigned` for the assignment of a value that is not `None`, read
+through the `Wrap` that holds it as an optional. `attribute_assigned`
+forgets the path an assignment targets and each path read on from it, or
+every path through the attribute when the object is no path; `assign`
+forgets the paths read from the variable it assigns, and `forget_not_none`
+those read from a variable, or through an attribute name, that a loop body
+assigns. A call forgets nothing. A read of a path whose fact holds is
+`TypedExprKind::NoneChecked { value, raised }` of type `T`.
+`checked_for_attribute` and `checked_for_iteration` give `raised` as
+CPython's `AttributeError` or `TypeError` for an attribute, a method's
+receiver, a loop's source and a `yield from`; any other use raises
+`TypeError: the attribute 'x' is None`. Lowering's `none_checked` tests the
+optional with `IsNone`, throws `raised` on the `None` branch and unwraps
+the value on the other. `body::bool_operation` types `a or b` as the type
+`a` holds when `a` is optional and the last operand is never `None`, and
+lowering's `bool_operation` unwraps an optional operand on the branch
+where it gives the result.
 
 Comprehensions (EXP-12) add `TypedExprKind::Comprehension { element, value,
 generators }`, a `value` only for a dict, and each `Generator { target,

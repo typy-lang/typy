@@ -54,7 +54,8 @@ impl BodyChecker<'_> {
                 .iter()
                 .map(|condition| {
                     let condition = self.truth_test(condition);
-                    self.add_facts(super::flow::test_facts(&condition).0);
+                    let facts = self.test_facts(&condition).0;
+                    self.add_facts(facts);
                     condition
                 })
                 .collect();

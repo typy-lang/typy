@@ -4,7 +4,9 @@ mod abstract_call;
 mod accessor;
 mod alias_value;
 mod arity_table;
+mod attribute_path;
 mod binding;
+mod bool_operation;
 mod builtin_call;
 mod builtin_module;
 mod builtin_unpacking;
@@ -41,6 +43,7 @@ mod guard_call;
 mod hash_call;
 mod override_adapter;
 mod override_copy;
+mod path_narrowing;
 mod protocol_method_value;
 mod protocol_value;
 mod static_bridge;
@@ -200,6 +203,9 @@ pub(crate) struct BodyChecker<'program> {
     /// The types `isinstance` tests narrow variables to, which `Fact::Narrowed` names by
     /// position (TYP-07).
     narrowings: Vec<Type>,
+    /// The attribute paths tests and assignments narrow, which `Fact::PathNotNone` names by
+    /// position (TYP-38).
+    paths: attribute_path::Paths,
     /// Statements that follow the statement being checked, such as the one that stores a
     /// lazy import's number in its binding variables (ADR-0036).
     following: Vec<crate::typed::TypedStmt>,
@@ -284,6 +290,7 @@ impl<'program> BodyChecker<'program> {
             method: None,
             class_parameter: None,
             narrowings: Vec::new(),
+            paths: attribute_path::Paths::default(),
             splitting: Vec::new(),
             following: Vec::new(),
             pins: Vec::new(),

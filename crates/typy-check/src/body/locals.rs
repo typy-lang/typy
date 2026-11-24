@@ -1,5 +1,7 @@
 //! Finds the local variables of a body and binds values to them (LR 4.2.2, TYP-02, TYP-03).
 
+use std::collections::BTreeSet;
+
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::{Expr, Stmt};
 
@@ -381,6 +383,8 @@ impl BodyChecker<'_> {
             }
             if let Some(declared) = self.conversion_for(target, &ty) {
                 let inner = self.attribute_target(object, attribute, &declared, None, *span)?;
+                // A value that is not `None` narrows the attribute's path (TYP-38).
+                self.narrow_assigned(&inner, value);
                 let (holder, converted) = self.conversion(&ty, &declared, *span);
                 return Some(AssignTarget::Converted {
                     holder,
@@ -388,7 +392,9 @@ impl BodyChecker<'_> {
                     target: Box::new(inner),
                 });
             }
-            return self.attribute_target(object, attribute, &ty, None, *span);
+            let target = self.attribute_target(object, attribute, &ty, None, *span)?;
+            self.narrow_assigned(&target, value);
+            return Some(target);
         }
         let (Expr::Tuple { elements, span } | Expr::List { elements, span }) = target else {
             if let Some(declared) = self.conversion_for(target, &ty) {
@@ -773,6 +779,8 @@ impl BodyChecker<'_> {
             // An assignment replaces what an `isinstance` test showed (TYP-07).
             facts.retain(|fact| !matches!(fact, Fact::Narrowed(each, _) if *each == symbol));
         }
+        // and what was known of the paths read from the variable (TYP-38).
+        self.forget_paths_through(&BTreeSet::from([symbol]), &BTreeSet::new());
         Some(symbol)
     }
 

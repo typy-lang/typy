@@ -6,7 +6,6 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::Expr;
 
 use super::BodyChecker;
-use super::flow::test_facts;
 use crate::typed::{TypedExpr, TypedExprKind};
 use crate::types::Type;
 
@@ -20,7 +19,7 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> TypedExpr {
         let test = self.truth_test(test);
-        let (holds, fails) = test_facts(&test);
+        let (holds, fails) = self.test_facts(&test);
         let outer = self.assigned.clone();
         self.add_facts(holds);
         let body = self.branch(body, expected);

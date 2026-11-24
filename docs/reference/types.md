@@ -20,6 +20,7 @@ value.
 | A value whose type neither an annotation nor inference gives is refused | TYP-10 |
 | A variable read before it is assigned on every path is refused | TYP-12 |
 | `T \| None` narrows to `T` after `is not None`, a failed `is None` test or a truth test | TYP-13 |
+| An attribute such as `node.next` narrows as a variable does, and after the assignment of a value that is not `None`; `a or b` of an optional `a` has the type `a` holds; see [Narrowed attributes](#narrowed-attributes) | TYP-38 |
 | A variable narrows to a derived class after `isinstance` | TYP-07 |
 | A name, class variable or attribute declared `Final` is not assigned again | TYP-08 |
 | `type Name = annotation` at module level names an annotation | SMT-10 |
@@ -127,6 +128,67 @@ types of two base types, such as `Literal['r', 1]`, is narrowed by
 `isinstance` and not by `==`. A literal type inside another type, such as
 `list[Literal['r']]`, is tested for each item a display writes; a `list`
 declared otherwise passes for it, since its items are held alike.
+
+## Narrowed attributes
+
+A test narrows an attribute path, a variable followed by attributes such
+as `node.next` or `self.tail.right`, as it narrows a variable: after
+`is not None`, a failed `is None` test or a truth test, in `if`, `while`,
+`assert`, a conditional expression, `and` and `or`, and after a branch
+that leaves (TYP-38, ADR-0124). Assigning a path a value that is not
+`None` narrows it as well, so a tree is built through the attributes it
+has just assigned.
+
+<!-- typy-expect: accepted -->
+```python
+class Node:
+    def __init__(self, value: int) -> None:
+        self.value = value
+        self.left: Node | None = None
+        self.right: Node | None = None
+
+
+def leftmost(node: Node) -> int:
+    while node.left is not None:
+        node = node.left
+    return node.value
+
+
+root = Node(2)
+root.left = Node(1)
+root.left.right = Node(3)
+print(leftmost(root), root.left.right.value)
+```
+
+An assignment to the path, to a path it is read through, or to its
+variable ends the narrowing. Inside a loop whose body assigns an
+attribute of the same name, or the variable, a test made before the loop
+does not narrow the path, since the body runs again after the
+assignment. A call does not end the narrowing, as mypy keeps it.
+
+A call may still set the attribute back to `None`, so each read of a
+narrowed path tests the value. An attribute or a method of `None` then
+raises `AttributeError`, and a loop over it `TypeError`, with CPython's
+messages. Any other use, such as passing the value on, raises
+`TypeError: the attribute 'left' is None` where CPython goes on with
+`None`, since TyPy reads the value by the layout of its type.
+
+`a or b` gives `b` when `a` is `None`, so when `a` is optional and `b` is
+never `None`, the result has the type `a` holds, as mypy types it. An
+empty display after the optional takes that type.
+
+<!-- typy-expect: accepted -->
+```python
+class Settings:
+    def __init__(self) -> None:
+        self.ports: list[int] | None = None
+        self.name: str | None = None
+
+
+settings = Settings()
+ports = settings.ports or []
+print(len(ports), (settings.name or "default").upper())
+```
 
 ## Type guards
 

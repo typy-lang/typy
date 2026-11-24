@@ -376,6 +376,10 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             expression(&call.left, callees);
             expression(&call.right, callees);
         }
+        TypedExprKind::NoneChecked { value, raised } => {
+            expression(value, callees);
+            expression(raised, callees);
+        }
         TypedExprKind::Wrap(operand)
         | TypedExprKind::CheckedLength(operand)
         | TypedExprKind::Upcast(operand)

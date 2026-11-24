@@ -1,8 +1,9 @@
 //! What is known on every path to a point of a body: which variables are assigned (TYP-12),
-//! and which optional variables are not `None` there (TYP-13).
+//! and which optional variables and attribute paths are not `None` there (TYP-13, TYP-38).
 
 use std::collections::BTreeSet;
 
+use super::attribute_path::{Paths, attribute_path};
 use crate::typed::{LiteralTest, SymbolId, TypedConstant, TypedExpr, TypedExprKind, TypedPattern};
 use crate::types::Type;
 use typy_source::syntax::{BoolOperator, CompareOperator, UnaryOperator};
@@ -20,6 +21,9 @@ pub(super) enum Fact {
     /// The variable holds a value of the type at this position of the function's table of
     /// narrowed types on every path, as an `isinstance` test showed (TYP-07).
     Narrowed(SymbolId, u32),
+    /// The attribute path at this position of the function's table of paths, of type
+    /// `T | None`, is not `None` on every path, as mypy narrows it (TYP-38, ADR-0124).
+    PathNotNone(u32),
 }
 
 /// What holds on every path to a point; `None` when the point cannot be reached.
@@ -153,9 +157,22 @@ fn literal_facts(narrowing: &LiteralTest) -> (BTreeSet<Fact>, BTreeSet<Fact>) {
     )
 }
 
+/// Returns the fact that an optional variable, or an optional attribute path, which `paths`
+/// gives a position, is not `None`; `None` for any other expression.
+fn not_none_fact(expression: &TypedExpr, paths: &mut Paths) -> Option<Fact> {
+    if let Some(variable) = optional_variable(expression) {
+        return Some(Fact::NotNone(variable));
+    }
+    if !matches!(expression.ty, Type::Optional(_)) {
+        return None;
+    }
+    attribute_path(expression).map(|path| Fact::PathNotNone(paths.intern(path)))
+}
+
 /// Returns the facts a test gives when it holds and when it fails: `x is not None` and a
-/// truth test of `x` show `x` is not `None` when they hold, and `x is None` when it fails.
-pub(super) fn test_facts(test: &TypedExpr) -> (BTreeSet<Fact>, BTreeSet<Fact>) {
+/// truth test of `x` show `x` is not `None` when they hold, and `x is None` when it fails;
+/// `x` is a variable or an attribute path, which `paths` gives a position (TYP-38).
+pub(super) fn test_facts(test: &TypedExpr, paths: &mut Paths) -> (BTreeSet<Fact>, BTreeSet<Fact>) {
     let none = BTreeSet::new;
     match &test.kind {
         // A comparison with constants narrows the variable to literal types (TYP-28).
@@ -170,15 +187,15 @@ pub(super) fn test_facts(test: &TypedExpr) -> (BTreeSet<Fact>, BTreeSet<Fact>) {
             ..
         } if operators.len() == 1 => {
             let right = &comparators[0];
-            let variable = match (is_none(left), is_none(right)) {
-                (false, true) => optional_variable(left),
-                (true, false) => optional_variable(right),
+            let fact = match (is_none(left), is_none(right)) {
+                (false, true) => not_none_fact(left, paths),
+                (true, false) => not_none_fact(right, paths),
                 _ => None,
             };
-            let Some(variable) = variable else {
+            let Some(fact) = fact else {
                 return (none(), none());
             };
-            let fact = BTreeSet::from([Fact::NotNone(variable)]);
+            let fact = BTreeSet::from([fact]);
             match operators[0] {
                 CompareOperator::IsNot => (fact, none()),
                 CompareOperator::Is => (none(), fact),
@@ -213,11 +230,14 @@ pub(super) fn test_facts(test: &TypedExpr) -> (BTreeSet<Fact>, BTreeSet<Fact>) {
             operator: UnaryOperator::Not,
             operand,
         } => {
-            let (holds, fails) = test_facts(operand);
+            let (holds, fails) = test_facts(operand, paths);
             (fails, holds)
         }
         TypedExprKind::BoolOp { operator, values } => {
-            let facts: Vec<_> = values.iter().map(test_facts).collect();
+            let facts: Vec<_> = values
+                .iter()
+                .map(|value| test_facts(value, paths))
+                .collect();
             // `a and b` holds when every operand holds; it fails when one fails after the ones
             // before it held. `or` is the same with holding and failing exchanged.
             let (decides, passes): (Vec<_>, Vec<_>) = match operator {
@@ -244,8 +264,8 @@ pub(super) fn test_facts(test: &TypedExpr) -> (BTreeSet<Fact>, BTreeSet<Fact>) {
                 BoolOperator::Or => (any, all),
             }
         }
-        _ => match optional_variable(test) {
-            Some(variable) => (BTreeSet::from([Fact::NotNone(variable)]), none()),
+        _ => match not_none_fact(test, paths) {
+            Some(fact) => (BTreeSet::from([fact]), none()),
             None => (none(), none()),
         },
     }

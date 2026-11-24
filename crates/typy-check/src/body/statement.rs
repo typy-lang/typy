@@ -1,14 +1,14 @@
 //! Checks statements, and follows definite assignment through branches and loops.
 
+use std::collections::BTreeSet;
+
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::{Constant, Expr, Stmt};
 
 use super::BodyChecker;
-use std::collections::BTreeSet;
-
-use super::flow::{Fact, meet, test_facts, test_reach};
+use super::flow::{Fact, meet, test_reach};
 use crate::builtin::Builtin;
-use crate::typed::{AssignTarget, TypedConstant, TypedExpr, TypedExprKind, TypedStmt};
+use crate::typed::{AssignTarget, SymbolId, TypedConstant, TypedExpr, TypedExprKind, TypedStmt};
 use crate::types::Type;
 
 impl BodyChecker<'_> {
@@ -414,7 +414,7 @@ impl BodyChecker<'_> {
                 span,
             } => {
                 let test = self.truth_test(test);
-                let (holds, fails) = test_facts(&test);
+                let (holds, fails) = self.test_facts(&test);
                 let (may_hold, may_fail) = test_reach(&test, self.program.overload_look);
                 let before = self.assigned.clone();
                 self.add_facts(holds);
@@ -457,7 +457,7 @@ impl BodyChecker<'_> {
                 // A variable the body assigns may be `None` again when the test is next read.
                 self.forget_not_none(body);
                 let test = self.truth_test(test);
-                let facts = test_facts(&test);
+                let facts = self.test_facts(&test);
                 let (body, orelse) = self.loop_statement(body, orelse, always, facts);
                 TypedStmt::While {
                     test,
@@ -550,6 +550,12 @@ impl BodyChecker<'_> {
         })
     }
 
+    /// Returns the facts a test gives when it holds and when it fails, of its variables and
+    /// its attribute paths (TYP-07, TYP-38).
+    pub(super) fn test_facts(&mut self, test: &TypedExpr) -> (BTreeSet<Fact>, BTreeSet<Fact>) {
+        super::flow::test_facts(test, &mut self.paths)
+    }
+
     /// Adds what a test shows to what holds here, when this point can be reached.
     pub(super) fn add_facts(&mut self, facts: BTreeSet<Fact>) {
         if let Some(known) = &mut self.assigned {
@@ -561,15 +567,20 @@ impl BodyChecker<'_> {
     /// reads its body again with what the body left (TYP-13).
     pub(super) fn forget_not_none(&mut self, body: &[Stmt]) {
         let mut names = BTreeSet::new();
-        assigned_names(body, &mut names);
+        let mut attributes = BTreeSet::new();
+        assigned_names(body, &mut names, &mut attributes);
+        let symbols: BTreeSet<SymbolId> = names
+            .iter()
+            .filter_map(|name| self.locals.get(*name).copied())
+            .collect();
         if let Some(known) = &mut self.assigned {
-            for name in names {
-                if let Some(symbol) = self.locals.get(name) {
-                    known.remove(&Fact::NotNone(*symbol));
-                    known.retain(|fact| !matches!(fact, Fact::Narrowed(each, _) if each == symbol));
-                }
+            for symbol in &symbols {
+                known.remove(&Fact::NotNone(*symbol));
+                known.retain(|fact| !matches!(fact, Fact::Narrowed(each, _) if each == symbol));
             }
         }
+        // A path read from a variable, or through an attribute, the body assigns (TYP-38).
+        self.forget_paths_through(&symbols, &attributes);
     }
 
     /// Checks a loop body and its `else` clause; the body may run zero times, and `else` runs only when no `break` does.
@@ -803,16 +814,20 @@ impl BodyChecker<'_> {
 }
 
 /// Collects the names the statements assign, in nested blocks as well.
-fn assigned_names<'tree>(statements: &'tree [Stmt], names: &mut BTreeSet<&'tree str>) {
+fn assigned_names<'tree>(
+    statements: &'tree [Stmt],
+    names: &mut BTreeSet<&'tree str>,
+    attributes: &mut BTreeSet<&'tree str>,
+) {
     for statement in statements {
         match statement {
             Stmt::Assign { targets, .. } => {
                 for target in targets {
-                    target_names(target, names);
+                    target_names(target, names, attributes);
                 }
             }
             Stmt::AugAssign { target, .. } | Stmt::AnnAssign { target, .. } => {
-                target_names(target, names);
+                target_names(target, names, attributes);
             }
             Stmt::For {
                 target,
@@ -820,13 +835,13 @@ fn assigned_names<'tree>(statements: &'tree [Stmt], names: &mut BTreeSet<&'tree 
                 orelse,
                 ..
             } => {
-                target_names(target, names);
-                assigned_names(body, names);
-                assigned_names(orelse, names);
+                target_names(target, names, attributes);
+                assigned_names(body, names, attributes);
+                assigned_names(orelse, names, attributes);
             }
             Stmt::While { body, orelse, .. } | Stmt::If { body, orelse, .. } => {
-                assigned_names(body, names);
-                assigned_names(orelse, names);
+                assigned_names(body, names, attributes);
+                assigned_names(orelse, names, attributes);
             }
             Stmt::Match { cases, .. } => {
                 for case in cases {
@@ -836,37 +851,44 @@ fn assigned_names<'tree>(statements: &'tree [Stmt], names: &mut BTreeSet<&'tree 
                             .into_iter()
                             .map(|name| name.name.as_str()),
                     );
-                    assigned_names(&case.body, names);
+                    assigned_names(&case.body, names, attributes);
                 }
             }
             Stmt::Try { .. } => {
                 for block in statement.try_blocks() {
-                    assigned_names(block, names);
+                    assigned_names(block, names, attributes);
                 }
             }
             Stmt::With { items, body, .. } => {
                 for target in items.iter().filter_map(|item| item.target.as_ref()) {
-                    target_names(target, names);
+                    target_names(target, names, attributes);
                 }
-                assigned_names(body, names);
+                assigned_names(body, names, attributes);
             }
             _ => {}
         }
     }
 }
 
-/// Collects the names an assignment target binds.
-fn target_names<'tree>(target: &'tree Expr, names: &mut BTreeSet<&'tree str>) {
+/// Collects the names an assignment target binds, and the attributes it assigns (TYP-38).
+fn target_names<'tree>(
+    target: &'tree Expr,
+    names: &mut BTreeSet<&'tree str>,
+    attributes: &mut BTreeSet<&'tree str>,
+) {
     match target {
         Expr::Name { id, .. } => {
             names.insert(id.as_str());
         }
+        Expr::Attribute { attribute, .. } => {
+            attributes.insert(attribute.name.as_str());
+        }
         Expr::Tuple { elements, .. } | Expr::List { elements, .. } => {
             for element in elements {
-                target_names(element, names);
+                target_names(element, names, attributes);
             }
         }
-        Expr::Starred { value, .. } => target_names(value, names),
+        Expr::Starred { value, .. } => target_names(value, names, attributes),
         _ => {}
     }
 }

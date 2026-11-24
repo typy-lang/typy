@@ -1,0 +1,111 @@
+//! Checks `and` and `or`, which test their operands in turn and give the one that decided
+//! (EXP-09, TYP-13, TYP-38).
+
+use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
+use typy_source::syntax::{BoolOperator, Expr};
+
+use super::BodyChecker;
+use crate::typed::{TypedExpr, TypedExprKind};
+use crate::types::Type;
+
+impl BodyChecker<'_> {
+    /// Checks `left and right`, or `left or right`, with any number of operands. The result
+    /// has the type of the first operand, which `or` holds without `None` when its last
+    /// operand is not optional, as mypy types it: an operand that is `None` fails the test.
+    pub(super) fn bool_operation(
+        &mut self,
+        operator: BoolOperator,
+        values: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        // Each operand is read only when the ones before it held for `and`, or failed for
+        // `or`, so it is checked with what that shows (TYP-13).
+        let outer = self.assigned.clone();
+        let mut typed: Vec<TypedExpr> = Vec::with_capacity(values.len());
+        for value in values {
+            let value = match typed.first() {
+                // An empty display after an optional operand, as in `items or []`, is built
+                // as the value the optional holds.
+                Some(first) if operator == BoolOperator::Or && is_display(value) => {
+                    let expected = first.ty.without_none();
+                    let value = self.expression_expecting(value, Some(&expected));
+                    self.check_truth(&value);
+                    value
+                }
+                _ => self.truth_test(value),
+            };
+            let (holds, fails) = self.test_facts(&value);
+            self.add_facts(if operator == BoolOperator::And {
+                holds
+            } else {
+                fails
+            });
+            typed.push(value);
+        }
+        self.assigned = outer;
+        let ty = result_type(operator, &typed);
+        let last = typed.len() - 1;
+        let mismatch = typed.iter().enumerate().find(|(position, value)| {
+            let held = if *position < last && ty != typed[0].ty {
+                value.ty.without_none()
+            } else {
+                value.ty.clone()
+            };
+            !held.is_assignable_to(&ty)
+        });
+        if let Some((_, other)) = mismatch {
+            let word = if operator == BoolOperator::And {
+                "and"
+            } else {
+                "or"
+            };
+            let diagnostic = Diagnostic::new(
+                DiagnosticCode::error(303),
+                other.span,
+                format!(
+                    "the operands of `{word}` must have one type; they are {} and {}",
+                    typed[0].ty, other.ty
+                ),
+            )
+            .with_rule(RuleId::EXP_09);
+            return self.error(diagnostic, span);
+        }
+        Self::typed(
+            TypedExprKind::BoolOp {
+                operator,
+                values: typed,
+            },
+            ty,
+            span,
+        )
+    }
+}
+
+/// Returns true for a list, dict or set display, whose type may come from what is expected.
+fn is_display(value: &Expr) -> bool {
+    matches!(
+        value,
+        Expr::List { .. } | Expr::Dict { .. } | Expr::Set { .. }
+    )
+}
+
+/// Returns the type of an `and` or `or` of `values`: the first operand's type, without
+/// `None` for an `or` whose operands before the last are each optional or never `None` and
+/// whose last operand is never `None` (TYP-38).
+fn result_type(operator: BoolOperator, values: &[TypedExpr]) -> Type {
+    let first = values[0].ty.clone();
+    // The parser gives `and` and `or` two operands or more.
+    let (last, before) = (&values[values.len() - 1], &values[..values.len() - 1]);
+    let never_none = |ty: &Type| !matches!(ty, Type::Optional(_) | Type::NoneType | Type::Error);
+    let drops_none = operator == BoolOperator::Or
+        && matches!(first, Type::Optional(_))
+        && never_none(&last.ty)
+        && before
+            .iter()
+            .all(|value| !matches!(value.ty, Type::NoneType | Type::Error));
+    if drops_none {
+        first.without_none()
+    } else {
+        first
+    }
+}

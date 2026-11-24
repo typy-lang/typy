@@ -165,6 +165,8 @@ impl BodyChecker<'_> {
             return read;
         }
         let object = self.instance_object(value);
+        // A narrowed attribute read from a path a call reset raises CPython's error (TYP-38).
+        let object = Self::checked_for_attribute(object, &attribute.name);
         if let Some(refused) = self.refused_member(&object, attribute) {
             return refused;
         }
@@ -256,14 +258,16 @@ impl BodyChecker<'_> {
         let Some(ty) = self.program.attribute_ty(class, index) else {
             return self.type_not_known_yet(class, attribute, span);
         };
-        Self::typed(
+        let read = Self::typed(
             TypedExprKind::Attribute {
                 object: Box::new(object),
                 index,
             },
             ty,
             span,
-        )
+        );
+        // An attribute a test or an assignment narrowed reads as its narrowed type (TYP-38).
+        self.narrowed_attribute(read, &attribute.name)
     }
 
     /// Returns E0310 for an attribute whose type the `__init__` that assigns it gives, which
@@ -298,7 +302,7 @@ impl BodyChecker<'_> {
         // The object may itself be an attribute, as in `tree.left.right = node`.
         let class = match self.initialized_instance(value) {
             Some((initializing, _)) => initializing.class,
-            None => self.peek_type(value)?.class_id()?,
+            None => self.peek_type(value)?.without_none().class_id()?,
         };
         let index = self.program.classes[class.0 as usize].attribute(&attribute.name)?;
         self.program.attribute_ty(class, index)
@@ -330,6 +334,8 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Option<AssignTarget> {
         let object = self.instance_object(value);
+        // Assigning through a narrowed path a call reset raises CPython's error (TYP-38).
+        let object = Self::checked_for_attribute(object, &attribute.name);
         if let Type::CData(class) = object.ty.clone() {
             return self.cdata_attribute_target((object, class), attribute, ty, span);
         }
@@ -443,6 +449,7 @@ impl BodyChecker<'_> {
                 .with_rule(RuleId::TYP_03),
             );
         }
+        self.attribute_assigned(&object, (class, index));
         Some(AssignTarget::Attribute {
             object: Box::new(object),
             index,

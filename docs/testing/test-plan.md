@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.64 |
+| Version | 1.65 |
 | Status | Draft |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-24 |
 
 ## 1. Purpose
 
@@ -368,7 +368,7 @@ that the specification does not define.
 | TYP-35 | 0.13 | IT | `crates/typy-check/tests/integration/overloads.rs` for each form E0201 while it is planned |
 | TYP-36 | 0.13 | IT | `crates/typy-check/tests/integration/self_type.rs` for each form E0201 while it is planned |
 | TYP-37 | 0.13 | IT | `crates/typy-check/tests/integration/guards.rs` for each form E0201 while it is planned |
-| TYP-38 | 0.13 | UT, IT | `typy-check` tests of each narrowing; the corpus run, whose refusals with E0411 and E0412 on an optional end |
+| TYP-38 | 0.13 | IT | `crates/typy-check/tests/integration/attribute_narrowing.rs` for each narrowing of an attribute, each assignment that ends one, and `or`; `tests/conformance/typ/TYP-38_*.py` comparing narrowed reads, reads a call reset and `or` with CPython; the corpus run |
 | DAT-01 | 0.1 | IT | `tests/conformance/dat/DAT-01_*.py` |
 | DAT-02 | 0.1 | IT | `tests/conformance/dat/DAT-02_*.py` |
 | DAT-03 | 0.1 | IT | `tests/conformance/dat/DAT-03_*.py` |

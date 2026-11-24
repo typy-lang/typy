@@ -427,6 +427,13 @@ pub enum TypedExprKind {
     Upcast(Box<TypedExpr>),
     /// The value of a `T | None` that a test showed is not `None` (TYP-13).
     Unwrap(Box<TypedExpr>),
+    /// The value of an attribute path a test or an assignment narrowed to `T`, tested when it
+    /// is read: a call may have set it to `None`, which raises `raised`, the exception CPython
+    /// raises for the read's use (TYP-38, ADR-0124).
+    NoneChecked {
+        value: Box<TypedExpr>,
+        raised: Box<TypedExpr>,
+    },
     /// An instance, or an exception, held as an instance of a class derived from its static
     /// class, which an `isinstance` test showed it is: the same object (TYP-07).
     Downcast(Box<TypedExpr>),
@@ -1103,6 +1110,7 @@ impl TypedExpr {
                 left, comparators, ..
             } => std::iter::once(left.as_ref()).chain(comparators).collect(),
             TypedExprKind::IfExp { test, body, orelse } => vec![test, body, orelse],
+            TypedExprKind::NoneChecked { value, raised } => vec![value, raised],
             TypedExprKind::Call { arguments, .. } | TypedExprKind::New { arguments, .. } => {
                 arguments.iter().map(|argument| &argument.value).collect()
             }

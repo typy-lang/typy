@@ -391,7 +391,9 @@ impl BodyChecker<'_> {
             Expr::Attribute {
                 value, attribute, ..
             } => {
-                let owner = self.peek_type(value)?.class_id()?;
+                // An owner a test narrowed is declared optional (TYP-38); a read of one that
+                // is not narrowed is reported when it is checked.
+                let owner = self.peek_type(value)?.without_none().class_id()?;
                 let index = self.program.classes[owner.0 as usize].attribute(&attribute.name)?;
                 self.program.attribute_ty(owner, index)
             }

@@ -12,6 +12,19 @@ All notable changes to TyPy are recorded here. The format follows
   type, `int.bit_length`, `bit_count`, `to_bytes`, `as_integer_ratio` and
   `int.from_bytes`, and `float.as_integer_ratio` and `is_integer`, with
   CPython's results and errors (LIB-37).
+- An attribute of type `T | None`, such as `node.next`, narrows to `T`
+  after a test, as a variable does, and after the assignment of a value
+  that is not `None`, as mypy narrows it. A call does not end the
+  narrowing, so each read checks the value, and a read of an attribute a
+  call set back to `None` raises CPython's `AttributeError` or
+  `TypeError` (TYP-38, ADR-0124).
+
+### Changed
+
+- `a or b` of an optional `a` and a `b` that is never `None` has the type
+  `a` holds, as mypy types it, so `(name or "none").upper()` and
+  `items or []` are accepted. A variable assigned such an `or` is no
+  longer optional, and assigning it `None` later is refused (TYP-38).
 
 ### Fixed
 
