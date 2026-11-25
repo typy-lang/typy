@@ -3,6 +3,7 @@
 
 mod collections;
 mod lists;
+mod tuples;
 
 use crate::Raising;
 use crate::exception::{ExceptionKind, ExceptionObject};

@@ -1,12 +1,13 @@
 //! An item of a collection as an object, and an object as an item, for an `Any` value that
 //! holds the collection (TYP-25, ADR-0126).
 
+use super::ListObject;
 use super::item::{NONE_FLOAT, OPEN_ITEMS};
 use super::{ItemKind, ItemType};
 use crate::boxed::typy_rt_unbox_int;
 use crate::header::{
     BIG_INT_TYPE_ID, BOOL_OBJECT_TYPE_ID, BOXED_FLOAT_TYPE_ID, BOXED_INT_TYPE_ID,
-    NONE_OBJECT_TYPE_ID, ObjectHeader,
+    NONE_OBJECT_TYPE_ID, ObjectHeader, TUPLE_TYPE_ID,
 };
 use crate::refcount::{typy_rt_decrement, typy_rt_increment};
 
@@ -51,13 +52,96 @@ impl ItemType {
     ///
     /// `object` points to a live object.
     pub(crate) unsafe fn sought(self, object: *mut ObjectHeader) -> Option<u64> {
-        if self.kind() == ItemKind::Object {
+        match self.kind() {
+            ItemKind::Object => {
+                // SAFETY: the caller's guarantee.
+                unsafe { typy_rt_increment(object) };
+                Some(object.expose_provenance() as u64)
+            }
             // SAFETY: the caller's guarantee.
-            unsafe { typy_rt_increment(object) };
-            return Some(object.expose_provenance() as u64);
+            ItemKind::Tuple => unsafe { self.sought_tuple(object) },
+            // SAFETY: the caller's guarantee.
+            _ => unsafe { self.taken(object).or_else(|| self.equal_number(object)) },
         }
+    }
+
+    /// Releases an item `sought` gave: its references, and the room of a tuple.
+    ///
+    /// # Safety
+    ///
+    /// `item` is an item `sought` gave for this type, not released yet.
+    pub(crate) unsafe fn release_sought(self, item: u64) {
         // SAFETY: the caller's guarantee.
-        unsafe { self.taken(object).or_else(|| self.equal_number(object)) }
+        unsafe { self.release(item) };
+        if self.kind() == ItemKind::Tuple {
+            crate::allocator::free(core::ptr::with_exposed_provenance_mut(
+                usize::try_from(item).unwrap_or(0),
+            ));
+        }
+    }
+
+    /// Frees the room of a tuple `sought` gave once a collection took its bytes and the
+    /// references they hold; an item of any other kind has no room of its own.
+    ///
+    /// # Safety
+    ///
+    /// `item` is an item `sought` gave for this type, whose references a collection took.
+    pub(crate) unsafe fn moved_sought(self, item: u64) {
+        if self.kind() == ItemKind::Tuple {
+            crate::allocator::free(core::ptr::with_exposed_provenance_mut(
+                usize::try_from(item).unwrap_or(0),
+            ));
+        }
+    }
+
+    /// Returns a tuple object as a tuple of this layout to look for: new room of its size, whose
+    /// fields are its items each sought as its field's type, with references of their own;
+    /// `None` for an object of another type or length, or with an item no field can equal.
+    ///
+    /// # Safety
+    ///
+    /// `object` points to a live object, and this type is a tuple type the compiler emitted.
+    #[allow(
+        clippy::cast_ptr_alignment,
+        reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
+    )]
+    unsafe fn sought_tuple(self, object: *mut ObjectHeader) -> Option<u64> {
+        let descriptor = self.descriptor();
+        // SAFETY: the caller's guarantee; each field is stored inside the new room.
+        unsafe {
+            if (*object).type_id != TUPLE_TYPE_ID {
+                return None;
+            }
+            let tuple = &*object.cast::<ListObject>();
+            let length = usize::try_from((*descriptor).length).unwrap_or(0);
+            if tuple.length != length {
+                return None;
+            }
+            let size = usize::try_from((*descriptor).size).unwrap_or(0).max(8);
+            let address = crate::allocator::allocate(size).expose_provenance() as u64;
+            let items = tuple.item_type();
+            for index in 0..length {
+                let field_type = crate::tuple::field_type(descriptor, index);
+                let item = items.object(tuple.item(index));
+                let found = field_type.sought(item);
+                typy_rt_decrement(item);
+                let Some(value) = found else {
+                    crate::tuple::release_first(descriptor, address, index);
+                    crate::allocator::free(core::ptr::with_exposed_provenance_mut(
+                        usize::try_from(address).unwrap_or(0),
+                    ));
+                    return None;
+                };
+                crate::tuple::store_field(descriptor, address, index, value);
+                // A nested tuple's bytes, and the references they hold, now belong to this one.
+                if field_type.kind() == ItemKind::Tuple {
+                    crate::allocator::free(core::ptr::with_exposed_provenance_mut(
+                        usize::try_from(value).unwrap_or(0),
+                    ));
+                }
+            }
+            Some(address)
+        }
     }
 
     /// Returns the item of this numeric type equal to `object`, a number of another type, as

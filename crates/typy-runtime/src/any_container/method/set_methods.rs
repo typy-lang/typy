@@ -96,12 +96,12 @@ unsafe fn remove(
         let raised = match item {
             Some(item) if strict => {
                 let raised = crate::set::typy_rt_set_remove(set, item);
-                item_type.release(item);
+                item_type.release_sought(item);
                 raised
             }
             Some(item) => {
                 crate::set::typy_rt_set_discard(set, item);
-                item_type.release(item);
+                item_type.release_sought(item);
                 core::ptr::null_mut()
             }
             None if strict => crate::exception::key_error(open(), value.expose_provenance() as u64),

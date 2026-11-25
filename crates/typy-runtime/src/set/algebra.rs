@@ -203,7 +203,7 @@ pub(crate) unsafe fn is_subset(set: *const SetObject, other: *const SetObject) -
                     let object = item_type.object(source.item(slot));
                     let found = other_type.sought(object).is_some_and(|sought| {
                         let found = lookup(other, sought, other_type.hash(sought)).is_some();
-                        other_type.release(sought);
+                        other_type.release_sought(sought);
                         found
                     });
                     crate::refcount::typy_rt_decrement(object);

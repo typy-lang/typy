@@ -1969,7 +1969,11 @@ types compare item by item: `values_equal` boxes an object item and the other
 item and compares the objects, and a dict or a set looks for each key of the
 other by `ItemType::sought`, which gives any object among object items, a value
 `taken` gives among items held by value, and the equal number among numbers of
-another type, so `1.0` is found among `int` keys. A key or a member looked for
+another type, so `1.0` is found among `int` keys. Among tuples held by value it
+builds a tuple of their layout in room of its own, each field the tuple object's
+item sought as the field's type, so `(1, 2.0)` is found among `tuple[int, int]`
+items; `release_sought` releases that tuple with its room, and `moved_sought`
+frees the room of one a list took. A key or a member looked for
 or stored through `Any` is first checked by `unhashable`, which names the object,
 or the item of a tuple, whose type has no hash function. `objects_order` orders
 two objects through the order function of their type only when they are of one

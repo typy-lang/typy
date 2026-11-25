@@ -115,7 +115,10 @@ pub(super) unsafe fn sought(objects: &ListObject, item_type: ItemType) -> (*mut 
     unsafe {
         for index in 0..objects.length {
             match item_type.sought(object_at(objects, index)) {
-                Some(item) => crate::list::typy_rt_list_append_moved(list, item),
+                Some(item) => {
+                    crate::list::typy_rt_list_append_moved(list, item);
+                    item_type.moved_sought(item);
+                }
                 None => missing = true,
             }
         }

@@ -95,7 +95,7 @@ unsafe fn dict_value(dict: *mut DictObject, key: *mut ObjectHeader) -> Raising<*
         let key_type = (*dict).key_type();
         if let Some(item) = key_type.sought(key) {
             let found = crate::dict::find(dict, item, key_type.hash(item));
-            key_type.release(item);
+            key_type.release_sought(item);
             if let Some(position) = found {
                 return Raising::ok((*dict).value_type().object((*dict).value(position)));
             }
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn typy_rt_any_contains(
                     return Raising::ok(false);
                 };
                 let held = crate::dict::typy_rt_dict_contains(dict, item);
-                key_type.release(item);
+                key_type.release_sought(item);
                 Raising::ok(held)
             }
             // CPython looks for a set in a set as a `frozenset`, which no set holds in TyPy.
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn typy_rt_any_contains(
                     return Raising::ok(false);
                 };
                 let held = crate::set::typy_rt_set_contains(set, item);
-                item_type.release(item);
+                item_type.release_sought(item);
                 Raising::ok(held)
             }
             RANGE_TYPE_ID => Raising::ok(range_contains(container.cast::<RangeObject>(), value)),
@@ -425,7 +425,7 @@ unsafe fn view_contains(
                     return false;
                 };
                 let found = crate::dict::typy_rt_dict_contains(dict, key);
-                key_type.release(key);
+                key_type.release_sought(key);
                 found
             }
             1 => (0..(*dict).usable).any(|position| {
@@ -454,16 +454,16 @@ unsafe fn view_contains(
                     (Some(entry_key), Some(entry_value)) => {
                         let found =
                             crate::dict::typy_rt_dict_has_item(dict, entry_key, entry_value);
-                        key_type.release(entry_key);
-                        value_type.release(entry_value);
+                        key_type.release_sought(entry_key);
+                        value_type.release_sought(entry_value);
                         found
                     }
                     (entry_key, entry_value) => {
                         if let Some(entry_key) = entry_key {
-                            key_type.release(entry_key);
+                            key_type.release_sought(entry_key);
                         }
                         if let Some(entry_value) = entry_value {
-                            value_type.release(entry_value);
+                            value_type.release_sought(entry_value);
                         }
                         false
                     }
