@@ -85,7 +85,32 @@ Python. TyPy reads a value by the layout of its type, so the value is
 tested there as a cast is, and one of another type raises `TypeError`,
 such as `Any holds str, not int`, where CPython goes on with the value.
 The declared type is one a test of the value's class decides, as for a
-cast.
+cast, or a container of such items (ADR-0127).
+
+A list, a set, a dict or a `tuple[T, ...]` held as `Any` passes where a
+container of the same kind is declared, such as `list[int]` or
+`dict[str, list[float]]`. One that typed code built with those item
+types is the same object, so a change through either name shows through
+the other. Any other one, such as data built where `Any` is expected, is
+copied into a new container of the declared types, each item converted
+as an `Any` value converts: a write through the old name no longer shows
+through the new one, and an item of another type raises `TypeError`.
+Items of a union of several types or of a fixed tuple are E0405.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def total(values: dict[str, float]) -> float:
+    return sum(values.values(), 0.0)
+
+
+loose: Any = {"a": 1.5, "b": 2.5}
+rows: Any = [[1, 2], [3]]
+grid: list[list[int]] = rows
+print(total(loose), grid[0][1])
+```
 
 <!-- typy-expect: accepted -->
 ```python

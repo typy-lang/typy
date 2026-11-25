@@ -50,7 +50,10 @@ All notable changes to TyPy are recorded here. The format follows
   `Any` compare and order item by item, and a tuple is found by its items
   among the tuples a typed collection holds. `sort` with a `key` through
   an `Any` value sorts the list by the keys, and reads `reverse` by its
-  truth, as CPython 3.12 and later do.
+  truth, as CPython 3.12 and later do. An `Any` value passes where a list,
+  a set, a dict or a `tuple[T, ...]` of declared item types is expected:
+  the same object when typed code built it with those item types, and a
+  checked copy otherwise (ADR-0127).
 
 ### Changed
 

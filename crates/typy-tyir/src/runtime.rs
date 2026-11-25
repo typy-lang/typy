@@ -428,6 +428,9 @@ pub enum RuntimeFunction {
     /// `list.sort(key=..., reverse=...)` of a list an `Any` value holds, given the keys the
     /// program computed (TYP-25).
     AnySortKeyed,
+    /// An `Any` value converted to a container of declared item types, which its shape text
+    /// describes, with the classes it names (TYP-25, ADR-0127).
+    AnyToContainer,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -664,7 +667,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 460] = [
+    pub const ALL: [Self; 461] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -986,6 +989,7 @@ impl RuntimeFunction {
         Self::AnyDict,
         Self::AnyReversed,
         Self::AnySortKeyed,
+        Self::AnyToContainer,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1507,6 +1511,11 @@ impl RuntimeFunction {
             Self::AnySum => signature(&[TyirType::UNION; 2], TyirType::UNION, true),
             Self::AnyDict => signature(&[TyirType::UNION], DICT, true),
             Self::AnyReversed => signature(&[TyirType::UNION], TyirType::UNION, true),
+            Self::AnyToContainer => signature(
+                &[TyirType::UNION, STR, TyirType::LIST],
+                TyirType::UNION,
+                true,
+            ),
             Self::AnySortKeyed => signature(
                 &[TyirType::UNION, TyirType::UNION, TyirType::LIST],
                 TyirType::UNION,
@@ -1990,6 +1999,7 @@ impl RuntimeFunction {
             Self::AnyDict => "any_dict",
             Self::AnyReversed => "any_reversed",
             Self::AnySortKeyed => "any_sort_keyed",
+            Self::AnyToContainer => "any_to_container",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

@@ -536,6 +536,15 @@ pub enum TypedExprKind {
     /// An iterator over an `Any` value, which gives each item as an object, boxed as the
     /// value's iterator holds it (TYP-25, ADR-0126).
     AnyIterator(Box<TypedExpr>),
+    /// An `Any` value converted to a container of declared item types, the expression's type:
+    /// the same object when it holds its items as declared, else a new container of them
+    /// (TYP-25, ADR-0127). `shape` describes the type to the runtime, and `classes` is a list
+    /// of the type objects it names, in order.
+    AnyToContainer {
+        value: Box<TypedExpr>,
+        shape: String,
+        classes: Box<TypedExpr>,
+    },
     /// `operation` on a built-in collection an `Any` value holds, its operands each an object,
     /// which the runtime performs by the collection's item kind (TYP-25, ADR-0126).
     AnyCollection {
@@ -1101,6 +1110,7 @@ impl TypedExpr {
                 .collect(),
             TypedExprKind::AnyFailure { operands, .. }
             | TypedExprKind::AnyCollection { operands, .. } => operands.iter().collect(),
+            TypedExprKind::AnyToContainer { value, classes, .. } => vec![value, classes],
             TypedExprKind::Stored { target, value } => std::iter::once(value.as_ref())
                 .chain(target.object())
                 .collect(),

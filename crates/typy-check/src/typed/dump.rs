@@ -671,6 +671,7 @@ impl Dump<'_> {
             TypedExprKind::NoneChecked { .. } => "NoneChecked".to_owned(),
             TypedExprKind::AnyFailure { operation, .. } => format!("AnyFailure {operation:?}"),
             TypedExprKind::AnyIterator(_) => "AnyIterator".to_owned(),
+            TypedExprKind::AnyToContainer { shape, .. } => format!("AnyToContainer {shape}"),
             TypedExprKind::AnyCollection { operation, .. } => {
                 format!("AnyCollection {operation:?}")
             }

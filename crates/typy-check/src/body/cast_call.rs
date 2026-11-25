@@ -136,6 +136,12 @@ impl BodyChecker<'_> {
     /// cast is, raising `TypeError` when it holds a value of another type (TYP-25,
     /// ADR-0125); gives back the value for a target no test of a class decides.
     pub(super) fn from_any(value: TypedExpr, target: &Type) -> Result<TypedExpr, TypedExpr> {
+        // A container is passed as the same object when it holds its items as declared, and
+        // copied otherwise (ADR-0127).
+        let value = match super::any_shape::container_from_any(value, target) {
+            Ok(converted) => return Ok(converted),
+            Err(value) => value,
+        };
         let Some(checks) = member_checks(target, &value.ty) else {
             return Err(value);
         };

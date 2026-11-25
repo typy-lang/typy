@@ -105,6 +105,11 @@ impl FunctionLowerer<'_> {
                 operation,
                 operands,
             } => self.any_collection(*operation, operands, ty, span),
+            TypedExprKind::AnyToContainer {
+                value,
+                shape,
+                classes,
+            } => self.any_to_container((value, shape, classes), &expression.ty, ty, span),
             TypedExprKind::AnyIterator(value) => {
                 let lowered = self.expression(value);
                 let iterator =

@@ -8,6 +8,7 @@ mod any_collection;
 mod any_iterable;
 mod any_method;
 mod any_operation;
+mod any_shape;
 mod arity_table;
 mod attribute_path;
 mod binding;

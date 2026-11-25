@@ -25,11 +25,33 @@ fn typ_25_an_any_value_passes_to_a_type_a_test_of_its_class_decides() {
 }
 
 #[test]
-fn typ_25_an_any_value_does_not_pass_to_a_collection_of_items() {
-    let found =
-        messages("from typing import Any\n\n\ndef f(value: Any) -> list[int]:\n    return value\n");
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].0, "E0405");
+fn typ_25_an_any_value_passes_to_a_container_of_items_the_runtime_tests() {
+    let source = "from typing import Any\n\n\nclass Node:\n    pass\n\n\n\
+                  def f(value: Any) -> None:\n    a: list[int] = value\n    \
+                  b: dict[str, list[float | None]] = value\n    c: set[bytes] = value\n    \
+                  d: tuple[Node, ...] = value\n    e: list[Any] = value\n    \
+                  print(a, b, c, d, e)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    for shape in [
+        "AnyToContainer Li",
+        "AnyToContainer DsLof",
+        "AnyToContainer Sy",
+    ] {
+        assert!(tree.contains(shape), "{shape}\n{tree}");
+    }
+    assert!(tree.contains("AnyToContainer Tc0."), "{tree}");
+}
+
+#[test]
+fn typ_25_an_any_value_does_not_pass_to_a_container_of_union_or_tuple_items() {
+    for item in ["int | str", "tuple[int, str]"] {
+        let found = messages(&format!(
+            "from typing import Any\n\n\ndef f(value: Any) -> list[{item}]:\n    return value\n"
+        ));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "E0405");
+    }
 }
 
 #[test]

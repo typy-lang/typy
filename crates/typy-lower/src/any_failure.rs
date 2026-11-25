@@ -66,6 +66,28 @@ impl FunctionLowerer<'_> {
         self.transfer(result, open, ty)
     }
 
+    /// Returns an `Any` value converted to the container type `target`, held as `ty`, which
+    /// the runtime reads from `shape` and the type objects of `classes` (TYP-25, ADR-0127).
+    pub(crate) fn any_to_container(
+        &mut self,
+        (value, shape, classes): (&TypedExpr, &str, &TypedExpr),
+        target: &typy_check::Type,
+        ty: TyirType,
+        span: Span,
+    ) -> Lowered {
+        let lowered = self.expression(value);
+        let shape = self.string(shape, span);
+        let classes = self.expression(classes);
+        let result = self.call_runtime(
+            RuntimeFunction::AnyToContainer,
+            vec![lowered.value, shape, classes.value],
+            span,
+        );
+        self.release(classes, span);
+        self.release(lowered, span);
+        self.unboxed(result, target, ty, span)
+    }
+
     /// Raises the error of `operation` on `operands` where a value of `ty` stands. No path goes
     /// on from it, so the value given after it is a zero value no code reads.
     pub(crate) fn any_failure(

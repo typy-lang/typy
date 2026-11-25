@@ -378,6 +378,10 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
                 expression(operand, callees);
             }
         }
+        TypedExprKind::AnyToContainer { value, classes, .. } => {
+            expression(value, callees);
+            expression(classes, callees);
+        }
         TypedExprKind::Stored { target, value } => {
             expression(value, callees);
             assign_target(target, callees);

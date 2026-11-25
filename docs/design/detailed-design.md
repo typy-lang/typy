@@ -1917,6 +1917,22 @@ wraps the member for an optional target that is not tagged. `dict.get(key)` of
 a value type that holds `None`, an optional, `object` or `Any`, is
 `get(key, None)`.
 
+An `Any` value converts to a list, a set, a dict or a `tuple[T, ...]` of
+declared item types through `TypedExprKind::AnyToContainer` (ADR-0127), which
+`from_any` builds first. `body::any_shape` writes the declared type as a shape
+the runtime reads: `L`, `S`, `T` and `D` for the containers, `i`, `f`, `b`,
+`n`, `s` and `y` for `int`, `float`, `bool`, `None`, `str` and `bytes`, `a` for
+`Any` and `object`, `o` before an optional item, and `c` with an index into a
+list of type objects for a class; an item of a union of several types or of a
+fixed tuple has no shape, and its conversion stays E0405. Each shape gives the
+item kind lowering's `item_kind` gives the type. `typy_rt_any_to_container`
+raises `Any holds tuple, not list[int]` for a value of another kind, gives the
+same object when its item kinds are the shape's and each object item passes its
+test, recursively for a nested container, and otherwise builds a new container
+of the shape's item kinds, converting each item with `ItemType::taken` for a
+value held by value, a test of its type for an object, and this rule again for
+a container; lowering downcasts the result to the target's type.
+
 `body::any_operation` binds an attribute, a method, a binary operator, an
 ordering and a unary operator of an `Any` value (ADR-0125). It stores each
 operand in a hidden variable with `Named`, in source order, except a literal,

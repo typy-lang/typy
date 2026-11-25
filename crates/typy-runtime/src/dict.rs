@@ -4,7 +4,6 @@
 //! CPython's. Keys and values are stored by their types, as a list stores items (ADR-0009).
 
 mod operations;
-#[cfg(test)]
 pub(crate) use operations::typy_rt_dict_set_moved;
 mod reverse;
 #[cfg(test)]

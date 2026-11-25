@@ -260,6 +260,7 @@ nav:
           - adr/0124-narrow-attributes-as-mypy-does-and-read-them-through-a-check.md
           - adr/0125-bind-an-operation-on-any-by-a-test-of-the-value-s-type-at-each-site.md
           - adr/0126-check-a-write-through-any-by-the-item-kind-a-collection-records.md
+          - adr/0127-keep-an-any-container-when-its-items-are-as-declared-else-copy-it.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md
