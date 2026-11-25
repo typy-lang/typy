@@ -34,6 +34,7 @@ impl FunctionLowerer<'_> {
             CollectionOperation::Order => RuntimeFunction::AnyOrder,
             CollectionOperation::SliceBound => RuntimeFunction::AnySliceBound,
             CollectionOperation::Binary => RuntimeFunction::AnyBinary,
+            CollectionOperation::Slice => RuntimeFunction::AnySlice,
         };
         let result = self.call_runtime(function, arguments, span);
         for value in lowered.into_iter().rev() {

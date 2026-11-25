@@ -899,6 +899,9 @@ pub enum CollectionOperation {
     /// `left symbol right`, an object; its operands are the two objects and the operator's
     /// symbol, such as `+=` for an augmented one.
     Binary,
+    /// `container[lower:upper:step]`, an object; its operands are the container and the three
+    /// bounds, each `None` when it is missing.
+    Slice,
 }
 
 /// An operation on `Any` values whose failure CPython reports with the types of the values

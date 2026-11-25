@@ -260,8 +260,12 @@ operators of sets and `|` of dicts run on `Any` values as their types do.
 An augmented operator changes a list, a set or a dict in place, so
 `items += (1, 2)` extends the list that every name for it sees.
 
+A slice of an `Any` value is taken as its type takes it, and `set()`,
+`list()` and `dict()` where `Any` is expected hold items of any type, as
+a display there does.
+
 A key function of `sort` through an `Any` value, `min` and `max` of
-several `Any` values, a slice of an `Any` value, a call,
+several `Any` values, a call,
 `sum`, `enumerate`, `reversed` and `dict` of an `Any` value, and the
 other builtins that
 read an `Any` value as the type it holds are planned for 0.13 (TYP-25).

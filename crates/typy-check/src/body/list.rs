@@ -48,10 +48,26 @@ impl BodyChecker<'_> {
             Type::Abstract(collection) => collection.display_members().without_abstract(),
             other => other.without_abstract(),
         });
+        // `set()`, `list()` and `dict()` where `Any` is expected hold `Any` items too.
+        let empty_list = matches!(
+            self.called_builtin(expression),
+            Some((Builtin::List, [], []))
+        );
+        let open_call = self
+            .empty_collection(expression)
+            .or(empty_list.then_some(Empty::List))
+            .map(|kind| {
+                let any = || Box::new(Type::Any);
+                match kind {
+                    Empty::List => Type::List(any()),
+                    Empty::Set => Type::Set(any()),
+                    Empty::Dict => Type::Dict(any(), any()),
+                }
+            });
         let target = match (held.as_ref(), expression) {
             (Some(Type::Optional(inner)), _) => Some(inner.as_ref()),
-            (Some(Type::Any), _) if open_display(expression).is_some() => {
-                open_items = open_display(expression);
+            (Some(Type::Any), _) if open_display(expression).or(open_call.clone()).is_some() => {
+                open_items = open_display(expression).or(open_call);
                 open_items.as_ref()
             }
             (Some(Type::Iterable(item)), Expr::Set { .. } | Expr::SetComp { .. }) => {

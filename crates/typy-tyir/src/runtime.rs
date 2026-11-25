@@ -416,6 +416,8 @@ pub enum RuntimeFunction {
     /// A binary operator of two objects `Any` values hold, by its symbol, which performs it on
     /// the built-in containers and raises CPython's `TypeError` for other operands (TYP-25).
     AnyBinary,
+    /// A slice of a built-in sequence an `Any` value holds, its bounds objects (TYP-25).
+    AnySlice,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -652,7 +654,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 455] = [
+    pub const ALL: [Self; 456] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -969,6 +971,7 @@ impl RuntimeFunction {
         Self::AnyBuiltinError,
         Self::AnySliceBound,
         Self::AnyBinary,
+        Self::AnySlice,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1486,6 +1489,7 @@ impl RuntimeFunction {
             Self::AnyAttributeError | Self::AnyStoreError => signature(&[TYPE, STR], Unit, true),
             Self::AnyBuiltinError => signature(&[STR, TYPE, TYPE], Unit, true),
             Self::AnySliceBound => signature(&[TyirType::UNION], OPTIONAL_INT, true),
+            Self::AnySlice => signature(&[TyirType::UNION; 4], TyirType::UNION, true),
             Self::AnyBinary => signature(
                 &[TyirType::UNION, TyirType::UNION, STR],
                 TyirType::UNION,
@@ -1959,6 +1963,7 @@ impl RuntimeFunction {
             Self::AnyBuiltinError => "any_builtin_error",
             Self::AnySliceBound => "any_slice_bound",
             Self::AnyBinary => "any_binary",
+            Self::AnySlice => "any_slice",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

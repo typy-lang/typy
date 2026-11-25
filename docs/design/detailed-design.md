@@ -2006,7 +2006,11 @@ error, and an `Any` slice bound through `slice_bound`, whose
 `+=` for an augmented one, and `typy_rt_any_binary` performs it on the built-in
 containers: `+` and `*` of lists and tuples, and the set and dict operators
 through the collection methods, an augmented one in place; any other pair gets
-the `TypeError` `typy_rt_any_operands_error` words.
+the `TypeError` `typy_rt_any_operands_error` words. A slice of an `Any` value is
+`CollectionOperation::Slice`, whose operands are the container and its three
+bounds, `None` for a missing one; `typy_rt_any_slice` reads the bounds and calls
+the slice function of the container's type, and looks a slice up as a dict key,
+which raises `KeyError` as Python 3.12 and later do.
 
 An f-string field of a value held as an object, `object` or `Any`, is
 formatted by `typy_rt_format_object`, which reads the object's type: an `int`,

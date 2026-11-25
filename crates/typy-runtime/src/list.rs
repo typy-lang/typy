@@ -31,6 +31,7 @@ pub(crate) use item::{ItemKind, ItemType, OPEN_ITEMS, objects_equal, values_equa
 pub(crate) use methods::typy_rt_list_reverse;
 pub(crate) use methods::{
     typy_rt_list_clear, typy_rt_list_copy, typy_rt_list_extend, typy_rt_list_pop,
+    typy_rt_list_slice,
 };
 #[cfg(test)]
 pub(crate) use methods::{

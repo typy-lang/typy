@@ -291,11 +291,19 @@ fn typ_25_an_item_len_and_in_of_an_any_value_fall_back_to_the_runtime() {
 }
 
 #[test]
-fn typ_25_a_slice_of_an_any_value_names_its_release() {
-    let found =
-        messages("from typing import Any\n\n\ndef f(data: Any) -> None:\n    print(data[1:])\n");
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].2, "TYP-25");
+fn typ_25_a_slice_of_an_any_value_is_taken_through_the_runtime() {
+    let source = "from typing import Any\n\n\ndef f(data: Any) -> None:\n    \
+                  print(data[1:], data[::2], data[:-1:1])\n\n\nf([1, 2])\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    assert!(dump(source).contains("AnyCollection Slice"));
+}
+
+#[test]
+fn typ_25_empty_collections_where_any_is_expected_hold_any_items() {
+    let source = "from typing import Any\n\nmembers: Any = set()\nitems: Any = list()\n\
+                  table: Any = dict()\nmembers.add(1)\nitems.append('a')\ntable[1] = 2.5\n\
+                  print(members, items, table)\n";
+    assert_eq!(app(source), Vec::<String>::new());
 }
 
 #[test]

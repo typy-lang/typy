@@ -42,7 +42,8 @@ All notable changes to TyPy are recorded here. The format follows
   `ord`, `hex`, `oct`, `bin`, `range` and `format` take an `Any` value as
   its type does, and so do an index and a slice bound. The operators of
   lists, tuples, sets and dicts run on `Any` values as their types do,
-  an augmented one in place.
+  an augmented one in place, and so does a slice; `set()`, `list()` and
+  `dict()` where `Any` is expected hold items of any type.
 
 ### Changed
 

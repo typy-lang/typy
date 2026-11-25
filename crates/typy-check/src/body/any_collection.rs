@@ -8,16 +8,18 @@ use typy_source::syntax::{Expr, Identifier};
 use super::BodyChecker;
 use super::any_operation::{Checked, Fallback, Operands, Operation};
 use super::flow::Fact;
-use crate::typed::{AssignTarget, CollectionOperation, TypedExpr, TypedExprKind};
+use crate::typed::{AssignTarget, CollectionOperation, TypedConstant, TypedExpr, TypedExprKind};
 use crate::types::Type;
 
 impl BodyChecker<'_> {
     /// Returns `container[index]` of an `Any` container: the container, then the index, are
     /// evaluated, then the item is read as the container's type has it.
     pub(super) fn any_item(&mut self, container: TypedExpr, index: &Expr, span: Span) -> TypedExpr {
-        if let Expr::Slice { .. } = index {
-            let diagnostic = super::any_operation::planned(span, "a slice of an `Any` value");
-            return self.error(diagnostic, span);
+        if let Expr::Slice {
+            lower, upper, step, ..
+        } = index
+        {
+            return self.any_slice(container, [lower, upper, step], span);
         }
         let key = self.expression(index);
         let places = [container.span, key.span, span];
@@ -158,6 +160,42 @@ impl BodyChecker<'_> {
             span,
         );
         negation(found, negated, span)
+    }
+}
+
+impl BodyChecker<'_> {
+    /// Returns `container[lower:upper:step]` of an `Any` container: the container, then each
+    /// bound, are evaluated, then the runtime slices the container as its type does, a missing
+    /// bound being `None`.
+    fn any_slice(
+        &mut self,
+        container: TypedExpr,
+        bounds: [&Option<Box<Expr>>; 3],
+        span: Span,
+    ) -> TypedExpr {
+        let none = || {
+            Self::typed(
+                TypedExprKind::Constant(TypedConstant::None),
+                Type::NoneType,
+                span,
+            )
+        };
+        let mut operands = vec![Self::converted(container, Some(&Type::Any))];
+        for bound in bounds {
+            let value = match bound {
+                Some(bound) => self.expression(bound),
+                None => none(),
+            };
+            operands.push(Self::converted(value, Some(&Type::Any)));
+        }
+        Self::typed(
+            TypedExprKind::AnyCollection {
+                operation: CollectionOperation::Slice,
+                operands,
+            },
+            Type::Any,
+            span,
+        )
     }
 }
 
