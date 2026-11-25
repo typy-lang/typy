@@ -392,6 +392,8 @@ impl RuleId {
     pub const LIB_37: Self = Self("LIB-37");
     /// `warnings.warn` shall be available with the warning categories, writing CPython's text of a warning, `file:line: Category: message` and the source line, to standard error once for each place under the default filter, and a standard library module TyPy writes in Python shall warn where CPython's does.
     pub const LIB_38: Self = Self("LIB-38");
+    /// `start`, `stop` and `step` of a range, and its `index` and `count` of an `int`, shall be available with CPython's results and errors.
+    pub const LIB_40: Self = Self("LIB-40");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
     pub const MEM_08: Self = Self("MEM-08");
     /// A program shall be built from several `.py` files, found from the main file's directory and from paths set in `typy.toml`.
@@ -698,6 +700,7 @@ impl RuleId {
         Self::LIB_36,
         Self::LIB_37,
         Self::LIB_38,
+        Self::LIB_40,
         Self::MEM_08,
         Self::MOD_01,
         Self::MOD_02,

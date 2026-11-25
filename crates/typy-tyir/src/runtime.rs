@@ -354,6 +354,10 @@ pub enum RuntimeFunction {
     RangeNew,
     RangeLength,
     RangeBound,
+    /// `range.index(value)`, or `ValueError` (LIB-40).
+    RangeIndex,
+    /// `range.count(value)`, 1 or 0 (LIB-40).
+    RangeCount,
     RangeGet,
     RangeSlice,
     RangeContains,
@@ -687,7 +691,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 469] = [
+    pub const ALL: [Self; 471] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -968,6 +972,8 @@ impl RuntimeFunction {
         Self::RangeNew,
         Self::RangeLength,
         Self::RangeBound,
+        Self::RangeIndex,
+        Self::RangeCount,
         Self::RangeGet,
         Self::RangeSlice,
         Self::RangeContains,
@@ -1510,8 +1516,8 @@ impl RuntimeFunction {
             Self::ListAssignSlice => signature(&[LIST, Int, Int, Int, Int, LIST], Unit, true),
             Self::RangeNew => signature(&[Int, Int, Int], TyirType::RANGE, true),
             Self::RangeLength => signature(&[TyirType::RANGE], Int, true),
-            Self::RangeBound => signature(&[TyirType::RANGE, Int], Int, false),
-            Self::RangeGet => signature(&[TyirType::RANGE, Int], Int, true),
+            Self::RangeBound | Self::RangeCount => signature(&[TyirType::RANGE, Int], Int, false),
+            Self::RangeIndex | Self::RangeGet => signature(&[TyirType::RANGE, Int], Int, true),
             Self::RangeSlice => signature(
                 &[TyirType::RANGE, Int, Int, Int, Int],
                 TyirType::RANGE,
@@ -1998,6 +2004,8 @@ impl RuntimeFunction {
             Self::RangeNew => "range_new",
             Self::RangeLength => "range_length",
             Self::RangeBound => "range_bound",
+            Self::RangeIndex => "range_index",
+            Self::RangeCount => "range_count",
             Self::RangeGet => "range_get",
             Self::RangeSlice => "range_slice",
             Self::RangeContains => "range_contains",

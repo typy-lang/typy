@@ -213,7 +213,7 @@ impl BodyChecker<'_> {
         if object.ty == Type::VersionInfo {
             return self.version_info_attribute(object, attribute, span);
         }
-        if object.ty == Type::Slice {
+        if matches!(object.ty, Type::Slice | Type::Range) {
             return self.slice_attribute(object, attribute, span);
         }
         if object.ty.is_file() {

@@ -42,3 +42,22 @@ fn tuples_without_one_item_type_and_other_names_keep_their_refusals() {
         assert_eq!(found[0].0, code, "{source}: {found:?}");
     }
 }
+
+#[test]
+fn lib_40_a_range_gives_its_bounds_index_and_count_and_no_other_name() {
+    let accepted = messages(
+        "span = range(2, 20, 3)\ntotal: int = span.start + span.stop + span.step\n\
+         print(total, span.index(8) + span.count(8))\n",
+    );
+    assert_eq!(accepted, Vec::new());
+    let found = messages("span = range(3)\nprint(span.length)\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].0.as_str(), found[0].2.as_str()),
+        ("E0412", "LIB-40")
+    );
+    assert!(
+        found[0].1.contains("a range has no attribute `length`"),
+        "{found:?}"
+    );
+}

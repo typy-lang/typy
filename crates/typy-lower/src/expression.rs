@@ -188,10 +188,14 @@ impl FunctionLowerer<'_> {
             TypedExprKind::Raise(exception) => self.raise_in_place(exception, ty, span),
             TypedExprKind::ClassVariable(holders) => self.class_variable(holders, ty, span),
             TypedExprKind::SliceBound { slice, part } => {
+                let function = if slice.ty == typy_check::Type::Range {
+                    RuntimeFunction::RangeBound
+                } else {
+                    RuntimeFunction::SliceBound
+                };
                 let slice = self.expression(slice);
                 let part = self.constant(Constant::Int(part.to_string()), span);
-                let bound =
-                    self.call_runtime(RuntimeFunction::SliceBound, vec![slice.value, part], span);
+                let bound = self.call_runtime(function, vec![slice.value, part], span);
                 self.release(slice, span);
                 bound
             }

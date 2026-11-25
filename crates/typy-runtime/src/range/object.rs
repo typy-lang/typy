@@ -247,6 +247,45 @@ pub unsafe extern "C" fn typy_rt_range_contains(range: *const RangeObject, value
     }
 }
 
+/// Returns `range.index(value)`, the position of a value the range gives, or CPython 3.15's
+/// `ValueError: range.index(x): x not in range` (LIB-40).
+///
+/// # Safety
+///
+/// `range` points to a live range, and `value` is a live `int` word.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_range_index(
+    range: *const RangeObject,
+    value: i64,
+) -> Raising<i64> {
+    // SAFETY: the caller passes live values; each new word is released once used.
+    unsafe {
+        if !typy_rt_range_contains(range, value) {
+            return Raising::error(
+                0,
+                raise(ExceptionKind::ValueError, "range.index(x): x not in range"),
+            );
+        }
+        let range = &*range;
+        let offset = typy_rt_int_subtract(value, range.start);
+        // The range gives the value, so the step divides the offset exactly.
+        let position = crate::int::typy_rt_int_floor_divide(offset, range.step).value;
+        typy_rt_int_decrement(offset);
+        Raising::ok(position)
+    }
+}
+
+/// Returns `range.count(value)`: 1 when the range gives the value, else 0 (LIB-40).
+///
+/// # Safety
+///
+/// `range` points to a live range, and `value` is a live `int` word.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_range_count(range: *const RangeObject, value: i64) -> i64 {
+    // SAFETY: the caller's guarantee.
+    word(i64::from(unsafe { typy_rt_range_contains(range, value) }))
+}
+
 /// Returns whether two ranges give the same values, as CPython's `range_equals` decides: the
 /// same length, and for a length past 0 the same start, and past 1 the same step.
 ///

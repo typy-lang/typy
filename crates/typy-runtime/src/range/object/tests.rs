@@ -1,8 +1,9 @@
 //! Tests of `range` as a value, against CPython's results.
 
 use super::{
-    RangeObject, typy_rt_range_bound, typy_rt_range_contains, typy_rt_range_equal,
-    typy_rt_range_get, typy_rt_range_length, typy_rt_range_new, typy_rt_range_slice,
+    RangeObject, typy_rt_range_bound, typy_rt_range_contains, typy_rt_range_count,
+    typy_rt_range_equal, typy_rt_range_get, typy_rt_range_index, typy_rt_range_length,
+    typy_rt_range_new, typy_rt_range_slice,
 };
 use crate::header::ObjectHeader;
 use crate::int::value::Integer;
@@ -200,4 +201,27 @@ fn a_range_past_sys_maxsize_has_no_length() {
         crate::refcount::typy_rt_int_decrement(huge);
     }
     release(made);
+}
+
+#[test]
+fn lib_40_index_and_count_find_a_value_the_range_gives() {
+    let (rising, falling) = (range(2, 20, 3), range(10, 0, -2));
+    // SAFETY: the ranges are live, and the words inline.
+    unsafe {
+        assert_eq!(inline_value(typy_rt_range_index(rising, word(8)).value), 2);
+        assert_eq!(inline_value(typy_rt_range_index(falling, word(4)).value), 3);
+        assert_eq!(inline_value(typy_rt_range_count(rising, word(8))), 1);
+        assert_eq!(inline_value(typy_rt_range_count(rising, word(9))), 0);
+        let missing = typy_rt_range_index(rising, word(9));
+        assert_eq!(
+            text(
+                crate::exception::classes::BASE_EXCEPTION.str.unwrap()(missing.exception.cast())
+                    .value
+            ),
+            "range.index(x): x not in range"
+        );
+        crate::refcount::typy_rt_decrement(missing.exception.cast());
+    }
+    release(rising);
+    release(falling);
 }

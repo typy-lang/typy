@@ -412,6 +412,9 @@ impl Method {
                 vec![positional("len", Type::Int, true)],
                 Type::Tuple(vec![Type::Int, Type::Int, Type::Int]),
             ),
+            Self::RangeIndex | Self::RangeCount => {
+                (vec![positional("value", Type::Int, true)], Type::Int)
+            }
             _ => (Vec::new(), Type::Bool),
         };
         MethodSignature { parameters, result }

@@ -8,6 +8,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `start`, `stop` and `step` of a range, and its `index` and `count` of
+  an `int`, with `ValueError: range.index(x): x not in range` as CPython
+  3.15 words it (LIB-40).
 - `count`, `find`, `rfind`, `index` and `rindex` of `bytes` and of a
   bytearray take an `int` as the one byte it is, such as
   `b"hello".find(108)`, with CPython's `ValueError` for one outside 0 to

@@ -525,9 +525,9 @@ pub enum TypedExprKind {
     /// `NotImplemented`, the runtime's one object of its type (CLS-21).
     NotImplemented,
     /// `start`, `stop` or `step` of a slice, by its position 0, 1 or 2: an `int` or `None`
-    /// (CLS-23).
+    /// (CLS-23); or of a range, an `int` (LIB-40).
     SliceBound {
-        /// The slice.
+        /// The slice or the range.
         slice: Box<TypedExpr>,
         /// The position of the bound.
         part: u8,
