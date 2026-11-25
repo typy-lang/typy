@@ -403,7 +403,7 @@ impl BodyChecker<'_> {
                     );
                 }
                 if matches!(value.ty, Type::Bytes | Type::Bytearray | Type::Range) {
-                    self.expect(&index, Type::Int, "an index");
+                    let index = self.index_of(index, &value.ty);
                     return Self::typed(
                         TypedExprKind::Index {
                             value: Box::new(value),
@@ -430,7 +430,7 @@ impl BodyChecker<'_> {
                         span,
                     );
                 }
-                self.expect(&index, Type::Int, "an index");
+                let index = self.index_of(index, &Type::Str);
                 Self::typed(
                     TypedExprKind::Index {
                         value: Box::new(value),

@@ -414,6 +414,8 @@ pub enum RuntimeFunction {
     /// Raises the `TypeError` of a builtin given an `Any` value of a type it does not take
     /// (TYP-25).
     AnyBuiltinError,
+    /// A bound of a slice an `Any` value gives, an `int | None` (TYP-25).
+    AnySliceBound,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -650,7 +652,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 454] = [
+    pub const ALL: [Self; 455] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -966,6 +968,7 @@ impl RuntimeFunction {
         Self::AnyMethod,
         Self::AnyOrder,
         Self::AnyBuiltinError,
+        Self::AnySliceBound,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1482,6 +1485,7 @@ impl RuntimeFunction {
             }
             Self::AnyAttributeError | Self::AnyStoreError => signature(&[TYPE, STR], Unit, true),
             Self::AnyBuiltinError => signature(&[STR, TYPE, TYPE], Unit, true),
+            Self::AnySliceBound => signature(&[TyirType::UNION], OPTIONAL_INT, true),
             Self::AnyGetItem => {
                 signature(&[TyirType::UNION, TyirType::UNION], TyirType::UNION, true)
             }
@@ -1949,6 +1953,7 @@ impl RuntimeFunction {
             Self::AnyMethod => "any_method",
             Self::AnyOrder => "any_order",
             Self::AnyBuiltinError => "any_builtin_error",
+            Self::AnySliceBound => "any_slice_bound",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

@@ -70,8 +70,7 @@ impl BodyChecker<'_> {
                 Some(bound) => self.expression(bound),
                 None => none(self),
             };
-            self.expect(&value, Type::optional(Type::Int), "a slice bound");
-            values.push(value);
+            values.push(self.slice_bound(value));
         }
         Self::typed(
             TypedExprKind::Builtin {

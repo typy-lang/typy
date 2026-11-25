@@ -249,8 +249,14 @@ count: Any = 3
 print(abs(-count), hex(count), list(range(count)), round(2.5 + count))
 ```
 
+An index or a slice bound that is an `Any` value is read as CPython
+reads it: an `int`, and a `bool` as 0 or 1, index a list, a tuple, a
+`str`, `bytes`, a bytearray and a range, `None` is a missing slice bound,
+and any other type raises the container's `TypeError`, such as `list
+indices must be integers or slices, not str`.
+
 A key function of `sort` through an `Any` value, `min` and `max` of
-several `Any` values, an index or a slice that is an `Any` value, a call,
+several `Any` values, a slice of an `Any` value, a call,
 `sum`, `enumerate`, `reversed` and `dict` of an `Any` value, and the
 other builtins that
 read an `Any` value as the type it holds are planned for 0.13 (TYP-25).

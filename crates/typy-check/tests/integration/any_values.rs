@@ -377,3 +377,19 @@ fn typ_25_several_any_arguments_of_min_and_max_name_their_release() {
         ("E0201", "TYP-25")
     );
 }
+
+#[test]
+fn typ_25_an_any_index_or_slice_bound_is_read_when_the_program_runs() {
+    let source = "from typing import Any\n\n\ndef f(at: Any, items: list[int], word: str) -> None:\n    \
+                  items[at] = 1\n    print(items[at], word[at], items[at:], word[:at])\n\n\n\
+                  f(1, [1, 2], 'ab')\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    for part in [
+        "AnyFailure Builtin(\"list index\")",
+        "AnyFailure Builtin(\"str index\")",
+        "AnyCollection SliceBound",
+    ] {
+        assert!(tree.contains(part), "{part}\n{tree}");
+    }
+}

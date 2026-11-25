@@ -286,6 +286,32 @@ pub unsafe extern "C" fn typy_rt_any_contains(
     }
 }
 
+/// Returns a bound of a slice an `Any` value holds as an `int | None` word, 0 for `None`: an
+/// `int` or a `bool` as its `int` word, with a reference of its own, or CPython's `TypeError`
+/// for any other object.
+///
+/// # Safety
+///
+/// `bound` points to a live object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_any_slice_bound(bound: *mut ObjectHeader) -> Raising<i64> {
+    use crate::header::{BIG_INT_TYPE_ID, BOOL_OBJECT_TYPE_ID, BOXED_INT_TYPE_ID};
+    // SAFETY: the caller's guarantee; the type ID says what the object is.
+    unsafe {
+        match (*bound).type_id {
+            crate::header::NONE_OBJECT_TYPE_ID => Raising::ok(0),
+            BOXED_INT_TYPE_ID | BIG_INT_TYPE_ID | BOOL_OBJECT_TYPE_ID => {
+                Raising::ok(crate::boxed::typy_rt_unbox_int(bound))
+            }
+            _ => {
+                let mut message = MessageBuffer::new();
+                message.push_str("slice indices must be integers or have an __index__ method");
+                Raising::error(0, message.raise(ExceptionKind::TypeError))
+            }
+        }
+    }
+}
+
 /// Returns whether `left` and `right`, objects `Any` values hold, stand in the comparison
 /// whose code is the `int` word `comparison`, as CPython orders them, or CPython's
 /// `TypeError` for objects whose types do not order.

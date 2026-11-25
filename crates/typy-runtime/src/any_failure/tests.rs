@@ -173,3 +173,32 @@ fn typ_25_a_builtin_given_a_value_of_another_type_raises_cpython_s_type_error() 
         assert_eq!(message, expected, "{name}");
     }
 }
+
+#[test]
+fn typ_25_an_index_of_another_type_names_its_container() {
+    let cases: [(&str, &str); 4] = [
+        (
+            "list index",
+            "list indices must be integers or slices, not str",
+        ),
+        (
+            "tuple index",
+            "tuple indices must be integers or slices, not str",
+        ),
+        ("str index", "string indices must be integers, not 'str'"),
+        (
+            "bytes index",
+            "byte indices must be integers or slices, not str",
+        ),
+    ];
+    for (name, expected) in cases {
+        let text = crate::string::from_str(name);
+        // SAFETY: the string is live, and the type objects are the runtime's statics.
+        let message = shown(unsafe {
+            super::typy_rt_any_builtin_error(text, &raw const STR, &raw const STR)
+        });
+        // SAFETY: the string is live and owned here.
+        unsafe { crate::refcount::typy_rt_decrement(text.cast()) };
+        assert_eq!(message, expected, "{name}");
+    }
+}

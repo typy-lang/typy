@@ -29,6 +29,22 @@ pub unsafe extern "C" fn typy_rt_any_builtin_error(
         )
     };
     let mut message = MessageBuffer::new();
+    // An index of a container names the container, as each type words its own error.
+    if let Some(container) = name.strip_suffix(b" index") {
+        let parts: [&str; 3] = match container {
+            b"str" => ["string indices must be integers, not '", first, "'"],
+            b"bytes" => ["byte indices must be integers or slices, not ", first, ""],
+            _ => [
+                core::str::from_utf8(container).unwrap_or_default(),
+                " indices must be integers or slices, not ",
+                first,
+            ],
+        };
+        for part in parts {
+            message.push_str(part);
+        }
+        return message.raise(ExceptionKind::TypeError);
+    }
     let parts: [&str; 5] = match name {
         b"abs" => ["bad operand type for abs(): '", first, "'", "", ""],
         b"int" => [

@@ -894,6 +894,8 @@ pub enum CollectionOperation {
     /// `left < right`, or another ordering, of two objects, a `bool`; its operands are the
     /// two objects and the comparison's code, numbered as TyIR's `Comparison::code`.
     Order,
+    /// A bound of a slice read from an object, an `int | None`.
+    SliceBound,
 }
 
 /// An operation on `Any` values whose failure CPython reports with the types of the values

@@ -1996,7 +1996,12 @@ does, with `AnyOperation::Builtin` as the failure, whose message
 E0404 at the `Any` argument's own place also says a candidate type does not take
 it. `chr`, `hex`, `oct`, `bin` and `range`, which read integers through
 `__index__`, first read the `Any` argument with `any_index`, whose arms are
-`int(x)` for a `bool` and an `int`, and then check the call with an `int`.
+`int(x)` for a `bool` and an `int`, and then check the call with an `int`. An
+`Any` index goes through `index_of`, whose failure names the container, as
+`list index`, which `typy_rt_any_builtin_error` words as each type words its
+error, and an `Any` slice bound through `slice_bound`, whose
+`CollectionOperation::SliceBound` calls `typy_rt_any_slice_bound` for an
+`int | None`.
 
 An f-string field of a value held as an object, `object` or `Any`, is
 formatted by `typy_rt_format_object`, which reads the object's type: an `int`,

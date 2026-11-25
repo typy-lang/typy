@@ -40,7 +40,7 @@ All notable changes to TyPy are recorded here. The format follows
   compare as the values' types do, with CPython's `TypeError` for types
   that do not order. `abs`, `int`, `float`, `round`, `divmod`, `chr`,
   `ord`, `hex`, `oct`, `bin`, `range` and `format` take an `Any` value as
-  its type does.
+  its type does, and so do an index and a slice bound.
 
 ### Changed
 

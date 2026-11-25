@@ -599,7 +599,7 @@ impl BodyChecker<'_> {
                 return None;
             }
         };
-        self.expect(&index, Type::Int, "an index");
+        let index = self.index_of(index, &list.ty);
         if !ty.is_assignable_to(&item) {
             self.diagnostics.push(
                 Diagnostic::new(
@@ -656,8 +656,7 @@ impl BodyChecker<'_> {
         let bounds = bounds.map(|bound| {
             bound.as_deref().map(|bound| {
                 let value = self.expression(bound);
-                self.expect(&value, Type::optional(Type::Int), "a slice bound");
-                Box::new(value)
+                Box::new(self.slice_bound(value))
             })
         });
         self.slice_target_of(list, bounds, ty, span)

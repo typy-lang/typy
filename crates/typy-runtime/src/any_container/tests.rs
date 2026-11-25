@@ -583,3 +583,23 @@ fn typ_25_two_objects_order_as_cpython_orders_them_or_raise_type_error() {
         }
     }
 }
+
+#[test]
+fn typ_25_a_slice_bound_is_none_an_int_or_a_bool() {
+    let none = crate::boxed::typy_rt_box_none();
+    let (two, truth, letter) = (int(2), crate::boxed::typy_rt_box_bool(true), text("a"));
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        assert_eq!(super::typy_rt_any_slice_bound(none).value, 0);
+        assert_eq!(super::typy_rt_any_slice_bound(two).value, word(2));
+        assert_eq!(super::typy_rt_any_slice_bound(truth).value, word(1));
+        let failed = super::typy_rt_any_slice_bound(letter);
+        assert_eq!(
+            raised(failed.exception, ExceptionKind::TypeError),
+            "slice indices must be integers or have an __index__ method"
+        );
+        for object in [none, two, truth, letter] {
+            typy_rt_decrement(object);
+        }
+    }
+}

@@ -8,7 +8,7 @@ use typy_source::syntax::{Expr, Keyword};
 use super::BodyChecker;
 use super::any_operation::{Checked, Fallback, Operands, Operation};
 use crate::builtin::Builtin;
-use crate::typed::{AnyOperation, TypedExpr};
+use crate::typed::{AnyOperation, CollectionOperation, TypedExpr, TypedExprKind};
 use crate::types::Type;
 
 impl BodyChecker<'_> {
@@ -89,6 +89,45 @@ impl BodyChecker<'_> {
             result: Type::Int,
         };
         self.dispatched(held.alone(), candidates, &operation, span)
+    }
+}
+
+impl BodyChecker<'_> {
+    /// Returns `index`, an index of a value of `container`, read as an `int`: an `Any` value
+    /// through `__index__`, with the `TypeError` CPython raises for an index of another type,
+    /// such as `list indices must be integers or slices, not str`.
+    pub(super) fn index_of(&mut self, index: TypedExpr, container: &Type) -> TypedExpr {
+        if index.ty != Type::Any {
+            self.expect(&index, Type::Int, "an index");
+            return index;
+        }
+        let failure = match container {
+            Type::Str => "str index",
+            Type::Bytes => "bytes index",
+            Type::Bytearray => "bytearray index",
+            Type::Range => "range index",
+            Type::Tuple(_) | Type::TupleOf(_) => "tuple index",
+            _ => "list index",
+        };
+        self.any_index(index, failure)
+    }
+
+    /// Returns `bound`, a bound of a slice, read as an `int | None`: an `Any` value is read
+    /// when the program runs, as CPython reads a bound, `None` as a missing one.
+    pub(super) fn slice_bound(&mut self, bound: TypedExpr) -> TypedExpr {
+        if bound.ty != Type::Any {
+            self.expect(&bound, Type::optional(Type::Int), "a slice bound");
+            return bound;
+        }
+        let span = bound.span;
+        Self::typed(
+            TypedExprKind::AnyCollection {
+                operation: CollectionOperation::SliceBound,
+                operands: vec![bound],
+            },
+            Type::optional(Type::Int),
+            span,
+        )
     }
 }
 

@@ -641,7 +641,7 @@ impl BodyChecker<'_> {
         index: TypedExpr,
         span: Span,
     ) -> TypedExpr {
-        self.expect(&index, Type::Int, "an index");
+        let index = self.index_of(index, &list.ty);
         Self::typed(
             TypedExprKind::ListItem {
                 list: Box::new(list),
