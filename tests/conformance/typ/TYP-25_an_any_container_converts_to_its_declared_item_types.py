@@ -3,7 +3,8 @@
 # An `Any` value passes where a list, a set, a dict or a `tuple[T, ...]` of declared item
 # types is expected: a container typed code built is the same object, so a change through
 # one name shows through the other, and one of `Any` items is converted item by item, as
-# `int`, `float`, `str`, `None`, a class or a nested container (ADR-0127).
+# `int`, `float`, `str`, `None`, a class or a nested container (ADR-0127). `Any` pairs
+# update a typed dict, and `dict` of them with keywords holds keys of any type.
 from typing import Any
 
 
@@ -47,3 +48,8 @@ shared: Any = counts
 alias: dict[str, int] = shared
 counts["b"] = 2
 print(alias)
+source: Any = [("a", 1), ("b", 2)]
+merged = dict(source, c=3)
+merged[4] = "four"
+counts.update(source)
+print(merged, counts)

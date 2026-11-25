@@ -321,11 +321,13 @@ then sorts the list by the keys, as CPython does; the key may take its
 parameter as any type, which each item converts to as an `Any` argument
 does.
 
-A call of an `Any` value, `dict` of an `Any` value with keyword
-arguments, `update` of a dict of declared types with `Any` pairs, `sum`
-of `Any` values in a program where a class defines `__add__` or
-`__radd__`, and the other builtins that read an `Any` value as the type
-it holds are planned for 0.13 (TYP-25).
+`Any` pairs update a dict of declared types, converted to its types as
+above, and `dict` of `Any` pairs with keyword arguments holds keys of any
+type.
+
+A call of an `Any` value, `sum` of `Any` values in a program where a
+class defines `__add__` or `__radd__`, and the other builtins that read
+an `Any` value as the type it holds are planned for 0.13 (TYP-25).
 
 ## Literal types
 

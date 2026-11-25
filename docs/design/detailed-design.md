@@ -2058,7 +2058,10 @@ the first form to the second when an item's sum is a `float`, and to the third
 when it leaves a C `long` or meets an item of another type, and never back. The
 runtime reaches no class's `__add__`, so the checker refuses `sum` of `Any`
 values, as planned, in a program where a class defines `__add__` or `__radd__`.
-`dict` of `Any` items is `CollectionOperation::Dict`, a `dict[Any, Any]` that
+`dict` of `Any` items is `CollectionOperation::Dict`, a `dict[Any, Any]`
+(`Type::is_open_dict`), which `pairs_of` also gives for the `Any` pairs of
+`dict` with keyword arguments, whose keys stay `Any`, and of `dict.update`,
+where `AnyToContainer` converts it to the receiver's types; the dict is one
 `typy_rt_any_dict` fills through `dict.update`. `reversed` of an `Any` value is
 the loop source `AnyIterator` of `CollectionOperation::Reversed`:
 `typy_rt_any_reversed` gives the reversed iterator of the value's type, of a

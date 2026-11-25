@@ -45,7 +45,7 @@ fn typ_25_an_any_value_passes_to_a_container_of_items_the_runtime_tests() {
 
 #[test]
 fn typ_25_an_any_value_does_not_pass_to_a_container_of_union_or_tuple_items() {
-    for item in ["int | str", "tuple[int, str]"] {
+    for item in ["int | str", "tuple[int, str]", "dict[tuple[int, str], int]"] {
         let found = messages(&format!(
             "from typing import Any\n\n\ndef f(value: Any) -> list[{item}]:\n    return value\n"
         ));
@@ -373,6 +373,8 @@ fn typ_25_unpacked_arguments_and_a_sort_key_with_other_arguments_name_their_rele
         "data.append(*items)",
         "data.update(**extra)",
         "data.sort(1, key=len)",
+        "data.sort(*items, key=len)",
+        "data.sort(key=len, extra=1)",
     ] {
         let source = format!(
             "from typing import Any\n\n\ndef f(data: Any, items: list[int], extra: dict[str, \
@@ -443,4 +445,10 @@ fn typ_25_a_sort_key_through_any_takes_one_parameter_and_gives_keys_that_order()
     );
     let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
     assert_eq!(codes, ["E0404", "E0407"], "{found:?}");
+    let found = messages(
+        "from typing import Any\n\n\ndef f(data: Any) -> None:\n    data.sort(key=5)\n    \
+         data.sort(key=missing)\n    data.sort(key=len, reverse=absent)\n",
+    );
+    let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
+    assert_eq!(codes, ["E0404", "E0205", "E0205"], "{found:?}");
 }

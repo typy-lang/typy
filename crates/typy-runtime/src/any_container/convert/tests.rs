@@ -312,3 +312,62 @@ fn typ_25_a_value_of_another_type_names_the_declared_type() {
         );
     }
 }
+
+#[test]
+fn typ_25_a_dict_key_of_a_class_or_a_tuple_of_items_converts_by_its_shape() {
+    let word_type = || {
+        let sample = text("x");
+        // SAFETY: the object is live; its type object is static.
+        let found = unsafe { crate::type_object::type_of(sample) };
+        // SAFETY: the sample is owned here.
+        unsafe { typy_rt_decrement(sample) };
+        core::ptr::from_ref(found).cast_mut().cast::<ObjectHeader>()
+    };
+    let named = dict_of((OPEN_ITEMS, OPEN_ITEMS), &[(text("a"), int(1))]);
+    assert_eq!(converted(named, "Dc0.i", &[word_type()]), "new {'a': 1}");
+    assert_eq!(
+        converted(tuple(&[int(1)]), "Dc0.i", &[word_type()]),
+        "TypeError: Any holds tuple, not dict[str, int]"
+    );
+    let keyed = dict_of(
+        (OPEN_ITEMS, OPEN_ITEMS),
+        &[(tuple(&[int(1), int(2)]), text("p"))],
+    );
+    assert_eq!(converted(keyed, "DTis", &[]), "new {(1, 2): 'p'}");
+    assert_eq!(
+        converted(open(&[int(1)]), "DTis", &[]),
+        "TypeError: Any holds list, not dict[tuple[int, ...], str]"
+    );
+}
+
+#[test]
+fn typ_25_a_dict_of_other_kinds_or_keys_and_an_optional_list_take_their_own_paths() {
+    let floats = dict_of(
+        (ItemKind::Object as u32, ItemKind::Float as u32),
+        &[(text("a"), crate::boxed::typy_rt_box_float(1.5))],
+    );
+    assert_eq!(
+        converted(floats, "Dsi", &[]),
+        "TypeError: Any holds float, not int"
+    );
+    let data = crate::bytes::from_slice(b"k").cast::<ObjectHeader>();
+    let bytes_keys = dict_of(
+        (ItemKind::Object as u32, ItemKind::Int as u32),
+        &[(data, int(1))],
+    );
+    assert_eq!(
+        converted(bytes_keys, "Dsi", &[]),
+        "TypeError: Any holds bytes, not str"
+    );
+    // A list of `str | None` holds `None` as null and a `str` as its pointer.
+    let optional = list_of(
+        ItemKind::OptionalObject as u32,
+        &[crate::boxed::typy_rt_box_none()],
+    );
+    let letter = text("a");
+    // SAFETY: the list is live, and takes the reference made for the `str`.
+    unsafe {
+        crate::list::typy_rt_list_append_moved(optional, letter.expose_provenance() as u64);
+    }
+    assert_eq!(converted(optional.cast(), "Los", &[]), "same [None, 'a']");
+}

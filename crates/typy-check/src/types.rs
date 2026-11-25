@@ -491,6 +491,12 @@ impl Type {
         matches!(self, Self::Object | Self::Any)
     }
 
+    /// Returns true for `dict[Any, Any]`, the dict `Any` pairs are taken into (TYP-25).
+    #[must_use]
+    pub fn is_open_dict(&self) -> bool {
+        matches!(self, Self::Dict(key, value) if **key == Self::Any && **value == Self::Any)
+    }
+
     /// Returns true when a value held as `Any` converts to this type through a test of the
     /// value's class, as a cast is tested (ADR-0091): a type each of whose members a class
     /// decides, also with `None`.

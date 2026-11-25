@@ -24,9 +24,8 @@
 use crate::dict::DictObject;
 use crate::exception::ExceptionKind;
 use crate::header::{
-    BIG_INT_TYPE_ID, BOOL_OBJECT_TYPE_ID, BOXED_FLOAT_TYPE_ID, BOXED_INT_TYPE_ID, BYTES_TYPE_ID,
-    DICT_TYPE_ID, LIST_TYPE_ID, NONE_OBJECT_TYPE_ID, ObjectHeader, SET_TYPE_ID, STR_TYPE_ID,
-    TUPLE_TYPE_ID,
+    BYTES_TYPE_ID, DICT_TYPE_ID, LIST_TYPE_ID, NONE_OBJECT_TYPE_ID, ObjectHeader, SET_TYPE_ID,
+    STR_TYPE_ID, TUPLE_TYPE_ID,
 };
 use crate::list::{ItemKind, ItemType, ListObject, OPEN_ITEMS};
 use crate::message::MessageBuffer;
@@ -156,8 +155,9 @@ unsafe fn passes(item: u64, shape: &[u8], classes: &ListObject) -> bool {
     }
 }
 
-/// Returns true when `object` is of the type `shape` declares, and a container of it holds
-/// its items as declared.
+/// Returns true when `object` is of the object type `shape` declares, and a container of it
+/// holds its items as declared. A value held by value never comes here: its item kind alone
+/// says its type.
 ///
 /// # Safety
 ///
@@ -167,10 +167,6 @@ unsafe fn conforms(object: *mut ObjectHeader, shape: &[u8], classes: &ListObject
     unsafe {
         let type_id = (*object).type_id;
         match shape[0] {
-            b'i' => matches!(type_id, BOXED_INT_TYPE_ID | BIG_INT_TYPE_ID),
-            b'f' => type_id == BOXED_FLOAT_TYPE_ID,
-            b'b' => type_id == BOOL_OBJECT_TYPE_ID,
-            b'n' => type_id == NONE_OBJECT_TYPE_ID,
             b's' => type_id == STR_TYPE_ID,
             b'y' => type_id == BYTES_TYPE_ID,
             b'a' => true,
@@ -178,7 +174,10 @@ unsafe fn conforms(object: *mut ObjectHeader, shape: &[u8], classes: &ListObject
                 crate::exception::classes::derives_from(type_of(object), &*class_at(shape, classes))
             }
             b'o' => type_id == NONE_OBJECT_TYPE_ID || conforms(object, &shape[1..], classes),
-            _ => type_id == container_type(shape) && same(object, shape, classes),
+            b'L' | b'S' | b'T' | b'D' => {
+                type_id == container_type(shape) && same(object, shape, classes)
+            }
+            _ => false,
         }
     }
 }

@@ -60,7 +60,7 @@ fn item_shape(item: &Type, shape: &mut String, classes: &mut Vec<TypeObjectOf>) 
         Type::Bytes => 'y',
         Type::Any | Type::Object => 'a',
         Type::Instance(_) | Type::Exception(_) => {
-            let Some(of) = TypeObjectOf::of(item) else {
+            let Some(of) = super::each_member::member_class(item) else {
                 return false;
             };
             shape.push('c');

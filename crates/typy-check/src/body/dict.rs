@@ -138,11 +138,11 @@ impl BodyChecker<'_> {
         if item.has_error() {
             return None;
         }
+        // `Any` items are taken as `dict.update` takes pairs when the program runs, into a
+        // dict of `Any` keys and values (TYP-25).
         if *item == Type::Any {
-            let subject = format!("a source of `Any` pairs for {user}");
-            self.diagnostics
-                .push(super::any_operation::planned(span, &subject));
-            return None;
+            let open = Type::Dict(Box::new(Type::Any), Box::new(Type::Any));
+            return Some((LoopSource::Items(Self::any_dict(source, span)), open));
         }
         if let LoopSource::Items(sequence) = &source
             && let Type::Dict(..) = &sequence.ty
@@ -192,6 +192,21 @@ impl BodyChecker<'_> {
         let Some((source, ty)) = self.pairs_type(argument, what) else {
             return Self::invalid_dict(span);
         };
+        // A dict of `Any` keys and values, made of `Any` pairs, converts to the receiver's
+        // types as an `Any` value converts to them (ADR-0127).
+        if ty.is_open_dict()
+            && !wanted.is_open_dict()
+            && let LoopSource::Items(open) = source
+        {
+            let open = Self::converted(open, Some(&Type::Any));
+            return match super::any_shape::container_from_any(open, &wanted) {
+                Ok(converted) => converted,
+                Err(open) => {
+                    self.expect(&open, wanted, what);
+                    Self::invalid_dict(span)
+                }
+            };
+        }
         if !ty.is_assignable_to(&wanted) {
             return self.error(
                 Diagnostic::new(

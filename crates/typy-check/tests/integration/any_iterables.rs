@@ -46,20 +46,24 @@ fn typ_25_min_and_max_of_values_one_of_them_any_order_them_as_objects() {
 }
 
 #[test]
-fn typ_25_the_sources_of_pairs_and_loops_not_yet_taken_name_their_release() {
+fn typ_25_any_pairs_update_a_typed_dict_and_make_one_with_keywords() {
+    let source = "from typing import Any\n\n\ndef f(data: Any) -> None:\n    \
+                  table: dict[str, int] = {}\n    table.update(data)\n    \
+                  merged = dict(data, k=1)\n    merged[2] = 'b'\n    print(table, merged)\n\n\n\
+                  f([('a', 1)])\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    assert!(tree.contains("AnyToContainer Dsi"), "{tree}");
+}
+
+#[test]
+fn typ_25_reversed_of_an_any_value_outside_a_loop_is_refused_as_of_any_value() {
     let found = messages(
-        "from typing import Any\n\n\ndef f(data: Any) -> None:\n    \
-         table: dict[str, int] = {}\n    table.update(data)\n    print(dict(data, k=1))\n    \
-         print(reversed(data))\n",
+        "from typing import Any\n\n\ndef f(data: Any) -> None:\n    print(reversed(data))\n",
     );
-    let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
-    assert_eq!(codes, ["E0201", "E0201", "E0201"], "{found:?}");
+    assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        found[0].1.contains("planned for TyPy 0.13 (TYP-25)"),
-        "{found:?}"
-    );
-    assert!(
-        found[2].1.contains("planned for after TyPy 1.0"),
+        found[0].1.contains("planned for after TyPy 1.0"),
         "{found:?}"
     );
 }
@@ -74,4 +78,37 @@ fn typ_25_sum_of_any_values_waits_for_a_class_that_defines_addition() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "E0201");
     assert!(found[0].1.contains("`__add__` or `__radd__`"), "{found:?}");
+}
+
+#[test]
+fn typ_25_a_source_of_any_items_other_than_the_value_is_read_into_a_list_first() {
+    let source = "from typing import Any\n\n\n\
+                  def f(items: list[Any], pairs: list[Any], loose: Any) -> None:\n    \
+                  print(sum(reversed(items)), dict(reversed(pairs)))\n    \
+                  errors: list[ValueError] = loose\n    print(errors)\n\n\n\
+                  f([1, 2], [('a', 1)], [])\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    assert!(tree.contains("AnyCollection Sum"), "{tree}");
+    assert!(tree.contains("AnyCollection Dict"), "{tree}");
+}
+
+#[test]
+fn typ_25_a_start_cast_by_the_program_and_a_wrong_value_of_min_take_their_own_paths() {
+    let source = "from typing import Any, cast\n\n\ndef f(data: Any, start: object) -> None:\n    \
+                  print(sum(data, cast(int, start)))\n\n\nf([1], 2)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let found = messages(
+        "from typing import Any\n\n\ndef f(data: Any) -> None:\n    print(min(data, missing))\n",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "E0205");
+}
+
+#[test]
+fn typ_25_a_loose_dict_takes_any_pairs_as_they_are() {
+    let source = "from typing import Any\n\n\ndef f(data: Any) -> None:\n    \
+                  loose: dict[Any, Any] = {}\n    loose.update(data)\n    print(loose)\n\n\n\
+                  f([(1, 2)])\n";
+    assert_eq!(app(source), Vec::<String>::new());
 }

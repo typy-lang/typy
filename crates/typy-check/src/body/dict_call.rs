@@ -46,9 +46,12 @@ impl BodyChecker<'_> {
             }
             names.push(name.name.clone());
         }
+        // A source of `Any` pairs makes a dict of `Any` keys and values, which takes the
+        // keywords' `str` keys too (TYP-25).
+        let open = source.as_ref().is_some_and(|(_, ty)| ty.is_open_dict());
         let known = match (&source, expected) {
             (Some((_, Type::Dict(key, value))), _) => {
-                if **key != Type::Str {
+                if **key != Type::Str && !open {
                     return self.error(
                         Diagnostic::new(
                             DiagnosticCode::error(404),
@@ -96,7 +99,10 @@ impl BodyChecker<'_> {
                 source: source.map(|(source, _)| Box::new(source)),
                 entries: names.into_iter().zip(values).collect(),
             },
-            Type::Dict(Box::new(Type::Str), Box::new(value_type)),
+            Type::Dict(
+                Box::new(if open { Type::Any } else { Type::Str }),
+                Box::new(value_type),
+            ),
             span,
         )
     }

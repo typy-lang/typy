@@ -53,7 +53,8 @@ All notable changes to TyPy are recorded here. The format follows
   truth, as CPython 3.12 and later do. An `Any` value passes where a list,
   a set, a dict or a `tuple[T, ...]` of declared item types is expected:
   the same object when typed code built it with those item types, and a
-  checked copy otherwise (ADR-0127).
+  checked copy otherwise (ADR-0127). `Any` pairs update a dict of declared
+  types, and `dict` of them takes keyword arguments.
 
 ### Changed
 
