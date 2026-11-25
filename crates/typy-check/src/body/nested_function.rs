@@ -173,6 +173,7 @@ impl BodyChecker<'_> {
             },
             closure,
         });
+        self.program.valued.insert(function);
         Some(TypedStmt::FunctionDef {
             function,
             target: symbol,

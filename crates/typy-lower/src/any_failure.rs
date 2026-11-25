@@ -40,6 +40,7 @@ impl FunctionLowerer<'_> {
             CollectionOperation::Reversed => RuntimeFunction::AnyReversed,
             CollectionOperation::SortKeyed => RuntimeFunction::AnySortKeyed,
             CollectionOperation::AsIterator => RuntimeFunction::AnyAsIterator,
+            CollectionOperation::Call => RuntimeFunction::AnyCall,
         };
         let result = self.call_runtime(function, arguments, span);
         for value in lowered.into_iter().rev() {
@@ -87,6 +88,31 @@ impl FunctionLowerer<'_> {
         self.release(classes, span);
         self.release(lowered, span);
         self.unboxed(result, target, ty, span)
+    }
+
+    /// Returns the arguments of a call of an `Any` value bound to the parameters of
+    /// `function`, a list of one object for each, which the runtime binds from the callee's
+    /// description as a call that unpacks does (ADR-0128).
+    pub(crate) fn any_bind(
+        &mut self,
+        function: typy_check::FunctionId,
+        (arguments, keywords, defaults): (&TypedExpr, &TypedExpr, &TypedExpr),
+        span: Span,
+    ) -> Lowered {
+        let text = self.call_description(function, None);
+        let description = self.string(&text, span);
+        let lowered: Vec<Lowered> = [arguments, keywords, defaults]
+            .into_iter()
+            .map(|operand| self.expression(operand))
+            .collect();
+        let values = std::iter::once(description)
+            .chain(lowered.iter().map(|value| value.value))
+            .collect();
+        let bound = self.call_runtime(RuntimeFunction::AnyBind, values, span);
+        for value in lowered.into_iter().rev() {
+            self.release(value, span);
+        }
+        bound
     }
 
     /// Raises the error of `operation` on `operands` where a value of `ty` stands. No path goes

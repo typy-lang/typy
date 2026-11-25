@@ -434,6 +434,12 @@ pub enum RuntimeFunction {
     /// The iterator `next` steps for an `Any` value, which gives each item as an object
     /// (TYP-25).
     AnyAsIterator,
+    /// A call of an `Any` value with a list of positional arguments and a dict of keyword
+    /// arguments, through the boxed entry of the function it holds (TYP-25, ADR-0128).
+    AnyCall,
+    /// Binds a call's arguments to the parameters of the function a description names, as
+    /// CPython binds them, for its boxed entry (TYP-25, ADR-0128).
+    AnyBind,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -670,7 +676,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 462] = [
+    pub const ALL: [Self; 464] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -994,6 +1000,8 @@ impl RuntimeFunction {
         Self::AnySortKeyed,
         Self::AnyToContainer,
         Self::AnyAsIterator,
+        Self::AnyCall,
+        Self::AnyBind,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1539,6 +1547,16 @@ impl RuntimeFunction {
                 true,
             ),
             Self::AnyLength => signature(&[TyirType::UNION], Int, true),
+            Self::AnyCall => signature(
+                &[TyirType::UNION, TyirType::LIST, TyirType::DICT],
+                TyirType::UNION,
+                true,
+            ),
+            Self::AnyBind => signature(
+                &[STR, TyirType::LIST, TyirType::DICT, TyirType::LIST],
+                TyirType::LIST,
+                true,
+            ),
             Self::AnyIterator | Self::AnyAsIterator => {
                 signature(&[TyirType::UNION], TyirType::ITERATOR, true)
             }
@@ -2007,6 +2025,8 @@ impl RuntimeFunction {
             Self::AnySortKeyed => "any_sort_keyed",
             Self::AnyToContainer => "any_to_container",
             Self::AnyAsIterator => "any_as_iterator",
+            Self::AnyCall => "any_call",
+            Self::AnyBind => "any_bind",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

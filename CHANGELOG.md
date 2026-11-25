@@ -55,7 +55,9 @@ All notable changes to TyPy are recorded here. The format follows
   the same object when typed code built it with those item types, and a
   checked copy otherwise (ADR-0127). `Any` pairs update a dict of declared
   types, and `dict` of them takes keyword arguments. `next` steps the
-  iterator an `Any` value holds.
+  iterator an `Any` value holds. An `Any` value holding a function, a
+  nested function or a `lambda` is called as CPython calls it, each
+  argument converted to its parameter's type (ADR-0128).
 
 ### Changed
 

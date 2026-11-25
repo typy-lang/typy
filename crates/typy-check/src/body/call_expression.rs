@@ -143,6 +143,7 @@ impl BodyChecker<'_> {
                         TypedExpr { span, ..class }
                     }
                     Type::Callable { .. } => self.call_value(class, arguments, keywords, span),
+                    Type::Any => self.any_call(class, arguments, keywords, span),
                     _ => {
                         for argument in arguments {
                             self.expression(argument);

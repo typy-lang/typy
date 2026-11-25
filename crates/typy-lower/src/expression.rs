@@ -110,6 +110,12 @@ impl FunctionLowerer<'_> {
                 shape,
                 classes,
             } => self.any_to_container((value, shape, classes), &expression.ty, ty, span),
+            TypedExprKind::AnyBind {
+                function,
+                arguments,
+                keywords,
+                defaults,
+            } => self.any_bind(*function, (arguments, keywords, defaults), span),
             TypedExprKind::AnyIterator(value) => {
                 let lowered = self.expression(value);
                 let iterator =

@@ -545,6 +545,16 @@ pub enum TypedExprKind {
         shape: String,
         classes: Box<TypedExpr>,
     },
+    /// The arguments of a call of an `Any` value bound to the parameters of `function`, as
+    /// CPython binds them: a list of one object for each parameter, which the boxed entry of
+    /// `function` converts to the parameters' types (ADR-0128). `defaults` is a list of the
+    /// values of the parameters that have one, in order.
+    AnyBind {
+        function: super::function::FunctionId,
+        arguments: Box<TypedExpr>,
+        keywords: Box<TypedExpr>,
+        defaults: Box<TypedExpr>,
+    },
     /// `operation` on a built-in collection an `Any` value holds, its operands each an object,
     /// which the runtime performs by the collection's item kind (TYP-25, ADR-0126).
     AnyCollection {
@@ -921,6 +931,10 @@ pub enum CollectionOperation {
     /// The iterator `next` steps for an `Any` value, an `Iterator[Any]` that shares its
     /// position; its operand is the value.
     AsIterator,
+    /// `callee(*arguments, **keywords)` of an `Any` value, an object; its operands are the
+    /// callee, a list of the positional arguments and a dict of the keyword arguments
+    /// (ADR-0128).
+    Call,
     /// `list.sort(key=..., reverse=...)`, `None`; its operands are the list, `reverse` as an
     /// object, which the runtime reads by its truth, and the list of the items' keys, in the
     /// items' order.
@@ -1114,6 +1128,12 @@ impl TypedExpr {
             TypedExprKind::AnyFailure { operands, .. }
             | TypedExprKind::AnyCollection { operands, .. } => operands.iter().collect(),
             TypedExprKind::AnyToContainer { value, classes, .. } => vec![value, classes],
+            TypedExprKind::AnyBind {
+                arguments,
+                keywords,
+                defaults,
+                ..
+            } => vec![arguments, keywords, defaults],
             TypedExprKind::Stored { target, value } => std::iter::once(value.as_ref())
                 .chain(target.object())
                 .collect(),

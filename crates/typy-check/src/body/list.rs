@@ -18,6 +18,40 @@ impl BodyChecker<'_> {
         expression: &Expr,
         expected: Option<&Type>,
     ) -> TypedExpr {
+        // A name or an attribute read where `Any` or `object` is expected may be a function
+        // whose type has no `Callable` spelling, which the open type holds as it is (ADR-0128).
+        let open_expected = matches!(expected, Some(Type::Any | Type::Object));
+        // A `lambda` there takes `Any` parameters, which a call through the value converts
+        // each argument to.
+        if let (Expr::Lambda { parameters, .. }, true) = (expression, open_expected) {
+            let open = vec![Type::Any; parameters.len()];
+            let value = self.lambda(
+                expression,
+                super::lambda::Expected {
+                    parameters: Some(&open),
+                    returns: None,
+                },
+            );
+            return Self::converted(value, expected);
+        }
+        let context =
+            if open_expected && matches!(expression, Expr::Name { .. } | Expr::Attribute { .. }) {
+                super::ValueContext::Open
+            } else {
+                super::ValueContext::Declared
+            };
+        let before = std::mem::replace(&mut self.value_context, context);
+        let value = self.expression_expecting_inner(expression, expected);
+        self.value_context = before;
+        value
+    }
+
+    /// Checks `expression` for the type `expected`, as `expression_expecting` does.
+    fn expression_expecting_inner(
+        &mut self,
+        expression: &Expr,
+        expected: Option<&Type>,
+    ) -> TypedExpr {
         // A generator expression yields the item type an iterable expected here has (EXP-15).
         if let Expr::GeneratorExp {
             element,

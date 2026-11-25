@@ -122,6 +122,7 @@ impl BodyChecker<'_> {
             parameters: types,
             returns: Box::new(returns.clone()),
         };
+        self.program.valued.insert(function);
         let value = Self::typed(TypedExprKind::Lambda { function, captures }, ty, *span);
         match expected.parameters {
             Some(given) if adapted => {

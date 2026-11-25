@@ -126,6 +126,17 @@ pub(crate) struct Program {
     pub(super) closes_text_files: bool,
     /// Whether the program orders `Any` values (TYP-25).
     pub(super) orders_any_values: bool,
+    /// Whether the program calls an `Any` value, whose function then needs its boxed entry
+    /// (TYP-25, ADR-0128).
+    pub(super) calls_any_values: bool,
+    /// The functions the program makes a value of, each of which a call of an `Any` value may
+    /// run.
+    pub(super) valued: BTreeSet<FunctionId>,
+    /// The types the hidden name `<as N>` converts a value to, by `N`.
+    pub(super) hidden_targets: Vec<Type>,
+    /// The boxed entry of each function the program makes a value of, when it calls an `Any`
+    /// value.
+    pub(super) boxed: BTreeMap<FunctionId, FunctionId>,
     /// Whether the program can make a `str` with a surrogate standard output cannot write
     /// (LEX-10).
     pub(super) makes_surrogates: bool,
@@ -266,6 +277,10 @@ impl Program {
             builtin_modules: BTreeSet::new(),
             closes_text_files: false,
             orders_any_values: false,
+            calls_any_values: false,
+            valued: BTreeSet::new(),
+            hidden_targets: Vec::new(),
+            boxed: BTreeMap::new(),
             makes_surrogates: false,
             floor: 12,
             platform: typy_source::Platform::host(),
@@ -1132,6 +1147,7 @@ impl Program {
             typing_values: self.typing_value_objects,
             closes_text_files: self.closes_text_files,
             orders_any_values: self.orders_any_values,
+            boxed: self.boxed,
             makes_surrogates: self.makes_surrogates
                 || self.signatures.iter().any(|signature| {
                     signature.parameters.iter().any(|parameter| {

@@ -382,6 +382,16 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             expression(value, callees);
             expression(classes, callees);
         }
+        TypedExprKind::AnyBind {
+            arguments,
+            keywords,
+            defaults,
+            ..
+        } => {
+            expression(arguments, callees);
+            expression(keywords, callees);
+            expression(defaults, callees);
+        }
         TypedExprKind::Stored { target, value } => {
             expression(value, callees);
             assign_target(target, callees);

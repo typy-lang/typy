@@ -123,3 +123,24 @@ fn typ_25_an_any_container_is_the_same_object_when_typed_and_a_copy_otherwise() 
          Any holds bool, not int\nAny holds dict, not list[int]\nAny holds str, not int\n"
     );
 }
+
+#[test]
+fn typ_25_an_argument_of_a_call_through_any_converts_to_its_parameter_type() {
+    let source = "from typing import Any\n\
+                  def twice(value: int) -> int:\n    return value * 2\n\
+                  call: Any = twice\nprint(call(4))\n\
+                  wrongs: list[Any] = ['a', 2.5]\n\
+                  for wrong in wrongs:\n    try:\n        print(call(wrong))\n    \
+                  except TypeError as error:\n        print(error)\n";
+    let (_guard, main) = program(source);
+    let request = BuildRequest::new(&main).unwrap();
+    let Ok(Outcome::Executable(artifact)) = pipeline().run(&request).map(|success| success.outcome)
+    else {
+        panic!("no executable; run `make runtime`");
+    };
+    let output = std::process::Command::new(&artifact.path).output().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "8\nAny holds str, not int\nAny holds float, not int\n"
+    );
+}

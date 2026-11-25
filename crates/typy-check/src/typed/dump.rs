@@ -672,6 +672,7 @@ impl Dump<'_> {
             TypedExprKind::AnyFailure { operation, .. } => format!("AnyFailure {operation:?}"),
             TypedExprKind::AnyIterator(_) => "AnyIterator".to_owned(),
             TypedExprKind::AnyToContainer { shape, .. } => format!("AnyToContainer {shape}"),
+            TypedExprKind::AnyBind { function, .. } => format!("AnyBind fn{}", function.0),
             TypedExprKind::AnyCollection { operation, .. } => {
                 format!("AnyCollection {operation:?}")
             }

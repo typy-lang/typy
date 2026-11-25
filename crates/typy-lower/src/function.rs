@@ -597,6 +597,15 @@ fn function_builder(
         }
         None => typy_tyir::StandsFor::Itself,
     });
+    // A call of an `Any` value holding the function runs its boxed entry, which captures the
+    // function object when the function is nested (ADR-0128).
+    if let Some(entry) = program.boxed.get(&function.id) {
+        let captures = program
+            .closures
+            .get(entry)
+            .map(|captures| captures_layout(captures, tuple_types));
+        builder.set_boxed(FunctionId(entry.0), captures);
+    }
     (builder, generator, closure)
 }
 

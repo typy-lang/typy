@@ -36,6 +36,21 @@ impl BodyChecker<'_> {
                 span,
             );
         }
+        let signature = &self.program.signatures[function.0 as usize];
+        let ty = Type::Callable {
+            parameters: signature
+                .parameters
+                .iter()
+                .map(|parameter| parameter.ty.clone())
+                .collect(),
+            returns: Box::new(signature.returns.clone()),
+        };
+        // Held as `Any` or `object`, the value needs no `Callable` spelling: a call through it
+        // binds as a call by name does (ADR-0128).
+        if self.value_context == super::ValueContext::Open {
+            self.program.valued.insert(function);
+            return Self::typed(TypedExprKind::FunctionValue(function), ty, span);
+        }
         if let Some(refused) = self.refused_variadic_value(function, name, span) {
             return refused;
         }
@@ -56,14 +71,7 @@ impl BodyChecker<'_> {
                 span,
             );
         }
-        let ty = Type::Callable {
-            parameters: signature
-                .parameters
-                .iter()
-                .map(|parameter| parameter.ty.clone())
-                .collect(),
-            returns: Box::new(signature.returns.clone()),
-        };
+        self.program.valued.insert(function);
         Self::typed(TypedExprKind::FunctionValue(function), ty, span)
     }
 

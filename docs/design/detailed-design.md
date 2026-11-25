@@ -1949,6 +1949,24 @@ object for each parameter: the positional argument, the keyword argument or the
 next of the defaults the entry passes, a tuple of the positional arguments left
 for `*args`, and a dict of the keyword arguments left for `**kwargs`.
 
+The checker makes a call of an `Any` value `CollectionOperation::Call` of the
+callee, a `list[Any]` display of the positional arguments and a `dict[str, Any]`
+display of the keyword arguments (`body/any_call.rs`), and notes it in
+`Program::calls_any_values`. Each place that makes a function value notes the
+function in `Program::valued`: a function read as a value, a built-in's hidden
+function, a `lambda`, a closure adapter and a nested `def`. Once every module is
+checked, `write_boxed_entries` writes, for each of them, the hidden function
+`<boxed N>(arguments: list[Any], keywords: dict[str, Any]) -> Any`, whose body
+assigns `<bind N>(arguments, keywords)`, the `TypedExprKind::AnyBind` of the
+function, to `<slots>` and returns the call of the function with each slot, by
+position, by keyword, or for `*args` and `**kwargs` through `<as M>`, which
+converts the slot to the parameter's own type (ADR-0127). A function of the module
+or a method is called by its number, as `<function N name>` is; a nested function
+or a `lambda` through the function object the entry captures, as a closure
+adapter calls it. These names hold `<`, so no program writes them. Where `Any` or
+`object` is expected, a function read as a value needs no `Callable` spelling
+(`BodyChecker::open_value`), and a `lambda` takes `Any` parameters.
+
 `body::any_operation` binds an attribute, a method, a binary operator, an
 ordering and a unary operator of an `Any` value (ADR-0125). It stores each
 operand in a hidden variable with `Named`, in source order, except a literal,

@@ -70,6 +70,9 @@ impl BodyChecker<'_> {
             if let Type::Callable { .. } = callee.ty {
                 return self.call_value(callee, arguments, keywords, span);
             }
+            if callee.ty == Type::Any {
+                return self.any_call(callee, arguments, keywords, span);
+            }
             for argument in arguments {
                 self.expression(argument);
             }
@@ -80,6 +83,11 @@ impl BodyChecker<'_> {
         }
         if let ("<hash>", [value]) = (name, arguments) {
             return self.hash_of(value, span);
+        }
+        // A boxed entry binds its call, and converts `*args` and `**kwargs`, through names only
+        // the compiler writes (ADR-0128).
+        if let Some(call) = self.hidden_entry_call(name, arguments, span) {
+            return call;
         }
         // A hidden function calls the method it adapts directly (FUN-19).
         if let Some((function, shown)) = super::builtin_value::direct_function(name) {
@@ -135,6 +143,9 @@ impl BodyChecker<'_> {
             if let Type::Callable { .. } = read.ty {
                 return self.call_value(read, arguments, keywords, span);
             }
+            if read.ty == Type::Any {
+                return self.any_call(read, arguments, keywords, span);
+            }
             for argument in arguments {
                 self.expression(argument);
             }
@@ -184,6 +195,12 @@ impl BodyChecker<'_> {
             if let Type::Callable { .. } = callee.ty {
                 return self.call_value(callee, arguments, keywords, span);
             }
+        }
+        // An `Any` value is called through the boxed entry of the function it holds
+        // (ADR-0128).
+        if ty == Type::Any {
+            let callee = self.name(name, name_span);
+            return self.any_call(callee, arguments, keywords, span);
         }
         // A variable whose type is an error was reported where the error arose.
         if ty.has_error() {

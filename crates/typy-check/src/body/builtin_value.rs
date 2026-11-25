@@ -542,6 +542,7 @@ impl BodyChecker<'_> {
             parameters: parameters.to_vec(),
             returns: Box::new(result),
         };
+        self.program.valued.insert(function);
         Self::typed(TypedExprKind::FunctionValue(function), ty, span)
     }
 

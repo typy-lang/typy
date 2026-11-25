@@ -327,9 +327,31 @@ type. `next` of an `Any` value steps the iterator, generator or file it
 holds, or an instance of a class with `__next__`, and raises CPython's
 `TypeError` for any other value.
 
-A call of an `Any` value, `sum` of `Any` values in a program where a
-class defines `__add__` or `__radd__`, and the other builtins that read
-an `Any` value as the type it holds are planned for 0.13 (TYP-25).
+An `Any` value is called as CPython calls the function, nested function
+or `lambda` it holds: the call binds the arguments, also those `*` and
+`**` unpack, with CPython's `TypeError` for a call that does not fit,
+and each argument converts to its parameter's type as an `Any` value
+converts, so one of another type raises `TypeError` (ADR-0128). A
+function with `*args`, `**kwargs` or a keyword-only parameter may be
+held as `Any`, and a `lambda` held there takes `Any` parameters.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def greet(name: str, *, loud: bool = False) -> str:
+    return name.upper() if loud else name
+
+
+handlers: dict[str, Any] = {"greet": greet, "twice": lambda x: x * 2}
+print(handlers["greet"]("ada", loud=True), handlers["twice"](21))
+```
+
+Calling a class, an instance with `__call__`, or a built-in function or
+type held as `Any`, `sum` of `Any` values in a program where a class
+defines `__add__` or `__radd__`, and the other builtins that read an
+`Any` value as the type it holds are planned for 0.13 (TYP-25).
 
 ## Literal types
 

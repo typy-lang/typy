@@ -4,6 +4,7 @@ mod abstract_call;
 mod accessor;
 mod alias_value;
 mod any_builtin;
+mod any_call;
 mod any_collection;
 mod any_iterable;
 mod any_method;
@@ -185,6 +186,15 @@ impl ResultSource {
     }
 }
 
+/// Where a value is read, which decides whether a function value needs a `Callable` type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ValueContext {
+    /// A declared type, or none, is expected.
+    Declared,
+    /// `Any` or `object` is expected, which holds any function as an object (ADR-0128).
+    Open,
+}
+
 /// Checks the statements of one body.
 pub(crate) struct BodyChecker<'program> {
     program: &'program mut Program,
@@ -270,6 +280,9 @@ pub(crate) struct BodyChecker<'program> {
     unpacking_calls: Vec<Span>,
     /// What the check knows and learns of the empty collections variables hold (TYP-27).
     first_adds: first_add::FirstAdds,
+    /// Whether a name or an attribute is read where `Any` or `object` is expected, which holds
+    /// a function value whose type has no `Callable` spelling as an object (ADR-0128).
+    value_context: ValueContext,
 }
 
 impl<'program> BodyChecker<'program> {
@@ -318,6 +331,7 @@ impl<'program> BodyChecker<'program> {
             used_cells: BTreeSet::new(),
             unpacking_calls: Vec::new(),
             first_adds: first_add::FirstAdds::default(),
+            value_context: ValueContext::Declared,
         }
     }
 

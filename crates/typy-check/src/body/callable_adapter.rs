@@ -159,6 +159,7 @@ impl BodyChecker<'_> {
             adapter,
             BuiltinValue::Adapter(function),
         );
+        self.program.valued.insert(adapter);
         Self::typed(
             TypedExprKind::Lambda {
                 function: adapter,

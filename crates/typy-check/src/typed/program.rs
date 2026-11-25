@@ -55,6 +55,9 @@ pub struct TypedProgram {
     /// Whether the program orders `Any` values, whose comparison inside the runtime may
     /// raise `TypeError`, which the program then raises after the call (TYP-25, ADR-0039).
     pub orders_any_values: bool,
+    /// The boxed entry of each function the program makes a value of, which a call of an
+    /// `Any` value holding the function runs (TYP-25, ADR-0128).
+    pub boxed: std::collections::BTreeMap<super::function::FunctionId, super::function::FunctionId>,
     /// Whether the program can make a `str` with a surrogate that standard output's
     /// `surrogateescape` cannot write: it calls `chr`, or a literal holds one outside U+DC80
     /// to U+DCFF; `print` then checks what it writes and may raise `UnicodeEncodeError`
