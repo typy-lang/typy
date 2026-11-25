@@ -90,7 +90,7 @@ fn typ_25_an_operation_is_checked_for_each_type_that_defines_it() {
     for part in [
         "EachMember",
         "AnyFailure Attribute(\"upper\")",
-        "AnyFailure Binary(\"+\")",
+        "AnyCollection Binary",
         "AnyFailure Unary(\"-\")",
         "AnyCollection Order",
     ] {
@@ -390,6 +390,18 @@ fn typ_25_an_any_index_or_slice_bound_is_read_when_the_program_runs() {
         "AnyFailure Builtin(\"str index\")",
         "AnyCollection SliceBound",
     ] {
+        assert!(tree.contains(part), "{part}\n{tree}");
+    }
+}
+
+#[test]
+fn typ_25_an_augmented_operator_on_an_any_container_is_performed_in_place() {
+    let source = "from typing import Any\n\n\ndef f(items: Any, count: Any) -> None:\n    \
+                  items += [1]\n    items *= count\n    print(items + items, count * items)\n\n\n\
+                  f([2], 2)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    for part in ["Str(\"+=\")", "Str(\"*=\")", "Str(\"+\")"] {
         assert!(tree.contains(part), "{part}\n{tree}");
     }
 }

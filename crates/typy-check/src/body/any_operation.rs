@@ -186,10 +186,11 @@ impl BodyChecker<'_> {
         self.dispatched(receiver.alone(), candidates, &operation, span)
     }
 
-    /// Returns `left operator right`, one of them an `Any` value, each written as `written`.
+    /// Returns `left operator right`, one of them an `Any` value, each written as `written`;
+    /// with `in_place`, the augmented operator, which changes a list, a set or a dict in place.
     pub(super) fn any_binary(
         &mut self,
-        operator: BinaryOperator,
+        (operator, in_place): (BinaryOperator, bool),
         (left, right): (TypedExpr, TypedExpr),
         written: (&Expr, &Expr),
         span: Span,
@@ -204,12 +205,30 @@ impl BodyChecker<'_> {
         };
         let (forward, reflected) = super::operator_method::binary_names(operator);
         let candidates = self.operator_candidates(&[forward, reflected]);
+        // Any other pair the runtime performs on the built-in containers, or raises CPython's
+        // `TypeError` for.
+        let symbol = super::operator_method::binary_symbol(operator, in_place);
+        let objects = operands
+            .reads
+            .iter()
+            .map(|read| Self::converted(read.clone(), Some(&Type::Any)));
+        let symbol = Self::typed(
+            TypedExprKind::Constant(TypedConstant::Str(symbol.to_owned())),
+            Type::Str,
+            span,
+        );
+        let performed = Self::typed(
+            TypedExprKind::AnyCollection {
+                operation: CollectionOperation::Binary,
+                operands: objects.chain([symbol]).collect(),
+            },
+            Type::Any,
+            span,
+        );
         let operation = Operation {
             checked: Checked::Written(written),
             places: &places,
-            fallback: Fallback::Failure(AnyOperation::Binary(
-                super::operator_method::binary_symbol(operator, false),
-            )),
+            fallback: Fallback::Arm(Box::new(performed)),
             result: Type::Any,
         };
         self.dispatched(operands, candidates, &operation, span)

@@ -43,7 +43,6 @@ pub(crate) use operations::{
     typy_rt_list_append, typy_rt_list_equal, typy_rt_list_new, typy_rt_list_repr,
 };
 pub(crate) use order::typy_rt_list_compare;
-#[cfg(test)]
 pub(crate) use order::{typy_rt_list_concat, typy_rt_list_repeat};
 
 use crate::allocator::{allocate, array_size, free, reallocate};

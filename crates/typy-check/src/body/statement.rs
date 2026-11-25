@@ -287,7 +287,7 @@ impl BodyChecker<'_> {
                         return *pinned;
                     }
                     let result = self.any_binary(
-                        *operator,
+                        (*operator, true),
                         (current, checked_value),
                         (target, value),
                         *span,

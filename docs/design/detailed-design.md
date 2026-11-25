@@ -2001,7 +2001,12 @@ it. `chr`, `hex`, `oct`, `bin` and `range`, which read integers through
 `list index`, which `typy_rt_any_builtin_error` words as each type words its
 error, and an `Any` slice bound through `slice_bound`, whose
 `CollectionOperation::SliceBound` calls `typy_rt_any_slice_bound` for an
-`int | None`.
+`int | None`. An operator no candidate type defines falls back on
+`CollectionOperation::Binary`, whose operands end with the operator's symbol,
+`+=` for an augmented one, and `typy_rt_any_binary` performs it on the built-in
+containers: `+` and `*` of lists and tuples, and the set and dict operators
+through the collection methods, an augmented one in place; any other pair gets
+the `TypeError` `typy_rt_any_operands_error` words.
 
 An f-string field of a value held as an object, `object` or `Any`, is
 formatted by `typy_rt_format_object`, which reads the object's type: an `int`,

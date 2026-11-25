@@ -33,6 +33,7 @@ impl FunctionLowerer<'_> {
             CollectionOperation::Method => RuntimeFunction::AnyMethod,
             CollectionOperation::Order => RuntimeFunction::AnyOrder,
             CollectionOperation::SliceBound => RuntimeFunction::AnySliceBound,
+            CollectionOperation::Binary => RuntimeFunction::AnyBinary,
         };
         let result = self.call_runtime(function, arguments, span);
         for value in lowered.into_iter().rev() {
@@ -82,13 +83,6 @@ impl FunctionLowerer<'_> {
             AnyOperation::Store(name) => {
                 let name = self.string(name, span);
                 (RuntimeFunction::AnyStoreError, vec![types[0], name])
-            }
-            AnyOperation::Binary(symbol) => {
-                let symbol = self.string(symbol, span);
-                (
-                    RuntimeFunction::AnyOperandsError,
-                    vec![symbol, types[0], types[1]],
-                )
             }
             AnyOperation::Builtin(name) => {
                 let name = self.string(name, span);

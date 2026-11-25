@@ -255,6 +255,11 @@ reads it: an `int`, and a `bool` as 0 or 1, index a list, a tuple, a
 and any other type raises the container's `TypeError`, such as `list
 indices must be integers or slices, not str`.
 
+`+` of two lists or two tuples, `*` of a sequence and an `int`, the
+operators of sets and `|` of dicts run on `Any` values as their types do.
+An augmented operator changes a list, a set or a dict in place, so
+`items += (1, 2)` extends the list that every name for it sees.
+
 A key function of `sort` through an `Any` value, `min` and `max` of
 several `Any` values, a slice of an `Any` value, a call,
 `sum`, `enumerate`, `reversed` and `dict` of an `Any` value, and the

@@ -387,9 +387,6 @@ pub enum RuntimeFunction {
     /// Raises the `AttributeError` of assigning an attribute no type of an `Any` value has
     /// (TYP-25).
     AnyStoreError,
-    /// Raises the `TypeError` of a binary operator no type of its `Any` operands defines
-    /// (TYP-25).
-    AnyOperandsError,
     /// Raises the `TypeError` of a unary operator the type of its `Any` operand does not
     /// define (TYP-25).
     AnyUnaryError,
@@ -416,6 +413,9 @@ pub enum RuntimeFunction {
     AnyBuiltinError,
     /// A bound of a slice an `Any` value gives, an `int | None` (TYP-25).
     AnySliceBound,
+    /// A binary operator of two objects `Any` values hold, by its symbol, which performs it on
+    /// the built-in containers and raises CPython's `TypeError` for other operands (TYP-25).
+    AnyBinary,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -957,7 +957,6 @@ impl RuntimeFunction {
         Self::AnyFailed,
         Self::AnyAttributeError,
         Self::AnyStoreError,
-        Self::AnyOperandsError,
         Self::AnyUnaryError,
         Self::AnyGetItem,
         Self::AnySetItem,
@@ -969,6 +968,7 @@ impl RuntimeFunction {
         Self::AnyOrder,
         Self::AnyBuiltinError,
         Self::AnySliceBound,
+        Self::AnyBinary,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1480,12 +1480,17 @@ impl RuntimeFunction {
             Self::SysArgv => signature(&[], LIST, false),
             Self::SysVersionInfo => signature(&[], TyirType::VERSION_INFO, false),
             Self::NotImplemented => signature(&[], TyirType::NOT_IMPLEMENTED, false),
-            Self::OperandsUnsupported | Self::OrderingUnsupported | Self::AnyOperandsError => {
+            Self::OperandsUnsupported | Self::OrderingUnsupported => {
                 signature(&[STR, TYPE, TYPE], Unit, true)
             }
             Self::AnyAttributeError | Self::AnyStoreError => signature(&[TYPE, STR], Unit, true),
             Self::AnyBuiltinError => signature(&[STR, TYPE, TYPE], Unit, true),
             Self::AnySliceBound => signature(&[TyirType::UNION], OPTIONAL_INT, true),
+            Self::AnyBinary => signature(
+                &[TyirType::UNION, TyirType::UNION, STR],
+                TyirType::UNION,
+                true,
+            ),
             Self::AnyGetItem => {
                 signature(&[TyirType::UNION, TyirType::UNION], TyirType::UNION, true)
             }
@@ -1942,7 +1947,6 @@ impl RuntimeFunction {
             Self::AnyFailed => "any_failed",
             Self::AnyAttributeError => "any_attribute_error",
             Self::AnyStoreError => "any_store_error",
-            Self::AnyOperandsError => "any_operands_error",
             Self::AnyUnaryError => "any_unary_error",
             Self::AnyGetItem => "any_get_item",
             Self::AnySetItem => "any_set_item",
@@ -1954,6 +1958,7 @@ impl RuntimeFunction {
             Self::AnyOrder => "any_order",
             Self::AnyBuiltinError => "any_builtin_error",
             Self::AnySliceBound => "any_slice_bound",
+            Self::AnyBinary => "any_binary",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

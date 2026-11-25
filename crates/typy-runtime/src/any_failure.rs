@@ -146,8 +146,7 @@ pub unsafe extern "C" fn typy_rt_any_store_error(
 /// # Safety
 ///
 /// `symbol` points to a live `str`, and `left` and `right` to live type objects.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn typy_rt_any_operands_error(
+pub(crate) unsafe fn typy_rt_any_operands_error(
     symbol: *const StrObject,
     left: *const TypeObject,
     right: *const TypeObject,

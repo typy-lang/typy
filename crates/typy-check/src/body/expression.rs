@@ -115,7 +115,7 @@ impl BodyChecker<'_> {
                 // An operator on an `Any` value is bound to the value's type (TYP-25).
                 if left.ty == Type::Any || right.ty == Type::Any {
                     return self.any_binary(
-                        *operator,
+                        (*operator, false),
                         (left, right),
                         (written_left, written_right),
                         span,

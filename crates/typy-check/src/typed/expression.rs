@@ -896,6 +896,9 @@ pub enum CollectionOperation {
     Order,
     /// A bound of a slice read from an object, an `int | None`.
     SliceBound,
+    /// `left symbol right`, an object; its operands are the two objects and the operator's
+    /// symbol, such as `+=` for an augmented one.
+    Binary,
 }
 
 /// An operation on `Any` values whose failure CPython reports with the types of the values
@@ -906,8 +909,6 @@ pub enum AnyOperation {
     Attribute(String),
     /// Assigning the attribute of this name.
     Store(String),
-    /// A binary operator, by its symbol, such as `+`.
-    Binary(&'static str),
     /// A unary operator, by its symbol, such as `-`.
     Unary(&'static str),
     /// A builtin, by its name, such as `abs`, given a value of a type it does not take.
