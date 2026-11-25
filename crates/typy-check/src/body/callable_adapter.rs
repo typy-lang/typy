@@ -276,6 +276,7 @@ impl BodyChecker<'_> {
             }
         }
         let ty = self.adapted_type(parameters, entries.first().map(|(_, adapter)| *adapter));
+        self.note_valued(&entries);
         Self::typed(
             TypedExprKind::BoundMethod {
                 object: Box::new(object),

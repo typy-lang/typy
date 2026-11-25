@@ -144,3 +144,23 @@ fn typ_25_an_argument_of_a_call_through_any_converts_to_its_parameter_type() {
         "8\nAny holds str, not int\nAny holds float, not int\n"
     );
 }
+
+#[test]
+fn typ_25_a_call_through_any_of_a_function_whose_parameter_any_does_not_reach_raises() {
+    let source = "from collections.abc import Callable\nfrom typing import Any\n\
+                  def apply(step: Callable[[int], int], value: int) -> int:\n    return step(value)\n\
+                  def twice(value: int) -> int:\n    return value * 2\n\
+                  call: Any = apply\n\
+                  try:\n    print(call(twice, 3))\nexcept TypeError as error:\n    print(error)\n";
+    let (_guard, main) = program(source);
+    let request = BuildRequest::new(&main).unwrap();
+    let Ok(Outcome::Executable(artifact)) = pipeline().run(&request).map(|success| success.outcome)
+    else {
+        panic!("no executable; run `make runtime`");
+    };
+    let output = std::process::Command::new(&artifact.path).output().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "apply() has a parameter of a type an Any argument does not convert to in TyPy\n"
+    );
+}

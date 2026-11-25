@@ -159,3 +159,34 @@ fn typ_25_a_class_runs_its_boxed_constructor_and_one_without_it_is_not_callable(
         typy_rt_decrement(keywords.cast());
     }
 }
+
+#[test]
+fn typ_25_a_bound_method_runs_its_entry_with_its_instance_first() {
+    let entry = descriptor(counted as *const core::ffi::c_void, core::ptr::null());
+    let mut own = descriptor(core::ptr::null(), core::ptr::null());
+    own.boxed = &raw const entry;
+    let instance = crate::boxed::typy_rt_box_float(1.5);
+    let (arguments, keywords) = nothing();
+    // SAFETY: each object is live, and each made here is released.
+    unsafe {
+        let bound = crate::method::typy_rt_method_new(
+            (&raw const own).expose_provenance() as u64,
+            instance.expose_provenance() as u64,
+        );
+        let result = super::typy_rt_any_call(bound.cast(), arguments, keywords);
+        // The entry counts the instance among the positional arguments.
+        assert_eq!(
+            crate::boxed::typy_rt_unbox_int(result.value),
+            crate::word::small(1)
+        );
+        for object in [
+            result.value,
+            bound.cast(),
+            instance,
+            arguments.cast(),
+            keywords.cast(),
+        ] {
+            typy_rt_decrement(object);
+        }
+    }
+}

@@ -70,3 +70,17 @@ fn typ_25_a_captured_any_value_is_called_through_its_boxed_entry() {
     assert_eq!(app(source), Vec::<String>::new());
     assert!(dump(source).contains("AnyCollection Call"));
 }
+
+#[test]
+fn typ_25_a_method_held_as_any_is_called_with_its_instance_or_class() {
+    let source = "from collections.abc import Callable\nfrom typing import Any\n\n\n\
+                  class Counter:\n    def __init__(self) -> None:\n        self.total = 0\n\n    \
+                  def add(self, amount: int, *, times: int = 1) -> int:\n        \
+                  self.total += amount * times\n        return self.total\n\n    \
+                  @classmethod\n    def label(cls, prefix: str) -> str:\n        \
+                  return prefix + cls.__name__\n\n\n\
+                  def apply(step: Callable[[int], int], value: int) -> int:\n    return step(value)\n\n\n\
+                  counter = Counter()\nadd: Any = counter.add\nnamed: Any = Counter.label\n\
+                  later: Any = apply\nprint(add(2, times=2), named('<'), later)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}

@@ -435,6 +435,7 @@ impl BodyChecker<'_> {
             returns: Box::new(result),
         };
         // A hidden function binds no class; the one entry is the method the value binds.
+        self.program.valued.insert(function);
         Self::typed(
             TypedExprKind::BoundMethod {
                 object: Box::new(object),

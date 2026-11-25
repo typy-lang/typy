@@ -1970,7 +1970,13 @@ field, `call`, which `typy_rt_any_call` reads for a type object. It binds
 `[None, *arguments]` to `__init__`, the `None` standing for `self` so CPython's
 counts in its messages hold, and makes the instance through `<class N>`; a class
 without `__init__` raises `TypeError: C() takes no arguments` for any argument.
-An attribute read through `Any` takes a class variable, a property, a class
+A bound method's descriptor names the boxed entry of its method, which
+`typy_rt_any_call` runs with the method's instance, or a class method's class,
+first in the list of positional arguments; the entry of a class method passes its
+own class, `<class object N>`, in place of the slot of `cls`. An entry whose body
+does not check, as one with a parameter of a type no `Any` value converts to, is
+checked again with a body that raises `TypeError`, so its slot holds code that
+runs. An attribute read through `Any` takes a class variable, a property, a class
 method and a static method as the names of a candidate class. Where `Any` or
 `object` is expected, a function read as a value needs no `Callable` spelling
 (`BodyChecker::open_value`), and a `lambda` takes `Any` parameters.

@@ -93,7 +93,8 @@ impl BodyChecker<'_> {
                 span,
             );
         }
-        let methods = std::iter::once((class, method)).chain(overrides).collect();
+        let methods: Vec<_> = std::iter::once((class, method)).chain(overrides).collect();
+        self.note_valued(&methods);
         Self::typed(
             TypedExprKind::BoundMethod {
                 object: Box::new(object),
@@ -208,6 +209,11 @@ impl BodyChecker<'_> {
             );
         }
         let method = self.program.method(class, &name.name)?;
+        // Held as `Any` or `object`, the value needs no `Callable` spelling: a call through it
+        // binds as a call of the method does (ADR-0128).
+        if self.value_context == super::ValueContext::Open {
+            return None;
+        }
         let skip = usize::from(through_instance && !self.is_static_method(class, &name.name));
         if self.adapted_callable(method, skip, span).is_some() {
             return None;
@@ -343,9 +349,13 @@ impl BodyChecker<'_> {
             "{}.{}",
             self.program.classes[class.0 as usize].name, name.name
         );
-        if let Some(refused) = self.refused_variadic_value(copy, &qualified, name.span) {
+        // Held as `Any` or `object`, the value needs no `Callable` spelling (ADR-0128).
+        if self.value_context == super::ValueContext::Declared
+            && let Some(refused) = self.refused_variadic_value(copy, &qualified, name.span)
+        {
             return refused;
         }
+        self.note_valued(&methods);
         Self::typed(
             TypedExprKind::BoundMethod {
                 object: Box::new(object),

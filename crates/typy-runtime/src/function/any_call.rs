@@ -65,6 +65,33 @@ pub unsafe extern "C" fn typy_rt_any_call(
         if boxed.is_null() {
             return Raising::error(core::ptr::null_mut(), not_callable(callee));
         }
+        // A bound method passes its instance first, as a call of the method through its class
+        // does.
+        if matches!((*callee).type_id, METHOD_TYPE_ID | BUILTIN_METHOD_TYPE_ID) {
+            let given = with_receiver(crate::method::instance_of(callee), arguments);
+            let result = entry_call(boxed, callee, given, keywords);
+            typy_rt_decrement(given.cast());
+            return result;
+        }
+        entry_call(boxed, callee, arguments, keywords)
+    }
+}
+
+/// Runs the boxed entry `boxed` for `callee`: its code, given a function object of its own
+/// whose first capture is `callee` when the entry captures one.
+///
+/// # Safety
+///
+/// As for `typy_rt_any_call`; `boxed` is the descriptor of a boxed entry.
+unsafe fn entry_call(
+    boxed: *const FunctionDescriptor,
+    callee: *mut ObjectHeader,
+    arguments: *mut ListObject,
+    keywords: *mut DictObject,
+) -> Raising<*mut ObjectHeader> {
+    // SAFETY: the caller's guarantee; a boxed entry's code takes the arguments `BoxedCode`
+    // names.
+    unsafe {
         let code = core::mem::transmute::<*const core::ffi::c_void, BoxedCode>((*boxed).code);
         if (*boxed).captures.is_null() {
             return code(callee, arguments, keywords);
@@ -74,6 +101,28 @@ pub unsafe extern "C" fn typy_rt_any_call(
         let result = code(entry.cast(), arguments, keywords);
         typy_rt_decrement(entry.cast());
         result
+    }
+}
+
+/// Returns a new list of open items: `receiver`, then each of `arguments`.
+///
+/// # Safety
+///
+/// `receiver` points to a live object, and `arguments` to a live list of open items.
+unsafe fn with_receiver(
+    receiver: *mut ObjectHeader,
+    arguments: *mut ListObject,
+) -> *mut ListObject {
+    let open = crate::list::ItemType::of(crate::list::OPEN_ITEMS, core::ptr::null());
+    // SAFETY: the caller's guarantee; the list has room for each item.
+    unsafe {
+        let length = (*arguments).length;
+        let given = crate::list::new_list(open, length + 1);
+        crate::list::push_retained(given, receiver.expose_provenance() as u64);
+        for index in 0..length {
+            crate::list::push_retained(given, (*arguments).item(index));
+        }
+        given
     }
 }
 

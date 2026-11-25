@@ -35,6 +35,14 @@ const KEYWORDS: &str = "keywords";
 const SLOTS: &str = "<slots>";
 
 impl BodyChecker<'_> {
+    /// Notes the methods a bound method value may run, each of which a call of an `Any` value
+    /// holding the value runs with the instance first (ADR-0128).
+    pub(super) fn note_valued(&mut self, methods: &[(crate::typed::ClassId, FunctionId)]) {
+        self.program
+            .valued
+            .extend(methods.iter().map(|(_, method)| *method));
+    }
+
     /// Returns `callee(arguments, keywords)` of an `Any` value: the callee, then the positional
     /// arguments, then the keyword arguments, each held as an `Any` value, in source order, as
     /// CPython evaluates them; the runtime runs the boxed entry of the function it holds.
@@ -102,6 +110,19 @@ impl BodyChecker<'_> {
                     defaults: Box::new(defaults),
                 },
                 Type::List(Box::new(Type::Any)),
+                span,
+            ));
+        }
+        // A class method's entry passes its own class by the class's number.
+        if let Some(number) = hidden_number(name, "<class object ") {
+            let class = crate::typed::ClassId(number);
+            let of = crate::types::TypeObjectOf::Instance(
+                class,
+                self.program.classes[number as usize].name.clone(),
+            );
+            return Some(Self::typed(
+                TypedExprKind::TypeObject(Box::new(of.clone())),
+                crate::types::TypeObjectOf::type_of(Some(of)),
                 span,
             ));
         }
@@ -192,7 +213,29 @@ impl BodyChecker<'_> {
             keywords: Vec::new(),
             span,
         };
-        let call = self.entry_call(&callee, (&signature, 0), Vec::new(), span);
+        // A class method takes its own class, which each class has a copy of (ADR-0025), in
+        // place of the class the binding gives for `cls`.
+        let class_method = self
+            .program
+            .classes
+            .iter()
+            .find(|info| info.class_methods.iter().any(|(_, each)| *each == function))
+            .map(|info| info.id);
+        let call = match class_method {
+            Some(class) => {
+                let own = Expr::Call {
+                    function: Box::new(Expr::Name {
+                        id: format!("<class object {}>", class.0),
+                        span,
+                    }),
+                    arguments: Vec::new(),
+                    keywords: Vec::new(),
+                    span,
+                };
+                self.entry_call(&callee, (&signature, 1), vec![own], span)
+            }
+            None => self.entry_call(&callee, (&signature, 0), Vec::new(), span),
+        };
         let statements = [
             Stmt::Assign {
                 targets: vec![Expr::Name {
@@ -207,32 +250,21 @@ impl BodyChecker<'_> {
                 span,
             },
         ];
-        let definition = Definition {
-            name: format!("<boxed {}>", function.0),
-            qualified_name: format!("<boxed {}>", function.0),
-            class: None,
-            takes_instance: false,
-            copy_of: None,
-            home: None,
-            signature: entry_signature,
-            type_parameters: Vec::new(),
-            parameters: vec![(ARGUMENTS.to_owned(), span), (KEYWORDS.to_owned(), span)],
-            body: &statements,
-            span,
-        };
-        let mut found = Diagnostics::new();
-        Self::check_body_of(self.program, entry, &definition, closure, &mut found);
-        found.is_empty().then_some(entry)
+        let name = format!("<boxed {}>", function.0);
+        let shown = self.program.functions[function.0 as usize]
+            .as_ref()
+            .map_or_else(|| name.clone(), |typed| typed.qualified_name.clone());
+        Some(self.checked_entry(entry, (&name, &shown), &statements, closure, span))
     }
 
     /// Writes and checks the boxed constructor of `class`, whose `__init__` is `init`, and
-    /// returns it, or `None` when it does not check: it binds the call with a placeholder for
-    /// `self`, so CPython's counts in its messages hold, then makes an instance.
+    /// returns it: it binds the call with a placeholder for `self`, so CPython's counts in its
+    /// messages hold, then makes an instance.
     pub(crate) fn boxed_constructor(
         &mut self,
         class: crate::typed::ClassId,
         init: Option<FunctionId>,
-    ) -> Option<FunctionId> {
+    ) -> FunctionId {
         let span = self.program.classes[class.0 as usize].span;
         let entry = self.program.next_function();
         let entry_signature = entry_signature();
@@ -240,7 +272,7 @@ impl BodyChecker<'_> {
         self.program.functions.push(None);
         let Some(init) = init else {
             let statements = self.plain_construction(class, span);
-            return self.check_entry(entry, (class, entry_signature), &statements, span);
+            return self.check_entry(entry, class, &statements, span);
         };
         let signature = self.program.signatures[init.0 as usize].clone();
         let given = Expr::List {
@@ -290,7 +322,7 @@ impl BodyChecker<'_> {
                 span,
             },
         ];
-        self.check_entry(entry, (class, entry_signature), &statements, span)
+        self.check_entry(entry, class, &statements, span)
     }
 
     /// Returns the body of the boxed constructor of `class`, which has no `__init__`: an
@@ -342,41 +374,76 @@ impl BodyChecker<'_> {
     }
 
     /// Checks `statements` as the body of the boxed constructor `entry` of `class`, and
-    /// returns it, or `None` when it does not check.
+    /// returns it.
     fn check_entry(
         &mut self,
         entry: FunctionId,
-        (class, signature): (crate::typed::ClassId, FunctionSignature),
+        class: crate::typed::ClassId,
         statements: &[Stmt],
         span: Span,
-    ) -> Option<FunctionId> {
+    ) -> FunctionId {
         let name = format!("<boxed class {}>", class.0);
-        let definition = Definition {
-            name: name.clone(),
-            qualified_name: name,
-            class: None,
-            takes_instance: false,
-            copy_of: None,
-            home: None,
-            signature,
-            type_parameters: Vec::new(),
-            parameters: vec![(ARGUMENTS.to_owned(), span), (KEYWORDS.to_owned(), span)],
-            body: statements,
-            span,
-        };
-        let mut found = Diagnostics::new();
-        Self::check_body_of(self.program, entry, &definition, None, &mut found);
-        found.is_empty().then_some(entry)
+        let shown = self.program.classes[class.0 as usize].name.clone();
+        self.checked_entry(entry, (&name, &shown), statements, None, span)
     }
 
-    /// Returns the call of `callee`, the name the entry reaches the function by, with each
-    /// slot of the binding from `first` on passed as the function's `signature` takes it, its
-    /// parameters from `first` on; `keywords` come first.
+    /// Checks `statements` as the body of the boxed entry `entry`, named `name`, which calls
+    /// `shown`, and returns it. An entry whose body does not check, as one with a parameter no
+    /// `Any` value converts to, raises `TypeError` instead, so a call through `Any` never runs
+    /// code that cannot work.
+    fn checked_entry(
+        &mut self,
+        entry: FunctionId,
+        (name, shown): (&str, &str),
+        statements: &[Stmt],
+        closure: Option<Closure>,
+        span: Span,
+    ) -> FunctionId {
+        let mut found = Diagnostics::new();
+        let definition = entry_definition(name, statements, span);
+        Self::check_body_of(
+            self.program,
+            entry,
+            &definition,
+            closure.clone(),
+            &mut found,
+        );
+        if found.is_empty() {
+            return entry;
+        }
+        let message = format!(
+            "{shown}() has a parameter of a type an Any argument does not convert to in TyPy"
+        );
+        let refused = [Stmt::Raise {
+            exception: Some(Expr::Call {
+                function: Box::new(Expr::Name {
+                    id: "TypeError".to_owned(),
+                    span,
+                }),
+                arguments: vec![Expr::Constant {
+                    value: Constant::Str(message),
+                    span,
+                }],
+                keywords: Vec::new(),
+                span,
+            }),
+            cause: None,
+            span,
+        }];
+        let definition = entry_definition(name, &refused, span);
+        let mut ignored = Diagnostics::new();
+        Self::check_body_of(self.program, entry, &definition, closure, &mut ignored);
+        entry
+    }
+
+    /// Returns the call of `callee`, the name the entry reaches the function by, with
+    /// `arguments`, then each slot of the binding from `first` on passed as the function's
+    /// `signature` takes it.
     fn entry_call(
         &mut self,
         callee: &str,
         (signature, first): (&FunctionSignature, usize),
-        mut keywords: Vec<Keyword>,
+        mut arguments: Vec<Expr>,
         span: Span,
     ) -> Expr {
         let slot = |index: usize| Expr::Subscript {
@@ -390,7 +457,7 @@ impl BodyChecker<'_> {
             }),
             span,
         };
-        let mut arguments = Vec::new();
+        let mut keywords = Vec::new();
         for (index, parameter) in signature.parameters.iter().enumerate().skip(first) {
             match parameter.kind {
                 ParameterKind::PositionalOnly | ParameterKind::Normal => {
@@ -479,9 +546,7 @@ impl Program {
             let current = self.swap_module_context(context);
             let entry = BodyChecker::new(self, diagnostics, None).boxed_constructor(class, init);
             self.swap_module_context(current);
-            if let Some(entry) = entry {
-                self.boxed_classes.insert(class, entry);
-            }
+            self.boxed_classes.insert(class, entry);
         }
     }
 
@@ -510,6 +575,24 @@ impl Program {
                     })
             })
             .collect()
+    }
+}
+
+/// Returns the definition of a boxed entry named `name`, of the entry signature, whose body is
+/// `statements`.
+fn entry_definition<'body>(name: &str, statements: &'body [Stmt], span: Span) -> Definition<'body> {
+    Definition {
+        name: name.to_owned(),
+        qualified_name: name.to_owned(),
+        class: None,
+        takes_instance: false,
+        copy_of: None,
+        home: None,
+        signature: entry_signature(),
+        type_parameters: Vec::new(),
+        parameters: vec![(ARGUMENTS.to_owned(), span), (KEYWORDS.to_owned(), span)],
+        body: statements,
+        span,
     }
 }
 

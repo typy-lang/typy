@@ -217,11 +217,11 @@ fn descriptor<'ctx>(
             shared.statics.builtin_identity(&own_name, own)
         }
     };
-    // A call of an `Any` value runs the function's boxed entry (ADR-0128); a method's comes
-    // with its instance in a later step.
+    // A call of an `Any` value runs the function's boxed entry, a bound method's with its
+    // instance first (ADR-0128).
     let boxed = match boxed {
-        Some((entry, captures)) if kind != "method" => boxed_descriptor(shared, entry, captures)?,
-        _ => context.ptr_type(AddressSpace::default()).const_null(),
+        Some((entry, captures)) => boxed_descriptor(shared, entry, captures)?,
+        None => context.ptr_type(AddressSpace::default()).const_null(),
     };
     let descriptor = descriptor_type(context).const_named_struct(&[
         name.into(),

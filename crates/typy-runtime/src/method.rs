@@ -19,6 +19,23 @@ pub(crate) struct MethodObject {
     instance: *mut ObjectHeader,
 }
 
+/// Returns the instance a bound method holds, borrowed: its object, or the class a class
+/// method binds.
+///
+/// # Safety
+///
+/// `method` points to a live bound method, of a method of the program or of a built-in type.
+pub(crate) unsafe fn instance_of(method: *mut ObjectHeader) -> *mut ObjectHeader {
+    #[allow(
+        clippy::cast_ptr_alignment,
+        reason = "a bound method is aligned for its pointers"
+    )]
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        (*method.cast::<MethodObject>()).instance
+    }
+}
+
 /// The type `method`.
 #[unsafe(export_name = "typy_rt_type_method")]
 pub(crate) static METHOD: TypeObject = TypeObject {
