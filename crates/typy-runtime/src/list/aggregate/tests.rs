@@ -340,3 +340,34 @@ fn dat_19_sum_of_bools_counts_the_true_ones_after_the_start() {
         );
     }
 }
+
+#[test]
+fn typ_25_an_ordering_that_raises_ends_min_and_takes_no_reference() {
+    let open = crate::list::ItemType::of(crate::list::OPEN_ITEMS, core::ptr::null());
+    let list = new_list(open, 3);
+    let four = crate::boxed::typy_rt_box_float(4.0);
+    let letter = crate::string::from_str("a").cast::<crate::header::ObjectHeader>();
+    let late = crate::boxed::typy_rt_box_float(1.0);
+    // SAFETY: each object is live; the list takes a reference to each, and all are released.
+    unsafe {
+        for object in [four, letter, late] {
+            crate::list::push_retained(list, object.expose_provenance() as u64);
+        }
+        let held = (*four).reference_count;
+        let found = typy_rt_list_extreme(list, word(0));
+        assert!(found.exception.is_null());
+        assert_eq!(found.value, four.expose_provenance() as u64);
+        assert_eq!((*four).reference_count, held);
+        let raised = crate::slot::typy_rt_slot_raised();
+        assert_eq!(
+            message(raised),
+            "'<' not supported between instances of 'str' and 'float'"
+        );
+        crate::refcount::typy_rt_decrement(raised.cast());
+        // The program raises the one exception, and none is left waiting.
+        assert!(crate::slot::typy_rt_slot_raised().is_null());
+        for object in [list.cast(), four, letter, late] {
+            crate::refcount::typy_rt_decrement(object);
+        }
+    }
+}

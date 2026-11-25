@@ -207,6 +207,16 @@ impl BodyChecker<'_> {
             return self.range(range_arguments, range_keywords, true, span);
         }
         let sequence = self.sequence(&arguments[0]);
+        // An `Any` value is reversed as the type it holds reverses itself when the program
+        // runs (TYP-25).
+        let sequence = match sequence.kind {
+            TypedExprKind::AnyIterator(value) => return Self::any_reversed(*value, span),
+            kind => TypedExpr {
+                kind,
+                ty: sequence.ty,
+                span: sequence.span,
+            },
+        };
         // A value of an abstract collection, held as one of several built-in types, is read
         // from its last item by the runtime's reversed iterator of the member it holds
         // (LIB-20).

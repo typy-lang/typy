@@ -902,6 +902,13 @@ pub enum CollectionOperation {
     /// `container[lower:upper:step]`, an object; its operands are the container and the three
     /// bounds, each `None` when it is missing.
     Slice,
+    /// `sum(iterable, start)`, an object; its operands are the iterable and the start.
+    Sum,
+    /// `dict(iterable)`, a dict of open keys and values; its operand is the iterable.
+    Dict,
+    /// `reversed(sequence)`, an iterator as an object, which a program goes over through an
+    /// iterator that boxes its items.
+    Reversed,
 }
 
 /// An operation on `Any` values whose failure CPython reports with the types of the values

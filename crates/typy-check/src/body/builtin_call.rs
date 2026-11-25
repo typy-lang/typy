@@ -143,9 +143,19 @@ impl BodyChecker<'_> {
         {
             return self.any_builtin(builtin, values, keywords, span);
         }
+        // `min` and `max` of several values, one of them `Any`, order them all as objects.
+        let extremes = matches!(builtin, Builtin::Min | Builtin::Max) && values.len() >= 2;
+        let mut values = Self::extreme_values(builtin, values);
         // A builtin that reads an `Any` argument as the type it holds comes later in 0.13
         // (TYP-25).
+        // A source of a loop read as a value of its own is planned whatever its arguments.
+        let loop_only = matches!(
+            builtin,
+            Builtin::Enumerate | Builtin::Zip | Builtin::Reversed
+        );
         if !super::each_member::takes_any_object(builtin)
+            && !extremes
+            && !loop_only
             && let Some(any) = values.iter().find(|value| value.ty == Type::Any)
         {
             let subject = format!("an `Any` argument of `{}`", builtin.name());
@@ -381,6 +391,9 @@ impl BodyChecker<'_> {
                     );
                 }
                 let first = types[0].clone();
+                if first == Type::Any {
+                    return self.any_extreme(builtin, values, span);
+                }
                 if let Some(other) = values.iter().find(|value| value.ty != first) {
                     return self.error(
                         Diagnostic::new(

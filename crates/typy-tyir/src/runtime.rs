@@ -418,6 +418,13 @@ pub enum RuntimeFunction {
     AnyBinary,
     /// A slice of a built-in sequence an `Any` value holds, its bounds objects (TYP-25).
     AnySlice,
+    /// `sum(iterable, start)` of an `Any` iterable or start, which adds the items as objects
+    /// as CPython 3.14 adds them (TYP-25).
+    AnySum,
+    /// `dict(iterable)` of an `Any` iterable, a dict of open keys and values (TYP-25).
+    AnyDict,
+    /// `reversed(object)` of an `Any` value, an iterator as an object (TYP-25).
+    AnyReversed,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -654,7 +661,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 456] = [
+    pub const ALL: [Self; 459] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -972,6 +979,9 @@ impl RuntimeFunction {
         Self::AnySliceBound,
         Self::AnyBinary,
         Self::AnySlice,
+        Self::AnySum,
+        Self::AnyDict,
+        Self::AnyReversed,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1490,6 +1500,9 @@ impl RuntimeFunction {
             Self::AnyBuiltinError => signature(&[STR, TYPE, TYPE], Unit, true),
             Self::AnySliceBound => signature(&[TyirType::UNION], OPTIONAL_INT, true),
             Self::AnySlice => signature(&[TyirType::UNION; 4], TyirType::UNION, true),
+            Self::AnySum => signature(&[TyirType::UNION; 2], TyirType::UNION, true),
+            Self::AnyDict => signature(&[TyirType::UNION], DICT, true),
+            Self::AnyReversed => signature(&[TyirType::UNION], TyirType::UNION, true),
             Self::AnyBinary => signature(
                 &[TyirType::UNION, TyirType::UNION, STR],
                 TyirType::UNION,
@@ -1964,6 +1977,9 @@ impl RuntimeFunction {
             Self::AnySliceBound => "any_slice_bound",
             Self::AnyBinary => "any_binary",
             Self::AnySlice => "any_slice",
+            Self::AnySum => "any_sum",
+            Self::AnyDict => "any_dict",
+            Self::AnyReversed => "any_reversed",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

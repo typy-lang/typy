@@ -166,3 +166,102 @@ fn typ_25_an_error_of_the_iterator_an_any_value_gives_comes_back_to_the_caller()
         typy_rt_decrement(set.cast());
     }
 }
+
+/// Returns each item `reversed(object)` gives through `Any`, as text, or the text of the
+/// exception it raises.
+fn reversed(object: *mut ObjectHeader) -> Vec<String> {
+    // SAFETY: the object is live, and what `reversed` gives is released.
+    unsafe {
+        let made = super::typy_rt_any_reversed(object);
+        if made.exception.is_null() {
+            let found = items(made.value);
+            typy_rt_decrement(made.value);
+            return found;
+        }
+        let exception = made.exception;
+        let text = crate::exception::classes::BASE_EXCEPTION.str.unwrap()(exception.cast()).value;
+        let shown: String = (0..crate::string::length(text))
+            .map(|index| char::from_u32(crate::string::code_point(text, index)).unwrap())
+            .collect();
+        typy_rt_decrement(text.cast());
+        let kind = (*exception).class().name().to_owned();
+        typy_rt_decrement(exception.cast());
+        vec![format!("{kind}: {shown}")]
+    }
+}
+
+#[test]
+fn typ_25_reversed_reads_each_sequence_an_any_value_holds_from_its_last_item() {
+    let list = crate::list::typy_rt_list_new(word(ItemKind::Int as i64), word(0), 0);
+    let tuple = crate::list::typy_rt_list_new(word(ItemKind::Int as i64), word(0), 0);
+    let text = crate::string::from_str("ab").cast::<ObjectHeader>();
+    let data = crate::bytes::from_slice(b"ab").cast::<ObjectHeader>();
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        for value in [4, 5] {
+            crate::list::typy_rt_list_append(list, word(value).cast_unsigned());
+            crate::list::typy_rt_list_append(tuple, word(value).cast_unsigned());
+        }
+        crate::list::typy_rt_tuple_seal(tuple);
+        let array =
+            crate::bytearray::typy_rt_bytearray_from_bytes(data.cast()).cast::<ObjectHeader>();
+        let range = crate::range::object::typy_rt_range_new(word(0), word(3), word(1))
+            .value
+            .cast::<ObjectHeader>();
+        assert_eq!(reversed(list.cast()), ["5", "4"]);
+        assert_eq!(reversed(tuple.cast()), ["5", "4"]);
+        assert_eq!(reversed(text), ["'b'", "'a'"]);
+        assert_eq!(reversed(data), ["98", "97"]);
+        assert_eq!(reversed(array), ["98", "97"]);
+        assert_eq!(reversed(range), ["2", "1", "0"]);
+        for object in [list.cast(), tuple.cast(), text, data, array, range] {
+            typy_rt_decrement(object);
+        }
+    }
+}
+
+#[test]
+fn typ_25_reversed_reads_a_dict_and_its_views_from_the_last_entry() {
+    let int = word(ItemKind::Int as i64);
+    let dict = crate::dict::typy_rt_dict_new(int, 0, int, 0, word(0));
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        crate::dict::typy_rt_dict_set(dict, word(1).cast_unsigned(), word(10).cast_unsigned());
+        crate::dict::typy_rt_dict_set(dict, word(2).cast_unsigned(), word(20).cast_unsigned());
+        assert_eq!(reversed(dict.cast()), ["2", "1"]);
+        let keys = crate::dict::typy_rt_dict_view(dict, word(0));
+        assert_eq!(reversed(keys.cast()), ["2", "1"]);
+        let values = crate::dict::typy_rt_dict_view(dict, word(1));
+        assert_eq!(reversed(values.cast()), ["20", "10"]);
+        let pairs = crate::dict::typy_rt_dict_view(dict, word(2));
+        assert_eq!(reversed(pairs.cast()), ["(2, 20)", "(1, 10)"]);
+        for object in [
+            keys.cast(),
+            values.cast(),
+            pairs.cast(),
+            dict.cast::<ObjectHeader>(),
+        ] {
+            typy_rt_decrement(object);
+        }
+    }
+}
+
+#[test]
+fn typ_25_reversed_refuses_a_value_with_no_order_as_cpython_does() {
+    let set = crate::set::typy_rt_set_new(word(ItemKind::Int as i64), 0);
+    let number = crate::boxed::typy_rt_box_float(1.5);
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        crate::set::typy_rt_set_add(set, word(1).cast_unsigned());
+        assert_eq!(
+            reversed(set.cast()),
+            ["TypeError: 'set' object is not reversible"]
+        );
+        assert_eq!(
+            reversed(number),
+            ["TypeError: 'float' object is not reversible"]
+        );
+        typy_rt_decrement(set.cast());
+        typy_rt_decrement(number);
+    }
+}

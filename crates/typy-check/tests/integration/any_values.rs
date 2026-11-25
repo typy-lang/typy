@@ -238,12 +238,12 @@ fn typ_25_not_tests_the_truth_of_an_any_value() {
 }
 
 #[test]
-fn typ_25_enumerate_of_an_any_value_names_its_release() {
+fn typ_25_enumerate_of_an_any_value_outside_a_loop_is_refused_as_of_any_value() {
     let found = messages(
         "from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(enumerate(value))\n",
     );
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].2, "TYP-25");
+    assert_eq!(found[0].2, "CST-09");
 }
 
 #[test]
@@ -371,19 +371,6 @@ fn typ_25_any_values_and_the_collections_that_hold_them_order_when_the_program_r
                   items.sort()\n    print(sorted(items), min(items), max(items, key=str))\n    \
                   print(pair < (1, 'a'), items < items)\n\n\nf([2, 1], (1, 'b'))\n";
     assert_eq!(app(source), Vec::<String>::new());
-}
-
-#[test]
-fn typ_25_several_any_arguments_of_min_and_max_name_their_release() {
-    let found = messages(
-        "from typing import Any\n\n\ndef f(left: Any, right: Any) -> None:\n    \
-         print(max(left, right))\n",
-    );
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(
-        (found[0].0.as_str(), found[0].2.as_str()),
-        ("E0201", "TYP-25")
-    );
 }
 
 #[test]

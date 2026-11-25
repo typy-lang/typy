@@ -617,6 +617,7 @@ unsafe fn untaken(collection: &str, value: *mut ObjectHeader) -> *mut ExceptionO
 }
 
 mod binary;
+mod iterable;
 mod method;
 mod slice;
 #[cfg(test)]

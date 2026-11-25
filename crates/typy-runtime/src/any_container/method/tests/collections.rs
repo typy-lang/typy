@@ -62,8 +62,7 @@ fn typ_25_setdefault_and_update_write_entries_the_dict_s_kinds_take() {
         (
             "update",
             vec![flat.cast()],
-            "TypeError: cannot convert dictionary update sequence element #0 to a sequence"
-                .to_owned(),
+            "TypeError: object is not iterable".to_owned(),
         ),
         (
             "update",

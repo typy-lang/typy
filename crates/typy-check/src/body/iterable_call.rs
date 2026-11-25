@@ -120,8 +120,16 @@ impl BodyChecker<'_> {
             Builtin::Sum if item == Type::Bool => Type::Int,
             _ => item.clone(),
         };
+        let option = option.map(|value| self.expression_expecting(value, Some(&option_type)));
+        // `sum` of `Any` items, or from an `Any` start, adds them as objects when the program
+        // runs, as CPython adds whatever the items are (TYP-25).
+        if builtin == Builtin::Sum
+            && !item.has_error()
+            && (item == Type::Any || option.as_ref().is_some_and(Self::held_as_any))
+        {
+            return self.any_sum(iterable, option.map(Self::without_cast), span);
+        }
         let option = option.map(|value| {
-            let value = self.expression_expecting(value, Some(&option_type));
             self.expect(
                 &value,
                 option_type.clone(),

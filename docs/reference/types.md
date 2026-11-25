@@ -264,11 +264,34 @@ A slice of an `Any` value is taken as its type takes it, and `set()`,
 `list()` and `dict()` where `Any` is expected hold items of any type, as
 a display there does.
 
-A key function of `sort` through an `Any` value, `min` and `max` of
-several `Any` values, a call,
-`sum`, `enumerate`, `reversed` and `dict` of an `Any` value, and the
-other builtins that
-read an `Any` value as the type it holds are planned for 0.13 (TYP-25).
+`sum`, `dict` and `reversed` of an `Any` value, or of items of type
+`Any`, run on the objects as CPython runs them. `sum` adds `int` items
+as integers and `float` items with compensated rounding, joins lists
+and tuples, and raises CPython's `TypeError` for a `str`, `bytes` or
+bytearray start. It rounds an `int` item of a `float` sum as CPython
+3.14 and later do; CPython 3.12 adds it without compensation. `dict`
+takes pairs as `dict.update` does and holds `Any` keys and values, and
+`reversed` reads a sequence, a dict or a view of one from its last
+item. `min` and `max` of several values, one of them `Any`, compare
+them all as objects and give one of them as an `Any` value.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+prices: Any = [0.1, 0.2, 0.3]
+pairs: Any = [("a", 1), ("b", 2)]
+print(sum(prices), max(prices[0], 0.15), dict(pairs))
+for price in reversed(prices):
+    print(price)
+```
+
+A key function of `sort` through an `Any` value, a call of an `Any`
+value, `dict` of an `Any` value with keyword arguments, `update` of a
+dict of declared types with `Any` pairs, `sum` of `Any` values in a
+program where a class defines `__add__` or `__radd__`, and the other
+builtins that read an `Any` value as the type it holds are planned for
+0.13 (TYP-25).
 
 ## Literal types
 

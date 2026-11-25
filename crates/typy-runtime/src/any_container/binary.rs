@@ -193,7 +193,7 @@ unsafe fn call(
 /// # Safety
 ///
 /// Both point to live objects, and `left` has the method `name`.
-unsafe fn in_place_call(
+pub(super) unsafe fn in_place_call(
     left: *mut ObjectHeader,
     name: &str,
     right: *mut ObjectHeader,

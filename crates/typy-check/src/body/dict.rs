@@ -102,7 +102,13 @@ impl BodyChecker<'_> {
         match arguments {
             [] => self.dict_display(&[], &[], expected, span),
             [source] => {
-                let Some((source, ty)) = self.pairs_type(source, "`dict`") else {
+                let (source, item) = self.loop_source(source, "`dict`");
+                // `dict` of `Any` items takes them as `dict.update` takes pairs when the
+                // program runs, and holds `Any` keys and values (TYP-25).
+                if item == Type::Any {
+                    return Self::any_dict(source, span);
+                }
+                let Some((source, ty)) = self.pairs_of(source, &item, "`dict`", span) else {
                     return Self::invalid_dict(span);
                 };
                 Self::typed(TypedExprKind::DictOf(Box::new(source)), ty, span)
@@ -117,7 +123,25 @@ impl BodyChecker<'_> {
     pub(super) fn pairs_type(&mut self, source: &Expr, user: &str) -> Option<(LoopSource, Type)> {
         let span = source.span();
         let (source, item) = self.loop_source(source, user);
+        self.pairs_of(source, &item, user, span)
+    }
+
+    /// Checks the items of a source of `(key, value)` pairs, as `pairs_type` does, once the
+    /// loop source and its item type are known.
+    pub(super) fn pairs_of(
+        &mut self,
+        source: LoopSource,
+        item: &Type,
+        user: &str,
+        span: Span,
+    ) -> Option<(LoopSource, Type)> {
         if item.has_error() {
+            return None;
+        }
+        if *item == Type::Any {
+            let subject = format!("a source of `Any` pairs for {user}");
+            self.diagnostics
+                .push(super::any_operation::planned(span, &subject));
             return None;
         }
         if let LoopSource::Items(sequence) = &source
@@ -126,12 +150,12 @@ impl BodyChecker<'_> {
             let ty = sequence.ty.clone();
             return Some((source, ty));
         }
-        let Type::Tuple(parts) = &item else {
-            self.diagnostics.push(not_pairs(user, &item, span));
+        let Type::Tuple(parts) = item else {
+            self.diagnostics.push(not_pairs(user, item, span));
             return None;
         };
         let [key, value] = parts.as_slice() else {
-            self.diagnostics.push(not_pairs(user, &item, span));
+            self.diagnostics.push(not_pairs(user, item, span));
             return None;
         };
         if !key.is_hashable() {

@@ -43,10 +43,17 @@ All notable changes to TyPy are recorded here. The format follows
   its type does, and so do an index and a slice bound. The operators of
   lists, tuples, sets and dicts run on `Any` values as their types do,
   an augmented one in place, and so does a slice; `set()`, `list()` and
-  `dict()` where `Any` is expected hold items of any type.
+  `dict()` where `Any` is expected hold items of any type. `sum`, `dict`
+  and `reversed` of an `Any` value or of `Any` items, and `min` and `max`
+  of several values one of which is `Any`, run on the objects as CPython
+  3.14 runs them.
 
 ### Changed
 
+- `dict.update` through an `Any` value words the error of an item that is
+  not iterable as CPython 3.14 and later do: `object is not iterable`, in
+  place of `cannot convert dictionary update sequence element #0 to a
+  sequence` (TYP-25).
 - `a or b` of an optional `a` and a `b` that is never `None` has the type
   `a` holds, as mypy types it, so `(name or "none").upper()` and
   `items or []` are accepted. A variable assigned such an `or` is no

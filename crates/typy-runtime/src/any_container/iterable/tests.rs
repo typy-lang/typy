@@ -1,0 +1,235 @@
+//! Tests of `sum` and `dict` of the iterables `Any` values hold, against CPython 3.15.
+
+use crate::header::ObjectHeader;
+use crate::list::{ItemType, ListObject, OPEN_ITEMS};
+use crate::refcount::typy_rt_decrement;
+use crate::word::inline;
+use crate::{ExceptionObject, Raising};
+
+/// Returns `value` as a boxed `int`.
+fn int(value: i128) -> *mut ObjectHeader {
+    let word = crate::int::value::Integer::from_i128(value).into_word();
+    // SAFETY: the word is this function's own, and released once boxed.
+    unsafe {
+        let boxed = crate::boxed::typy_rt_box_int(word);
+        crate::refcount::typy_rt_int_decrement(word);
+        boxed
+    }
+}
+
+/// Returns `int(digits)` as a boxed `int`, for one too large for an `i128`.
+fn parsed(digits: &str) -> *mut ObjectHeader {
+    let text = crate::string::from_str(digits);
+    // SAFETY: the text is live and released; the word is released once boxed.
+    unsafe {
+        let word = crate::int::typy_rt_int_from_str(text, inline(10).unwrap()).value;
+        typy_rt_decrement(text.cast());
+        let boxed = crate::boxed::typy_rt_box_int(word);
+        crate::refcount::typy_rt_int_decrement(word);
+        boxed
+    }
+}
+
+/// Returns `value` as a boxed `float`.
+fn float(value: f64) -> *mut ObjectHeader {
+    crate::boxed::typy_rt_box_float(value)
+}
+
+/// Returns a list of open items holding `items`, whose references it takes.
+fn list(items: &[*mut ObjectHeader]) -> *mut ObjectHeader {
+    let made = crate::list::new_list(ItemType::of(OPEN_ITEMS, core::ptr::null()), items.len());
+    // SAFETY: each item is live, and the list takes the caller's reference to it.
+    unsafe {
+        for item in items {
+            crate::list::push_retained(made, item.expose_provenance() as u64);
+            typy_rt_decrement(*item);
+        }
+    }
+    made.cast()
+}
+
+/// Returns a tuple of open items holding `items`, whose references it takes.
+fn tuple(items: &[*mut ObjectHeader]) -> *mut ObjectHeader {
+    let made = list(items);
+    // SAFETY: the list is new, and sealed before anything reads it.
+    unsafe { crate::list::typy_rt_tuple_seal(made.cast::<ListObject>()) };
+    made
+}
+
+/// Returns the text of a `str`, which it releases.
+fn read(text: *mut crate::string::StrObject) -> String {
+    // SAFETY: the string is live and owned here.
+    unsafe {
+        let found = (0..crate::string::length(text))
+            .map(|index| char::from_u32(crate::string::code_point(text, index)).unwrap())
+            .collect();
+        typy_rt_decrement(text.cast());
+        found
+    }
+}
+
+/// Returns `repr` of what a call gave, or the exception's kind and text, and releases it.
+fn shown(result: Raising<*mut ObjectHeader>) -> String {
+    // SAFETY: the result is live and owned here.
+    unsafe {
+        if result.exception.is_null() {
+            let text = read(crate::type_object::typy_rt_object_repr(result.value).value);
+            typy_rt_decrement(result.value);
+            return text;
+        }
+        let exception: *mut ExceptionObject = result.exception;
+        let text =
+            read(crate::exception::classes::BASE_EXCEPTION.str.unwrap()(exception.cast()).value);
+        let kind = (*exception).class().name().to_owned();
+        typy_rt_decrement(exception.cast());
+        format!("{kind}: {text}")
+    }
+}
+
+/// Returns what `sum(iterable, start)` gave, and releases both.
+fn summed(iterable: *mut ObjectHeader, start: *mut ObjectHeader) -> String {
+    // SAFETY: both are live and owned here.
+    unsafe {
+        let text = shown(super::typy_rt_any_sum(iterable, start));
+        typy_rt_decrement(iterable);
+        typy_rt_decrement(start);
+        text
+    }
+}
+
+#[test]
+fn typ_25_sum_adds_numbers_with_the_rounding_of_cpython_3_14() {
+    let truth = crate::boxed::typy_rt_box_bool(true);
+    let cases = [
+        (list(&[int(1), int(2), truth]), int(0), "4"),
+        (
+            list(&[float(0.1), int(1), float(0.1), int(1), float(0.1)]),
+            int(0),
+            "2.3",
+        ),
+        // The `int` an item holds is compensated once the total is a `float`.
+        (list(&[float(1e100), int(1), float(-1e100)]), int(0), "1.0"),
+        // A total past a C `long` is added as objects, without compensation.
+        (
+            list(&[int(1 << 62), int(1 << 62), float(1.5)]),
+            int(0),
+            "9.223372036854776e+18",
+        ),
+        (
+            list(&[int(1 << 64), float(1.5), int(-(1 << 64))]),
+            int(0),
+            "0.0",
+        ),
+        (list(&[float(-0.0)]), int(0), "0.0"),
+        (list(&[]), float(-0.0), "-0.0"),
+        (list(&[float(-0.0)]), float(-0.0), "-0.0"),
+        (
+            list(&[float(f64::INFINITY), float(1.0), float(-1e308)]),
+            int(0),
+            "inf",
+        ),
+        (list(&[int(1), int(2)]), float(0.5), "3.5"),
+        (
+            list(&[int(1), int(2)]),
+            crate::boxed::typy_rt_box_bool(true),
+            "4",
+        ),
+        (
+            list(&[float(0.5), float(0.25)]),
+            int(1 << 64),
+            "1.8446744073709552e+19",
+        ),
+        (
+            list(&[list(&[int(1)]), list(&[int(2)])]),
+            list(&[]),
+            "[1, 2]",
+        ),
+        (
+            list(&[tuple(&[int(1)]), tuple(&[int(2)])]),
+            tuple(&[]),
+            "(1, 2)",
+        ),
+    ];
+    for (iterable, start, expected) in cases {
+        assert_eq!(summed(iterable, start), expected);
+    }
+}
+
+#[test]
+fn typ_25_sum_raises_the_errors_of_cpython_3_15() {
+    let huge = || parsed(&format!("1{}", "0".repeat(400)));
+    let cases = [
+        (
+            list(&[int(1), crate::string::from_str("a").cast()]),
+            int(0),
+            "TypeError: unsupported operand type(s) for +: 'int' and 'str'",
+        ),
+        (
+            list(&[float(0.5), crate::string::from_str("a").cast()]),
+            int(0),
+            "TypeError: unsupported operand type(s) for +: 'float' and 'str'",
+        ),
+        (
+            list(&[float(0.5), huge()]),
+            int(0),
+            "OverflowError: int too large to convert to float",
+        ),
+        (
+            list(&[int(1 << 64), float(0.5), huge()]),
+            int(0),
+            "OverflowError: int too large to convert to float",
+        ),
+        (
+            list(&[huge(), float(0.5)]),
+            int(0),
+            "OverflowError: int too large to convert to float",
+        ),
+        (
+            list(&[]),
+            crate::string::from_str("").cast(),
+            "TypeError: sum() can't sum strings [use ''.join(seq) instead]",
+        ),
+        (
+            list(&[]),
+            crate::bytes::from_slice(b"").cast(),
+            "TypeError: sum() can't sum bytes [use b''.join(seq) instead]",
+        ),
+        (
+            int(5),
+            crate::string::from_str("").cast(),
+            "TypeError: 'int' object is not iterable",
+        ),
+    ];
+    for (iterable, start, expected) in cases {
+        assert_eq!(summed(iterable, start), expected);
+    }
+    let data = crate::bytes::from_slice(b"");
+    // SAFETY: the bytes are live and released.
+    let array = unsafe {
+        let array = crate::bytearray::typy_rt_bytearray_from_bytes(data.cast());
+        typy_rt_decrement(data.cast());
+        array
+    };
+    assert_eq!(
+        summed(list(&[]), array.cast()),
+        "TypeError: sum() can't sum bytearray [use b''.join(seq) instead]"
+    );
+}
+
+#[test]
+fn typ_25_dict_takes_pairs_as_dict_update_takes_them() {
+    let letter = || crate::string::from_str("a").cast::<ObjectHeader>();
+    let cases = [
+        (list(&[tuple(&[int(1), letter()])]), "{1: 'a'}"),
+        (list(&[list(&[int(2), letter()])]), "{2: 'a'}"),
+        (list(&[int(1)]), "TypeError: object is not iterable"),
+        (int(5), "TypeError: 'int' object is not iterable"),
+    ];
+    for (iterable, expected) in cases {
+        // SAFETY: the iterable is live and released.
+        unsafe {
+            assert_eq!(shown(super::typy_rt_any_dict(iterable)), expected);
+            typy_rt_decrement(iterable);
+        }
+    }
+}

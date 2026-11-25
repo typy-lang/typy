@@ -2012,6 +2012,30 @@ bounds, `None` for a missing one; `typy_rt_any_slice` reads the bounds and calls
 the slice function of the container's type, and looks a slice up as a dict key,
 which raises `KeyError` as Python 3.12 and later do.
 
+`sum`, `dict` and `reversed` of `Any` values are checked in `body/any_iterable.rs`.
+`sum` of items of type `Any`, or from a start that is `Any` before the cast its
+expected type adds, is `CollectionOperation::Sum`, whose operands are the iterable
+as an object and the start, the `int` 0 when the call gives none; an iterable an
+`Any` value is read from is passed as that value, so the runtime reads a
+generator one item at a time. `typy_rt_any_sum` asks for the iterator first, then
+refuses a `str`, `bytes` or bytearray start, and keeps its total in the three
+forms CPython 3.14 keeps it: a C `long` that `int` and `bool` items add to, a
+`float` with Neumaier's compensation, to which an `int` item adds as a `float`,
+and any other object, to which each item is added with `+`. The total moves from
+the first form to the second when an item's sum is a `float`, and to the third
+when it leaves a C `long` or meets an item of another type, and never back. The
+runtime reaches no class's `__add__`, so the checker refuses `sum` of `Any`
+values, as planned, in a program where a class defines `__add__` or `__radd__`.
+`dict` of `Any` items is `CollectionOperation::Dict`, a `dict[Any, Any]` that
+`typy_rt_any_dict` fills through `dict.update`. `reversed` of an `Any` value is
+the loop source `AnyIterator` of `CollectionOperation::Reversed`:
+`typy_rt_any_reversed` gives the reversed iterator of the value's type, of a
+list of tuple objects for a view of items and of a copy of the bytes for a
+bytearray, and the `AnyIterator` boxes each item. `min` and `max` of several
+values, one of them `Any`, convert each to `Any` and become `IterableBuiltin` of
+a `list[Any]` display, or the keyed form for a `key`, which orders the objects
+through `objects_order`.
+
 An f-string field of a value held as an object, `object` or `Any`, is
 formatted by `typy_rt_format_object`, which reads the object's type: an `int`,
 a `bool`, a `float` and a `str` by their own functions, and any other by

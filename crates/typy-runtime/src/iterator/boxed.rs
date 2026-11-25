@@ -81,6 +81,57 @@ pub unsafe extern "C" fn typy_rt_any_iterator(
     }
 }
 
+/// Returns `reversed(object)` of an `Any` value: an iterator, as an object, that reads a
+/// sequence, a dict or a view of one from its last item, or CPython's `TypeError` for an
+/// object that has no order to reverse. A program goes over it through an iterator that boxes
+/// each item, as over any `Any` value.
+///
+/// # Safety
+///
+/// `object` points to a live object.
+#[allow(
+    clippy::cast_ptr_alignment,
+    reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_any_reversed(
+    object: *mut ObjectHeader,
+) -> Raising<*mut ObjectHeader> {
+    let reversed = super::reversed::typy_rt_iterator_reversed;
+    // SAFETY: the caller's guarantee; the header says what the object is.
+    unsafe {
+        let iterator = match (*object).type_id {
+            // The pairs of a view of items are tuple objects, read from a list of them.
+            DICT_VIEW_TYPE_ID if (*object.cast::<crate::dict::view::ViewObject>()).kind == 2 => {
+                let pairs = pairs(object.cast());
+                let iterator = reversed(pairs.cast(), core::ptr::null());
+                typy_rt_decrement(pairs.cast());
+                iterator
+            }
+            LIST_TYPE_ID | TUPLE_TYPE_ID | STR_TYPE_ID | BYTES_TYPE_ID | RANGE_TYPE_ID
+            | DICT_TYPE_ID | DICT_VIEW_TYPE_ID => reversed(object, core::ptr::null()),
+            // A bytearray is read from a copy of its bytes as they are when `reversed` runs.
+            BYTEARRAY_TYPE_ID => {
+                let bytes = crate::bytearray::typy_rt_bytearray_to_bytes(object.cast());
+                let iterator = reversed(bytes.cast(), core::ptr::null());
+                typy_rt_decrement(bytes.cast());
+                iterator
+            }
+            _ => {
+                let mut message = MessageBuffer::new();
+                message.push_str("'");
+                message.push_str(crate::type_object::type_of(object).name());
+                message.push_str("' object is not reversible");
+                return Raising::error(
+                    core::ptr::null_mut(),
+                    message.raise(ExceptionKind::TypeError),
+                );
+            }
+        };
+        Raising::ok(iterator.cast())
+    }
+}
+
 /// Returns a new tuple of the key and the value of each entry of the dict a view of its items
 /// shows, each a tuple object of two objects, in a list of open items.
 ///

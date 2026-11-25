@@ -330,15 +330,14 @@ unsafe fn store_pairs(dict: *mut DictObject, iterable: *mut ObjectHeader) -> *mu
     }
 }
 
-/// Returns CPython's error for element `number` of the pairs `dict.update` was given: one of
-/// `length` items, or one that is not iterable when `length` is `None`.
+/// Returns CPython 3.15's error for element `number` of the pairs `dict.update` was given:
+/// one of `length` items, or one that is not iterable when `length` is `None`, which CPython
+/// 3.14 and later word without the element's number.
 fn sequence_error(number: usize, length: Option<usize>) -> *mut ExceptionObject {
     let mut message = MessageBuffer::new();
     let number = i64::try_from(number).unwrap_or(0);
     let Some(length) = length else {
-        message.push_str("cannot convert dictionary update sequence element #");
-        message.push_number(number);
-        message.push_str(" to a sequence");
+        message.push_str("object is not iterable");
         return message.raise(ExceptionKind::TypeError);
     };
     message.push_str("dictionary update sequence element #");
