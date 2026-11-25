@@ -47,6 +47,171 @@ pub(super) const COLLECTION_METHODS: [&str; 30] = [
 ];
 
 impl BodyChecker<'_> {
+    /// Returns `receiver.sort(key=..., reverse=...)` of a list an `Any` value holds: the
+    /// method is looked up first, then the key and `reverse` are evaluated, each item's key
+    /// is computed in order, and the runtime sorts the list by the keys, as CPython does. A
+    /// key that raises leaves the list as it was. `None`, with the error, for a key or a
+    /// `reverse` TyPy refuses.
+    fn any_keyed_sort(
+        &mut self,
+        receiver: &Held,
+        keywords: &[Keyword],
+        span: Span,
+    ) -> Option<TypedExpr> {
+        let mut key = None;
+        let mut reverse = None;
+        for keyword in keywords {
+            let is_key = keyword
+                .name
+                .as_ref()
+                .is_some_and(|named| named.name == "key");
+            if is_key {
+                key = Some(self.any_sort_key(&keyword.value)?);
+            } else {
+                reverse = Some(self.sort_reverse(&keyword.value)?);
+            }
+        }
+        let key = self.held(key?);
+        let reverse = reverse.unwrap_or_else(|| {
+            let none = Self::typed(
+                TypedExprKind::Constant(TypedConstant::None),
+                Type::NoneType,
+                span,
+            );
+            Self::converted(none, Some(&Type::Any))
+        });
+        let item = self.hidden_variable("item", Type::Any, span);
+        if let Some(facts) = &mut self.assigned {
+            facts.insert(super::flow::Fact::Assigned(item));
+        }
+        let call = Expr::Call {
+            function: Box::new(key.name.clone()),
+            arguments: vec![Expr::Name {
+                id: self.program.symbols[item.0 as usize].name.clone(),
+                span,
+            }],
+            keywords: Vec::new(),
+            span,
+        };
+        let element = self.expression(&call);
+        let key_type = element.ty.clone();
+        let items = Self::typed(
+            TypedExprKind::AnyIterator(Box::new(receiver.read())),
+            Type::Iterator(Box::new(Type::Any)),
+            span,
+        );
+        let keys = Self::typed(
+            TypedExprKind::Comprehension {
+                element: Box::new(element),
+                value: None,
+                generators: vec![crate::typed::Generator {
+                    target: crate::typed::AssignTarget::Name(item),
+                    source: crate::typed::LoopSource::Items(items),
+                    conditions: Vec::new(),
+                }],
+            },
+            Type::List(Box::new(key_type)),
+            span,
+        );
+        let found = Self::typed(
+            TypedExprKind::AnyCollection {
+                operation: CollectionOperation::MethodFound,
+                operands: vec![
+                    Self::typed(
+                        TypedExprKind::Constant(TypedConstant::Str("sort".to_owned())),
+                        Type::Str,
+                        span,
+                    ),
+                    receiver.read(),
+                ],
+            },
+            Type::NoneType,
+            span,
+        );
+        let sorted = Self::typed(
+            TypedExprKind::AnyCollection {
+                operation: CollectionOperation::SortKeyed,
+                operands: vec![receiver.read(), reverse, keys],
+            },
+            Type::Any,
+            span,
+        );
+        let then = Self::typed(
+            TypedExprKind::Sequence {
+                first: Box::new(key.store),
+                then: Box::new(sorted),
+            },
+            Type::Any,
+            span,
+        );
+        Some(Self::typed(
+            TypedExprKind::Sequence {
+                first: Box::new(found),
+                then: Box::new(then),
+            },
+            Type::Any,
+            span,
+        ))
+    }
+
+    /// Returns the `key` of `sort` through an `Any` value: a function value of one parameter,
+    /// which a `lambda` or a builtin takes as `Any`, whose results `<` orders. Each item is
+    /// passed to it as an `Any` value, which converts to the parameter's type as any `Any`
+    /// argument does (ADR-0125). Another value is E0404, and results that do not order are
+    /// E0407.
+    fn any_sort_key(&mut self, key: &Expr) -> Option<TypedExpr> {
+        let value = self.lambda(
+            key,
+            super::lambda::Expected {
+                parameters: Some(std::slice::from_ref(&Type::Any)),
+                returns: None,
+            },
+        );
+        if value.ty.has_error() {
+            return None;
+        }
+        let Some((parameters, returns)) = value.ty.callable_parts() else {
+            self.any_key_error(&value);
+            return None;
+        };
+        if parameters.len() != 1 {
+            self.any_key_error(&value);
+            return None;
+        }
+        let returns = returns.clone();
+        if !self.orders(&returns, &returns) {
+            self.comparison_error(&returns, &returns, value.span);
+            return None;
+        }
+        Some(value)
+    }
+
+    /// Reports a `key` of `sort` through an `Any` value that is not a function of one item.
+    fn any_key_error(&mut self, value: &TypedExpr) {
+        self.diagnostics.push(
+            typy_diagnostics::Diagnostic::new(
+                typy_diagnostics::DiagnosticCode::error(404),
+                value.span,
+                format!(
+                    "the `key` of `sort` is called with each item, and this is {}",
+                    value.ty.with_article()
+                ),
+            )
+            .with_rule(typy_diagnostics::RuleId::FUN_05)
+            .with_help("give a function of one parameter"),
+        );
+    }
+
+    /// Returns `reverse` of `sort` through an `Any` value as an object, which the runtime
+    /// reads by its truth, as CPython 3.12 and later do.
+    fn sort_reverse(&mut self, value: &Expr) -> Option<TypedExpr> {
+        let value = self.expression(value);
+        if value.ty.has_error() {
+            return None;
+        }
+        Some(Self::converted(value, Some(&Type::Any)))
+    }
+
     /// Returns the call of the method `name` of the collection `receiver` holds, through the
     /// runtime: the method is looked up first, then the arguments are evaluated, each as an
     /// `Any` value, as CPython evaluates them. `None`, with the error, for a call TyPy does not
@@ -62,20 +227,37 @@ impl BodyChecker<'_> {
             .iter()
             .any(|argument| matches!(argument, Expr::Starred { .. }))
             || keywords.iter().any(|keyword| keyword.name.is_none());
+        // `key=None` is no key, which the runtime's `sort` takes as CPython does.
         let keyed = name.name == "sort"
             && keywords.iter().any(|keyword| {
                 keyword
                     .name
                     .as_ref()
                     .is_some_and(|named| named.name == "key")
+                    && !matches!(
+                        keyword.value,
+                        Expr::Constant {
+                            value: typy_source::syntax::Constant::None,
+                            ..
+                        }
+                    )
             });
+        let sort_keywords = keywords.iter().all(|keyword| {
+            keyword
+                .name
+                .as_ref()
+                .is_some_and(|named| named.name == "key" || named.name == "reverse")
+        });
+        if keyed && !unpacked && arguments.is_empty() && sort_keywords {
+            return self.any_keyed_sort(receiver, keywords, span);
+        }
         if unpacked || keyed {
             // The call reports its own error, which the check of unpacked calls keeps.
             self.unpacking_calls.push(span);
             let subject = if unpacked {
                 "unpacking arguments into a method of an `Any` value"
             } else {
-                "a key function of `sort` through an `Any` value"
+                "a key function of `sort` through an `Any` value with other arguments"
             };
             self.diagnostics
                 .push(super::any_operation::planned(span, subject));

@@ -128,10 +128,17 @@ fn typ_25_clear_reverse_copy_and_sort_change_or_copy_the_list() {
         "None"
     );
     assert_eq!(shown(list), "[3, 2, 1]");
+    // CPython 3.12 and later read `reverse` by its truth.
+    assert_eq!(
+        outcome(call(list, "sort", &[], &[("reverse", text(""))])),
+        "None"
+    );
+    assert_eq!(shown(list), "[1, 2, 3]");
     assert_eq!(
         outcome(call(list, "sort", &[], &[("reverse", text("a"))])),
-        "TypeError: 'str' object cannot be interpreted as an integer"
+        "None"
     );
+    assert_eq!(shown(list), "[3, 2, 1]");
     assert_eq!(says(list, "clear", &[]), "None");
     assert_eq!(shown(list), "[]");
     assert_eq!(says(list, "pop", &[]), "IndexError: pop from empty list");
@@ -141,4 +148,33 @@ fn typ_25_clear_reverse_copy_and_sort_change_or_copy_the_list() {
         "TypeError: '<' not supported between instances of 'str' and 'int'"
     );
     release(&[list, mixed.cast()]);
+}
+
+#[test]
+fn typ_25_a_list_is_sorted_by_the_keys_the_program_computed() {
+    let list = ints(&[3, 1, 2]);
+    let truth = crate::boxed::typy_rt_box_bool(true);
+    let none = crate::boxed::typy_rt_box_none();
+    let sorted = |reverse: *mut ObjectHeader, keys: &[*mut ObjectHeader]| {
+        let keys = objects(keys);
+        // SAFETY: the list, `reverse` and the keys are live; the keys are released.
+        unsafe {
+            let result = super::super::list_methods::typy_rt_any_sort_keyed(list, reverse, keys);
+            crate::refcount::typy_rt_decrement(keys.cast());
+            outcome(result)
+        }
+    };
+    assert_eq!(sorted(none, &[int(0), int(2), int(1)]), "None");
+    assert_eq!(shown(list), "[3, 2, 1]");
+    assert_eq!(sorted(truth, &[int(0), int(2), int(1)]), "None");
+    assert_eq!(shown(list), "[2, 1, 3]");
+    assert_eq!(
+        sorted(none, &[int(0), text("a"), int(1)]),
+        "TypeError: '<' not supported between instances of 'str' and 'int'"
+    );
+    assert_eq!(
+        sorted(none, &[int(0)]),
+        "ValueError: list modified during sort"
+    );
+    release(&[list, truth, none]);
 }

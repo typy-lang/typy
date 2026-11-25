@@ -255,8 +255,8 @@ unsafe fn position(
     }
 }
 
-/// Sorts the list in place, reversed when the keyword `reverse` is true, with CPython's
-/// `TypeError` for items that do not order.
+/// Sorts the list in place, reversed when the keyword `reverse` is true, which CPython 3.12
+/// and later read by its truth, with CPython's `TypeError` for items that do not order.
 ///
 /// # Safety
 ///
@@ -264,14 +264,8 @@ unsafe fn position(
 unsafe fn sort(list: *mut ListObject, call: &Call<'_>) -> Raising<*mut ObjectHeader> {
     // SAFETY: the caller's guarantee.
     unsafe {
-        let reverse = match call.keyword(b"reverse") {
-            Some(object) => match integer(object) {
-                Ok(word) => word,
-                Err(error) => return failed(error),
-            },
-            None => crate::word::small(0),
-        };
-        crate::list::typy_rt_list_sort(list, reverse);
+        let reverse = call.keyword(b"reverse").is_some_and(|object| truth(object));
+        crate::list::typy_rt_list_sort(list, crate::word::small(usize::from(reverse)));
         let raised = crate::slot::or_pending(core::ptr::null_mut());
         if raised.is_null() {
             done()
@@ -279,6 +273,50 @@ unsafe fn sort(list: *mut ListObject, call: &Call<'_>) -> Raising<*mut ObjectHea
             failed(raised)
         }
     }
+}
+
+/// Sorts a list an `Any` value holds by `keys`, the key of each item in order, which the
+/// program computed, reversed when the object `reverse` is true, and returns `None`, or
+/// CPython's `TypeError` for keys that do not order. A list whose length changed while its
+/// keys were computed raises CPython's `ValueError`, `list modified during sort` (TYP-25).
+///
+/// # Safety
+///
+/// `list` points to a live list, and `reverse` and `keys` to live objects, `keys` a list.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_any_sort_keyed(
+    list: *mut ObjectHeader,
+    reverse: *mut ObjectHeader,
+    keys: *const ListObject,
+) -> Raising<*mut ObjectHeader> {
+    let list = list.cast::<ListObject>();
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        if (*keys).length != (*list).length {
+            let mut message = MessageBuffer::new();
+            message.push_str("list modified during sort");
+            return failed(message.raise(ExceptionKind::ValueError));
+        }
+        let reverse = crate::word::small(usize::from(truth(reverse)));
+        crate::list::typy_rt_list_sort_keyed(list, keys, reverse);
+        let raised = crate::slot::or_pending(core::ptr::null_mut());
+        if raised.is_null() {
+            done()
+        } else {
+            failed(raised)
+        }
+    }
+}
+
+/// Returns the truth of an object, as `bool()` gives it.
+///
+/// # Safety
+///
+/// `object` points to a live object.
+unsafe fn truth(object: *mut ObjectHeader) -> bool {
+    let open = ItemType::of(OPEN_ITEMS, core::ptr::null());
+    // SAFETY: the caller's guarantee.
+    unsafe { open.is_true(object.expose_provenance() as u64) }
 }
 
 /// Returns `value` as a boxed `int`.

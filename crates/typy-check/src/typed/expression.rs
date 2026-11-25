@@ -909,6 +909,10 @@ pub enum CollectionOperation {
     /// `reversed(sequence)`, an iterator as an object, which a program goes over through an
     /// iterator that boxes its items.
     Reversed,
+    /// `list.sort(key=..., reverse=...)`, `None`; its operands are the list, `reverse` as an
+    /// object, which the runtime reads by its truth, and the list of the items' keys, in the
+    /// items' order.
+    SortKeyed,
 }
 
 /// An operation on `Any` values whose failure CPython reports with the types of the values

@@ -346,11 +346,11 @@ fn typ_25_a_method_of_a_collection_held_as_any_is_called_through_the_runtime() {
 }
 
 #[test]
-fn typ_25_unpacked_arguments_and_a_sort_key_through_any_name_their_release() {
+fn typ_25_unpacked_arguments_and_a_sort_key_with_other_arguments_name_their_release() {
     for call in [
         "data.append(*items)",
         "data.update(**extra)",
-        "data.sort(key=len)",
+        "data.sort(1, key=len)",
     ] {
         let source = format!(
             "from typing import Any\n\n\ndef f(data: Any, items: list[int], extra: dict[str, \
@@ -399,4 +399,26 @@ fn typ_25_an_augmented_operator_on_an_any_container_is_performed_in_place() {
     for part in ["Str(\"+=\")", "Str(\"*=\")", "Str(\"+\")"] {
         assert!(tree.contains(part), "{part}\n{tree}");
     }
+}
+
+#[test]
+fn typ_25_a_sort_key_through_any_computes_the_keys_and_sorts_by_them() {
+    let source = "from typing import Any\n\n\ndef size(word: str) -> int:\n    return len(word)\n\n\n\
+                  def f(data: Any, flag: Any) -> None:\n    data.sort(key=size)\n    \
+                  data.sort(key=len, reverse=flag)\n    data.sort(key=lambda word: word[-1])\n    \
+                  data.sort(key=None, reverse=True)\n\n\nf(['b', 'a'], 1)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    assert_eq!(tree.matches("AnyCollection SortKeyed").count(), 3, "{tree}");
+}
+
+#[test]
+fn typ_25_a_sort_key_through_any_takes_one_parameter_and_gives_keys_that_order() {
+    let found = messages(
+        "from typing import Any\n\n\ndef pair(left: int, right: int) -> int:\n    \
+         return left\n\n\ndef f(data: Any) -> None:\n    data.sort(key=pair)\n    \
+         data.sort(key=lambda item: {1: 2})\n",
+    );
+    let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
+    assert_eq!(codes, ["E0404", "E0407"], "{found:?}");
 }

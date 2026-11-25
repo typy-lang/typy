@@ -1994,7 +1994,16 @@ arguments and a `dict[str, Any]` of the keywords. The runtime's
 `any_container::method` finds the method in its table, checks the arguments as
 CPython 3.15 does, and calls the collection's own function on items converted
 by `taken` for a write and `sought` for a lookup; a set operation whose result
-holds items the set's kind does not take builds a set of open items.
+holds items the set's kind does not take builds a set of open items. `sort`
+reads `reverse` by its truth, as CPython 3.12 and later do. `sort` with a key
+that is not `None`, and no other argument than `reverse`, is
+`BodyChecker::any_keyed_sort`: after `MethodFound`, the key, which may be any
+function value of one parameter whose results order, is held in a hidden
+variable, a comprehension over the `AnyIterator` of the receiver calls it on
+each item, passed as an `Any` value, and `CollectionOperation::SortKeyed` gives
+the receiver, `reverse` as an object and the keys to `typy_rt_any_sort_keyed`,
+which sorts the list by them through `typy_rt_list_sort_keyed`, or raises
+`ValueError` when a key function changed the list's length.
 
 A builtin given an `Any` argument goes through `body::any_builtin`. `abs`,
 `int`, `float`, `round`, `divmod` and `ord` dispatch the call as an operator

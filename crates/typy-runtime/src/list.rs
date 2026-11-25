@@ -24,9 +24,9 @@ mod order_tests;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use aggregate::typy_rt_list_sort;
 #[cfg(test)]
 pub(crate) use aggregate::{typy_rt_list_any, typy_rt_list_extreme};
+pub(crate) use aggregate::{typy_rt_list_sort, typy_rt_list_sort_keyed};
 pub(crate) use item::{ItemKind, ItemType, OPEN_ITEMS, objects_equal, values_equal, values_order};
 pub(crate) use methods::typy_rt_list_reverse;
 pub(crate) use methods::{
