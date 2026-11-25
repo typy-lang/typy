@@ -323,7 +323,9 @@ does.
 
 `Any` pairs update a dict of declared types, converted to its types as
 above, and `dict` of `Any` pairs with keyword arguments holds keys of any
-type.
+type. `next` of an `Any` value steps the iterator, generator or file it
+holds, or an instance of a class with `__next__`, and raises CPython's
+`TypeError` for any other value.
 
 A call of an `Any` value, `sum` of `Any` values in a program where a
 class defines `__add__` or `__radd__`, and the other builtins that read

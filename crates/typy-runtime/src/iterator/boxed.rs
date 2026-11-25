@@ -81,6 +81,38 @@ pub unsafe extern "C" fn typy_rt_any_iterator(
     }
 }
 
+/// Returns an iterator over `object`, an `Any` value `next` steps, which shares its position
+/// and gives each item as an object: an iterator, a generator, a file, or an instance of a
+/// class with `__next__`; CPython's `TypeError` for any other value, `'list' object is not an
+/// iterator`.
+///
+/// # Safety
+///
+/// `object` points to a live object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_any_as_iterator(
+    object: *mut ObjectHeader,
+) -> Raising<*mut IteratorObject> {
+    // SAFETY: the caller's guarantee; the header says what the object is.
+    unsafe {
+        let steps = matches!(
+            (*object).type_id,
+            ITERATOR_TYPE_ID | GENERATOR_TYPE_ID | TEXT_FILE_TYPE_ID
+        ) || instance::steps(object);
+        if !steps {
+            let mut message = MessageBuffer::new();
+            message.push_str("'");
+            message.push_str(crate::type_object::type_of(object).name());
+            message.push_str("' object is not an iterator");
+            return Raising::error(
+                core::ptr::null_mut(),
+                message.raise(ExceptionKind::TypeError),
+            );
+        }
+        typy_rt_any_iterator(object)
+    }
+}
+
 /// Returns `reversed(object)` of an `Any` value: an iterator, as an object, that reads a
 /// sequence, a dict or a view of one from its last item, or CPython's `TypeError` for an
 /// object that has no order to reverse. A program goes over it through an iterator that boxes

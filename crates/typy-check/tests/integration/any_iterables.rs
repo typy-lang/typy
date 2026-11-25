@@ -112,3 +112,16 @@ fn typ_25_a_loose_dict_takes_any_pairs_as_they_are() {
                   f([(1, 2)])\n";
     assert_eq!(app(source), Vec::<String>::new());
 }
+
+#[test]
+fn typ_25_next_steps_the_iterator_an_any_value_holds() {
+    let source = "from typing import Any\n\n\ndef f(data: Any) -> None:\n    \
+                  print(next(data), next(data, None))\n\n\nf(iter([1, 2]))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    assert_eq!(
+        tree.matches("AnyCollection AsIterator").count(),
+        2,
+        "{tree}"
+    );
+}

@@ -2061,7 +2061,11 @@ values, as planned, in a program where a class defines `__add__` or `__radd__`.
 `dict` of `Any` items is `CollectionOperation::Dict`, a `dict[Any, Any]`
 (`Type::is_open_dict`), which `pairs_of` also gives for the `Any` pairs of
 `dict` with keyword arguments, whose keys stay `Any`, and of `dict.update`,
-where `AnyToContainer` converts it to the receiver's types; the dict is one
+where `AnyToContainer` converts it to the receiver's types. `next` of an `Any`
+value steps `CollectionOperation::AsIterator`, whose `typy_rt_any_as_iterator`
+wraps an iterator, a generator, a file or an instance whose class has a `next`
+entry in the iterator that boxes items, sharing its position, and raises
+`TypeError` for any other value. The dict of `Any` pairs is one
 `typy_rt_any_dict` fills through `dict.update`. `reversed` of an `Any` value is
 the loop source `AnyIterator` of `CollectionOperation::Reversed`:
 `typy_rt_any_reversed` gives the reversed iterator of the value's type, of a

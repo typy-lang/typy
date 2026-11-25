@@ -265,3 +265,21 @@ fn typ_25_reversed_refuses_a_value_with_no_order_as_cpython_does() {
         typy_rt_decrement(number);
     }
 }
+
+#[test]
+fn typ_25_next_steps_an_iterator_an_any_value_holds_and_refuses_another_value() {
+    let list = crate::list::typy_rt_list_new(word(ItemKind::Int as i64), word(0), 0);
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        crate::list::typy_rt_list_append(list, word(7).cast_unsigned());
+        let refused = super::typy_rt_any_as_iterator(list.cast());
+        assert_eq!((*refused.exception).kind(), ExceptionKind::TypeError);
+        typy_rt_decrement(refused.exception.cast());
+        let inner = super::typy_rt_any_iterator(list.cast()).value;
+        let stepped = super::typy_rt_any_as_iterator(inner.cast()).value;
+        assert_eq!(items(stepped.cast()), ["7"]);
+        for object in [stepped.cast(), inner.cast(), list.cast::<ObjectHeader>()] {
+            typy_rt_decrement(object);
+        }
+    }
+}

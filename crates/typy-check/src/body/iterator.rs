@@ -60,6 +60,18 @@ impl BodyChecker<'_> {
         };
         self.no_keywords(Builtin::Next, keywords);
         let mut iterator = Self::as_iterator(self.expression(iterator));
+        // An `Any` value steps as the iterator it holds, each item an object (TYP-25).
+        if iterator.ty == Type::Any {
+            let span = iterator.span;
+            iterator = Self::typed(
+                TypedExprKind::AnyCollection {
+                    operation: crate::typed::CollectionOperation::AsIterator,
+                    operands: vec![iterator],
+                },
+                Type::Iterator(Box::new(Type::Any)),
+                span,
+            );
+        }
         // A file is its own iterator, as in CPython: each step reads its next line.
         if let Some(line) = iterator.ty.file_line() {
             let span = iterator.span;

@@ -918,6 +918,9 @@ pub enum CollectionOperation {
     /// `reversed(sequence)`, an iterator as an object, which a program goes over through an
     /// iterator that boxes its items.
     Reversed,
+    /// The iterator `next` steps for an `Any` value, an `Iterator[Any]` that shares its
+    /// position; its operand is the value.
+    AsIterator,
     /// `list.sort(key=..., reverse=...)`, `None`; its operands are the list, `reverse` as an
     /// object, which the runtime reads by its truth, and the list of the items' keys, in the
     /// items' order.
