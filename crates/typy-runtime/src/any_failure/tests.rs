@@ -131,3 +131,45 @@ fn typ_25_a_unary_operator_the_type_does_not_define_raises_type_error() {
         crate::refcount::typy_rt_decrement(minus.cast());
     }
 }
+
+#[test]
+fn typ_25_a_builtin_given_a_value_of_another_type_raises_cpython_s_type_error() {
+    let cases: [(&str, &TypeObject, &str); 7] = [
+        ("abs", &LIST, "bad operand type for abs(): 'list'"),
+        (
+            "int",
+            &NONE_TYPE,
+            "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
+        ),
+        (
+            "float",
+            &LIST,
+            "float() argument must be a string or a real number, not 'list'",
+        ),
+        ("round", &STR, "type str doesn't define __round__ method"),
+        (
+            "ord",
+            &INT,
+            "ord() expected string of length 1, but int found",
+        ),
+        (
+            "divmod",
+            &STR,
+            "unsupported operand type(s) for divmod(): 'str' and 'int'",
+        ),
+        (
+            "range",
+            &FLOAT,
+            "'float' object cannot be interpreted as an integer",
+        ),
+    ];
+    for (name, first, expected) in cases {
+        let text = crate::string::from_str(name);
+        // SAFETY: the string is live, and the type objects are the runtime's statics.
+        let message =
+            shown(unsafe { super::typy_rt_any_builtin_error(text, first, &raw const INT) });
+        // SAFETY: the string is live and owned here.
+        unsafe { crate::refcount::typy_rt_decrement(text.cast()) };
+        assert_eq!(message, expected, "{name}");
+    }
+}

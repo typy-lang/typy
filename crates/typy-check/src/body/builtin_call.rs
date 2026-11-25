@@ -124,6 +124,25 @@ impl BodyChecker<'_> {
             let value = values.into_iter().next().unwrap_or_else(|| unreachable!());
             return self.any_length(value, span);
         }
+        // An `Any` argument of a builtin that reads integers is read through `__index__`, and
+        // any other builtin given an `Any` argument runs as the type it holds (TYP-25).
+        if super::any_builtin::takes_index(builtin) {
+            values = values
+                .into_iter()
+                .map(|value| {
+                    if value.ty == Type::Any {
+                        self.any_index(value, builtin.name())
+                    } else {
+                        value
+                    }
+                })
+                .collect();
+        }
+        if super::any_builtin::dispatches(builtin)
+            && values.iter().any(|value| value.ty == Type::Any)
+        {
+            return self.any_builtin(builtin, values, keywords, span);
+        }
         // A builtin that reads an `Any` argument as the type it holds comes later in 0.13
         // (TYP-25).
         if !super::each_member::takes_any_object(builtin)

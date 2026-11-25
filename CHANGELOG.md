@@ -38,7 +38,9 @@ All notable changes to TyPy are recorded here. The format follows
   its type, with CPython's errors for other arguments. Orderings of `Any`
   values, and `sort`, `sorted`, `min` and `max` of items that hold them,
   compare as the values' types do, with CPython's `TypeError` for types
-  that do not order.
+  that do not order. `abs`, `int`, `float`, `round`, `divmod`, `chr`,
+  `ord`, `hex`, `oct`, `bin`, `range` and `format` take an `Any` value as
+  its type does.
 
 ### Changed
 

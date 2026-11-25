@@ -683,12 +683,15 @@ impl BodyChecker<'_> {
             .iter()
             .map(|argument| {
                 let value = self.expression(argument);
-                self.enum_value(value)
+                let value = self.enum_value(value);
+                // An `Any` bound is read through `__index__` when the program runs (TYP-25).
+                if value.ty == Type::Any {
+                    return self.any_index(value, "range");
+                }
+                self.expect(&value, Type::Int, "an argument of `range`");
+                value
             })
             .collect();
-        for value in &values {
-            self.expect(value, Type::Int, "an argument of `range`");
-        }
         let constant = |digits: &str| TypedExpr {
             kind: TypedExprKind::Constant(TypedConstant::Int(digits.to_owned())),
             ty: Type::Int,

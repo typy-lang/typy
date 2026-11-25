@@ -310,6 +310,10 @@ impl BodyChecker<'_> {
             .map(|argument| {
                 let value = self.expression(argument);
                 let value = self.enum_value(value);
+                // An `Any` bound is read through `__index__` when the program runs (TYP-25).
+                if value.ty == Type::Any {
+                    return self.any_index(value, "range");
+                }
                 self.expect(&value, Type::Int, "an argument of `range`");
                 value
             })

@@ -48,12 +48,29 @@ fn typ_25_isinstance_narrows_an_any_value() {
 }
 
 #[test]
-fn typ_25_a_builtin_that_reads_an_any_argument_names_its_release() {
-    let found =
-        messages("from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(abs(value))\n");
+fn typ_25_a_builtin_given_an_any_argument_runs_as_the_type_it_holds() {
+    let source = "from typing import Any\n\n\ndef f(value: Any) -> None:\n    \
+                  print(abs(value), int(value), float(value), round(value), round(value, 1))\n    \
+                  print(divmod(value, 2), chr(value), hex(value), oct(value), bin(value))\n    \
+                  print(ord(value), list(range(value)), format(value, '>4'))\n    \
+                  for number in range(value):\n        print(number)\n\n\nf(3)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    for part in [
+        "AnyFailure Builtin(\"abs\")",
+        "AnyFailure Builtin(\"range\")",
+    ] {
+        assert!(tree.contains(part), "{part}\n{tree}");
+    }
+}
+
+#[test]
+fn typ_25_a_builtin_given_an_any_argument_still_takes_its_number_of_arguments() {
+    let found = messages(
+        "from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(abs(value, 2))\n",
+    );
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].0, "E0201");
-    assert_eq!(found[0].2, "TYP-25");
+    assert_eq!(found[0].0, "E0404");
 }
 
 #[test]
@@ -221,9 +238,9 @@ fn typ_25_not_tests_the_truth_of_an_any_value() {
 }
 
 #[test]
-fn typ_25_a_number_builtin_that_reads_an_any_argument_names_its_release() {
+fn typ_25_enumerate_of_an_any_value_names_its_release() {
     let found = messages(
-        "from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(divmod(value, 2))\n",
+        "from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(enumerate(value))\n",
     );
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].2, "TYP-25");

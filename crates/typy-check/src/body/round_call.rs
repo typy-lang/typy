@@ -43,6 +43,10 @@ impl BodyChecker<'_> {
                 self.enum_value(value)
             })
             .collect();
+        // `round` of an `Any` value runs as the type it holds (TYP-25).
+        if values.iter().any(|value| value.ty == Type::Any) {
+            return self.any_builtin(Builtin::Round, values, &[], span);
+        }
         // `round` of a `bool` is the `int` it is, with or without digits (DAT-19).
         if values.first().is_some_and(|value| value.ty == Type::Bool) {
             let value = values.remove(0);

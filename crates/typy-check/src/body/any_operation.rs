@@ -34,6 +34,10 @@ const SCALARS: [Type; 7] = [
 /// was given values it does not take.
 const UNDEFINED: [u16; 4] = [401, 407, 411, 412];
 
+/// The codes that say a builtin does not take the type of its `Any` argument: those of an
+/// undefined operation, and E0404, an argument of a type the builtin does not take.
+const BUILTIN_UNDEFINED: [u16; 5] = [401, 404, 407, 411, 412];
+
 /// An operand of an operation on `Any` values, evaluated once into a hidden variable that
 /// each arm reads.
 pub(super) struct Held {
@@ -471,9 +475,13 @@ impl BodyChecker<'_> {
                 .cloned()
                 .collect();
             self.diagnostics.truncate(mark);
+            let codes: &[u16] = match operation.fallback {
+                Fallback::Failure(AnyOperation::Builtin(_)) => &BUILTIN_UNDEFINED,
+                _ => &UNDEFINED,
+            };
             if found
                 .first()
-                .is_some_and(|first| undefined(first, operation.places))
+                .is_some_and(|first| undefined(first, operation.places, codes))
             {
                 continue;
             }
@@ -568,7 +576,10 @@ impl BodyChecker<'_> {
     /// Returns the scalar types, then the instances of each class of the program that
     /// `defines` the operation where its base does not, which covers the classes derived
     /// from it, each with the test that finds its values.
-    fn candidates(&self, defines: impl Fn(&Self, ClassId) -> bool) -> Vec<(Type, MemberTest)> {
+    pub(super) fn candidates(
+        &self,
+        defines: impl Fn(&Self, ClassId) -> bool,
+    ) -> Vec<(Type, MemberTest)> {
         SCALARS
             .into_iter()
             .filter_map(|scalar| candidate_test(&scalar).map(|test| (scalar, test)))
@@ -611,7 +622,7 @@ pub(super) fn planned(span: Span, subject: &str) -> Diagnostic {
 
 /// Returns the test that finds a value of `candidate` among objects: `int` itself rather than
 /// any instance of it, since a `bool` is no `int` in TyPy (TYP-03).
-fn candidate_test(candidate: &Type) -> Option<MemberTest> {
+pub(super) fn candidate_test(candidate: &Type) -> Option<MemberTest> {
     match candidate {
         Type::Int => Some(MemberTest::Exact(TypeObjectOf::Int)),
         other => super::each_member::member_test(other),
@@ -620,8 +631,8 @@ fn candidate_test(candidate: &Type) -> Option<MemberTest> {
 
 /// Returns true when `diagnostic` says the candidate does not define the operation: an error
 /// of an undefined operation at one of the operation's own places.
-fn undefined(diagnostic: &Diagnostic, places: &[Span]) -> bool {
-    UNDEFINED
+fn undefined(diagnostic: &Diagnostic, places: &[Span], codes: &[u16]) -> bool {
+    codes
         .iter()
         .any(|code| diagnostic.code() == DiagnosticCode::error(*code))
         && diagnostic.span().is_some_and(|span| places.contains(&span))

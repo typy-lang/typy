@@ -89,6 +89,14 @@ impl FunctionLowerer<'_> {
                     vec![symbol, types[0], types[1]],
                 )
             }
+            AnyOperation::Builtin(name) => {
+                let name = self.string(name, span);
+                let second = types.get(1).copied().unwrap_or(types[0]);
+                (
+                    RuntimeFunction::AnyBuiltinError,
+                    vec![name, types[0], second],
+                )
+            }
             AnyOperation::Unary(symbol) => {
                 let symbol = self.string(symbol, span);
                 (RuntimeFunction::AnyUnaryError, vec![symbol, types[0]])

@@ -1989,6 +1989,15 @@ CPython 3.15 does, and calls the collection's own function on items converted
 by `taken` for a write and `sought` for a lookup; a set operation whose result
 holds items the set's kind does not take builds a set of open items.
 
+A builtin given an `Any` argument goes through `body::any_builtin`. `abs`,
+`int`, `float`, `round`, `divmod` and `ord` dispatch the call as an operator
+does, with `AnyOperation::Builtin` as the failure, whose message
+`typy_rt_any_builtin_error` words as CPython 3.15 words it; for them an error
+E0404 at the `Any` argument's own place also says a candidate type does not take
+it. `chr`, `hex`, `oct`, `bin` and `range`, which read integers through
+`__index__`, first read the `Any` argument with `any_index`, whose arms are
+`int(x)` for a `bool` and an `int`, and then check the call with an `int`.
+
 An f-string field of a value held as an object, `object` or `Any`, is
 formatted by `typy_rt_format_object`, which reads the object's type: an `int`,
 a `bool`, a `float` and a `str` by their own functions, and any other by

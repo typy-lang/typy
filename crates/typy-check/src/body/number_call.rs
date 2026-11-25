@@ -53,10 +53,27 @@ impl BodyChecker<'_> {
         if values.iter().any(|value| value.ty.has_error()) {
             return Self::invalid_call(span);
         }
-        if let Some(any) = values.iter().find(|value| value.ty == Type::Any) {
-            let subject = format!("an `Any` argument of `{}`", builtin.name());
-            let diagnostic = super::any_operation::planned(any.span, &subject);
-            return self.error(diagnostic, span);
+        // An `Any` argument of `bin`, `hex` and `oct` is read through `__index__`, `format` of
+        // an `Any` value formats it by its type when the program runs, and `divmod` runs as the
+        // type its `Any` argument holds (TYP-25).
+        let values: Vec<TypedExpr> = if super::any_builtin::takes_index(builtin) {
+            values
+                .into_iter()
+                .map(|value| {
+                    if value.ty == Type::Any {
+                        self.any_index(value, builtin.name())
+                    } else {
+                        value
+                    }
+                })
+                .collect()
+        } else {
+            values
+        };
+        let formats_any =
+            builtin == Builtin::Format && values.first().is_some_and(|value| value.ty == Type::Any);
+        if !formats_any && values.iter().any(|value| value.ty == Type::Any) {
+            return self.any_builtin(builtin, values, keywords, span);
         }
         match builtin {
             Builtin::Divmod => self.divmod(values, span),

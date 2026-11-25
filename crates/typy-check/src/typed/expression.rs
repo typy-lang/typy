@@ -908,6 +908,8 @@ pub enum AnyOperation {
     Binary(&'static str),
     /// A unary operator, by its symbol, such as `-`.
     Unary(&'static str),
+    /// A builtin, by its name, such as `abs`, given a value of a type it does not take.
+    Builtin(&'static str),
 }
 
 /// How the runtime finds that the object a union holds is of one member (TYP-14).

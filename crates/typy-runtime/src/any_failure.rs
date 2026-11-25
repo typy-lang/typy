@@ -7,6 +7,73 @@ use crate::message::MessageBuffer;
 use crate::string::StrObject;
 use crate::type_object::TypeObject;
 
+/// Returns the `TypeError` CPython 3.15 raises for the builtin `name` given an argument of the
+/// type `first`, the second argument being of the type `second`: `bad operand type for abs():
+/// 'list'`, or `'str' object cannot be interpreted as an integer`.
+///
+/// # Safety
+///
+/// `name` points to a live `str`, and `first` and `second` to live type objects.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_any_builtin_error(
+    name: *const StrObject,
+    first: *const TypeObject,
+    second: *const TypeObject,
+) -> *mut ExceptionObject {
+    // SAFETY: the caller's guarantee.
+    let (name, first, second) = unsafe {
+        (
+            crate::string::ascii_bytes(name).unwrap_or_default(),
+            (*first).name(),
+            (*second).name(),
+        )
+    };
+    let mut message = MessageBuffer::new();
+    let parts: [&str; 5] = match name {
+        b"abs" => ["bad operand type for abs(): '", first, "'", "", ""],
+        b"int" => [
+            "int() argument must be a string, a bytes-like object or a real number, not '",
+            first,
+            "'",
+            "",
+            "",
+        ],
+        b"float" => [
+            "float() argument must be a string or a real number, not '",
+            first,
+            "'",
+            "",
+            "",
+        ],
+        b"round" => ["type ", first, " doesn't define __round__ method", "", ""],
+        b"ord" => [
+            "ord() expected string of length 1, but ",
+            first,
+            " found",
+            "",
+            "",
+        ],
+        b"divmod" => [
+            "unsupported operand type(s) for divmod(): '",
+            first,
+            "' and '",
+            second,
+            "'",
+        ],
+        _ => [
+            "'",
+            first,
+            "' object cannot be interpreted as an integer",
+            "",
+            "",
+        ],
+    };
+    for part in parts {
+        message.push_str(part);
+    }
+    message.raise(ExceptionKind::TypeError)
+}
+
 /// Returns the `AttributeError` of reading `name`, or calling it, on a value whose type has
 /// no such attribute: `'int' object has no attribute 'upper'`.
 ///
