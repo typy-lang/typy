@@ -216,6 +216,23 @@ pub unsafe extern "C" fn typy_rt_bytes_zeros(count: i64) -> Raising<*mut StrObje
     Raising::ok(data)
 }
 
+/// Returns a `bytes` of the one byte `value`, which a search of `bytes` or a bytearray takes
+/// for an `int` (LIB-39); a value outside 0 to 255 raises `ValueError: byte must be in
+/// range(0, 256)`.
+#[unsafe(no_mangle)]
+pub extern "C" fn typy_rt_bytes_of_byte(value: i64) -> Raising<*mut StrObject> {
+    let byte = is_inline(value)
+        .then(|| u8::try_from(inline_value(value)).ok())
+        .flatten();
+    match byte {
+        Some(byte) => Raising::ok(from_slice(&[byte])),
+        None => Raising::error(
+            core::ptr::null_mut(),
+            raise(ExceptionKind::ValueError, "byte must be in range(0, 256)"),
+        ),
+    }
+}
+
 /// Returns `bytes(values)` for a list of `int` items; an item outside 0 to 255 raises
 /// `ValueError: bytes must be in range(0, 256)`.
 ///

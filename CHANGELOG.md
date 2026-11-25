@@ -8,6 +8,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `count`, `find`, `rfind`, `index` and `rindex` of `bytes` and of a
+  bytearray take an `int` as the one byte it is, such as
+  `b"hello".find(108)`, with CPython's `ValueError` for one outside 0 to
+  255 (LIB-39).
 - `tuple.count` and `tuple.index` of a fixed tuple whose items have one
   type, `int.bit_length`, `bit_count`, `to_bytes`, `as_integer_ratio` and
   `int.from_bytes`, and `float.as_integer_ratio` and `is_integer`, with

@@ -340,6 +340,9 @@ pub enum TypedExprKind {
     },
     /// `input(prompt)`: a line of standard input (LIB-04).
     Input(Option<Box<TypedExpr>>),
+    /// A `bytes` of the one byte an `int` is, which a search of `bytes` or a bytearray takes
+    /// for the `int`, raising `ValueError` for one outside 0 to 255 (LIB-39).
+    ByteOf(Box<TypedExpr>),
     /// `open(path, mode)` in a text mode: `mode` as written, which the file's `repr` shows,
     /// and how it opens the file (LIB-04, ADR-0019).
     Open {
@@ -1041,6 +1044,7 @@ impl TypedExpr {
             | TypedExprKind::TupleOf(operand)
             | TypedExprKind::Raise(operand)
             | TypedExprKind::Hash(operand)
+            | TypedExprKind::ByteOf(operand)
             | TypedExprKind::TupleItem { tuple: operand, .. }
             | TypedExprKind::TupleSlice { tuple: operand, .. }
             | TypedExprKind::SliceBound { slice: operand, .. } => {

@@ -452,6 +452,13 @@ impl FunctionLowerer<'_> {
                 self.exception_arguments(exception, *raw, &expression.ty, ty, span)
             }
             TypedExprKind::Input(prompt) => self.input(prompt.as_deref(), span),
+            TypedExprKind::ByteOf(value) => {
+                let lowered = self.expression(value);
+                let made =
+                    self.call_runtime(RuntimeFunction::BytesOfByte, vec![lowered.value], span);
+                self.release(lowered, span);
+                made
+            }
             TypedExprKind::IterableBuiltin {
                 builtin,
                 iterable,

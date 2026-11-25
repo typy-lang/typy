@@ -21,7 +21,9 @@
 `str` has `find`, `index`, `count`, `split`, `join`, `strip`, `replace`,
 `startswith`, `upper`, `lower`, `title`, `center`, `zfill`, `encode`, the
 `is` tests and the rest of the methods that read or rebuild text; `bytes`
-has the same with `decode` and `hex`. Lists have `append`, `pop`,
+has the same with `decode` and `hex`, and its `count`, `find`, `rfind`,
+`index` and `rindex` take an `int` as the one byte it is, so
+`b"hello".find(108)` is `2` (LIB-39). Lists have `append`, `pop`,
 `insert`, `extend`, `remove`, `index`, `count`, `clear`, `copy`,
 `reverse` and `sort`; dicts `get`, `setdefault`, `pop`, `popitem`, `keys`,
 `values`, `items`, `update`, `copy` and `clear`; sets `add`, `remove`,

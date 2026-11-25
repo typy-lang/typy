@@ -703,6 +703,7 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
                 expression(other, callees);
             }
         }
+        TypedExprKind::ByteOf(value) => expression(value, callees),
         TypedExprKind::SysExit(value)
         | TypedExprKind::Input(value)
         | TypedExprKind::RecursionLimit(value) => {

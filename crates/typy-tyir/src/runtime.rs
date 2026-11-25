@@ -121,6 +121,8 @@ pub enum RuntimeFunction {
     BytesContains,
     BytesContainsByte,
     BytesZeros,
+    /// A `bytes` of one byte, which a search of `bytes` takes for an `int` (LIB-39).
+    BytesOfByte,
     BytesFromList,
     BytesRepr,
     BytearrayNew,
@@ -685,7 +687,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 468] = [
+    pub const ALL: [Self; 469] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -789,6 +791,7 @@ impl RuntimeFunction {
         Self::BytesContains,
         Self::BytesContainsByte,
         Self::BytesZeros,
+        Self::BytesOfByte,
         Self::BytesFromList,
         Self::BytesRepr,
         Self::BytearrayNew,
@@ -1342,7 +1345,7 @@ impl RuntimeFunction {
             Self::BytesCompare => signature(&[BYTES, BYTES, Int], Bool, false),
             Self::BytesContains => signature(&[BYTES, BYTES], Bool, false),
             Self::BytesContainsByte => signature(&[BYTES, Int], Bool, true),
-            Self::BytesZeros => signature(&[Int], BYTES, true),
+            Self::BytesZeros | Self::BytesOfByte => signature(&[Int], BYTES, true),
             Self::BytesFromList => signature(&[LIST], BYTES, true),
             Self::BytesRepr | Self::BytesHex => signature(&[BYTES], STR, false),
             Self::BytearrayNew => signature(&[Int], BYTEARRAY, true),
@@ -1818,6 +1821,7 @@ impl RuntimeFunction {
             Self::BytesContains => "bytes_contains",
             Self::BytesContainsByte => "bytes_contains_byte",
             Self::BytesZeros => "bytes_zeros",
+            Self::BytesOfByte => "bytes_of_byte",
             Self::BytesFromList => "bytes_from_list",
             Self::BytesRepr => "bytes_repr",
             Self::BytearrayNew => "bytearray_new",

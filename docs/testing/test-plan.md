@@ -589,6 +589,7 @@ that the specification does not define.
 | LIB-36 | 0.14 | UT, IT | `typy-check` test of the refusal while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-36_*.py` comparing each module with CPython's once given |
 | LIB-37 | 0.13 | UT, IT | `typy-check` tests of each method's signature; `tests/conformance/lib/LIB-37_*.py` comparing results and errors with CPython's |
 | LIB-38 | 0.13 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-38_*.py` comparing standard error with CPython's once given |
+| LIB-39 | 0.13 | UT, IT | `crates/typy-runtime/src/bytes/tests.rs` for the one byte of an `int`; `tests/conformance/lib/LIB-39_*.py` comparing results and errors with CPython's |
 | LIB-28 | 0.12 | UT, IT | `crates/typy-runtime/src/int/arithmetic/tests.rs` for `pow` with a modulus; `crates/typy-runtime/src/bytearray/tests.rs` for the bytearray; `crates/typy-check/tests/integration/call_arguments.rs`, tests named for LIB-28; `tests/conformance/lib/LIB-28_*.py` |
 | LIB-29 | 0.12 | UT, IT | `crates/typy-source/src/parse/tests.rs` for the features, the placement and the errors; `tests/conformance/lib/LIB-29_*.py` |
 | LIB-13 | 0.4 | IT | `tests/conformance/lib/LIB-13_*.py` |

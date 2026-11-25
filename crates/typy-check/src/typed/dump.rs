@@ -594,6 +594,7 @@ impl Dump<'_> {
             }
             TypedExprKind::PercentDynamic { .. } => "PercentDynamic".to_owned(),
             TypedExprKind::Input(_) => "Input".to_owned(),
+            TypedExprKind::ByteOf(_) => "ByteOf".to_owned(),
             TypedExprKind::Open { mode, access, .. } => format!("Open {mode:?} {access:?}"),
             TypedExprKind::PercentFormat { parts, .. } => {
                 let fields = parts

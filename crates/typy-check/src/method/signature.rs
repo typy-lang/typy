@@ -30,6 +30,9 @@ pub enum ParameterType {
     Affixes,
     /// Any iterable of `str`, as the argument of `str.join`.
     Strings,
+    /// A `bytes`, a bytearray, or an `int` that is one byte, as `sub` of `bytes.find`
+    /// (LIB-39).
+    Needle,
     /// A `bytes`, a bytearray, or a list or a `tuple[int, ...]` of `int`s, as the argument of
     /// `bytearray.extend` (LIB-28).
     ByteValues,
@@ -321,6 +324,15 @@ impl Method {
         }
         let strings = Type::List(Box::new(text.clone()));
         let (parameters, result) = match self {
+            // A search of `bytes` takes an `int` as the one byte it is (LIB-39).
+            Self::StrFind | Self::StrRfind | Self::StrIndex | Self::StrRindex | Self::StrCount
+                if *text == Type::Bytes =>
+            {
+                (
+                    searched(positional_as("sub", ParameterType::Needle, true)),
+                    Type::Int,
+                )
+            }
             Self::StrFind | Self::StrRfind | Self::StrIndex | Self::StrRindex | Self::StrCount => {
                 (searched(positional("sub", text.clone(), true)), Type::Int)
             }

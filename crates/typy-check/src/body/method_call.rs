@@ -497,6 +497,7 @@ impl BodyChecker<'_> {
                 }
                 self.expected(value, ty, &what)
             }
+            ParameterType::Needle => self.needle(argument, &what),
             ParameterType::ByteValues => {
                 let value = self.expression(argument);
                 let ints = |item: &Type| matches!(item, Type::Int | Type::Error);
@@ -589,6 +590,21 @@ impl BodyChecker<'_> {
 }
 
 impl BodyChecker<'_> {
+    /// Returns what a search of `bytes` looks for, named `what`: `bytes`, a bytearray, or an
+    /// `int`, and a `bool` as 0 or 1, as the one byte it is (LIB-39).
+    fn needle(&mut self, argument: &Expr, what: &str) -> TypedExpr {
+        let value = Self::int_of_bool(self.expression(argument));
+        if value.ty == Type::Int {
+            let span = value.span;
+            return Self::typed(TypedExprKind::ByteOf(Box::new(value)), Type::Bytes, span);
+        }
+        // A method that reads bytes takes a bytearray as it takes `bytes` (LIB-28).
+        if value.ty == Type::Bytearray {
+            return value;
+        }
+        self.expected(value, &Type::Bytes, what)
+    }
+
     /// Checks the name of a codec or an error handler, which is a string literal so it can be
     /// resolved when compiling, and returns its number as an `int` constant.
     pub(super) fn codec_argument(
