@@ -476,6 +476,7 @@ impl BodyChecker<'_> {
             );
         }
         let index = self.expression(index);
+        let index = self.expected(index, &Type::Int, "an index");
         let Some(item) = self.indexed_item(class, &index, span) else {
             return Self::typed(
                 TypedExprKind::Constant(TypedConstant::None),
@@ -518,6 +519,7 @@ impl BodyChecker<'_> {
         ty: &Type,
         span: Span,
     ) -> Option<AssignTarget> {
+        let index = self.expected(index, &Type::Int, "an index");
         let item = self.indexed_item(class, &index, span)?;
         let what = format!("an item of `{}` is assigned", object.ty);
         self.check_value(item, ty, (402, span), &what);

@@ -239,7 +239,7 @@ impl BodyChecker<'_> {
             _ => Type::Error,
         };
         let value = self.expression_expecting(value, Some(&ty));
-        self.expect(&value, ty.clone(), &format!("the field `{}`", field.name));
+        let value = self.expected(value, &ty, &format!("the field `{}`", field.name));
         let span = value.span;
         let value = Self::converted(value, Some(&ty));
         Self::typed(

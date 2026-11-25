@@ -130,12 +130,8 @@ impl BodyChecker<'_> {
             return self.any_sum(iterable, option.map(Self::without_cast), span);
         }
         let option = option.map(|value| {
-            self.expect(
-                &value,
-                option_type.clone(),
-                &format!("`{}`", option_name(builtin).unwrap_or_default()),
-            );
-            Box::new(value)
+            let what = format!("`{}`", option_name(builtin).unwrap_or_default());
+            Box::new(self.expected(value, &option_type, &what))
         });
         if item.has_error() {
             return Self::invalid(span);

@@ -115,6 +115,27 @@ impl BodyChecker<'_> {
             other => vec![other],
         };
         let bases: Vec<TypedExpr> = named.iter().map(|each| self.expression(each)).collect();
+        // A class or classes held as `Any` are read when the program runs (TYP-25).
+        if class.ty == Type::Any || bases.iter().any(|base| base.ty == Type::Any) {
+            let ty = Type::Tuple(vec![Type::Any; bases.len()]);
+            let bases = bases
+                .into_iter()
+                .map(|base| Self::converted(base, Some(&Type::Any)))
+                .collect();
+            let classes = Self::typed(TypedExprKind::Tuple(bases), ty, span);
+            let tested = Self::typed(
+                TypedExprKind::AnyCollection {
+                    operation: crate::typed::CollectionOperation::IsSubclass,
+                    operands: vec![
+                        Self::converted(class, Some(&Type::Any)),
+                        Self::converted(classes, Some(&Type::Any)),
+                    ],
+                },
+                Type::Any,
+                span,
+            );
+            return self.converted_from_any(tested, &Type::Bool);
+        }
         let not_class = |value: &TypedExpr| {
             !matches!(value.ty, Type::TypeObject(_) | Type::Error) && !holds_classes(&value.ty)
         };
@@ -185,6 +206,33 @@ impl BodyChecker<'_> {
                 );
             }
         };
+        // Classes held as `Any` are read when the program runs, all of them with the others
+        // as one tuple, and the value keeps its type (TYP-25).
+        if held.iter().any(|class| class.ty == Type::Any) {
+            let items: Vec<TypedExpr> = classes
+                .into_iter()
+                .map(|of| {
+                    let ty = TypeObjectOf::type_of(Some(of.clone()));
+                    Self::typed(TypedExprKind::TypeObject(Box::new(of)), ty, span)
+                })
+                .chain(held)
+                .map(|class| Self::converted(class, Some(&Type::Any)))
+                .collect();
+            let ty = Type::Tuple(vec![Type::Any; items.len()]);
+            let tuple = Self::typed(TypedExprKind::Tuple(items), ty, span);
+            let tested = Self::typed(
+                TypedExprKind::AnyCollection {
+                    operation: crate::typed::CollectionOperation::IsInstance,
+                    operands: vec![
+                        Self::converted(value, Some(&Type::Any)),
+                        Self::converted(tuple, Some(&Type::Any)),
+                    ],
+                },
+                Type::Any,
+                span,
+            );
+            return self.converted_from_any(tested, &Type::Bool);
+        }
         let test = self.isinstance_test(value, &classes, span);
         self.with_held_classes(test, held)
     }
@@ -396,8 +444,11 @@ impl BodyChecker<'_> {
         match typed.kind {
             TypedExprKind::TypeObject(of) => Ok(Named::Class(*of)),
             _ if typed.ty == Type::Error => Err(None),
-            // A class held in a value is tested when the program runs (CLS-18).
-            _ if matches!(typed.ty, Type::TypeObject(_)) || holds_classes(&typed.ty) => {
+            // A class held in a value is tested when the program runs (CLS-18), and so are the
+            // classes an `Any` value holds (TYP-25).
+            _ if matches!(typed.ty, Type::TypeObject(_) | Type::Any)
+                || holds_classes(&typed.ty) =>
+            {
                 Ok(Named::Held(typed))
             }
             // Any other value is no class: CPython raises `TypeError` for it.
@@ -439,7 +490,7 @@ impl BodyChecker<'_> {
             }
             Type::union(kept)
         } else if inner.is_open() {
-            self.object_narrowed(classes, value.span)?
+            self.object_narrowed(classes)?
         } else if let Type::Exception(own) = inner {
             let mut tested = Vec::new();
             for class in classes {
@@ -524,7 +575,7 @@ impl BodyChecker<'_> {
         let class = class.as_ref().clone();
         let exact = match &class {
             TypeObjectOf::Int => Some(Type::Int),
-            _ => self.object_narrowed(std::slice::from_ref(&class), value.span),
+            _ => self.object_narrowed(std::slice::from_ref(&class)),
         };
         let narrowed = exact.map(|narrowed| self.narrowing_index(narrowed));
         let test = Self::typed(
@@ -558,10 +609,10 @@ impl BodyChecker<'_> {
 
     /// Returns the type a true test gives an `object`: the union of the tested classes'
     /// types, `int` taking `bool` too, as a `bool` is an `int` in CPython and stays a `bool`
-    /// (TYP-23, ADR-0090). A built-in collection or an abstract one is reported: its items'
-    /// type would be `Any`, which is planned (TYP-25), and TyPy holds the items of a collection
-    /// by their own type, so no other item type reads them safely.
-    fn object_narrowed(&mut self, classes: &[TypeObjectOf], span: Span) -> Option<Type> {
+    /// (TYP-23, ADR-0090). A built-in collection or an abstract one gives `Any`: TyPy holds
+    /// the items of a collection by their own type, which only the operations of an `Any`
+    /// value read whatever it is (TYP-25).
+    fn object_narrowed(&self, classes: &[TypeObjectOf]) -> Option<Type> {
         let mut found = Vec::new();
         for class in classes {
             found.extend(match class {
@@ -582,22 +633,7 @@ impl BodyChecker<'_> {
                     return None;
                 }
                 TypeObjectOf::Instance(id, _) => vec![self.program.instance_type(*id)],
-                collection => {
-                    self.diagnostics.push(
-                        Diagnostic::new(
-                            DiagnosticCode::error(201),
-                            span,
-                            format!(
-                                "narrowing an `object` to `{}` needs the type of its items, \
-                                 `Any`, which is planned for TyPy 0.13 (TYP-25)",
-                                collection.name()
-                            ),
-                        )
-                        .with_rule(RuleId::TYP_25)
-                        .with_help("hold the collection in a variable of its own type instead"),
-                    );
-                    return None;
-                }
+                _ => return Some(Type::Any),
             });
         }
         Some(Type::union(found))

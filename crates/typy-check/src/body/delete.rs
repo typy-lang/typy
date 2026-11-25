@@ -46,6 +46,12 @@ impl BodyChecker<'_> {
                 return;
             }
             Expr::Subscript { value, index, .. } => {
+                // An `Any` container removes the item as its type does (TYP-25).
+                if self.peek_type(value) == Some(Type::Any) {
+                    let container = self.expression(value);
+                    checked.push(self.any_delete(container, index, target.span()));
+                    return;
+                }
                 // An instance's class may define `__delitem__` (CLS-07).
                 if let Some(call) = self.item_deletion(value, index, target.span()) {
                     checked.push(call);

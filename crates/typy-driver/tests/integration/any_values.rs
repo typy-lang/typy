@@ -147,11 +147,10 @@ fn typ_25_an_argument_of_a_call_through_any_converts_to_its_parameter_type() {
 
 #[test]
 fn typ_25_a_call_through_any_of_a_function_whose_parameter_any_does_not_reach_raises() {
-    let source = "from collections.abc import Callable\nfrom typing import Any\n\
-                  def apply(step: Callable[[int], int], value: int) -> int:\n    return step(value)\n\
-                  def twice(value: int) -> int:\n    return value * 2\n\
+    let source = "from typing import Any\n\
+                  def apply(steps: list[int] | str, value: int) -> int:\n    return value * 2\n\
                   call: Any = apply\n\
-                  try:\n    print(call(twice, 3))\nexcept TypeError as error:\n    print(error)\n";
+                  try:\n    print(call([1], 3))\nexcept TypeError as error:\n    print(error)\n";
     let (_guard, main) = program(source);
     let request = BuildRequest::new(&main).unwrap();
     let Ok(Outcome::Executable(artifact)) = pipeline().run(&request).map(|success| success.outcome)
@@ -162,5 +161,77 @@ fn typ_25_a_call_through_any_of_a_function_whose_parameter_any_does_not_reach_ra
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         "apply() has a parameter of a type an Any argument does not convert to in TyPy\n"
+    );
+}
+
+/// Returns what the program `source` writes to standard output.
+fn output_of(source: &str) -> String {
+    let (_guard, main) = program(source);
+    let request = BuildRequest::new(&main).unwrap();
+    let Ok(Outcome::Executable(artifact)) = pipeline().run(&request).map(|success| success.outcome)
+    else {
+        panic!("no executable; run `make runtime`");
+    };
+    let output = std::process::Command::new(&artifact.path).output().unwrap();
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn typ_25_an_any_value_of_another_shape_raises_where_a_container_or_tuple_is_declared() {
+    let source = "from typing import Any\n\
+                  def items(value: Any) -> list[int | str]:\n    return value\n\
+                  def pair(value: Any) -> tuple[int, str]:\n    return value\n\
+                  shapes: list[Any] = ['ab', [1.5]]\n\
+                  for shape in shapes:\n    try:\n        print(items(shape))\n    \
+                  except TypeError as error:\n        print(error)\n\
+                  tuples: list[Any] = [(1,), (1, 2)]\n\
+                  for each in tuples:\n    try:\n        print(pair(each))\n    \
+                  except TypeError as error:\n        print(error)\n";
+    assert_eq!(
+        output_of(source),
+        "Any holds str, not list[int | str]\nAny holds float, not int | str\n\
+         Any holds tuple, not tuple[int, str]\nAny holds int, not str\n"
+    );
+}
+
+#[test]
+fn typ_25_a_builtin_held_as_any_counts_its_arguments_and_keywords() {
+    let source = "from typing import Any\n\
+                  size: Any = len\nshow: Any = print\norder: Any = sorted\n\
+                  for call in [lambda: size(), lambda: size([1], [2]), lambda: size(obj=[1]), \
+                  lambda: order([1], cmp=None), lambda: show(1, file=None)]:\n    try:\n        \
+                  call()\n    except TypeError as error:\n        print(error)\n";
+    assert_eq!(
+        output_of(source),
+        "len() takes exactly one argument (0 given)\n\
+         len() takes exactly one argument (2 given)\nlen() takes no keyword arguments\n\
+         sorted() got an unexpected keyword argument 'cmp'\n\
+         print() got an unexpected keyword argument 'file'\n"
+    );
+}
+
+#[test]
+fn typ_25_a_generic_class_or_a_protocol_held_as_any_raises_when_called() {
+    let source = "from typing import Any, Protocol\n\
+                  class Box[T]:\n    def __init__(self, item: T) -> None:\n        self.item = item\n\
+                  class Sized(Protocol):\n    def size(self) -> int: ...\n\
+                  print(Box(1).item)\n\
+                  for held in [Box, Sized]:\n    value: Any = held\n    try:\n        value(1)\n    \
+                  except TypeError as error:\n        print(error)\n";
+    assert_eq!(
+        output_of(source),
+        "1\nBox() cannot be called through Any in TyPy, which makes a copy of a generic class \
+         for each set of types\nProtocols cannot be instantiated\n"
+    );
+}
+
+#[test]
+fn typ_25_a_value_held_as_any_converted_to_a_callable_is_called_when_the_callable_is() {
+    let source = "from collections.abc import Callable\nfrom typing import Any\n\
+                  number: Any = 3\nstep: Callable[[int], int] = number\nprint('converted')\n\
+                  try:\n    step(1)\nexcept TypeError as error:\n    print(error)\n";
+    assert_eq!(
+        output_of(source),
+        "converted\n'int' object is not callable\n"
     );
 }

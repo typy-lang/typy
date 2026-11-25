@@ -69,15 +69,13 @@ fn typ_25_reversed_of_an_any_value_outside_a_loop_is_refused_as_of_any_value() {
 }
 
 #[test]
-fn typ_25_sum_of_any_values_waits_for_a_class_that_defines_addition() {
-    let found = messages(
-        "from typing import Any\n\n\nclass Money:\n    def __init__(self, cents: int) -> None:\n        \
-         self.cents = cents\n\n    def __radd__(self, other: int) -> int:\n        \
-         return other + self.cents\n\n\ndef f(data: Any) -> None:\n    print(sum(data))\n",
-    );
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].0, "E0201");
-    assert!(found[0].1.contains("`__add__` or `__radd__`"), "{found:?}");
+fn typ_25_sum_of_any_values_adds_an_instance_through_its_class() {
+    let source = "from typing import Any\n\n\nclass Money:\n    def __init__(self, cents: int) -> None:\n        \
+                  self.cents = cents\n\n    def __radd__(self, other: int) -> int:\n        \
+                  return other + self.cents\n\n\ndef f(data: Any) -> None:\n    print(sum(data))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    // The runtime reaches the class's `__radd__` through the program's adder.
+    assert!(dump(source).contains("<adder>"));
 }
 
 #[test]

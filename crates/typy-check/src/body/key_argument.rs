@@ -41,6 +41,18 @@ impl BodyChecker<'_> {
         if value.ty.has_error() {
             return Key::Refused;
         }
+        // A key held as `Any` is called with each item through `Any`, and its results order
+        // when the program runs (TYP-25).
+        if value.ty == Type::Any {
+            let wanted = Type::Callable {
+                parameters: vec![item.clone()],
+                returns: Box::new(Type::Any),
+            };
+            // The program orders `Any` values then, which the conversion to a `Callable`,
+            // written as a `lambda` that calls the value, always gives.
+            self.orders(&Type::Any, &Type::Any);
+            return Key::Function(self.converted_from_any(value, &wanted));
+        }
         let Some((parameters, returns)) = value.ty.callable_parts() else {
             self.key_error(&value, name, item);
             return Key::Refused;
@@ -146,8 +158,7 @@ impl BodyChecker<'_> {
         let key = self.key_argument(&keywords[key_position].value, "sort", &item);
         let reverse = reverse.map(|(value, first)| {
             let value = self.expression_expecting(value, Some(&Type::Bool));
-            self.expect(&value, Type::Bool, "`reverse`");
-            (value, first)
+            (self.expected(value, &Type::Bool, "`reverse`"), first)
         });
         let Key::Function(key) = key else {
             return Self::typed(

@@ -61,7 +61,7 @@ impl BodyChecker<'_> {
         };
         let read_value = Self::typed(TypedExprKind::Local(holder), value.clone(), span);
         let container = self.expression(container);
-        let key = self.expression(index);
+        let key = self.any_key(index, span);
         let places = [container.span, key.span, span];
         let (container, key) = (self.held(container), self.held(key));
         let written = method_call(
@@ -88,6 +88,54 @@ impl BodyChecker<'_> {
             holder,
             dispatch: Box::new(dispatch),
         }
+    }
+
+    /// Returns `del container[index]` of an `Any` container: the container, then the index,
+    /// are evaluated, and the item is removed as the container's type removes it; a slice is
+    /// passed as a slice object.
+    pub(super) fn any_delete(
+        &mut self,
+        container: TypedExpr,
+        index: &Expr,
+        span: Span,
+    ) -> TypedExpr {
+        let key = self.any_key(index, span);
+        let places = [container.span, key.span, span];
+        let (container, key) = (self.held(container), self.held(key));
+        let written = method_call(&container.name, "__delitem__", vec![key.name.clone()], span);
+        let candidates = self
+            .class_candidates(|this, class| this.program.method(class, "__delitem__").is_some());
+        let operands = Operands {
+            reads: vec![container.read(), key.read()],
+            split: container.symbol,
+            stores: vec![container.store, key.store],
+        };
+        let operation = Operation {
+            checked: Checked::Written(written),
+            places: &places,
+            fallback: Fallback::Collection(CollectionOperation::DeleteItem),
+            result: Type::NoneType,
+        };
+        self.dispatched(operands, candidates, &operation, span)
+    }
+
+    /// Returns the key of `container[index]` for an `Any` container: the index, or for a
+    /// slice the slice object of its bounds, as CPython passes it.
+    fn any_key(&mut self, index: &Expr, span: Span) -> TypedExpr {
+        let Expr::Slice {
+            lower, upper, step, ..
+        } = index
+        else {
+            return self.expression(index);
+        };
+        let bound = |bound: &Option<Box<Expr>>| {
+            bound.as_deref().cloned().unwrap_or(Expr::Constant {
+                value: typy_source::syntax::Constant::None,
+                span,
+            })
+        };
+        let bounds = [bound(lower), bound(upper), bound(step)];
+        self.call_builtin(crate::builtin::Builtin::Slice, &bounds, &[], span)
     }
 
     /// Returns `len(value)` of an `Any` value, an `int`.

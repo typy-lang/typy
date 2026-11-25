@@ -333,7 +333,7 @@ it enforces and its status. `typy explain` reads the same table.
 | E0310 | Attribute whose type is not known yet, because the `__init__` that assigns it is checked later | CLS-01 |
 | E0401 | Operator not defined for these operand types | EXP-02 |
 | E0402 | Assignment changes the type of a variable | TYP-03 |
-| E0403 | Retired in 0.11: `object` and `cast` are accepted (TYP-23, TYP-24), and `Any` is E0201, planned (TYP-25) | TYP-10 |
+| E0403 | Retired in 0.11: `object` and `cast` are accepted (TYP-23, TYP-24), and `Any` since 0.13 (TYP-25) | TYP-10 |
 | E0404 | Argument of the wrong type | TYP-01 |
 | E0405 | Returned value of the wrong type | TYP-01 |
 | E0406 | `~` of a `bool` | DAT-19 |
@@ -1980,6 +1980,53 @@ runs. An attribute read through `Any` takes a class variable, a property, a clas
 method and a static method as the names of a candidate class. Where `Any` or
 `object` is expected, a function read as a value needs no `Callable` spelling
 (`BodyChecker::open_value`), and a `lambda` takes `Any` parameters.
+
+The rest of what `Any` values need is hidden Python functions (ADR-0129).
+`body::hidden_syntax::Write` writes their syntax at one span, and
+`BodyChecker::hidden_function` checks a body in `Program::neutral_context`, the
+tables of a module that binds no name, so `len` or `isinstance` in a body is the
+built-in whatever the program binds; a body that does not check is replaced by
+one that raises `TypeError`. `Program::any_conversions` keeps each hidden
+function by a key, and `Program::undo` forgets those a first look made:
+
+| Hidden function | Made by | Body |
+| --- | --- | --- |
+| `<from any>` of a type | `converted_from_any` | a new container, fixed tuple, optional or `lambda` of the value |
+| `<affixes>` | `any_affixes` | one affix as a one-item tuple, or the tuple |
+| an entry named as the built-in | `builtin_any_value`, `builtin_any_method` | checks keywords and counts, then calls the built-in |
+| an entry of a built-in type | `type_entry`, `dict_entry` | as a built-in's entry |
+| `<call any>` | `call_dispatcher` | `callee is int` and so on for each noted type, then `<call>` |
+| `<adder>` | `any_adder` | `arguments[0] + arguments[1]` |
+
+`converted_from_any` runs where an expression is checked against an expected
+type, at `expected`, which takes the place of `expect` where a builtin or a
+method reads a typed argument, and at `<as N>`; a value of a type it does not
+convert stays `Any`, which `expect` reports as E0404. A built-in's entry and the
+adder take a call as a boxed entry does, so each is its own boxed entry:
+`Program::boxed` maps it to itself, and codegen writes its own descriptor into
+the descriptor's `boxed` field. A call of an `Any` value calls `<call any>`, whose
+body `write_call_dispatcher` writes once every module is checked, from
+`Program::valued_types`, the built-in types and exception classes the program
+reads as values, and the common ones when it calls `type()`; `<call>` is
+`CollectionOperation::Call`. `boxed_class` writes the boxed constructor of each
+kind of class: an enum's tests for a member and for the value type, an exception
+class without `__init__` calls `<class N>(*arguments)`, a dataclass field with a
+factory takes the entry's `arguments` list as the default the binding passes, so
+`<made K>` calls the factory only where the slot is that list, and a protocol,
+an abstract class and a generic class raise `TypeError`. In an arm of `**` on an
+`Any` value, `BodyChecker::any_operator` lets two `int`s raise to a power through
+`typy_rt_any_binary`, which gives an `int` for an exponent that is not negative
+and a `float` otherwise. Codegen adds no traceback frame for a function whose
+name holds `<`, other than CPython's own such names, or that stands for a
+built-in.
+
+The runtime adds `typy_rt_any_isinstance` and `typy_rt_any_issubclass`, which
+walk a class's bases, and its generic class's, against a class or a tuple of
+them; `typy_rt_any_delete_item`, `typy_rt_any_merge`, and a slice key of
+`typy_rt_any_set_item`, which converts the values to the list's item type through
+`extend`; a third operand of `typy_rt_any_sum`, the adder or `None`, which it
+calls for an instance; and `percent::dynamic::unboxed`, which formats a boxed
+number as its type.
 
 `body::any_operation` binds an attribute, a method, a binary operator, an
 ordering and a unary operator of an `Any` value (ADR-0125). It stores each

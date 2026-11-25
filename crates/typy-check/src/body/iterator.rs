@@ -108,11 +108,24 @@ impl BodyChecker<'_> {
         let (default, ty) = match default {
             None => (None, item),
             Some(default) => {
-                let value = self.expression_expecting(default, Some(&item));
+                // A default that reads a value is checked as it is, so one held as `Any`
+                // makes the result `Any`: the items are read as objects then (TYP-25).
+                let reads = matches!(
+                    default,
+                    Expr::Name { .. } | Expr::Attribute { .. } | Expr::Subscript { .. }
+                );
+                let mut value = if reads {
+                    self.expression(default)
+                } else {
+                    self.expression_expecting(default, Some(&item))
+                };
+                if value.ty == Type::Any && method.is_none() && !item.is_open() {
+                    return Self::next_or_any(iterator, value, span);
+                }
                 let ty = if value.ty == Type::NoneType && !matches!(item, Type::Optional(_)) {
                     Type::optional(item)
                 } else {
-                    self.expect(&value, item.clone(), "the default of `next`");
+                    value = self.expected(value, &item, "the default of `next`");
                     item
                 };
                 let value = Self::converted(value, Some(&ty));
@@ -126,6 +139,29 @@ impl BodyChecker<'_> {
                 default,
             },
             ty,
+            span,
+        )
+    }
+
+    /// Returns `next(iterator, default)` of a `default` held as `Any`, an `Any` value: the
+    /// iterator steps through `Any`, which gives each item as an object (TYP-25).
+    fn next_or_any(iterator: TypedExpr, default: TypedExpr, span: Span) -> TypedExpr {
+        let at = iterator.span;
+        let iterator = Self::typed(
+            TypedExprKind::AnyCollection {
+                operation: crate::typed::CollectionOperation::AsIterator,
+                operands: vec![Self::converted(iterator, Some(&Type::Any))],
+            },
+            Type::Iterator(Box::new(Type::Any)),
+            at,
+        );
+        Self::typed(
+            TypedExprKind::Next {
+                iterator: Box::new(iterator),
+                method: None,
+                default: Some(Box::new(default)),
+            },
+            Type::Any,
             span,
         )
     }

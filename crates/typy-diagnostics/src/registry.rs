@@ -147,7 +147,7 @@ pub const CODES: &[CodeInfo] = &[
         "assignment changes the type of a variable",
         RuleId::TYP_03,
     ),
-    // `object`, `Any` and `cast` are planned (TYP-23 to TYP-25), so their refusal is E0201.
+    // `object` and `cast` are accepted since 0.11, and `Any` since 0.13 (TYP-23 to TYP-25).
     CodeInfo {
         code: DiagnosticCode::error(403),
         summary: "`Any`, `cast` or an `object` annotation",

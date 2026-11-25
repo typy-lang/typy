@@ -139,6 +139,19 @@ pub(crate) struct Program {
     pub(super) boxed: BTreeMap<FunctionId, FunctionId>,
     /// The boxed constructor of each class, when the program calls an `Any` value.
     pub(super) boxed_classes: BTreeMap<ClassId, FunctionId>,
+    /// The hidden function that converts an `Any` value to each type the runtime's own test
+    /// does not decide, such as `list[int | str]`, by the type's text; `None` for a type no
+    /// `Any` value converts to (TYP-25).
+    pub(super) any_conversions: BTreeMap<String, Option<FunctionId>>,
+    /// The built-in types and exception classes the program reads as values, by name, which a
+    /// call of an `Any` value may call (TYP-25).
+    pub(super) valued_types: Vec<String>,
+    /// The factory and the type of each dataclass field the hidden name `<made N>` makes, by
+    /// `N` (TYP-25).
+    pub(super) factories: Vec<(String, Type)>,
+    /// The dispatcher of calls of `Any` values, with where the first call stands, once a call
+    /// needs it.
+    pub(super) call_dispatcher: Option<(FunctionId, Span)>,
     /// Whether the program can make a `str` with a surrogate standard output cannot write
     /// (LEX-10).
     pub(super) makes_surrogates: bool,
@@ -284,6 +297,10 @@ impl Program {
             hidden_targets: Vec::new(),
             boxed: BTreeMap::new(),
             boxed_classes: BTreeMap::new(),
+            any_conversions: BTreeMap::new(),
+            valued_types: Vec::new(),
+            factories: Vec::new(),
+            call_dispatcher: None,
             makes_surrogates: false,
             floor: 12,
             platform: typy_source::Platform::host(),
@@ -1008,6 +1025,17 @@ impl Program {
         // The hidden functions of built-ins the look made are made again (FUN-08).
         self.builtin_values
             .retain(|(_, _, _, function, _)| *function < first_new);
+        // So are the conversions of `Any` values, and the values a look made (TYP-25).
+        self.any_conversions
+            .retain(|_, function| function.is_none_or(|function| function < first_new));
+        self.valued.retain(|function| *function < first_new);
+        self.boxed.retain(|function, _| *function < first_new);
+        if self
+            .call_dispatcher
+            .is_some_and(|(function, _)| function >= first_new)
+        {
+            self.call_dispatcher = None;
+        }
         self.functions.truncate(snapshot.functions);
         self.signatures.truncate(snapshot.signatures);
         self.classes.truncate(snapshot.first_class);

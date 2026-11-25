@@ -55,6 +55,31 @@ impl Program {
         }
     }
 
+    /// Returns the tables of a module that binds no name, in which a hidden function the
+    /// checker writes reads the built-ins whatever names the program binds (TYP-25).
+    pub(crate) fn neutral_context(&self) -> ModuleContext {
+        ModuleContext {
+            module: self.module.clone(),
+            path: self.path.clone(),
+            package: self.package.clone(),
+            function_ids: BTreeMap::new(),
+            class_ids: BTreeMap::new(),
+            module_variables: BTreeSet::new(),
+            module_symbols: BTreeMap::new(),
+            assigned_in_functions: BTreeSet::new(),
+            module_classes: BTreeMap::new(),
+            module_aliases: BTreeMap::new(),
+            imported_aliases: crate::check::AliasTable::default(),
+            type_aliases: BTreeSet::new(),
+            annotation_names: BTreeMap::new(),
+            annotation_modules: BTreeMap::new(),
+            module_functions: BTreeMap::new(),
+            lazy_modules: BTreeSet::new(),
+            rebound: BTreeMap::new(),
+            rebound_reify: BTreeMap::new(),
+        }
+    }
+
     /// Puts `context` in place of the tables of the module being checked, and returns them.
     pub(crate) fn swap_module_context(&mut self, mut context: ModuleContext) -> ModuleContext {
         std::mem::swap(&mut self.module, &mut context.module);

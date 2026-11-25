@@ -344,6 +344,8 @@ impl Checked<'_> {
         // Every function value is known now, and each one a call of an `Any` value may run
         // gets its boxed entry (ADR-0128).
         program.write_boxed_entries(diagnostics);
+        // Every built-in type the program reads as a value is known now too (ADR-0129).
+        program.write_call_dispatcher(diagnostics);
         program
     }
 }

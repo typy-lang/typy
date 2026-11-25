@@ -313,7 +313,7 @@ impl BodyChecker<'_> {
             );
             return value;
         }
-        self.expect(&value, sends.clone(), "`value` of `send`");
+        let value = self.expected(value, sends, "`value` of `send`");
         Self::converted(value, Some(sends))
     }
 
@@ -495,8 +495,7 @@ impl BodyChecker<'_> {
                 if *ty == Type::Bytes && value.ty == Type::Bytearray {
                     return value;
                 }
-                self.expect(&value, ty.clone(), &what);
-                value
+                self.expected(value, ty, &what)
             }
             ParameterType::ByteValues => {
                 let value = self.expression(argument);
@@ -504,10 +503,11 @@ impl BodyChecker<'_> {
                 let fits = value.ty.is_bytes_like()
                     || value.ty == Type::Error
                     || matches!(&value.ty, Type::List(item) | Type::TupleOf(item) if ints(item));
-                if !fits {
-                    self.expect(&value, Type::Bytes, &what);
+                if fits {
+                    value
+                } else {
+                    self.expected(value, &Type::Bytes, &what)
                 }
-                value
             }
             ParameterType::Exception => self.exception_operand(argument, "`throw`"),
             ParameterType::StrOrNone | ParameterType::IntOrNone => {
@@ -525,18 +525,28 @@ impl BodyChecker<'_> {
                         text.clone()
                     };
                     if !(wanted == Type::Bytes && value.ty == Type::Bytearray) {
-                        self.expect(&value, wanted, &what);
+                        return self.expected(value, &wanted, &what);
                     }
                 }
                 value
             }
             ParameterType::Affixes => {
                 let wanted = Type::TupleOf(Box::new(text.clone()));
-                let value = self.expression_expecting(argument, Some(&wanted));
-                if value.ty != wanted {
-                    self.expect(&value, text.clone(), &what);
+                let value = if matches!(argument, Expr::Tuple { .. }) {
+                    self.expression_expecting(argument, Some(&wanted))
+                } else {
+                    self.expression(argument)
+                };
+                // An `Any` affix is one affix or a tuple of them, as the program runs (TYP-25).
+                if value.ty == Type::Any {
+                    return self.any_affixes(value, text);
                 }
-                value
+                let value = Self::converted(value, Some(&wanted));
+                if value.ty == wanted {
+                    value
+                } else {
+                    self.expected(value, text, &what)
+                }
             }
             ParameterType::Codec | ParameterType::Handler { .. } => {
                 self.codec_argument(&parameter.ty, argument, &what)
@@ -545,6 +555,11 @@ impl BodyChecker<'_> {
             ParameterType::Pairs(key, value) => self.pairs_argument(argument, key, value, &what),
             ParameterType::Strings => {
                 let value = self.iterable_argument(argument, crate::builtin::Builtin::List);
+                // `Any` items convert to the text the method takes when the program runs.
+                if value.ty.sequence_item() == Some(&Type::Any) {
+                    let open = Self::converted(value, Some(&Type::Any));
+                    return self.converted_from_any(open, &Type::List(Box::new(text.clone())));
+                }
                 if let Some(item) = value.ty.sequence_item()
                     && item != text
                     && !item.has_error()

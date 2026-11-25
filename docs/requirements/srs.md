@@ -672,8 +672,8 @@ These are costs TyPy has not taken on, which a later decision may plan:
   `__delattr__`.
 - `globals()`, `locals()` and `vars()`.
 - A value whose type the program gives neither by an annotation nor by
-  inference (TYP-10). `object`, `typing.cast` and `typing.Any` are
-  planned (TYP-23 to TYP-25).
+  inference (TYP-10). `object` and `typing.cast` give such a value a
+  type since 0.11, and `typing.Any` since 0.13 (TYP-23 to TYP-25).
 - Complex numbers (LEX-08).
 
 By design, TyPy adds no names of its own: no fixed-width integer types, no

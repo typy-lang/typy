@@ -57,6 +57,7 @@ pub unsafe extern "C" fn typy_rt_any_binary(
             }
             (b"|", DICT_TYPE_ID, _) if in_place => in_place_call(left, "update", right),
             (b"|", DICT_TYPE_ID, DICT_TYPE_ID) => merged(left.cast(), right),
+            (b"**", _, _) if counted && is_count(left) => power(left, right),
             _ => Raising::error(
                 core::ptr::null_mut(),
                 crate::any_failure::typy_rt_any_operands_error(
@@ -81,6 +82,55 @@ unsafe fn is_count(object: *mut ObjectHeader) -> bool {
         type_id,
         BOXED_INT_TYPE_ID | BIG_INT_TYPE_ID | BOOL_OBJECT_TYPE_ID
     )
+}
+
+/// Returns `base ** exponent` of two `int`s as CPython computes it: an `int` for an exponent
+/// that is not negative, and a `float` otherwise, which typed code reads only for a literal
+/// exponent (EXP-04).
+///
+/// # Safety
+///
+/// Both point to live `int`s or `bool`s.
+unsafe fn power(
+    base: *mut ObjectHeader,
+    exponent: *mut ObjectHeader,
+) -> Raising<*mut ObjectHeader> {
+    let failed = core::ptr::null_mut();
+    // SAFETY: the caller's guarantee; each word is its live object's.
+    unsafe {
+        let (base, exponent) = (
+            crate::boxed::int_word(base).unwrap_or(0),
+            crate::boxed::int_word(exponent).unwrap_or(0),
+        );
+        let negative = if crate::word::is_inline(exponent) {
+            crate::word::inline_value(exponent) < 0
+        } else {
+            crate::int::is_negative(exponent)
+        };
+        if !negative {
+            let raised = crate::int::typy_rt_int_power(base, exponent);
+            if !raised.exception.is_null() {
+                return Raising::error(failed, raised.exception);
+            }
+            let boxed = crate::boxed::typy_rt_box_int(raised.value);
+            crate::refcount::typy_rt_int_decrement(raised.value);
+            return Raising::ok(boxed);
+        }
+        let (base, exponent) = (
+            crate::float::int_to_float(base),
+            crate::float::int_to_float(exponent),
+        );
+        for raised in [&base, &exponent] {
+            if !raised.exception.is_null() {
+                return Raising::error(failed, raised.exception);
+            }
+        }
+        let result = crate::float::float_power(base.value, exponent.value);
+        if !result.exception.is_null() {
+            return Raising::error(failed, result.exception);
+        }
+        Raising::ok(crate::boxed::typy_rt_box_float(result.value))
+    }
 }
 
 /// Returns the method of a set that an operator of sets calls.
@@ -157,7 +207,7 @@ unsafe fn repeated(
 /// # Safety
 ///
 /// Both point to live objects, and `left` has the method `name`.
-unsafe fn call(
+pub(super) unsafe fn call(
     left: *mut ObjectHeader,
     name: &str,
     right: *mut ObjectHeader,

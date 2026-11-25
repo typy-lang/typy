@@ -506,11 +506,9 @@ impl BodyChecker<'_> {
 pub(super) const OBJECT_HELP: &str =
     "an `object` is narrowed first, such as `if isinstance(value, int):`";
 
-/// The help for an operation on an `Any` value that binds when the program runs, which comes
-/// later in 0.13 (TYP-25).
-pub(super) const ANY_HELP: &str = "operations on an `Any` value beyond those every object has \
-                                   are planned for TyPy 0.13 (TYP-25); narrow it first, such \
-                                   as `if isinstance(value, int):`";
+/// The help for an operation on an `Any` value that no type it may hold defines (TYP-25).
+pub(super) const ANY_HELP: &str =
+    "an `Any` value is narrowed first, such as `if isinstance(value, int):`";
 
 /// Returns the help for an operation an open type does not define, `object` or `Any`.
 pub(super) const fn open_help(ty: &Type) -> Option<&'static str> {

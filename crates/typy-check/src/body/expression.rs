@@ -112,6 +112,13 @@ impl BodyChecker<'_> {
                 }
                 let left = self.refuse_class(left);
                 let right = self.refuse_class(right);
+                // Text formatted with `%` and values held as `Any` reads each conversion's
+                // value when the program runs, as a format that is not a literal does (TYP-25).
+                if right.ty.holds_any()
+                    && let Some(formatted) = self.percent_dynamic(*operator, &left, &right, span)
+                {
+                    return formatted;
+                }
                 // An operator on an `Any` value is bound to the value's type (TYP-25).
                 if left.ty == Type::Any || right.ty == Type::Any {
                     return self.any_binary(
@@ -143,6 +150,9 @@ impl BodyChecker<'_> {
                 let (left, right) = Self::tuple_operands(*operator, left, right);
                 if let Some(formatted) = self.percent_dynamic(*operator, &left, &right, span) {
                     return formatted;
+                }
+                if let Some(power) = self.any_power(*operator, (&left, &right), span) {
+                    return power;
                 }
                 let (left, right) = Self::bool_operands(*operator, left, right);
                 let ty = self.binary_type(*operator, &left, &right, span);
@@ -556,13 +566,33 @@ impl BodyChecker<'_> {
         )
     }
 
+    /// Returns `value` as `expected`: an `Any` value converted to the type when the program
+    /// runs, which raises `TypeError` for a value of another type (TYP-25, ADR-0125), and any
+    /// other value as it is, reported when its type is not `expected`.
+    pub(super) fn expected(&mut self, value: TypedExpr, expected: &Type, what: &str) -> TypedExpr {
+        if value.ty == Type::Any && !expected.is_open() && !expected.has_error() {
+            let converted = self.converted_from_any(value, expected);
+            self.expect(&converted, expected.clone(), what);
+            return converted;
+        }
+        self.expect(&value, expected.clone(), what);
+        value
+    }
+
     /// Reports a value whose type is not `expected`.
     pub(super) fn expect(&mut self, value: &TypedExpr, expected: Type, what: &str) {
-        // An `Any` value read here as the type it holds comes later in 0.13 (TYP-25).
+        // An `Any` value converts where the program reads it as the type it holds; one left
+        // here is of a type no `Any` value converts to.
         if value.ty == Type::Any && !expected.is_open() && !expected.has_error() {
-            let subject = format!("{what} that is an `Any` value");
-            self.diagnostics
-                .push(super::any_operation::planned(value.span, &subject));
+            let message = format!(
+                "{what} must be {}, and an `Any` value does not convert to {expected} in TyPy",
+                expected.with_article()
+            );
+            self.diagnostics.push(
+                Diagnostic::new(DiagnosticCode::error(404), value.span, message)
+                    .with_rule(RuleId::TYP_25)
+                    .with_help("narrow it first, such as `if isinstance(value, int):`"),
+            );
             return;
         }
         // A type that holds an error was already reported where the error arose.

@@ -134,3 +134,4 @@ supersedes it.
 | [ADR-0126](0126-check-a-write-through-any-by-the-item-kind-a-collection-records.md) | Check a write through `Any` by the item kind a collection records | Accepted | 2026-11-24 |
 | [ADR-0127](0127-keep-an-any-container-when-its-items-are-as-declared-else-copy-it.md) | Keep an `Any` container when its items are as declared, else copy it | Accepted | 2026-11-25 |
 | [ADR-0128](0128-call-an-any-value-through-a-boxed-entry-of-its-function.md) | Call an `Any` value through a boxed entry of its function | Accepted | 2026-11-25 |
+| [ADR-0129](0129-write-hidden-python-functions-for-what-any-values-need.md) | Write hidden Python functions for what `Any` values need | Accepted | 2026-11-25 |

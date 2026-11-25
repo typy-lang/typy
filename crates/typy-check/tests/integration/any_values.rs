@@ -44,13 +44,12 @@ fn typ_25_an_any_value_passes_to_a_container_of_items_the_runtime_tests() {
 }
 
 #[test]
-fn typ_25_an_any_value_does_not_pass_to_a_container_of_union_or_tuple_items() {
+fn typ_25_an_any_value_converts_to_a_container_of_union_or_tuple_items() {
     for item in ["int | str", "tuple[int, str]", "dict[tuple[int, str], int]"] {
-        let found = messages(&format!(
+        let source = format!(
             "from typing import Any\n\n\ndef f(value: Any) -> list[{item}]:\n    return value\n"
-        ));
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].0, "E0405");
+        );
+        assert_eq!(app(&source), Vec::<String>::new(), "{source}");
     }
 }
 
@@ -185,7 +184,7 @@ fn typ_25_an_any_value_passes_to_each_type_a_class_test_decides() {
     assert_eq!(app(source), Vec::<String>::new());
     let refused = messages(
         "from typing import Any\n\n\ndef f(value: Any) -> None:\n    \
-         a: list[int] | None = value\n    print(a)\n",
+         a: list[int] | str = value\n    print(a)\n",
     );
     assert_eq!(refused.len(), 1, "{refused:?}");
 }
@@ -368,7 +367,7 @@ fn typ_25_a_method_of_a_collection_held_as_any_is_called_through_the_runtime() {
 }
 
 #[test]
-fn typ_25_unpacked_arguments_and_a_sort_key_with_other_arguments_name_their_release() {
+fn typ_25_unpacked_arguments_and_a_sort_key_with_other_arguments_reach_the_runtime() {
     for call in [
         "data.append(*items)",
         "data.update(**extra)",
@@ -380,12 +379,7 @@ fn typ_25_unpacked_arguments_and_a_sort_key_with_other_arguments_name_their_rele
             "from typing import Any\n\n\ndef f(data: Any, items: list[int], extra: dict[str, \
              int]) -> None:\n    {call}\n"
         );
-        let found = messages(&source);
-        assert_eq!(found.len(), 1, "{call}: {found:?}");
-        assert_eq!(
-            (found[0].0.as_str(), found[0].2.as_str()),
-            ("E0201", "TYP-25")
-        );
+        assert_eq!(app(&source), Vec::<String>::new(), "{call}");
     }
 }
 
@@ -451,4 +445,76 @@ fn typ_25_a_sort_key_through_any_takes_one_parameter_and_gives_keys_that_order()
     );
     let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
     assert_eq!(codes, ["E0404", "E0205", "E0205"], "{found:?}");
+}
+
+#[test]
+fn typ_25_a_class_pattern_of_a_class_held_as_any_is_refused() {
+    let found = messages(
+        "from typing import Any\n\n\ndef f(subject: object, kind: Any) -> None:\n    \
+         match subject:\n        case kind():\n            print('found')\n",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].0.as_str(), found[0].2.as_str()),
+        ("E0404", "TYP-25")
+    );
+}
+
+#[test]
+fn typ_25_hidden_functions_read_the_builtins_whatever_the_program_binds() {
+    // The program binds `len` and `isinstance`, which the hidden functions of `max` held as
+    // `Any` and of the conversion to `list[int | str]` call as the built-ins.
+    let source = "from typing import Any\n\n\ndef len(value: int) -> int:\n    return value\n\n\n\
+                  def isinstance(value: int) -> int:\n    return value\n\n\n\
+                  def f(data: Any) -> list[int | str]:\n    largest: Any = max\n    \
+                  print(largest(data))\n    return data\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_a_conversion_whose_function_does_not_check_leaves_the_value_refused() {
+    // The result of the `Callable` is a union with a container, which no `Any` value
+    // converts to, so the conversion's own function does not check.
+    let found = messages(
+        "from collections.abc import Callable\nfrom typing import Any\n\n\n\
+         def f(value: Any) -> None:\n    make: Callable[[], list[int] | str] = value\n    \
+         print(make())\n",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "E0402");
+}
+
+#[test]
+fn typ_25_a_display_of_any_keys_or_values_merges_a_typed_dict_when_the_program_runs() {
+    let source = "from typing import Any\n\n\n\
+                  def f(counts: dict[str, int]) -> None:\n    \
+                  loose: dict[Any, Any] = {**counts}\n    \
+                  named: dict[str, Any] = {'a': 1, **counts}\n    print(loose, named)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_an_any_value_reaches_open_properties_static_methods_and_next() {
+    let source = "from typing import Any\n\n\n\
+                  class Shape:\n    def __init__(self) -> None:\n        self.side = 2\n\n    \
+                  @property\n    def area(self) -> int:\n        return self.side * self.side\n\n    \
+                  @staticmethod\n    def unit() -> int:\n        return 1\n\n\n\
+                  class Countdown:\n    def __init__(self) -> None:\n        self.left = 1\n\n    \
+                  def __iter__(self) -> 'Countdown':\n        return self\n\n    \
+                  def __next__(self) -> int:\n        if self.left == 0:\n            \
+                  raise StopIteration\n        self.left -= 1\n        return self.left\n\n\n\
+                  def f(value: Any, path: Any) -> None:\n    \
+                  print(value.area, value.unit(), next(Countdown(), value))\n    \
+                  with open(path) as handle:\n        print(handle.read())\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_an_any_value_where_a_type_in_error_is_declared_gives_no_second_error() {
+    let found = messages(
+        "from typing import Any\n\n\ndef f(value: Any) -> None:\n    \
+         items: list[Missing] = value\n    print(items)\n",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "E0205");
 }

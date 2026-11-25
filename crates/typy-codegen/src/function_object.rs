@@ -220,6 +220,9 @@ fn descriptor<'ctx>(
     // A call of an `Any` value runs the function's boxed entry, a bound method's with its
     // instance first (ADR-0128).
     let boxed = match boxed {
+        // A function that takes a call through `Any` as it is, as a built-in held as `Any`
+        // does, is its own boxed entry (ADR-0129).
+        Some((entry, None)) if entry == id && kind == "function" => own,
         Some((entry, captures)) => boxed_descriptor(shared, entry, captures)?,
         None => context.ptr_type(AddressSpace::default()).const_null(),
     };

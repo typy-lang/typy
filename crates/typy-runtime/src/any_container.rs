@@ -121,6 +121,15 @@ pub unsafe extern "C" fn typy_rt_any_set_item(
     // SAFETY: the caller's guarantee; the type ID says how each object is laid out.
     unsafe {
         match (*container).type_id {
+            // A slice takes the items of any iterable (DAT-13).
+            LIST_TYPE_ID if (*key).type_id == crate::header::SLICE_TYPE_ID => {
+                let raised = delete::assign_slice(container.cast(), key, value);
+                if raised.is_null() {
+                    Raising::ok(true)
+                } else {
+                    Raising::error(false, raised)
+                }
+            }
             LIST_TYPE_ID => {
                 let list = container.cast::<ListObject>();
                 let Some(index) = crate::boxed::int_word(key) else {
@@ -558,7 +567,10 @@ unsafe fn unhashable_part(
 /// # Safety
 ///
 /// Both point to live objects.
-unsafe fn indices(container: *mut ObjectHeader, key: *mut ObjectHeader) -> *mut ExceptionObject {
+pub(super) unsafe fn indices(
+    container: *mut ObjectHeader,
+    key: *mut ObjectHeader,
+) -> *mut ExceptionObject {
     let mut message = MessageBuffer::new();
     // SAFETY: the caller's guarantee.
     unsafe {
@@ -589,7 +601,7 @@ unsafe fn string_indices(key: *mut ObjectHeader) -> *mut ExceptionObject {
 /// # Safety
 ///
 /// `object` points to a live object.
-unsafe fn refused(object: *mut ObjectHeader, rest: &str) -> *mut ExceptionObject {
+pub(super) unsafe fn refused(object: *mut ObjectHeader, rest: &str) -> *mut ExceptionObject {
     let mut message = MessageBuffer::new();
     message.push_str("'");
     // SAFETY: the caller's guarantee.
@@ -617,7 +629,9 @@ unsafe fn untaken(collection: &str, value: *mut ObjectHeader) -> *mut ExceptionO
 }
 
 mod binary;
+mod class_test;
 mod convert;
+mod delete;
 mod iterable;
 mod method;
 mod slice;

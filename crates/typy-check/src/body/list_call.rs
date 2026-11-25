@@ -232,7 +232,7 @@ impl BodyChecker<'_> {
             );
         };
         let text = self.expression(text);
-        self.expect(&text, Type::Str, "the text `bytes` encodes");
+        let text = self.expected(text, &Type::Str, "the text `bytes` encodes");
         let mut bound = vec![Argument {
             passed: crate::typed::Passed::Position,
             parameter: 0,

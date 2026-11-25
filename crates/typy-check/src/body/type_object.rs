@@ -55,6 +55,7 @@ impl BodyChecker<'_> {
             );
         }
         let value = self.expression(argument);
+        self.note_dynamic_types();
         // An instance of a class some class derives from may be of that class, so its type
         // object is a `type[C]` read when the program runs, whose calls and class members are
         // planned (CLS-39, ADR-0084).
@@ -64,19 +65,25 @@ impl BodyChecker<'_> {
 
     /// Returns the type object a class name or a built-in type name gives as a value.
     pub(super) fn type_object_named(&self, name: &str, span: Span) -> Option<TypedExpr> {
-        let of = match self.program.class_ids.get(name) {
+        self.type_object_of(name)
+            .map(|of| Self::type_object_value(of, span))
+    }
+
+    /// Returns the class a class name or a built-in type name names.
+    pub(super) fn type_object_of(&self, name: &str) -> Option<TypeObjectOf> {
+        Some(match self.program.class_ids.get(name) {
             Some(class) => match self.program.exception(*class) {
                 Some(exception) => TypeObjectOf::Exception(exception.clone()),
                 None => TypeObjectOf::Instance(*class, name.to_owned()),
             },
             None => TypeObjectOf::named(name)?,
-        };
+        })
+    }
+
+    /// Returns the type object of `of` as a value.
+    pub(super) fn type_object_value(of: TypeObjectOf, span: Span) -> TypedExpr {
         let ty = TypeObjectOf::type_of(Some(of.clone()));
-        Some(Self::typed(
-            TypedExprKind::TypeObject(Box::new(of)),
-            ty,
-            span,
-        ))
+        Self::typed(TypedExprKind::TypeObject(Box::new(of)), ty, span)
     }
 
     /// Checks `value.__name__` of a type object, the only attribute a type object has in
@@ -90,11 +97,18 @@ impl BodyChecker<'_> {
         if attribute.name == "__name__" {
             return Self::typed(TypedExprKind::TypeName(Box::new(object)), Type::Str, span);
         }
-        // A method of a built-in type is a value where a `Callable` is expected (FUN-08).
+        // A method of a built-in type is a value where a `Callable` is expected (FUN-08), and
+        // held as `Any` or `object` it runs a call through `Any` (TYP-25, ADR-0129).
         if let Type::TypeObject(Some(class)) = &object.ty
             && let Some(receiver) = super::builtin_value::receiver_of(class)
             && crate::method::Method::of(&receiver, &attribute.name).is_some()
         {
+            if self.value_context == super::ValueContext::Open
+                && let Some(function) =
+                    self.builtin_any_method((class.name(), &attribute.name), &receiver, span)
+            {
+                return Self::converted(Self::entry_value(function, span), Some(&Type::Any));
+            }
             let qualified = format!("{}.{}", class.name(), attribute.name);
             return self.error(
                 Diagnostic::new(

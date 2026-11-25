@@ -41,6 +41,10 @@ impl FunctionLowerer<'_> {
             CollectionOperation::SortKeyed => RuntimeFunction::AnySortKeyed,
             CollectionOperation::AsIterator => RuntimeFunction::AnyAsIterator,
             CollectionOperation::Call => RuntimeFunction::AnyCall,
+            CollectionOperation::DeleteItem => RuntimeFunction::AnyDeleteItem,
+            CollectionOperation::Merge => RuntimeFunction::AnyMerge,
+            CollectionOperation::IsInstance => RuntimeFunction::AnyIsInstance,
+            CollectionOperation::IsSubclass => RuntimeFunction::AnyIsSubclass,
         };
         let result = self.call_runtime(function, arguments, span);
         for value in lowered.into_iter().rev() {
@@ -48,7 +52,9 @@ impl FunctionLowerer<'_> {
         }
         if matches!(
             operation,
-            CollectionOperation::SetItem | CollectionOperation::MethodFound
+            CollectionOperation::SetItem
+                | CollectionOperation::MethodFound
+                | CollectionOperation::DeleteItem
         ) {
             let none = self.constant(typy_tyir::Constant::Unit, span);
             return Self::borrowed(none, ty);

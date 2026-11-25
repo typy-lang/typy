@@ -162,7 +162,16 @@ impl BodyChecker<'_> {
             keywords: keywords.to_vec(),
             span,
         };
-        let candidates = self.named_candidates(&name.name);
+        let mut candidates = self.named_candidates(&name.name);
+        // A method of a built-in type takes `*` and `**` only in `print` (EXP-24), so a call
+        // that unpacks reaches the methods of classes and the runtime's collections only.
+        let unpacked = arguments
+            .iter()
+            .any(|argument| matches!(argument, Expr::Starred { .. }))
+            || keywords.iter().any(|keyword| keyword.name.is_none());
+        if unpacked {
+            candidates.retain(|(candidate, _)| !SCALARS.contains(candidate));
+        }
         let fallback = if super::any_method::COLLECTION_METHODS.contains(&name.name.as_str()) {
             match self.collection_method(&receiver, name, (arguments, keywords), span) {
                 Some(called) => Fallback::Arm(Box::new(called)),
@@ -231,7 +240,47 @@ impl BodyChecker<'_> {
             fallback: Fallback::Arm(Box::new(performed)),
             result: Type::Any,
         };
-        self.dispatched(operands, candidates, &operation, span)
+        let before = self.any_operator.replace(operator);
+        let dispatched = self.dispatched(operands, candidates, &operation, span);
+        self.any_operator = before;
+        dispatched
+    }
+
+    /// Returns `left ** right` of two `int`s in an arm of `**` on an `Any` value, as an object
+    /// the runtime makes: an `int`, or a `float` for a negative exponent, as CPython gives;
+    /// `None` for any other operation.
+    pub(super) fn any_power(
+        &self,
+        operator: BinaryOperator,
+        (left, right): (&TypedExpr, &TypedExpr),
+        span: Span,
+    ) -> Option<TypedExpr> {
+        let integral = |ty: &Type| matches!(ty, Type::Int | Type::Bool);
+        if (self.any_operator, operator) != (Some(BinaryOperator::Pow), BinaryOperator::Pow)
+            || !integral(&left.ty)
+            || !integral(&right.ty)
+            || matches!(right.kind, TypedExprKind::Constant(TypedConstant::Int(_)))
+        {
+            return None;
+        }
+        let symbol = Self::typed(
+            TypedExprKind::Constant(TypedConstant::Str("**".to_owned())),
+            Type::Str,
+            span,
+        );
+        let operands = [left, right]
+            .into_iter()
+            .map(|operand| Self::converted(operand.clone(), Some(&Type::Any)))
+            .chain([symbol])
+            .collect();
+        Some(Self::typed(
+            TypedExprKind::AnyCollection {
+                operation: CollectionOperation::Binary,
+                operands,
+            },
+            Type::Any,
+            span,
+        ))
     }
 
     /// Returns `left operator right` of an ordering, `<`, `<=`, `>` or `>=`, one of them an
@@ -631,18 +680,6 @@ impl BodyChecker<'_> {
             .filter_map(|candidate| candidate_test(&candidate).map(|test| (candidate, test)))
             .collect()
     }
-}
-
-/// Returns the error for `subject`, a use of an `Any` value as the type it holds, which comes
-/// later in 0.13 (TYP-25).
-pub(super) fn planned(span: Span, subject: &str) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        span,
-        format!("{subject} is planned for TyPy 0.13 (TYP-25)"),
-    )
-    .with_rule(typy_diagnostics::RuleId::TYP_25)
-    .with_help("narrow it first, such as `if isinstance(value, int):`")
 }
 
 /// Returns the test that finds a value of `candidate` among objects: `int` itself rather than

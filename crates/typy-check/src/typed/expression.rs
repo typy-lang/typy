@@ -935,6 +935,18 @@ pub enum CollectionOperation {
     /// callee, a list of the positional arguments and a dict of the keyword arguments
     /// (ADR-0128).
     Call,
+    /// `del container[key]`; its operands are the container and the key, a slice object for
+    /// a slice.
+    DeleteItem,
+    /// The dict of a display with the entries of a mapping added, as `{**mapping}` adds them;
+    /// its operands are the dict, of open keys and values, and the mapping.
+    Merge,
+    /// `isinstance(value, classes)`, a `bool` as an object; its operands are the value and
+    /// the classes.
+    IsInstance,
+    /// `issubclass(class, classes)`, a `bool` as an object; its operands are the class and
+    /// the classes.
+    IsSubclass,
     /// `list.sort(key=..., reverse=...)`, `None`; its operands are the list, `reverse` as an
     /// object, which the runtime reads by its truth, and the list of the items' keys, in the
     /// items' order.

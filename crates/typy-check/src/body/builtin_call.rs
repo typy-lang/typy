@@ -144,23 +144,20 @@ impl BodyChecker<'_> {
             return self.any_builtin(builtin, values, keywords, span);
         }
         // `min` and `max` of several values, one of them `Any`, order them all as objects.
-        let extremes = matches!(builtin, Builtin::Min | Builtin::Max) && values.len() >= 2;
         let mut values = Self::extreme_values(builtin, values);
-        // A builtin that reads an `Any` argument as the type it holds comes later in 0.13
-        // (TYP-25).
-        // A source of a loop read as a value of its own is planned whatever its arguments.
-        let loop_only = matches!(
-            builtin,
-            Builtin::Enumerate | Builtin::Zip | Builtin::Reversed
-        );
-        if !super::each_member::takes_any_object(builtin)
-            && !extremes
-            && !loop_only
-            && let Some(any) = values.iter().find(|value| value.ty == Type::Any)
-        {
-            let subject = format!("an `Any` argument of `{}`", builtin.name());
-            let diagnostic = super::any_operation::planned(any.span, &subject);
-            return self.error(diagnostic, span);
+        // An `Any` bound of a slice converts to the `int | None` TyPy holds a bound as; the
+        // prompt of `input` may be any value, which it writes as `str` does (TYP-25).
+        if builtin == Builtin::Slice {
+            values = values
+                .into_iter()
+                .map(|value| {
+                    if value.ty == Type::Any {
+                        self.expected(value, &Type::optional(Type::Int), "an argument of `slice`")
+                    } else {
+                        value
+                    }
+                })
+                .collect();
         }
         // `len` of a `ctypes` array is its number of items (FFI-03).
         if builtin == Builtin::Len
@@ -565,12 +562,10 @@ impl BodyChecker<'_> {
             };
             match name.name.as_str() {
                 "sep" => {
-                    self.expect(&value, Type::Str, "`sep`");
-                    sep = Some(value);
+                    sep = Some(self.expected(value, &Type::Str, "`sep`"));
                 }
                 "end" => {
-                    self.expect(&value, Type::Str, "`end`");
-                    end = Some(value);
+                    end = Some(self.expected(value, &Type::Str, "`end`"));
                 }
                 // `file=None` is standard output, as no `file` is.
                 "file" if value.ty == Type::NoneType => {}
@@ -582,8 +577,7 @@ impl BodyChecker<'_> {
                     file = Some(value);
                 }
                 "flush" => {
-                    self.expect(&value, Type::Bool, "`flush`");
-                    flush = Some(value);
+                    flush = Some(self.expected(value, &Type::Bool, "`flush`"));
                 }
                 other => {
                     return self.error(

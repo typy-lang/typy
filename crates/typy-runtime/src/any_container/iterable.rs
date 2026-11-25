@@ -6,7 +6,8 @@ use super::binary::{in_place_call, typy_rt_any_binary};
 use crate::exception::ExceptionKind;
 use crate::header::{
     BIG_INT_TYPE_ID, BOOL_OBJECT_TYPE_ID, BOXED_FLOAT_TYPE_ID, BOXED_INT_TYPE_ID,
-    BYTEARRAY_TYPE_ID, BYTES_TYPE_ID, ObjectHeader, STR_TYPE_ID,
+    BYTEARRAY_TYPE_ID, BYTES_TYPE_ID, INSTANCE_TYPE_ID, NONE_OBJECT_TYPE_ID, ObjectHeader,
+    STR_TYPE_ID,
 };
 use crate::message::MessageBuffer;
 use crate::refcount::{typy_rt_decrement, typy_rt_int_decrement};
@@ -14,15 +15,18 @@ use crate::{ExceptionObject, Raising};
 
 /// Returns `sum(iterable, start)` as an object with a reference of its own, or the error
 /// CPython raises: the `TypeError` of an iterable it cannot go over, of a `start` that is
-/// text, or of an item `+` does not add.
+/// text, or of an item `+` does not add. `adder`, a function of two objects, or `None` in a
+/// program where no class defines `__add__` or `__radd__`, adds a total and an item when
+/// either is an instance of a class.
 ///
 /// # Safety
 ///
-/// Both point to live objects.
+/// Each points to a live object.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn typy_rt_any_sum(
     iterable: *mut ObjectHeader,
     start: *mut ObjectHeader,
+    adder: *mut ObjectHeader,
 ) -> Raising<*mut ObjectHeader> {
     let failed = core::ptr::null_mut();
     // SAFETY: the caller's guarantee; each item is the iterator's until its next step.
@@ -54,7 +58,7 @@ pub unsafe extern "C" fn typy_rt_any_sum(
             let item = core::ptr::with_exposed_provenance_mut::<ObjectHeader>(
                 usize::try_from(crate::iterator::typy_rt_iterator_item(iterator)).unwrap_or(0),
             );
-            match total.add(item) {
+            match total.add(item, adder) {
                 Ok(next) => total = next,
                 Err(exception) => {
                     typy_rt_decrement(iterator.cast());
@@ -132,7 +136,11 @@ impl Total {
     /// # Safety
     ///
     /// `item` points to a live object, and an object total is live.
-    unsafe fn add(self, item: *mut ObjectHeader) -> Result<Self, *mut ExceptionObject> {
+    unsafe fn add(
+        self,
+        item: *mut ObjectHeader,
+        adder: *mut ObjectHeader,
+    ) -> Result<Self, *mut ExceptionObject> {
         // SAFETY: the caller's guarantee; each object made here is released or returned.
         unsafe {
             match self {
@@ -145,7 +153,7 @@ impl Total {
                     // An item that is no `int`, or a sum past a C `long`, is added as an
                     // object, and a `float` result goes on with compensated sums.
                     let boxed = boxed_long(total);
-                    let result = added(boxed, item);
+                    let result = added(boxed, item, adder);
                     typy_rt_decrement(boxed);
                     let result = result?;
                     if (*result).type_id == BOXED_FLOAT_TYPE_ID {
@@ -167,12 +175,12 @@ impl Total {
                         return Ok(compensated(high, low, value));
                     }
                     let boxed = crate::boxed::typy_rt_box_float(rounded(high, low));
-                    let result = added(boxed, item);
+                    let result = added(boxed, item, adder);
                     typy_rt_decrement(boxed);
                     Ok(Self::Object(result?))
                 }
                 Self::Object(total) => {
-                    let result = added(total, item);
+                    let result = added(total, item, adder);
                     typy_rt_decrement(total);
                     Ok(Self::Object(result?))
                 }
@@ -254,6 +262,7 @@ unsafe fn refused_start(start: *mut ObjectHeader) -> Option<&'static str> {
 unsafe fn added(
     left: *mut ObjectHeader,
     right: *mut ObjectHeader,
+    adder: *mut ObjectHeader,
 ) -> Result<*mut ObjectHeader, *mut ExceptionObject> {
     // SAFETY: the caller's guarantee; each word unboxed here is released.
     unsafe {
@@ -273,9 +282,28 @@ unsafe fn added(
             let sum = float_of(left)? + float_of(right)?;
             return Ok(crate::boxed::typy_rt_box_float(sum));
         }
-        let symbol = crate::string::from_str("+");
-        let result = typy_rt_any_binary(left, right, symbol);
-        typy_rt_decrement(symbol.cast());
+        // An instance of a class adds through the class's own `+`, which the program's adder
+        // reaches (TYP-25).
+        let instance = |object: *mut ObjectHeader| (*object).type_id == INSTANCE_TYPE_ID;
+        let result = if (*adder).type_id != NONE_OBJECT_TYPE_ID
+            && (instance(left) || instance(right))
+        {
+            let open = crate::list::ItemType::of(crate::list::OPEN_ITEMS, core::ptr::null());
+            let arguments = crate::list::new_list(open, 2);
+            crate::list::push_retained(arguments, left.expose_provenance() as u64);
+            crate::list::push_retained(arguments, right.expose_provenance() as u64);
+            let kind = crate::word::small(usize::try_from(crate::list::OPEN_ITEMS).unwrap_or(0));
+            let keywords = crate::dict::typy_rt_dict_new(kind, 0, kind, 0, crate::word::small(0));
+            let result = crate::function::typy_rt_any_call(adder, arguments, keywords);
+            typy_rt_decrement(arguments.cast());
+            typy_rt_decrement(keywords.cast());
+            result
+        } else {
+            let symbol = crate::string::from_str("+");
+            let result = typy_rt_any_binary(left, right, symbol);
+            typy_rt_decrement(symbol.cast());
+            result
+        };
         if result.exception.is_null() {
             Ok(result.value)
         } else {

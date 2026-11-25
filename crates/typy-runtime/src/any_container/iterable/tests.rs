@@ -90,7 +90,11 @@ fn shown(result: Raising<*mut ObjectHeader>) -> String {
 fn summed(iterable: *mut ObjectHeader, start: *mut ObjectHeader) -> String {
     // SAFETY: both are live and owned here.
     unsafe {
-        let text = shown(super::typy_rt_any_sum(iterable, start));
+        let text = shown(super::typy_rt_any_sum(
+            iterable,
+            start,
+            crate::boxed::typy_rt_box_none(),
+        ));
         typy_rt_decrement(iterable);
         typy_rt_decrement(start);
         text
@@ -232,4 +236,72 @@ fn typ_25_dict_takes_pairs_as_dict_update_takes_them() {
             typy_rt_decrement(iterable);
         }
     }
+}
+
+/// The boxed entry of an adder that gives the number of its positional arguments, boxed.
+unsafe extern "C" fn counted(
+    _function: *mut ObjectHeader,
+    arguments: *mut ListObject,
+    _keywords: *mut crate::dict::DictObject,
+) -> Raising<*mut ObjectHeader> {
+    // SAFETY: the call passes a live list, and a small word is inline.
+    unsafe {
+        Raising::ok(crate::boxed::typy_rt_box_int(crate::word::small(
+            (*arguments).length,
+        )))
+    }
+}
+
+/// A function object as the compiler lays one out: its header, then its descriptor.
+#[repr(C)]
+struct Function {
+    header: ObjectHeader,
+    descriptor: *const crate::function::FunctionDescriptor,
+}
+
+#[test]
+fn typ_25_sum_adds_an_instance_through_the_programs_adder() {
+    use crate::function::FunctionDescriptor;
+    let descriptor = |code: *const core::ffi::c_void| FunctionDescriptor {
+        name: crate::string::from_str("<adder>"),
+        qualified_name: crate::string::from_str("<adder>"),
+        code,
+        captures: core::ptr::null(),
+        identity: core::ptr::null(),
+        boxed: core::ptr::null(),
+    };
+    let entry = descriptor(counted as *const core::ffi::c_void);
+    let mut own = descriptor(core::ptr::null());
+    own.boxed = &raw const entry;
+    let adder = Box::leak(Box::new(Function {
+        header: ObjectHeader {
+            reference_count: crate::header::IMMORTAL,
+            type_id: crate::header::FUNCTION_TYPE_ID,
+        },
+        descriptor: &raw const own,
+    }));
+    // An instance of a class, which only the adder reads; it is never released.
+    let instance = Box::leak(Box::new(ObjectHeader {
+        reference_count: crate::header::IMMORTAL,
+        type_id: crate::header::INSTANCE_TYPE_ID,
+    }));
+    let adder: *mut ObjectHeader = core::ptr::from_mut(adder).cast();
+    let instance: *mut ObjectHeader = core::ptr::from_mut(instance);
+    let total = |items: &[*mut ObjectHeader]| {
+        let iterable = list(items);
+        let start = int(0);
+        // SAFETY: each is live, and the iterable and the start are released.
+        unsafe {
+            let text = shown(super::typy_rt_any_sum(iterable, start, adder));
+            typy_rt_decrement(iterable);
+            typy_rt_decrement(start);
+            text
+        }
+    };
+    // The adder gives 2 for `0 + instance`, then `2 + 1` adds as integers.
+    assert_eq!(total(&[instance, int(1)]), "3");
+    assert_eq!(
+        total(&[crate::string::from_str("a").cast()]),
+        "TypeError: unsupported operand type(s) for +: 'int' and 'str'"
+    );
 }

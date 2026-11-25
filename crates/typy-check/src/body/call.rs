@@ -332,7 +332,7 @@ impl BodyChecker<'_> {
     /// Returns the call of the function that gives a left-out argument its default each
     /// time, a dataclass field's `default_factory` (CLS-15). The function is of the module
     /// that defines the dataclass, by a name no other function has.
-    fn default_call(&mut self, factory: &str, ty: &Type, span: Span) -> TypedExpr {
+    pub(super) fn default_call(&mut self, factory: &str, ty: &Type, span: Span) -> TypedExpr {
         let function = self.program.function_ids.get(factory).copied().or_else(|| {
             self.program
                 .scopes
@@ -499,11 +499,8 @@ impl BodyChecker<'_> {
     ) -> Argument {
         match slot {
             Slot::Named(index, ty) => {
-                self.expect(
-                    &value,
-                    ty.clone(),
-                    &format!("argument `{}`", parameters[index].name),
-                );
+                let value =
+                    self.expected(value, ty, &format!("argument `{}`", parameters[index].name));
                 Argument {
                     parameter: index + skip,
                     passed: if keyword.is_some() {
@@ -520,7 +517,7 @@ impl BodyChecker<'_> {
                     || format!("an argument for `*{}`", parameters[index].name),
                     |keyword| format!("argument `{keyword}`"),
                 );
-                self.expect(&value, item.clone(), &what);
+                let value = self.expected(value, item, &what);
                 Argument {
                     parameter: index + skip,
                     passed: keyword.map_or(Passed::Position, |keyword| {

@@ -6,6 +6,7 @@ mod alias_value;
 mod any_builtin;
 mod any_call;
 mod any_collection;
+mod any_conversion;
 mod any_iterable;
 mod any_method;
 mod any_operation;
@@ -14,8 +15,10 @@ mod arity_table;
 mod attribute_path;
 mod binding;
 mod bool_operation;
+mod builtin_any;
 mod builtin_call;
 mod builtin_module;
+mod builtin_type_any;
 mod builtin_unpacking;
 mod builtin_value;
 mod call;
@@ -48,6 +51,8 @@ mod generic_call;
 mod generic_copy;
 mod guard_call;
 mod hash_call;
+mod hidden_function;
+mod hidden_syntax;
 mod override_adapter;
 mod override_copy;
 mod path_narrowing;
@@ -283,6 +288,9 @@ pub(crate) struct BodyChecker<'program> {
     /// Whether a name or an attribute is read where `Any` or `object` is expected, which holds
     /// a function value whose type has no `Callable` spelling as an object (ADR-0128).
     value_context: ValueContext,
+    /// The operator whose arms on an `Any` value are being checked, where two `int`s raise to
+    /// a power the runtime decides the type of (TYP-25).
+    any_operator: Option<typy_source::syntax::BinaryOperator>,
 }
 
 impl<'program> BodyChecker<'program> {
@@ -332,6 +340,7 @@ impl<'program> BodyChecker<'program> {
             unpacking_calls: Vec::new(),
             first_adds: first_add::FirstAdds::default(),
             value_context: ValueContext::Declared,
+            any_operator: None,
         }
     }
 

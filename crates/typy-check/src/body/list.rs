@@ -165,7 +165,10 @@ impl BodyChecker<'_> {
             Some(expected) => self.enum_value_for(value, expected),
             None => value,
         };
-        Self::converted(value, expected)
+        match expected {
+            Some(expected) if value.ty == Type::Any => self.converted_from_any(value, expected),
+            _ => Self::converted(value, expected),
+        }
     }
 
     /// Returns `expression` checked for the type `target` its context gives a display or a

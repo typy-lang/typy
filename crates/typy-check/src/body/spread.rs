@@ -28,6 +28,21 @@ impl BodyChecker<'_> {
         };
         let mut checked = Vec::new();
         for element in elements {
+            // Where the items are `Any`, an iterable unpacked gives each value as an object,
+            // whatever its own item type (TYP-25).
+            if let (Expr::Starred { value, .. }, Some(Type::Any)) = (element, &expected_item) {
+                let unpacked = self.expression(value);
+                let unpacked = Self::converted(unpacked, Some(&Type::Any));
+                let at = unpacked.span;
+                let items = Self::typed(
+                    TypedExprKind::AnyIterator(Box::new(unpacked)),
+                    Type::Iterator(Box::new(Type::Any)),
+                    at,
+                );
+                let source = crate::typed::LoopSource::Items(items);
+                checked.push((SpreadPart::Each(Box::new(source)), Type::Any, value.span()));
+                continue;
+            }
             if let Expr::Starred { value, .. } = element {
                 let (source, item) = self.loop_source(value, "`*`");
                 checked.push((SpreadPart::Each(Box::new(source)), item, value.span()));
@@ -90,6 +105,7 @@ impl BodyChecker<'_> {
             _ => (None, None),
         };
         let mut parts = Vec::new();
+        let mut merges_any = false;
         for (key, value) in keys.iter().zip(values) {
             let part = if let Some(key) = key {
                 let key = self.expression_expecting(key, key_type.as_ref());
@@ -107,6 +123,15 @@ impl BodyChecker<'_> {
                 let merged = self.expression(value);
                 let merged = self.frozendict_items(merged);
                 match &merged.ty {
+                    // A dict where `Any` keys or values are expected is merged when the program
+                    // runs, which holds each entry as objects (TYP-25).
+                    Type::Dict(key, value)
+                        if (key_type.as_ref().is_some_and(Type::is_open) && !key.is_open())
+                            || (value_type.as_ref().is_some_and(Type::is_open)
+                                && !value.is_open()) =>
+                    {
+                        merges_any = true;
+                    }
                     Type::Dict(key, value) => {
                         let key_type = key_type.get_or_insert_with(|| key.as_ref().clone());
                         let value_type = value_type.get_or_insert_with(|| value.as_ref().clone());
@@ -116,6 +141,8 @@ impl BodyChecker<'_> {
                         }
                     }
                     Type::Error => {}
+                    // A mapping held as `Any` is merged when the program runs (TYP-25).
+                    Type::Any => merges_any = true,
                     other => {
                         self.diagnostics.push(
                             Diagnostic::new(
@@ -134,11 +161,67 @@ impl BodyChecker<'_> {
             };
             parts.push(part);
         }
+        if merges_any {
+            return self.open_spread(parts, expected, span);
+        }
         let ty = Type::Dict(
             Box::new(key_type.unwrap_or(Type::Error)),
             Box::new(value_type.unwrap_or(Type::Error)),
         );
         Self::typed(TypedExprKind::DictSpread(parts), ty, span)
+    }
+
+    /// Returns a dict display that merges a mapping held as `Any`: a dict of `Any` keys and
+    /// values, to which the runtime adds each run of entries, then each mapping, in order, as
+    /// CPython builds the display; converted to the dict `expected`, when one is (TYP-25).
+    fn open_spread(
+        &mut self,
+        parts: Vec<DictPart>,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> TypedExpr {
+        let open = Type::Dict(Box::new(Type::Any), Box::new(Type::Any));
+        let display = |entries: Vec<(TypedExpr, TypedExpr)>| {
+            let (keys, values) = entries.into_iter().unzip();
+            Self::converted(
+                Self::typed(TypedExprKind::Dict { keys, values }, open.clone(), span),
+                Some(&Type::Any),
+            )
+        };
+        let merge = |target: TypedExpr, source: TypedExpr| {
+            Self::typed(
+                TypedExprKind::AnyCollection {
+                    operation: crate::typed::CollectionOperation::Merge,
+                    operands: vec![target, Self::converted(source, Some(&Type::Any))],
+                },
+                Type::Any,
+                span,
+            )
+        };
+        let mut result = display(Vec::new());
+        let mut entries = Vec::new();
+        for part in parts {
+            match part {
+                DictPart::Entry(key, value) => entries.push((
+                    Self::converted(key, Some(&Type::Any)),
+                    Self::converted(value, Some(&Type::Any)),
+                )),
+                DictPart::Merge(mapping) => {
+                    if !entries.is_empty() {
+                        result = merge(result, display(std::mem::take(&mut entries)));
+                    }
+                    result = merge(result, mapping);
+                }
+            }
+        }
+        if !entries.is_empty() {
+            result = merge(result, display(entries));
+        }
+        let target = match expected {
+            Some(dict @ Type::Dict(..)) => dict.clone(),
+            _ => open,
+        };
+        self.converted_from_any(result, &target)
     }
 
     /// Reports an item, or the values of an iterable unpacked, of another type than the

@@ -75,10 +75,23 @@ impl BodyChecker<'_> {
         let named = Expr::Dict { keys, values, span };
         let open_dict = Type::Dict(Box::new(Type::Str), Box::new(Type::Any));
         let named = self.expression_expecting(&named, Some(&open_dict));
+        // The dispatcher calls a built-in type through the hidden function that makes its
+        // values, and any other callee through the runtime (ADR-0129).
+        let dispatcher = self.call_dispatcher(span);
+        let arguments = [callee, positional, named]
+            .into_iter()
+            .enumerate()
+            .map(|(parameter, value)| crate::typed::Argument {
+                parameter,
+                passed: crate::typed::Passed::Position,
+                value,
+            })
+            .collect();
         Self::typed(
-            TypedExprKind::AnyCollection {
-                operation: CollectionOperation::Call,
-                operands: vec![callee, positional, named],
+            TypedExprKind::Call {
+                function: dispatcher,
+                arguments,
+                dispatch: false,
             },
             Type::Any,
             span,
@@ -94,9 +107,7 @@ impl BodyChecker<'_> {
         (arguments, keywords): (&[Expr], &[Keyword]),
         span: Span,
     ) -> Option<TypedExpr> {
-        if let Some(number) = hidden_number(name, "<bind ")
-            && let [given, named] = arguments
-        {
+        if let (Some(number), [given, named]) = (hidden_number(name, "<bind "), arguments) {
             let function = FunctionId(number);
             let given = self.expression_expecting(given, Some(&Type::List(Box::new(Type::Any))));
             let open_dict = Type::Dict(Box::new(Type::Str), Box::new(Type::Any));
@@ -112,6 +123,26 @@ impl BodyChecker<'_> {
                 Type::List(Box::new(Type::Any)),
                 span,
             ));
+        }
+        // The dispatcher passes a callee that is no built-in type to the runtime.
+        if let ("<call>", [callee, given, named]) = (name, arguments) {
+            let callee = self.expression(callee);
+            let given = self.expression_expecting(given, Some(&Type::List(Box::new(Type::Any))));
+            let open_dict = Type::Dict(Box::new(Type::Str), Box::new(Type::Any));
+            let named = self.expression_expecting(named, Some(&open_dict));
+            return Some(Self::typed(
+                TypedExprKind::AnyCollection {
+                    operation: CollectionOperation::Call,
+                    operands: vec![callee, given, named],
+                },
+                Type::Any,
+                span,
+            ));
+        }
+        // A field a call leaves out takes what its factory makes.
+        if let Some(number) = hidden_number(name, "<made ") {
+            let (factory, ty) = self.program.factories.get(number as usize)?.clone();
+            return Some(self.default_call(&factory, &ty, span));
         }
         // A class method's entry passes its own class by the class's number.
         if let Some(number) = hidden_number(name, "<class object ") {
@@ -135,25 +166,34 @@ impl BodyChecker<'_> {
                 span,
             ));
         }
-        let number = hidden_number(name, "<as ")?;
-        let [value] = arguments else {
+        // A hidden body converts only values held as `Any`.
+        let (Some(number), [value]) = (hidden_number(name, "<as "), arguments) else {
             return None;
         };
         let target = self.program.hidden_targets.get(number as usize)?.clone();
         let value = self.expression(value);
-        Some(Self::converted(value, Some(&target)))
+        Some(self.converted_from_any(value, &target))
     }
 
     /// Returns a list of the defaults of `function`'s parameters, in order, each held as an
-    /// `Any` value; a field a dataclass makes with a factory takes `None` there, as no call
-    /// through `Any` reaches one yet.
-    fn defaults_of(&self, function: FunctionId, span: Span) -> TypedExpr {
-        let signature = &self.program.signatures[function.0 as usize];
-        let values = signature
+    /// `Any` value. A field a dataclass makes with a factory takes the entry's own list of
+    /// arguments there, an object no call can pass, so the entry calls the factory only for a
+    /// field the call leaves out, as CPython does.
+    fn defaults_of(&mut self, function: FunctionId, span: Span) -> TypedExpr {
+        let parameters = self.program.signatures[function.0 as usize]
             .parameters
+            .clone();
+        let values = parameters
             .iter()
             .filter(|parameter| parameter.default.is_some() || parameter.default_call.is_some())
             .map(|parameter| {
+                if parameter.default_call.is_some() {
+                    let marker = self.expression(&Expr::Name {
+                        id: ARGUMENTS.to_owned(),
+                        span,
+                    });
+                    return Self::converted(marker, Some(&Type::Any));
+                }
                 let constant = parameter.default.clone().unwrap_or(TypedConstant::None);
                 let ty = constant.ty();
                 let value = Self::typed(TypedExprKind::Constant(constant), ty, span);
@@ -257,10 +297,166 @@ impl BodyChecker<'_> {
         Some(self.checked_entry(entry, (&name, &shown), &statements, closure, span))
     }
 
+    /// Writes and checks the boxed constructor of `class` and returns it: an enum finds its
+    /// member, an exception class without `__init__` takes any positional arguments, and a
+    /// protocol, an abstract class and a generic class raise `TypeError`, as CPython does,
+    /// or for a generic class as TyPy does, which makes a copy of it for each set of types.
+    pub(crate) fn boxed_class(&mut self, class: crate::typed::ClassId) -> FunctionId {
+        let info = &self.program.classes[class.0 as usize];
+        let (name, span, exception) = (info.name.clone(), info.span, info.exception.is_some());
+        let init = self.program.method(class, "__init__");
+        let write = super::hidden_syntax::Write { span };
+        let refused = |message: String| vec![write.raise_type_error(write.text(&message))];
+        let abstract_methods = self.program.abstract_methods(class);
+        let statements = if self.program.is_protocol(class) {
+            refused("Protocols cannot be instantiated".to_owned())
+        } else if self.program.is_opaque_class(class) {
+            refused(format!(
+                "{name}() cannot be called through Any in TyPy, which makes a copy of a \
+                 generic class for each set of types"
+            ))
+        } else if !abstract_methods.is_empty() {
+            let quoted: Vec<String> = abstract_methods
+                .iter()
+                .map(|method| format!("'{method}'"))
+                .collect();
+            let noun = if quoted.len() == 1 {
+                "method"
+            } else {
+                "methods"
+            };
+            refused(format!(
+                "Can't instantiate abstract class {name} without an implementation for \
+                 abstract {noun} {}",
+                quoted.join(", ")
+            ))
+        } else if let Some(lookup) = self
+            .program
+            .enum_method(class, crate::class_type::ENUM_LOOKUP)
+        {
+            self.enum_construction(class, lookup, write)
+        } else if exception && init.is_none() {
+            vec![
+                write.when(
+                    write.name(KEYWORDS),
+                    refused(format!("{name}() takes no keyword arguments")),
+                ),
+                write.returns(write.call_name(
+                    &format!("<class {}>", class.0),
+                    vec![write.starred(write.name(ARGUMENTS))],
+                )),
+            ]
+        } else {
+            return self.boxed_constructor(class, init);
+        };
+        let entry = self.program.next_function();
+        self.program.signatures.push(entry_signature());
+        self.program.functions.push(None);
+        self.check_entry(entry, class, &statements, span)
+    }
+
+    /// Returns the body of the boxed constructor of the enum `class`, whose lookup of a
+    /// member by its value is `lookup`: one value, by position or as `value`, gives the member
+    /// that has it, a member gives itself, and any other value raises CPython's `ValueError`.
+    fn enum_construction(
+        &mut self,
+        class: crate::typed::ClassId,
+        lookup: FunctionId,
+        write: super::hidden_syntax::Write,
+    ) -> Vec<Stmt> {
+        use typy_source::syntax::CompareOperator;
+        let name = self.program.classes[class.0 as usize].name.clone();
+        let value_type = self.program.signatures[lookup.0 as usize]
+            .parameters
+            .last()
+            .map_or(Type::Any, |parameter| parameter.ty.clone());
+        let value = || write.name("value");
+        let given = || {
+            write.add(
+                write.length(write.name(ARGUMENTS)),
+                write.length(write.name(KEYWORDS)),
+            )
+        };
+        let class_object = || write.call_name(&format!("<class object {}>", class.0), Vec::new());
+        let found = |value: Expr| write.call_name(&format!("<class {}>", class.0), vec![value]);
+        let mut statements = vec![
+            write.each(
+                "key",
+                write.name(KEYWORDS),
+                vec![write.when(
+                    write.compare(
+                        write.name("key"),
+                        CompareOperator::NotEq,
+                        write.text("value"),
+                    ),
+                    vec![write.raise_type_error(write.add(
+                        write.add(
+                            write.text(&format!("{name}() got an unexpected keyword argument '")),
+                            write.name("key"),
+                        ),
+                        write.text("'"),
+                    ))],
+                )],
+            ),
+            write.when(
+                write.compare(given(), CompareOperator::NotEq, write.int(1)),
+                vec![write.raise_type_error(write.add(
+                    write.add(
+                        write.text(&format!("{name}() takes exactly one argument (")),
+                        write.call_name("str", vec![given()]),
+                    ),
+                    write.text(" given)"),
+                ))],
+            ),
+            write.assign(
+                "value",
+                Expr::IfExp {
+                    test: Box::new(write.name(KEYWORDS)),
+                    body: Box::new(write.subscript(write.name(KEYWORDS), write.text("value"))),
+                    orelse: Box::new(write.item(write.name(ARGUMENTS), 0)),
+                    span: write.span,
+                },
+            ),
+            write.when(
+                write.call_name("isinstance", vec![value(), class_object()]),
+                vec![write.returns(value())],
+            ),
+        ];
+        let simple = match value_type {
+            Type::Int => Some("int"),
+            Type::Str => Some("str"),
+            Type::Float => Some("float"),
+            _ => None,
+        };
+        if let Some(simple) = simple {
+            // A `bool` is an `int` to `isinstance`, and finds the member of its number.
+            let held = if simple == "int" {
+                write.call_name("int", vec![value()])
+            } else {
+                value()
+            };
+            statements.push(write.when(
+                write.is_instance(value(), simple),
+                vec![write.returns(found(held))],
+            ));
+            statements.push(write.raise(
+                "ValueError",
+                write.add(
+                    write.call_name("repr", vec![value()]),
+                    write.text(&format!(" is not a valid {name}")),
+                ),
+            ));
+        } else {
+            let converted = self.written_as(write, value(), &value_type);
+            statements.push(write.returns(found(converted)));
+        }
+        statements
+    }
+
     /// Writes and checks the boxed constructor of `class`, whose `__init__` is `init`, and
     /// returns it: it binds the call with a placeholder for `self`, so CPython's counts in its
     /// messages hold, then makes an instance.
-    pub(crate) fn boxed_constructor(
+    fn boxed_constructor(
         &mut self,
         class: crate::typed::ClassId,
         init: Option<FunctionId>,
@@ -460,6 +656,32 @@ impl BodyChecker<'_> {
         let mut keywords = Vec::new();
         for (index, parameter) in signature.parameters.iter().enumerate().skip(first) {
             match parameter.kind {
+                // A field a call leaves out takes what its factory makes.
+                ParameterKind::PositionalOnly | ParameterKind::Normal
+                    if parameter.default_call.is_some() =>
+                {
+                    let given = Expr::Compare {
+                        left: Box::new(slot(index)),
+                        operators: vec![typy_source::syntax::CompareOperator::IsNot],
+                        comparators: vec![Expr::Name {
+                            id: ARGUMENTS.to_owned(),
+                            span,
+                        }],
+                        span,
+                    };
+                    let write = super::hidden_syntax::Write { span };
+                    let converted = self.written_as(write, slot(index), &parameter.ty);
+                    let number = self.program.factories.len();
+                    let factory = parameter.default_call.clone().unwrap_or_default();
+                    self.program.factories.push((factory, parameter.ty.clone()));
+                    let made = write.call_name(&format!("<made {number}>"), Vec::new());
+                    arguments.push(Expr::IfExp {
+                        test: Box::new(given),
+                        body: Box::new(converted),
+                        orelse: Box::new(made),
+                        span,
+                    });
+                }
                 ParameterKind::PositionalOnly | ParameterKind::Normal => {
                     arguments.push(slot(index));
                 }
@@ -537,42 +759,32 @@ impl Program {
                 self.boxed.insert(function, entry);
             }
         }
-        for class in self.constructible_classes() {
-            let init = self.method(class, "__init__");
+        for class in self.called_classes() {
             let module = self.class_modules.get(class.0 as usize).cloned();
             let Some(context) = module.and_then(|module| self.context_of(&module)) else {
                 continue;
             };
             let current = self.swap_module_context(context);
-            let entry = BodyChecker::new(self, diagnostics, None).boxed_constructor(class, init);
+            let entry = BodyChecker::new(self, diagnostics, None).boxed_class(class);
             self.swap_module_context(current);
             self.boxed_classes.insert(class, entry);
         }
     }
 
-    /// Returns the classes a call of an `Any` value may make an instance of: those of plain
-    /// instances, which no factory of a dataclass field fills yet; an exception class, an
-    /// enum, a protocol, an abstract class and a generic one are called otherwise.
-    fn constructible_classes(&self) -> Vec<crate::typed::ClassId> {
+    /// Returns the classes a call of an `Any` value may call: each class of instances or of
+    /// exceptions, and each protocol and generic class, whose call raises CPython's error or
+    /// TyPy's.
+    fn called_classes(&self) -> Vec<crate::typed::ClassId> {
         self.classes
             .iter()
             .map(|info| info.id)
             .filter(|class| {
-                let info = &self.classes[class.0 as usize];
-                info.exception.is_none()
-                    && !self.is_protocol(*class)
-                    && !self.is_opaque_class(*class)
-                    && self.abstract_methods(*class).is_empty()
-                    && self
-                        .enum_method(*class, crate::class_type::ENUM_LOOKUP)
-                        .is_none()
-                    && matches!(self.instance_type(*class), Type::Instance(_))
-                    && self.method(*class, "__init__").is_none_or(|init| {
-                        self.signatures[init.0 as usize]
-                            .parameters
-                            .iter()
-                            .all(|parameter| parameter.default_call.is_none())
-                    })
+                self.is_protocol(*class)
+                    || self.is_opaque_class(*class)
+                    || matches!(
+                        self.instance_type(*class),
+                        Type::Instance(_) | Type::Exception(_)
+                    )
             })
             .collect()
     }

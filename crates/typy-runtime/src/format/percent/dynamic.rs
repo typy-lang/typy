@@ -557,6 +557,44 @@ fn is_str(ty: ItemType, value: u64) -> bool {
     ty.kind() == ItemKind::Object && class_name(ty, value) == "str"
 }
 
+/// Returns an object that is a number, a `bool` or `None` as the value it holds, so a value
+/// held as `Any` takes the conversions its own type takes (TYP-25); any other item as it is.
+///
+/// # Safety
+///
+/// `value` is a live item of type `ty`.
+unsafe fn unboxed(ty: ItemType, value: u64) -> (ItemType, u64) {
+    use crate::header::{
+        BIG_INT_TYPE_ID, BOOL_OBJECT_TYPE_ID, BOXED_FLOAT_TYPE_ID, BOXED_INT_TYPE_ID,
+        NONE_OBJECT_TYPE_ID, ObjectHeader,
+    };
+    let object =
+        core::ptr::with_exposed_provenance_mut::<ObjectHeader>(usize::try_from(value).unwrap_or(0));
+    // An object item always points to a live object.
+    if ty.kind() != ItemKind::Object {
+        return (ty, value);
+    }
+    // SAFETY: the caller's guarantee; the type ID says what the object holds.
+    unsafe {
+        match (*object).type_id {
+            BOXED_INT_TYPE_ID | BIG_INT_TYPE_ID => (
+                ItemType::from(ItemKind::Int),
+                crate::boxed::int_word(object).unwrap_or(0).cast_unsigned(),
+            ),
+            BOOL_OBJECT_TYPE_ID => (
+                ItemType::from(ItemKind::Bool),
+                u64::from(crate::boxed::typy_rt_unbox_bool(object)),
+            ),
+            BOXED_FLOAT_TYPE_ID => (
+                ItemType::from(ItemKind::Float),
+                crate::boxed::typy_rt_unbox_float(object).to_bits(),
+            ),
+            NONE_OBJECT_TYPE_ID => (ItemType::from(ItemKind::NoneValue), 0),
+            _ => (ty, value),
+        }
+    }
+}
+
 /// Returns one conversion of a value laid out by `printf`; `label` names the value in an
 /// error.
 fn convert(
@@ -567,6 +605,8 @@ fn convert(
     label: &MessageBuffer,
 ) -> Result<*mut StrObject, *mut ExceptionObject> {
     let kind = u8::try_from(kind).unwrap_or(b's');
+    // SAFETY: the value is a live item of its type.
+    let (ty, value) = unsafe { unboxed(ty, value) };
     let integer = matches!(ty.kind(), ItemKind::Int | ItemKind::Bool);
     let as_int = || {
         if ty.kind() == ItemKind::Bool {

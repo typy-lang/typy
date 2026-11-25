@@ -14,7 +14,10 @@ fn typ_25_an_any_value_is_called_through_the_boxed_entry_of_its_function() {
                   f(describe, [1], {})\n";
     assert_eq!(app(source), Vec::<String>::new());
     let tree = dump(source);
-    assert_eq!(tree.matches("AnyCollection Call").count(), 3, "{tree}");
+    // Each call runs the dispatcher, which passes a callee that is no built-in type to the
+    // runtime (ADR-0129).
+    assert_eq!(tree.matches("Call <call any>").count(), 3, "{tree}");
+    assert_eq!(tree.matches("AnyCollection Call").count(), 1, "{tree}");
     // The function and the `lambda` the program makes values of each get an entry.
     assert_eq!(tree.matches("AnyBind fn").count(), 2, "{tree}");
 }

@@ -405,6 +405,26 @@ impl BodyChecker<'_> {
     ) -> TypedExpr {
         let class = TypeObjectOf::of(&object.ty);
         let expected = self.expected_method.take().filter(|(at, ..)| *at == span);
+        // Held as `Any` or `object`, it runs a call through `Any` with its value first
+        // (TYP-25, ADR-0129).
+        if expected.is_none()
+            && self.value_context == super::ValueContext::Open
+            && let Some(class) = &class
+            && let Some(function) =
+                self.builtin_any_method((class.name(), &attribute.name), &object.ty, span)
+        {
+            let ty = Self::entry_value(function, span).ty;
+            let bound = Self::typed(
+                TypedExprKind::BoundMethod {
+                    object: Box::new(object),
+                    methods: vec![(crate::typed::ClassId(0), function)],
+                    binds_class: false,
+                },
+                ty,
+                span,
+            );
+            return Self::converted(bound, Some(&Type::Any));
+        }
         let (Some(class), Some((_, parameters, returns))) = (class, expected) else {
             let message = format!(
                 "`{}` of {} as a value needs the `Callable` type its context expects",
@@ -477,6 +497,13 @@ impl BodyChecker<'_> {
         let name = builtin.name();
         if let Some((parameter, result)) = fixed {
             return self.builtin_value(Called::Function(name), span, &[parameter], Some(&result));
+        }
+        // Held as `Any` or `object`, it runs a call through `Any` as it runs one by name
+        // (TYP-25, ADR-0129).
+        if self.value_context == super::ValueContext::Open
+            && let Some(value) = self.builtin_any_value(builtin, span)
+        {
+            return value;
         }
         self.error(
             Diagnostic::new(

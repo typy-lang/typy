@@ -440,6 +440,15 @@ pub enum RuntimeFunction {
     /// Binds a call's arguments to the parameters of the function a description names, as
     /// CPython binds them, for its boxed entry (TYP-25, ADR-0128).
     AnyBind,
+    /// `del container[key]` of an `Any` value (TYP-25).
+    AnyDeleteItem,
+    /// Adds the entries of an `Any` value to the dict a display makes, as `{**mapping}` does
+    /// (TYP-25).
+    AnyMerge,
+    /// `isinstance(value, classes)` of classes held as `Any`, an object (TYP-25).
+    AnyIsInstance,
+    /// `issubclass(class, classes)` of a class or classes held as `Any`, an object (TYP-25).
+    AnyIsSubclass,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -676,7 +685,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 464] = [
+    pub const ALL: [Self; 468] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -1002,6 +1011,10 @@ impl RuntimeFunction {
         Self::AnyAsIterator,
         Self::AnyCall,
         Self::AnyBind,
+        Self::AnyDeleteItem,
+        Self::AnyMerge,
+        Self::AnyIsInstance,
+        Self::AnyIsSubclass,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1520,7 +1533,7 @@ impl RuntimeFunction {
             Self::AnyBuiltinError => signature(&[STR, TYPE, TYPE], Unit, true),
             Self::AnySliceBound => signature(&[TyirType::UNION], OPTIONAL_INT, true),
             Self::AnySlice => signature(&[TyirType::UNION; 4], TyirType::UNION, true),
-            Self::AnySum => signature(&[TyirType::UNION; 2], TyirType::UNION, true),
+            Self::AnySum => signature(&[TyirType::UNION; 3], TyirType::UNION, true),
             Self::AnyDict => signature(&[TyirType::UNION], DICT, true),
             Self::AnyReversed => signature(&[TyirType::UNION], TyirType::UNION, true),
             Self::AnyToContainer => signature(
@@ -1538,7 +1551,7 @@ impl RuntimeFunction {
                 TyirType::UNION,
                 true,
             ),
-            Self::AnyGetItem => {
+            Self::AnyGetItem | Self::AnyMerge | Self::AnyIsInstance | Self::AnyIsSubclass => {
                 signature(&[TyirType::UNION, TyirType::UNION], TyirType::UNION, true)
             }
             Self::AnySetItem => signature(
@@ -1571,7 +1584,7 @@ impl RuntimeFunction {
                 TyirType::UNION,
                 true,
             ),
-            Self::AnyContains => {
+            Self::AnyContains | Self::AnyDeleteItem => {
                 signature(&[TyirType::UNION, TyirType::UNION], TyirType::Bool, true)
             }
             Self::CastFailed | Self::AnyFailed | Self::AnyUnaryError => {
@@ -2027,6 +2040,10 @@ impl RuntimeFunction {
             Self::AnyAsIterator => "any_as_iterator",
             Self::AnyCall => "any_call",
             Self::AnyBind => "any_bind",
+            Self::AnyDeleteItem => "any_delete_item",
+            Self::AnyMerge => "any_merge",
+            Self::AnyIsInstance => "any_isinstance",
+            Self::AnyIsSubclass => "any_issubclass",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",

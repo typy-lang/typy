@@ -218,3 +218,41 @@ fn typ_25_sets_and_dicts_combine_as_their_methods_do() {
     assert_eq!(performs(first, "|=", second), "{1: 1, 2: 2}");
     release(&[left, right, first, second, words]);
 }
+
+/// Returns the `int` a decimal text writes, boxed.
+fn big(text: &str) -> *mut ObjectHeader {
+    let written = crate::string::from_str(text);
+    // SAFETY: the text is live, and the base an inline word.
+    unsafe {
+        let parsed = crate::int::typy_rt_int_from_str(written, word(10)).value;
+        typy_rt_decrement(written.cast());
+        let boxed = crate::boxed::typy_rt_box_int(parsed);
+        crate::refcount::typy_rt_int_decrement(parsed);
+        boxed
+    }
+}
+
+#[test]
+fn typ_25_two_ints_raise_to_an_int_or_for_a_negative_exponent_a_float() {
+    let (two, ten, minus_one, zero) = (int(2), int(10), int(-1), int(0));
+    let truth = crate::boxed::typy_rt_box_bool(true);
+    let (huge, far) = (big(&"9".repeat(400)), big(&format!("-{}", "9".repeat(30))));
+    let half = crate::boxed::typy_rt_box_float(0.5);
+    let cases = [
+        (two, ten, "1024"),
+        (truth, two, "1"),
+        (two, minus_one, "0.5"),
+        (two, far, "0.0"),
+        (zero, minus_one, "zero to a negative power"),
+        (huge, minus_one, "int too large to convert to float"),
+        (
+            two,
+            half,
+            "unsupported operand type(s) for ** or pow(): 'int' and 'float'",
+        ),
+    ];
+    for (base, exponent, expected) in cases {
+        assert_eq!(performs(base, "**", exponent), expected);
+    }
+    release(&[two, ten, minus_one, zero, huge, far, half]);
+}

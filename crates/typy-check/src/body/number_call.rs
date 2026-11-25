@@ -127,8 +127,11 @@ impl BodyChecker<'_> {
     /// `format(value, spec)`: the value formatted as an f-string's field `{value:spec}`
     /// formats it.
     fn format(&mut self, values: Vec<TypedExpr>, span: Span) -> TypedExpr {
-        if let Some(spec) = values.get(1) {
-            self.expect(spec, Type::Str, "the format specification of `format`");
+        let mut values = values;
+        if values.len() > 1 {
+            let spec = values.remove(1);
+            let spec = self.expected(spec, &Type::Str, "the format specification of `format`");
+            values.insert(1, spec);
         }
         Self::typed(
             TypedExprKind::Builtin {
@@ -220,13 +223,17 @@ impl BodyChecker<'_> {
         if values.iter().any(|value| value.ty.has_error()) {
             return Self::invalid_call(span);
         }
-        for (value, what) in values.iter().zip(["base", "exponent", "modulus"]) {
-            self.expect(
-                value,
-                Type::Int,
-                &format!("the {what} of a `pow` with a modulus"),
-            );
-        }
+        let values: Vec<TypedExpr> = values
+            .into_iter()
+            .zip(["base", "exponent", "modulus"])
+            .map(|(value, what)| {
+                self.expected(
+                    value,
+                    &Type::Int,
+                    &format!("the {what} of a `pow` with a modulus"),
+                )
+            })
+            .collect();
         Self::typed(
             TypedExprKind::Builtin {
                 builtin: Builtin::Pow,

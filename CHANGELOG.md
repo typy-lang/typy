@@ -61,8 +61,26 @@ All notable changes to TyPy are recorded here. The format follows
   holding a class, which makes an instance, or a method bound to an
   instance; a class variable is read through an `Any` instance as through
   a typed one.
+- Every other operation of an `Any` value (TYP-25, ADR-0129): a built-in
+  function, type, exception class or method held as `Any` is called with
+  its keywords; an exception class, an enum and a dataclass with field
+  factories held as `Any` are called as CPython calls them; an `Any` value
+  converts to a container of union items or fixed tuples, to a fixed
+  tuple and to a `Callable`; an `Any` argument converts where a builtin or
+  a method reads a typed one, such as the modulus of `pow`, `slice` or
+  `sep` of `split`; `sum` adds an instance through its class's `__add__`
+  or `__radd__`; `isinstance` and `issubclass` take classes held as `Any`;
+  `del`, slice assignment, `**` in a dict display and `%` formatting take
+  `Any` values; a `key` may be held as `Any`; a method of an `Any` value
+  takes unpacked arguments; `**` of two `int`s held as `Any` gives a
+  `float` for a negative exponent; and an `object` tested as a list, a
+  dict or a set is held as `Any`. A generic class held as `Any` raises
+  `TypeError` when called; call it by name.
 
 ### Changed
+
+- A built-in held as a value no longer adds a frame of its own to a
+  traceback, as CPython adds none for it.
 
 - `dict.update` through an `Any` value words the error of an item that is
   not iterable as CPython 3.14 and later do: `object is not iterable`, in

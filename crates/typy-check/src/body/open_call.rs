@@ -33,6 +33,16 @@ pub(super) fn literal(expression: &Expr) -> Option<&str> {
 }
 
 impl BodyChecker<'_> {
+    /// Returns the file `open` takes: a path or a file descriptor, and an `Any` value read
+    /// as the path it holds (TYP-25).
+    fn open_file(&mut self, file: &Expr) -> TypedExpr {
+        let path = self.expression(file);
+        if path.ty == Type::Any {
+            return self.expected(path, &Type::Str, "the file of `open`");
+        }
+        path
+    }
+
     /// Checks `open(file, mode, encoding=encoding)`, which gives a `TextIOWrapper`.
     pub(super) fn call_open(
         &mut self,
@@ -52,7 +62,7 @@ impl BodyChecker<'_> {
                 RuleId::LIB_04,
             );
         };
-        let path = self.expression(file);
+        let path = self.open_file(file);
         // An `int` is a file descriptor; CPython 3.13 and later warn for a `bool`, so it is
         // refused (LIB-14).
         let descriptor = path.ty == Type::Int;
@@ -273,7 +283,7 @@ impl BodyChecker<'_> {
     ) -> Result<(String, OpenMode), Result<TypedExpr, TypedExpr>> {
         let Some(text) = literal(mode) else {
             let value = self.expression(mode);
-            self.expect(&value, Type::Str, "the mode of `open`");
+            let value = self.expected(value, &Type::Str, "the mode of `open`");
             if value.ty.has_error() {
                 return Err(Err(Self::invalid_call(mode.span())));
             }

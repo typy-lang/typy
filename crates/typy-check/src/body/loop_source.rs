@@ -167,8 +167,7 @@ impl BodyChecker<'_> {
         let start = match arguments.get(1).or(keyword) {
             Some(start) => {
                 let start = self.expression(start);
-                self.expect(&start, Type::Int, "the start of `enumerate`");
-                start
+                self.expected(start, &Type::Int, "the start of `enumerate`")
             }
             None => TypedExpr {
                 kind: TypedExprKind::Constant(TypedConstant::Int("0".to_owned())),
@@ -190,8 +189,7 @@ impl BodyChecker<'_> {
             .collect();
         let strict = strict.map(|strict| {
             let strict = self.expression(strict);
-            self.expect(&strict, Type::Bool, "`strict`");
-            strict
+            self.expected(strict, &Type::Bool, "`strict`")
         });
         LoopSource::Zip { sources, strict }
     }

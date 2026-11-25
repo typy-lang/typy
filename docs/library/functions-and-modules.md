@@ -357,9 +357,11 @@ print(capwords(" hello  world "), Template("$who: ${n} $$").substitute(who="a", 
 print(Template("$a $b").safe_substitute({"a": "x"}), Template("$a").get_identifiers())
 ```
 
-`Formatter`, and a `Template` subclass's own `idpattern`,
-`braceidpattern`, `flags` or `pattern`, which CPython compiles into a
-regular expression, are planned for 0.13 (TYP-25).
+A `Template` subclass's own `idpattern`, `braceidpattern`, `flags` or
+`pattern`, which CPython compiles into a regular expression, is planned
+for 0.13 with the `re` module (LIB-35). `Formatter`, which reads the
+fields of its arguments by their names when the program runs, is not
+part of TyPy.
 
 ## The textwrap module
 

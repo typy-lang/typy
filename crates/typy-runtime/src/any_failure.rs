@@ -185,6 +185,10 @@ pub(crate) unsafe fn typy_rt_any_operands_error(
             message.push_str("unsupported operand type(s) for ");
             // SAFETY: the caller's guarantee.
             unsafe { message.push_text(symbol) };
+            // CPython names `pow` beside `**`, which raises the same error.
+            if operator == b"**" {
+                message.push_str(" or pow()");
+            }
             message.push_str(": '");
             message.push_str(left);
             message.push_str("' and '");

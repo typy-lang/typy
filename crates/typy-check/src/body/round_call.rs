@@ -74,8 +74,10 @@ impl BodyChecker<'_> {
                 span,
             );
         }
-        if let Some(digits) = values.get(1) {
-            self.expect(digits, Type::Int, "`ndigits`");
+        if values.len() > 1 {
+            let digits = values.remove(1);
+            let digits = self.expected(digits, &Type::Int, "`ndigits`");
+            values.insert(1, digits);
         }
         let result = match (&values[0].ty, values.len()) {
             (Type::Int, _) | (Type::Float, 1) => Type::Int,

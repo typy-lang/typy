@@ -249,12 +249,7 @@ impl BodyChecker<'_> {
             .enumerate()
             .map(|(position, (argument, parameter))| {
                 let value = self.expression_expecting(argument, Some(parameter));
-                self.expect(
-                    &value,
-                    parameter.clone(),
-                    &format!("argument {}", position + 1),
-                );
-                value
+                self.expected(value, parameter, &format!("argument {}", position + 1))
             })
             .collect();
         Self::typed(

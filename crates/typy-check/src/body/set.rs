@@ -140,8 +140,7 @@ impl BodyChecker<'_> {
         };
         if let Some(expected) = expected {
             let value = self.expression_expecting(argument, Some(&expected));
-            self.expect(&value, expected, what);
-            return value;
+            return self.expected(value, &expected, what);
         }
         let (source, given) = self.loop_source(argument, what);
         if given.has_error() {

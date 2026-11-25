@@ -180,14 +180,12 @@ impl BodyChecker<'_> {
         let wanted = Type::Dict(Box::new(key.clone()), Box::new(value.clone()));
         if matches!(argument, Expr::Dict { .. }) || self.is_empty_dict_call(argument) {
             let typed = self.expression_expecting(argument, Some(&wanted));
-            self.expect(&typed, wanted, what);
-            return typed;
+            return self.expected(typed, &wanted, what);
         }
         if let Expr::List { .. } = argument {
             let pairs = Type::List(Box::new(Type::Tuple(vec![key.clone(), value.clone()])));
             let typed = self.expression_expecting(argument, Some(&pairs));
-            self.expect(&typed, pairs, what);
-            return typed;
+            return self.expected(typed, &pairs, what);
         }
         let Some((source, ty)) = self.pairs_type(argument, what) else {
             return Self::invalid_dict(span);
@@ -246,6 +244,19 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> TypedExpr {
         let key = self.expression_expecting(key, Some(key_type));
+        // A key held as `Any` finds its entry by equality when the program runs, as CPython
+        // finds it, so a key of another type is a missing key (TYP-25).
+        if key.ty == Type::Any && !key_type.is_open() {
+            let item = Self::typed(
+                TypedExprKind::AnyCollection {
+                    operation: crate::typed::CollectionOperation::GetItem,
+                    operands: vec![Self::converted(dict, Some(&Type::Any)), key],
+                },
+                Type::Any,
+                span,
+            );
+            return self.converted_from_any(item, &value_type);
+        }
         self.expect(&key, key_type.clone(), "a key");
         // A missing key raises a `KeyError` that holds it (ADR-0034).
         self.program.record_key(key_type);
@@ -270,7 +281,7 @@ impl BodyChecker<'_> {
         let Type::Dict(key_type, value_type) = &dict.ty else {
             return None;
         };
-        self.expect(&key, key_type.as_ref().clone(), "a key");
+        let key = self.expected(key, key_type, "a key");
         // An augmented assignment reads the entry first, and raises for a missing key.
         self.program.record_key(key_type);
         let value_type = value_type.as_ref().clone();

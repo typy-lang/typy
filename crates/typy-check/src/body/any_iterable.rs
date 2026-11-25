@@ -20,18 +20,29 @@ impl BodyChecker<'_> {
     ) -> TypedExpr {
         // The runtime adds numbers and the built-in containers, and an instance of a class
         // that defines neither method raises CPython's `TypeError`, as it would there. A
-        // class's own `+` is reached only through the type switch of an operator, so `sum`
-        // waits for it in a program that has one.
+        // class's own `+` is reached through the type switch of an operator, which the
+        // program's adder holds, so the runtime calls it for an instance (TYP-25).
         let adds = self.class_candidates(|this, class| {
             ["__add__", "__radd__"]
                 .iter()
                 .any(|name| this.program.method(class, name).is_some())
         });
-        if !adds.is_empty() {
-            let subject = "`sum` of `Any` values where a class defines `__add__` or `__radd__`";
-            let diagnostic = super::any_operation::planned(span, subject);
-            return self.error(diagnostic, span);
-        }
+        let adder = if adds.is_empty() {
+            None
+        } else {
+            self.any_adder(span)
+        };
+        let adder = adder.map_or_else(
+            || {
+                let none = Self::typed(
+                    TypedExprKind::Constant(TypedConstant::None),
+                    Type::NoneType,
+                    span,
+                );
+                Self::converted(none, Some(&Type::Any))
+            },
+            |adder| Self::converted(Self::entry_value(adder, span), Some(&Type::Any)),
+        );
         let start = start.unwrap_or_else(|| {
             Self::typed(
                 TypedExprKind::Constant(TypedConstant::Int("0".to_owned())),
@@ -42,6 +53,7 @@ impl BodyChecker<'_> {
         let operands = vec![
             Self::iterable_object(iterable),
             Self::converted(start, Some(&Type::Any)),
+            adder,
         ];
         Self::typed(
             TypedExprKind::AnyCollection {
@@ -51,6 +63,39 @@ impl BodyChecker<'_> {
             Type::Any,
             span,
         )
+    }
+
+    /// Returns the program's adder, written the first time a `sum` needs it: a function that
+    /// takes a call through `Any`, as a boxed entry does, of two values, and returns
+    /// `left + right`, which reaches the `__add__` or `__radd__` of a class.
+    fn any_adder(&mut self, span: Span) -> Option<crate::typed::FunctionId> {
+        let key = "any adder".to_owned();
+        if let Some(found) = self.program.any_conversions.get(&key) {
+            return *found;
+        }
+        let write = super::hidden_syntax::Write { span };
+        let item = |index| write.item(write.name("arguments"), index);
+        let statements = [write.returns(write.add(item(0), item(1)))];
+        let hidden = super::hidden_function::HiddenFunction {
+            name: "<adder>",
+            parameters: vec![
+                super::hidden_function::positional("arguments", Type::List(Box::new(Type::Any))),
+                super::hidden_function::positional(
+                    "keywords",
+                    Type::Dict(Box::new(Type::Str), Box::new(Type::Any)),
+                ),
+            ],
+            returns: Type::Any,
+        };
+        // The runtime calls it as it calls a value held as `Any`: it is its own entry.
+        let adder = self
+            .hidden_function(hidden, &statements, span)
+            .ok()
+            .inspect(|adder| {
+                self.program.boxed.insert(*adder, *adder);
+            });
+        self.program.any_conversions.insert(key, adder);
+        adder
     }
 
     /// Returns `dict(source)` of items of type `Any`: a dict of `Any` keys and values, which

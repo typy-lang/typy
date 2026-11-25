@@ -73,8 +73,9 @@ impl BodyChecker<'_> {
                 ..values
             };
         }
-        // How many values a `tuple[T, ...]` holds is known only when the program runs.
-        if let Type::TupleOf(_) = values.ty {
+        // How many values a `tuple[T, ...]` holds is known only when the program runs, and so
+        // is the type of a value held as `Any` (TYP-25).
+        if matches!(values.ty, Type::TupleOf(_)) || values.ty.holds_any() {
             let format = Self::typed(
                 TypedExprKind::Constant(crate::typed::TypedConstant::Str(format.to_owned())),
                 Type::Str,

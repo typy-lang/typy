@@ -404,5 +404,6 @@ pub(crate) fn push_ascii(builder: &mut StrBuilder, text: &str) {
 }
 
 mod any_call;
+pub(crate) use any_call::typy_rt_any_call;
 #[cfg(test)]
 mod tests;

@@ -4,6 +4,9 @@
 
 mod aggregate;
 mod delete;
+pub(crate) use delete::{
+    typy_rt_list_assign_slice, typy_rt_list_delete, typy_rt_list_delete_slice,
+};
 mod item;
 mod item_object;
 mod listsort;

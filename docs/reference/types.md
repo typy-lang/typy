@@ -68,9 +68,10 @@ Any other operation, such as `value + 1` or `value.upper()`, needs a test
 first and is E0401, E0407, E0411 or E0412 without one. `isinstance(x, int)`
 narrows to `int | bool`, since a `bool` is an `int` and stays a `bool`;
 `type(x) is int` narrows to `int` alone. A test of a collection, such as
-`isinstance(x, list)`, is E0201: its items would be of type `Any`, which
-is planned for 0.13 (TYP-25). Sorting a list of `object` items is E0407,
-as an `object` has no order.
+`isinstance(x, list)`, narrows to `Any`, since TyPy holds the items of a
+collection by their own type and only the operations of an `Any` value
+read them whatever they are; the value stays the same object (TYP-25).
+Sorting a list of `object` items is E0407, as an `object` has no order.
 
 ## Any
 
@@ -85,7 +86,12 @@ Python. TyPy reads a value by the layout of its type, so the value is
 tested there as a cast is, and one of another type raises `TypeError`,
 such as `Any holds str, not int`, where CPython goes on with the value.
 The declared type is one a test of the value's class decides, as for a
-cast, or a container of such items (ADR-0127).
+cast, or a container of such items (ADR-0127). Any other declared type
+converts through a function TyPy writes for it, which makes a new value:
+a container of union items or of fixed tuples, a fixed tuple, an
+optional of one, and a `Callable`, which calls the value it holds and
+converts the result (ADR-0129). A union with a container member, such as
+`list[int] | str`, is E0402.
 
 A list, a set, a dict or a `tuple[T, ...]` held as `Any` passes where a
 container of the same kind is declared, such as `list[int]` or
@@ -94,8 +100,9 @@ types is the same object, so a change through either name shows through
 the other. Any other one, such as data built where `Any` is expected, is
 copied into a new container of the declared types, each item converted
 as an `Any` value converts: a write through the old name no longer shows
-through the new one, and an item of another type raises `TypeError`.
-Items of a union of several types or of a fixed tuple are E0405.
+through the new one, and an item of another type raises `TypeError`. A
+container whose items are a union of several types or fixed tuples is
+always copied.
 
 <!-- typy-expect: accepted -->
 ```python
@@ -264,7 +271,11 @@ print(scores, max(scores), sorted(["b", "a"]))
 `bin`, `range` and `format` given an `Any` value run as the value's type
 takes them, a `bool` as the `int` it is, and any other type raises the
 `TypeError` CPython raises for the builtin, such as `'str' object cannot
-be interpreted as an integer`.
+be interpreted as an integer`. Where a builtin or a method of a built-in
+type reads a typed argument, such as the modulus of `pow`, a bound of
+`slice`, `sep` of `split` or a key of a typed dict, an `Any` argument
+converts to that type, and `**` of two `int`s held as `Any` gives an
+`int`, or a `float` for a negative exponent, as CPython does.
 
 <!-- typy-expect: accepted -->
 ```python
@@ -319,7 +330,15 @@ for price in reversed(prices):
 `sort` with a `key` through an `Any` value computes each item's key,
 then sorts the list by the keys, as CPython does; the key may take its
 parameter as any type, which each item converts to as an `Any` argument
-does.
+does. A `key` held as `Any` orders `sorted`, `min`, `max` and
+`list.sort` the same way, and a method of a collection held as `Any`
+takes arguments unpacked with `*` and `**`.
+
+`del` of an item or a slice of an `Any` value, assigning a slice of one,
+`**` of an `Any` mapping in a dict display, and `%` formatting of `Any`
+values run as the value's type does, with CPython's errors.
+`isinstance` and `issubclass` read classes held as `Any`, or a tuple of
+them, when the program runs, without narrowing the value.
 
 `Any` pairs update a dict of declared types, converted to its types as
 above, and `dict` of `Any` pairs with keyword arguments holds keys of any
@@ -350,16 +369,42 @@ print(handlers["greet"]("ada", loud=True), handlers["twice"](21))
 
 A class held as `Any` makes an instance as CPython makes one: its
 `__init__` binds the arguments as a call does, and a class without one
-takes none. A method bound to an instance, and a class method, take
-their instance or class first. A function with a parameter of a type an
-`Any` value does not convert to, such as a `Callable`, raises
-`TypeError` when it is called through `Any`.
+takes none. An exception class without `__init__` takes any positional
+arguments, an enum finds its member by value, and a dataclass calls a
+field's factory only for a field the call leaves out. A protocol and an
+abstract class raise CPython's `TypeError`. A generic class held as
+`Any` raises `TypeError` too, since TyPy makes a copy of it for each set
+of types and a call through `Any` names none; call it by name. A method
+bound to an instance, and a class method, take their instance or class
+first. A function with a parameter of a type an `Any` value does not
+convert to, such as `list[int] | str`, raises `TypeError` when it is
+called through `Any`.
 
-Calling an exception class, an enum, a generic class, a dataclass whose
-fields have factories, or a built-in function or type held as `Any`,
-`sum` of `Any` values in a program where a class defines `__add__` or
-`__radd__`, and the other builtins that read an `Any` value as the type
-it holds are planned for 0.13 (TYP-25).
+A built-in function, a built-in type, a built-in exception class and a
+method of a built-in type may be held as `Any`, and run a call as
+CPython runs it, with the built-in's keywords; a call that does not fit
+raises `TypeError`, whose words may differ from CPython's (ADR-0129).
+`sum` of `Any` values adds an instance through its class's `__add__` or
+`__radd__`.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+class Money:
+    def __init__(self, cents: int) -> None:
+        self.cents = cents
+
+    def __radd__(self, other: int) -> int:
+        return other + self.cents
+
+
+convert: dict[str, Any] = {"int": int, "size": len, "upper": str.upper}
+coins: list[Any] = [Money(5), Money(7)]
+print(convert["int"]("12"), convert["size"]("abc"), convert["upper"]("a"))
+print(sum(coins))
+```
 
 ## Literal types
 

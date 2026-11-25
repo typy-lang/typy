@@ -262,6 +262,7 @@ nav:
           - adr/0126-check-a-write-through-any-by-the-item-kind-a-collection-records.md
           - adr/0127-keep-an-any-container-when-its-items-are-as-declared-else-copy-it.md
           - adr/0128-call-an-any-value-through-a-boxed-entry-of-its-function.md
+          - adr/0129-write-hidden-python-functions-for-what-any-values-need.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

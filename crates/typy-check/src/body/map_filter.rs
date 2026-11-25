@@ -93,8 +93,7 @@ impl BodyChecker<'_> {
         }
         let strict = keywords.first().map(|keyword| {
             let value = self.expression_expecting(&keyword.value, Some(&Type::Bool));
-            self.expect(&value, Type::Bool, "`strict`");
-            value
+            self.expected(value, &Type::Bool, "`strict`")
         });
         if name == "filter" {
             return Ok(None);

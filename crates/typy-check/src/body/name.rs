@@ -126,7 +126,7 @@ impl BodyChecker<'_> {
         if let Some(refused) = self.annotation_only(id, span) {
             return refused;
         }
-        if let Some(type_object) = self.type_object_named(id, span) {
+        if let Some(type_object) = self.noted_type_object(id, span) {
             return self.through_lazy(id, type_object);
         }
         if let Some(refused) = self.function_as_value(id, span) {

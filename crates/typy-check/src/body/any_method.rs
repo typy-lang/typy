@@ -170,6 +170,16 @@ impl BodyChecker<'_> {
         if value.ty.has_error() {
             return None;
         }
+        // A key held as `Any` is called through `Any` with each item (TYP-25).
+        let value = if value.ty == Type::Any {
+            let called = Type::Callable {
+                parameters: vec![Type::Any],
+                returns: Box::new(Type::Any),
+            };
+            self.converted_from_any(value, &called)
+        } else {
+            value
+        };
         let Some((parameters, returns)) = value.ty.callable_parts() else {
             self.any_key_error(&value);
             return None;
@@ -251,17 +261,10 @@ impl BodyChecker<'_> {
         if keyed && !unpacked && arguments.is_empty() && sort_keywords {
             return self.any_keyed_sort(receiver, keywords, span);
         }
-        if unpacked || keyed {
-            // The call reports its own error, which the check of unpacked calls keeps.
+        // The runtime takes what `*` and `**` unpack itself, and raises CPython's error for a
+        // `sort` with a key and other arguments, so the check of unpacking calls lets it stand.
+        if unpacked {
             self.unpacking_calls.push(span);
-            let subject = if unpacked {
-                "unpacking arguments into a method of an `Any` value"
-            } else {
-                "a key function of `sort` through an `Any` value with other arguments"
-            };
-            self.diagnostics
-                .push(super::any_operation::planned(span, subject));
-            return None;
         }
         let text = |value: &str| {
             Self::typed(
@@ -278,37 +281,26 @@ impl BodyChecker<'_> {
             Type::NoneType,
             span,
         );
-        let values = arguments
-            .iter()
-            .map(|argument| {
-                let value = self.expression(argument);
-                Self::converted(value, Some(&Type::Any))
-            })
-            .collect();
-        let listed = Self::typed(
-            TypedExprKind::List(values),
-            Type::List(Box::new(Type::Any)),
+        // The arguments are a list display and the keywords a dict display, which unpack
+        // `*` and `**` as a call does.
+        let listed = Expr::List {
+            elements: arguments.to_vec(),
             span,
-        );
-        let (keys, entries) = keywords
+        };
+        let listed = self.expression_expecting(&listed, Some(&Type::List(Box::new(Type::Any))));
+        let (keys, values) = keywords
             .iter()
             .map(|keyword| {
-                let key = keyword
-                    .name
-                    .as_ref()
-                    .map_or("", |identifier| identifier.name.as_str());
-                let value = self.expression(&keyword.value);
-                (text(key), Self::converted(value, Some(&Type::Any)))
+                let key = keyword.name.as_ref().map(|name| Expr::Constant {
+                    value: typy_source::syntax::Constant::Str(name.name.clone()),
+                    span: name.span,
+                });
+                (key, keyword.value.clone())
             })
             .unzip();
-        let named = Self::typed(
-            TypedExprKind::Dict {
-                keys,
-                values: entries,
-            },
-            Type::Dict(Box::new(Type::Str), Box::new(Type::Any)),
-            span,
-        );
+        let named = Expr::Dict { keys, values, span };
+        let open_dict = Type::Dict(Box::new(Type::Str), Box::new(Type::Any));
+        let named = self.expression_expecting(&named, Some(&open_dict));
         let called = Self::typed(
             TypedExprKind::AnyCollection {
                 operation: CollectionOperation::Method,

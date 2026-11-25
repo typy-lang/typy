@@ -49,11 +49,7 @@ impl BodyChecker<'_> {
             .enumerate()
             .map(|(position, (argument, parameter))| {
                 let value = self.expression_expecting(argument, Some(parameter));
-                self.expect(
-                    &value,
-                    parameter.clone(),
-                    &format!("argument {}", position + 1),
-                );
+                let value = self.expected(value, parameter, &format!("argument {}", position + 1));
                 Self::converted(value, Some(parameter))
             })
             .collect();
@@ -100,9 +96,9 @@ impl BodyChecker<'_> {
         let mut held = item.cloned();
         for argument in arguments {
             let Expr::Starred { value, .. } = argument else {
-                let value = self.expression_expecting(argument, item);
+                let mut value = self.expression_expecting(argument, item);
                 if let Some(item) = item {
-                    self.expect(&value, item.clone(), "a value after `*`");
+                    value = self.expected(value, item, "a value after `*`");
                 }
                 held.get_or_insert_with(|| value.ty.clone());
                 parts.push(SpreadPart::Item(Self::converted(value, item)));
