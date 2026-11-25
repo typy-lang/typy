@@ -575,10 +575,16 @@ impl BodyChecker<'_> {
     /// each class of the program that has it where its base does not.
     fn named_candidates(&self, name: &str) -> Vec<(Type, MemberTest)> {
         self.candidates(|this, class| {
-            this.program.classes[class.0 as usize]
-                .attribute(name)
-                .is_some()
+            let info = &this.program.classes[class.0 as usize];
+            // A class variable, a property, a class method and a static method are read
+            // through an instance too.
+            let named = |names: &[String]| names.iter().any(|each| each == name);
+            info.attribute(name).is_some()
                 || this.program.method(class, name).is_some()
+                || named(&info.class_variables)
+                || named(&info.properties)
+                || named(&info.static_methods)
+                || info.class_methods.iter().any(|(each, _)| each == name)
         })
     }
 

@@ -435,6 +435,10 @@ fn tyir_class(
             .is_some_and(|exception| exception.builtin().is_os_error()),
         tuple_base: class.named_tuple && class.base.is_none(),
         public: class.generic.map(|generic| generic.0),
+        constructor: program
+            .boxed_classes
+            .get(&class.id)
+            .map(|entry| FunctionId(entry.0)),
     }
 }
 

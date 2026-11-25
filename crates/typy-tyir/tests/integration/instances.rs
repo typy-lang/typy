@@ -72,6 +72,7 @@ fn on_point(body: impl FnOnce(ValueId, ValueId) -> Body) -> TyirModule {
             os_error: false,
             tuple_base: false,
             public: None,
+            constructor: None,
         }],
         entry: FunctionId(0),
         finish: FunctionId(0),
@@ -252,6 +253,7 @@ fn on_exception(parameter: TyirType, operation: Operation) -> TyirModule {
             os_error: false,
             tuple_base: false,
             public: None,
+            constructor: None,
         }],
         entry: FunctionId(0),
         finish: FunctionId(0),
@@ -318,6 +320,7 @@ fn on_circle(make: impl FnOnce(ValueId, ValueId) -> (Operation, TyirType)) -> Ty
         os_error: false,
         tuple_base: false,
         public: None,
+        constructor: None,
     };
     TyirModule {
         globals: Vec::new(),
@@ -470,6 +473,7 @@ fn dispatching(slot: u32, circle: Vec<FunctionId>, circle_area: TyirType) -> Tyi
         os_error: false,
         tuple_base: false,
         public: None,
+        constructor: None,
     };
     TyirModule {
         globals: Vec::new(),

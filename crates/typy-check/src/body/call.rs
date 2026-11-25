@@ -86,7 +86,7 @@ impl BodyChecker<'_> {
         }
         // A boxed entry binds its call, and converts `*args` and `**kwargs`, through names only
         // the compiler writes (ADR-0128).
-        if let Some(call) = self.hidden_entry_call(name, arguments, span) {
+        if let Some(call) = self.hidden_entry_call(name, (arguments, keywords), span) {
             return call;
         }
         // A hidden function calls the method it adapts directly (FUN-19).

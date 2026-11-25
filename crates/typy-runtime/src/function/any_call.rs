@@ -8,7 +8,7 @@ use crate::dict::DictObject;
 use crate::exception::ExceptionKind;
 use crate::header::{
     BUILTIN_FUNCTION_TYPE_ID, BUILTIN_METHOD_TYPE_ID, BUILTIN_TYPE_FUNCTION_TYPE_ID,
-    FUNCTION_TYPE_ID, METHOD_DESCRIPTOR_TYPE_ID, METHOD_TYPE_ID, ObjectHeader,
+    FUNCTION_TYPE_ID, METHOD_DESCRIPTOR_TYPE_ID, METHOD_TYPE_ID, ObjectHeader, TYPE_TYPE_ID,
 };
 use crate::list::ListObject;
 use crate::message::MessageBuffer;
@@ -54,6 +54,11 @@ pub unsafe extern "C" fn typy_rt_any_call(
         );
         let boxed = if function {
             (*(*callee.cast::<FunctionObject>()).descriptor).boxed
+        } else if (*callee).type_id == TYPE_TYPE_ID {
+            // A class runs its boxed constructor.
+            (*callee.cast::<crate::type_object::TypeObject>())
+                .call
+                .cast::<FunctionDescriptor>()
         } else {
             core::ptr::null()
         };

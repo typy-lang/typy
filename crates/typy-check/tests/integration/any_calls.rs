@@ -27,3 +27,46 @@ fn typ_25_a_program_that_calls_no_any_value_has_no_boxed_entries() {
     assert_eq!(app(source), Vec::<String>::new());
     assert!(!dump(source).contains("AnyBind"));
 }
+
+#[test]
+fn typ_25_a_class_held_as_any_is_called_through_its_boxed_constructor() {
+    let source = "from typing import Any\n\n\n\
+                  class Point:\n    def __init__(self, x: int, *, label: str = 'p') -> None:\n        \
+                  self.x = x\n        self.label = label\n\n\n\
+                  class Empty:\n    kind = 'empty'\n\n\n\
+                  def f(point: Any, empty: Any) -> None:\n    \
+                  print(point(1, label='q').x, empty().kind)\n\n\nf(Point, Empty)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(source);
+    assert!(tree.contains("AnyBind fn"), "{tree}");
+}
+
+#[test]
+fn typ_25_classes_called_otherwise_get_no_boxed_constructor_and_names_read_through_any() {
+    let source = "from abc import ABC, abstractmethod\nfrom enum import Enum\n\
+                  from typing import Any, Protocol\n\n\n\
+                  class Shape(ABC):\n    @abstractmethod\n    def area(self) -> float: ...\n\n\n\
+                  class Color(Enum):\n    RED = 1\n\n\n\
+                  class Named(Protocol):\n    def name(self) -> str: ...\n\n\n\
+                  class Box[T]:\n    def __init__(self, item: T) -> None:\n        self.item = item\n\n\n\
+                  class Oops(Exception):\n    pass\n\n\n\
+                  class Gauge:\n    def __init__(self) -> None:\n        self.level = 1\n\n    \
+                  @property\n    def doubled(self) -> int:\n        return self.level * 2\n\n    \
+                  @staticmethod\n    def unit() -> str:\n        return 'm'\n\n\n\
+                  def show(value: int) -> None:\n    print(value)\n\n\n\
+                  handler: Any = show\n\n\n\
+                  def f(value: Any) -> None:\n    print(value.doubled, value.unit())\n    handler(1)\n\n    \
+                  def inner() -> None:\n        handler(2)\n        value.unit()\n\n    inner()\n\n\n\
+                  f(Gauge())\nprint(Box(1).item, Color.RED, Oops)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_a_captured_any_value_is_called_through_its_boxed_entry() {
+    let source = "from typing import Any\n\n\n\
+                  def twice(value: int) -> int:\n    return value * 2\n\n\n\
+                  def outer(call: Any) -> None:\n    def inner() -> None:\n        print(call(2))\n\n    \
+                  inner()\n\n\nouter(twice)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+    assert!(dump(source).contains("AnyCollection Call"));
+}

@@ -348,10 +348,16 @@ handlers: dict[str, Any] = {"greet": greet, "twice": lambda x: x * 2}
 print(handlers["greet"]("ada", loud=True), handlers["twice"](21))
 ```
 
-Calling a class, an instance with `__call__`, or a built-in function or
-type held as `Any`, `sum` of `Any` values in a program where a class
-defines `__add__` or `__radd__`, and the other builtins that read an
-`Any` value as the type it holds are planned for 0.13 (TYP-25).
+A class held as `Any` makes an instance as CPython makes one: its
+`__init__` binds the arguments as a call does, and a class without one
+takes none.
+
+Calling an instance with `__call__`, a method bound to an instance, an
+exception class, an enum, a generic class, a dataclass whose fields have
+factories, or a built-in function or type held as `Any`, `sum` of `Any`
+values in a program where a class defines `__add__` or `__radd__`, and
+the other builtins that read an `Any` value as the type it holds are
+planned for 0.13 (TYP-25).
 
 ## Literal types
 

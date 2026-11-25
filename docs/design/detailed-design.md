@@ -1963,7 +1963,15 @@ position, by keyword, or for `*args` and `**kwargs` through `<as M>`, which
 converts the slot to the parameter's own type (ADR-0127). A function of the module
 or a method is called by its number, as `<function N name>` is; a nested function
 or a `lambda` through the function object the entry captures, as a closure
-adapter calls it. These names hold `<`, so no program writes them. Where `Any` or
+adapter calls it. These names hold `<`, so no program writes them. A class of
+plain instances gets a boxed constructor, `<boxed class N>`, which
+`TyirClass::constructor` names and codegen writes into the type object's last
+field, `call`, which `typy_rt_any_call` reads for a type object. It binds
+`[None, *arguments]` to `__init__`, the `None` standing for `self` so CPython's
+counts in its messages hold, and makes the instance through `<class N>`; a class
+without `__init__` raises `TypeError: C() takes no arguments` for any argument.
+An attribute read through `Any` takes a class variable, a property, a class
+method and a static method as the names of a candidate class. Where `Any` or
 `object` is expected, a function read as a value needs no `Callable` spelling
 (`BodyChecker::open_value`), and a `lambda` takes `Any` parameters.
 

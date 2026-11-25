@@ -621,6 +621,23 @@ fn bases<'ctx>(
     Ok((base, public))
 }
 
+/// Returns the descriptor of a class's boxed constructor, which a call of an `Any` value
+/// holding the class runs, or null when the class has none (ADR-0128).
+fn constructor_descriptor<'ctx>(
+    shared: &mut Shared<'_, 'ctx>,
+    constructor: Option<typy_tyir::FunctionId>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let null = shared
+        .context
+        .ptr_type(AddressSpace::default())
+        .const_null();
+    let Some(entry) = constructor else {
+        return Ok(null);
+    };
+    crate::function_object::function_object(shared, entry)?;
+    Ok(shared.statics.function_descriptor(entry.0).unwrap_or(null))
+}
+
 /// Returns the layout of a runtime `TypeObject`, which the runtime reads.
 fn type_object_type(context: &inkwell::context::Context) -> StructType<'_> {
     let (half, word) = (context.i32_type(), context.i64_type());
@@ -646,6 +663,8 @@ fn type_object_type(context: &inkwell::context::Context) -> StructType<'_> {
             pointer.into(),
             pointer.into(),
             word.into(),
+            pointer.into(),
+            // The descriptor of the boxed constructor (ADR-0128).
             pointer.into(),
         ],
         false,
@@ -728,6 +747,7 @@ pub(crate) fn type_object<'ctx>(
     let repr = repr_function(shared, index)?;
     let str = str_function(shared, index)?;
     let (next, iter, next_kind, next_tuple) = iteration_entries(shared, index, class)?;
+    let constructor = constructor_descriptor(shared, class.constructor)?;
     let header = context.const_struct(
         &[
             half.const_int(u64::from(IMMORTAL), false).into(),
@@ -754,6 +774,7 @@ pub(crate) fn type_object<'ctx>(
         iter.into(),
         word.const_int(next_kind, false).into(),
         next_tuple.into(),
+        constructor.into(),
     ]);
     let methods: Vec<PointerValue<'ctx>> = class
         .methods

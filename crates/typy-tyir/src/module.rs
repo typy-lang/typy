@@ -165,6 +165,9 @@ pub struct TyirClass {
     /// For a copy of a generic class, the generic class by its index, which its type object
     /// names as its base and as the class `type()` gives (ADR-0028).
     pub public: Option<u32>,
+    /// The class's boxed constructor, which a call of an `Any` value holding the class runs,
+    /// when the program has one (TYP-25, ADR-0128).
+    pub constructor: Option<FunctionId>,
 }
 
 impl TyirModule {

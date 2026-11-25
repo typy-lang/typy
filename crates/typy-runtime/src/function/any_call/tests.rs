@@ -130,3 +130,32 @@ fn typ_25_the_boxed_entry_of_a_nested_function_captures_its_function_object() {
         typy_rt_decrement(keywords.cast());
     }
 }
+
+#[test]
+fn typ_25_a_class_runs_its_boxed_constructor_and_one_without_it_is_not_callable() {
+    let entry = descriptor(counted as *const core::ffi::c_void, core::ptr::null());
+    let class = Box::leak(Box::new(crate::type_object::TypeObject {
+        call: (&raw const entry).cast(),
+        ..crate::type_object::TypeObject::new("Point", &raw const crate::type_object::OBJECT)
+    }));
+    let plain = Box::leak(Box::new(crate::type_object::TypeObject::new(
+        "Plain",
+        &raw const crate::type_object::OBJECT,
+    )));
+    let (arguments, keywords) = nothing();
+    // SAFETY: each object is live, and each made here is released.
+    unsafe {
+        let made = super::typy_rt_any_call(core::ptr::from_mut(class).cast(), arguments, keywords);
+        assert_eq!(
+            crate::boxed::typy_rt_unbox_int(made.value),
+            crate::word::small(0)
+        );
+        typy_rt_decrement(made.value);
+        let refused =
+            super::typy_rt_any_call(core::ptr::from_mut(plain).cast(), arguments, keywords);
+        assert!(!refused.exception.is_null());
+        typy_rt_decrement(refused.exception.cast());
+        typy_rt_decrement(arguments.cast());
+        typy_rt_decrement(keywords.cast());
+    }
+}

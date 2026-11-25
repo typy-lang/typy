@@ -85,6 +85,9 @@ pub struct TypeObject {
     pub next_kind: u64,
     /// The layout of tuple items `next` writes, or null.
     pub next_tuple: *const TupleType,
+    /// The descriptor of the class's boxed constructor, which a call of an `Any` value
+    /// holding the class runs, or null (TYP-25, ADR-0128).
+    pub call: *const core::ffi::c_void,
 }
 
 // SAFETY: a type object is immortal and never written after it is built, so threads may share it.
@@ -115,6 +118,7 @@ impl TypeObject {
             iter: None,
             next_kind: 0,
             next_tuple: core::ptr::null(),
+            call: core::ptr::null(),
         }
     }
 

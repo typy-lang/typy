@@ -57,7 +57,9 @@ All notable changes to TyPy are recorded here. The format follows
   types, and `dict` of them takes keyword arguments. `next` steps the
   iterator an `Any` value holds. An `Any` value holding a function, a
   nested function or a `lambda` is called as CPython calls it, each
-  argument converted to its parameter's type (ADR-0128).
+  argument converted to its parameter's type (ADR-0128), and so is one
+  holding a class, which makes an instance; a class variable is read
+  through an `Any` instance as through a typed one.
 
 ### Changed
 

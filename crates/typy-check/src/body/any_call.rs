@@ -83,15 +83,16 @@ impl BodyChecker<'_> {
     pub(super) fn hidden_entry_call(
         &mut self,
         name: &str,
-        arguments: &[Expr],
+        (arguments, keywords): (&[Expr], &[Keyword]),
         span: Span,
     ) -> Option<TypedExpr> {
         if let Some(number) = hidden_number(name, "<bind ")
             && let [given, named] = arguments
         {
             let function = FunctionId(number);
-            let given = self.expression(given);
-            let named = self.expression(named);
+            let given = self.expression_expecting(given, Some(&Type::List(Box::new(Type::Any))));
+            let open_dict = Type::Dict(Box::new(Type::Str), Box::new(Type::Any));
+            let named = self.expression_expecting(named, Some(&open_dict));
             let defaults = self.defaults_of(function, span);
             return Some(Self::typed(
                 TypedExprKind::AnyBind {
@@ -101,6 +102,15 @@ impl BodyChecker<'_> {
                     defaults: Box::new(defaults),
                 },
                 Type::List(Box::new(Type::Any)),
+                span,
+            ));
+        }
+        // A boxed constructor makes an instance of its class by the class's number.
+        if let Some(number) = hidden_number(name, "<class ") {
+            return Some(self.new_instance(
+                crate::typed::ClassId(number),
+                arguments,
+                keywords,
                 span,
             ));
         }
@@ -182,7 +192,7 @@ impl BodyChecker<'_> {
             keywords: Vec::new(),
             span,
         };
-        let call = self.entry_call(&callee, &signature, span);
+        let call = self.entry_call(&callee, (&signature, 0), Vec::new(), span);
         let statements = [
             Stmt::Assign {
                 targets: vec![Expr::Name {
@@ -215,9 +225,160 @@ impl BodyChecker<'_> {
         found.is_empty().then_some(entry)
     }
 
+    /// Writes and checks the boxed constructor of `class`, whose `__init__` is `init`, and
+    /// returns it, or `None` when it does not check: it binds the call with a placeholder for
+    /// `self`, so CPython's counts in its messages hold, then makes an instance.
+    pub(crate) fn boxed_constructor(
+        &mut self,
+        class: crate::typed::ClassId,
+        init: Option<FunctionId>,
+    ) -> Option<FunctionId> {
+        let span = self.program.classes[class.0 as usize].span;
+        let entry = self.program.next_function();
+        let entry_signature = entry_signature();
+        self.program.signatures.push(entry_signature.clone());
+        self.program.functions.push(None);
+        let Some(init) = init else {
+            let statements = self.plain_construction(class, span);
+            return self.check_entry(entry, (class, entry_signature), &statements, span);
+        };
+        let signature = self.program.signatures[init.0 as usize].clone();
+        let given = Expr::List {
+            elements: vec![
+                Expr::Constant {
+                    value: Constant::None,
+                    span,
+                },
+                Expr::Starred {
+                    value: Box::new(Expr::Name {
+                        id: ARGUMENTS.to_owned(),
+                        span,
+                    }),
+                    span,
+                },
+            ],
+            span,
+        };
+        let bound = Expr::Call {
+            function: Box::new(Expr::Name {
+                id: format!("<bind {}>", init.0),
+                span,
+            }),
+            arguments: vec![
+                given,
+                Expr::Name {
+                    id: KEYWORDS.to_owned(),
+                    span,
+                },
+            ],
+            keywords: Vec::new(),
+            span,
+        };
+        let callee = format!("<class {}>", class.0);
+        let call = self.entry_call(&callee, (&signature, 1), Vec::new(), span);
+        let statements = [
+            Stmt::Assign {
+                targets: vec![Expr::Name {
+                    id: SLOTS.to_owned(),
+                    span,
+                }],
+                value: bound,
+                span,
+            },
+            Stmt::Return {
+                value: Some(call),
+                span,
+            },
+        ];
+        self.check_entry(entry, (class, entry_signature), &statements, span)
+    }
+
+    /// Returns the body of the boxed constructor of `class`, which has no `__init__`: an
+    /// argument raises CPython's `TypeError`, `C() takes no arguments`, and no argument makes
+    /// an instance.
+    fn plain_construction(&self, class: crate::typed::ClassId, span: Span) -> Vec<Stmt> {
+        let name = |id: &str| Expr::Name {
+            id: id.to_owned(),
+            span,
+        };
+        let message = format!(
+            "{}() takes no arguments",
+            self.program.classes[class.0 as usize].name
+        );
+        let refused = Expr::Call {
+            function: Box::new(name("TypeError")),
+            arguments: vec![Expr::Constant {
+                value: Constant::Str(message),
+                span,
+            }],
+            keywords: Vec::new(),
+            span,
+        };
+        let raised = || Stmt::Raise {
+            exception: Some(refused.clone()),
+            cause: None,
+            span,
+        };
+        // `or` takes operands of one type, so each is tested on its own.
+        let refuse_when = |given: &str| Stmt::If {
+            test: name(given),
+            body: vec![raised()],
+            orelse: Vec::new(),
+            span,
+        };
+        vec![
+            refuse_when(ARGUMENTS),
+            refuse_when(KEYWORDS),
+            Stmt::Return {
+                value: Some(Expr::Call {
+                    function: Box::new(name(&format!("<class {}>", class.0))),
+                    arguments: Vec::new(),
+                    keywords: Vec::new(),
+                    span,
+                }),
+                span,
+            },
+        ]
+    }
+
+    /// Checks `statements` as the body of the boxed constructor `entry` of `class`, and
+    /// returns it, or `None` when it does not check.
+    fn check_entry(
+        &mut self,
+        entry: FunctionId,
+        (class, signature): (crate::typed::ClassId, FunctionSignature),
+        statements: &[Stmt],
+        span: Span,
+    ) -> Option<FunctionId> {
+        let name = format!("<boxed class {}>", class.0);
+        let definition = Definition {
+            name: name.clone(),
+            qualified_name: name,
+            class: None,
+            takes_instance: false,
+            copy_of: None,
+            home: None,
+            signature,
+            type_parameters: Vec::new(),
+            parameters: vec![(ARGUMENTS.to_owned(), span), (KEYWORDS.to_owned(), span)],
+            body: statements,
+            span,
+        };
+        let mut found = Diagnostics::new();
+        Self::check_body_of(self.program, entry, &definition, None, &mut found);
+        found.is_empty().then_some(entry)
+    }
+
     /// Returns the call of `callee`, the name the entry reaches the function by, with each
-    /// slot of the binding passed as the function's `signature` takes it.
-    fn entry_call(&mut self, callee: &str, signature: &FunctionSignature, span: Span) -> Expr {
+    /// slot of the binding from `first` on passed as the function's `signature` takes it, its
+    /// parameters from `first` on; `keywords` come first.
+    fn entry_call(
+        &mut self,
+        callee: &str,
+        (signature, first): (&FunctionSignature, usize),
+        mut keywords: Vec<Keyword>,
+        span: Span,
+    ) -> Expr {
         let slot = |index: usize| Expr::Subscript {
             value: Box::new(Expr::Name {
                 id: SLOTS.to_owned(),
@@ -230,8 +391,7 @@ impl BodyChecker<'_> {
             span,
         };
         let mut arguments = Vec::new();
-        let mut keywords = Vec::new();
-        for (index, parameter) in signature.parameters.iter().enumerate() {
+        for (index, parameter) in signature.parameters.iter().enumerate().skip(first) {
             match parameter.kind {
                 ParameterKind::PositionalOnly | ParameterKind::Normal => {
                     arguments.push(slot(index));
@@ -310,6 +470,46 @@ impl Program {
                 self.boxed.insert(function, entry);
             }
         }
+        for class in self.constructible_classes() {
+            let init = self.method(class, "__init__");
+            let module = self.class_modules.get(class.0 as usize).cloned();
+            let Some(context) = module.and_then(|module| self.context_of(&module)) else {
+                continue;
+            };
+            let current = self.swap_module_context(context);
+            let entry = BodyChecker::new(self, diagnostics, None).boxed_constructor(class, init);
+            self.swap_module_context(current);
+            if let Some(entry) = entry {
+                self.boxed_classes.insert(class, entry);
+            }
+        }
+    }
+
+    /// Returns the classes a call of an `Any` value may make an instance of: those of plain
+    /// instances, which no factory of a dataclass field fills yet; an exception class, an
+    /// enum, a protocol, an abstract class and a generic one are called otherwise.
+    fn constructible_classes(&self) -> Vec<crate::typed::ClassId> {
+        self.classes
+            .iter()
+            .map(|info| info.id)
+            .filter(|class| {
+                let info = &self.classes[class.0 as usize];
+                info.exception.is_none()
+                    && !self.is_protocol(*class)
+                    && !self.is_opaque_class(*class)
+                    && self.abstract_methods(*class).is_empty()
+                    && self
+                        .enum_method(*class, crate::class_type::ENUM_LOOKUP)
+                        .is_none()
+                    && matches!(self.instance_type(*class), Type::Instance(_))
+                    && self.method(*class, "__init__").is_none_or(|init| {
+                        self.signatures[init.0 as usize]
+                            .parameters
+                            .iter()
+                            .all(|parameter| parameter.default_call.is_none())
+                    })
+            })
+            .collect()
     }
 }
 

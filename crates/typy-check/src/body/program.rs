@@ -137,6 +137,8 @@ pub(crate) struct Program {
     /// The boxed entry of each function the program makes a value of, when it calls an `Any`
     /// value.
     pub(super) boxed: BTreeMap<FunctionId, FunctionId>,
+    /// The boxed constructor of each class, when the program calls an `Any` value.
+    pub(super) boxed_classes: BTreeMap<ClassId, FunctionId>,
     /// Whether the program can make a `str` with a surrogate standard output cannot write
     /// (LEX-10).
     pub(super) makes_surrogates: bool,
@@ -281,6 +283,7 @@ impl Program {
             valued: BTreeSet::new(),
             hidden_targets: Vec::new(),
             boxed: BTreeMap::new(),
+            boxed_classes: BTreeMap::new(),
             makes_surrogates: false,
             floor: 12,
             platform: typy_source::Platform::host(),
@@ -1148,6 +1151,7 @@ impl Program {
             closes_text_files: self.closes_text_files,
             orders_any_values: self.orders_any_values,
             boxed: self.boxed,
+            boxed_classes: self.boxed_classes,
             makes_surrogates: self.makes_surrogates
                 || self.signatures.iter().any(|signature| {
                     signature.parameters.iter().any(|parameter| {
