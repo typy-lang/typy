@@ -39,6 +39,10 @@ pub struct TyirFunction {
     /// What the function stands for as a value: itself, or a built-in function or a method of
     /// a built-in type, whose object CPython writes otherwise (FUN-08, ADR-0077).
     pub stands_for: StandsFor,
+    /// The function's boxed entry, which a call of an `Any` value holding it runs, when the
+    /// program has one, with the layout of its captures when it captures the function object
+    /// (TYP-25, ADR-0128).
+    pub boxed: Option<(FunctionId, Option<crate::types::TupleTypeId>)>,
 }
 
 /// What a function's object stands for, which its type and its text follow (FUN-08).

@@ -71,11 +71,15 @@ fn bound_type(context: &Context) -> StructType<'_> {
 }
 
 /// Returns the layout of a descriptor: the `str` objects of the function's name and qualified
-/// name, the address of its code, the descriptor of its captures, null for none, and the
-/// descriptor of the function it stands for (detailed design section 10.2, ADR-0076).
+/// name, the address of its code, the descriptor of its captures, null for none, the
+/// descriptor of the function it stands for (detailed design section 10.2, ADR-0076), and the
+/// descriptor of its boxed entry, null for none (ADR-0128).
 fn descriptor_type(context: &Context) -> StructType<'_> {
     let pointer = context.ptr_type(AddressSpace::default()).into();
-    context.struct_type(&[pointer, pointer, pointer, pointer, pointer], false)
+    context.struct_type(
+        &[pointer, pointer, pointer, pointer, pointer, pointer],
+        false,
+    )
 }
 
 /// Returns the immortal function object of `id`, emitting it with its descriptor and its thunk
@@ -173,7 +177,11 @@ fn descriptor<'ctx>(
         .functions
         .get(id.0 as usize)
         .ok_or_else(|| CodegenError(format!("fn{} does not exist", id.0)))?;
-    let (stands_for, own_name) = (function.stands_for, function.qualified_name.clone());
+    let (stands_for, own_name, boxed) = (
+        function.stands_for,
+        function.qualified_name.clone(),
+        function.boxed,
+    );
     let name = shared.statics.string(shared.module, &function.name);
     let qualified_name = shared
         .statics
@@ -209,18 +217,42 @@ fn descriptor<'ctx>(
             shared.statics.builtin_identity(&own_name, own)
         }
     };
+    // A call of an `Any` value runs the function's boxed entry (ADR-0128); a method's comes
+    // with its instance in a later step.
+    let boxed = match boxed {
+        Some((entry, captures)) if kind != "method" => boxed_descriptor(shared, entry, captures)?,
+        _ => context.ptr_type(AddressSpace::default()).const_null(),
+    };
     let descriptor = descriptor_type(context).const_named_struct(&[
         name.into(),
         qualified_name.into(),
         code.as_global_value().as_pointer_value().into(),
         captures.into(),
         identity.into(),
+        boxed.into(),
     ]);
     global.set_initializer(&descriptor);
     global.set_constant(true);
     global.set_linkage(Linkage::Private);
     global.set_unnamed_addr(true);
     Ok(own)
+}
+
+/// Returns the descriptor of the boxed entry `entry`: a function's, or a nested function's
+/// whose `captures` lays out the function object it captures.
+fn boxed_descriptor<'ctx>(
+    shared: &mut Shared<'_, 'ctx>,
+    entry: FunctionId,
+    captures: Option<TupleTypeId>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    if let Some(captures) = captures {
+        return closure_descriptor(shared, entry, captures);
+    }
+    function_object(shared, entry)?;
+    shared
+        .statics
+        .function_descriptor(entry.0)
+        .ok_or_else(|| CodegenError(format!("fn{} has no descriptor", entry.0)))
 }
 
 /// Emits the code a call through a function object of `id` runs: it takes the object, then

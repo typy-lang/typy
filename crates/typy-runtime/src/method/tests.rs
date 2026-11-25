@@ -25,6 +25,7 @@ fn fun_05_a_bound_method_is_equal_to_one_of_its_instance_and_method_only() {
         code: core::ptr::without_provenance(code),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     let (first, second) = (descriptor(1), descriptor(2));
     let (left, right) = (from_str("left"), from_str("right"));
@@ -70,15 +71,18 @@ fn fun_08_a_builtin_method_binds_its_value_and_compares_by_the_function_it_stand
         code: core::ptr::without_provenance(1),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     // A second hidden function of `list.append` stands for the first.
     let second = FunctionDescriptor {
         code: core::ptr::without_provenance(2),
         identity: &raw const first,
+        boxed: core::ptr::null(),
         ..first
     };
     let first = FunctionDescriptor {
         identity: &raw const first,
+        boxed: core::ptr::null(),
         ..first
     };
     let value = from_str("held");
@@ -124,6 +128,7 @@ fn fun_09_a_chosen_method_binds_the_instance_and_a_chosen_function_is_itself() {
         code: core::ptr::without_provenance(1),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     // A `str` stands for the static method's function object, which is returned held.
     let (instance, function) = (from_str("shape"), from_str("function"));

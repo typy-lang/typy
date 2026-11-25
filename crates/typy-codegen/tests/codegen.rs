@@ -369,8 +369,8 @@ fn fun_05_a_function_value_is_an_immortal_object_of_its_descriptor() {
     )
     .unwrap();
     // The header is immortal and of the function type ID, then the descriptor: the name, the
-    // qualified name, the code, no captures and its own address as the identity it stands
-    // for (ADR-0076).
+    // qualified name, the code, no captures, its own address as the identity it stands for
+    // (ADR-0076), and no boxed entry, as the program calls no `Any` value (ADR-0128).
     assert!(
         ir.contains(
             "@typy.function.0 = private constant { i32, i32, ptr } \
@@ -381,8 +381,9 @@ fn fun_05_a_function_value_is_an_immortal_object_of_its_descriptor() {
     assert!(
         ir.contains(
             "@typy.function.descriptor.0 = private unnamed_addr constant \
-             { ptr, ptr, ptr, ptr, ptr } { ptr @typy.str.1, ptr @typy.str.1, \
-             ptr @typy.thunk._TY8__main__6double, ptr null, ptr @typy.function.descriptor.0 }"
+             { ptr, ptr, ptr, ptr, ptr, ptr } { ptr @typy.str.1, ptr @typy.str.1, \
+             ptr @typy.thunk._TY8__main__6double, ptr null, ptr @typy.function.descriptor.0, \
+             ptr null }"
         ),
         "{ir}"
     );
@@ -416,7 +417,7 @@ fn fun_08_the_hidden_functions_of_one_builtin_share_its_identity() {
     let first = descriptors[0].split(' ').next().unwrap();
     for descriptor in &descriptors {
         assert!(
-            descriptor.contains(&format!("ptr null, ptr {first} }}")),
+            descriptor.contains(&format!("ptr null, ptr {first}, ptr null }}")),
             "{descriptor}"
         );
     }

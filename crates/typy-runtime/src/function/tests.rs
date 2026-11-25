@@ -31,6 +31,7 @@ fn fun_04_a_closure_starts_with_its_captures_zero_and_releases_them_when_it_is_f
         code: core::ptr::null(),
         captures: &raw const captures,
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     let held = from_str("captured");
     // SAFETY: the descriptor, its layout and the strings live for the whole test.
@@ -70,14 +71,17 @@ fn fun_19_adapters_of_one_nested_function_stand_for_it_and_others_do_not() {
         code: core::ptr::null(),
         captures: &raw const captures,
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     let original = super::FunctionDescriptor {
         identity: &raw const original,
+        boxed: core::ptr::null(),
         ..original
     };
     // An adapter's descriptor names no identity of its own.
     let adapter = super::FunctionDescriptor {
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
         ..original
     };
     // SAFETY: the descriptors, their layout and the strings live for the whole test, and
@@ -125,6 +129,7 @@ fn exp_22_a_value_called_with_the_wrong_count_names_the_function_as_cpython_does
         code: core::ptr::null(),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     let object = |type_id| super::FunctionObject {
         header: crate::header::ObjectHeader {
@@ -196,6 +201,7 @@ fn fun_08_a_builtin_function_writes_its_name_and_its_type() {
         code: core::ptr::null(),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     let function = super::FunctionObject {
         header: crate::header::ObjectHeader {
@@ -228,6 +234,7 @@ fn fun_08_a_method_of_a_builtin_type_writes_its_name_and_its_type() {
         code: core::ptr::null(),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     let function = super::FunctionObject {
         header: crate::header::ObjectHeader {
@@ -258,6 +265,7 @@ fn fun_14_a_builtin_type_as_a_function_writes_itself_as_the_type() {
         code: core::ptr::null(),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     let function = super::FunctionObject {
         header: crate::header::ObjectHeader {
@@ -288,14 +296,17 @@ fn fun_08_function_values_are_one_function_when_they_name_one_identity() {
         code: core::ptr::null(),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     let shared = &raw const first;
     let second = super::FunctionDescriptor {
         identity: shared,
+        boxed: core::ptr::null(),
         ..first
     };
     let first = super::FunctionDescriptor {
         identity: shared,
+        boxed: core::ptr::null(),
         ..first
     };
     let object = |descriptor: &super::FunctionDescriptor| super::FunctionObject {
@@ -308,6 +319,7 @@ fn fun_08_function_values_are_one_function_when_they_name_one_identity() {
     let (left, right) = (object(&first), object(&second));
     let other_descriptor = super::FunctionDescriptor {
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
         ..first
     };
     let other = object(&other_descriptor);
@@ -335,6 +347,7 @@ fn fun_05_a_function_object_writes_its_qualified_name_and_address() {
         code: core::ptr::null(),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     let function = super::FunctionObject {
         header: crate::header::ObjectHeader {

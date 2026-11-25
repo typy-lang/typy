@@ -15,7 +15,9 @@ use crate::type_object::{OBJECT, TypeObject};
 /// the descriptor of the function it stands for, its own address for a function of the
 /// program and one shared address for the hidden functions of one built-in (ADR-0076). The
 /// adapter of a nested function or a `lambda` has none, null: it stands for the function
-/// object it captures first (FUN-19, ADR-0080).
+/// object it captures first (FUN-19, ADR-0080). `boxed` is the descriptor of the function's
+/// boxed entry, which a call of an `Any` value runs, or null when the program makes none
+/// (TYP-25, ADR-0128).
 #[repr(C)]
 #[derive(Debug)]
 pub(crate) struct FunctionDescriptor {
@@ -24,6 +26,7 @@ pub(crate) struct FunctionDescriptor {
     pub(crate) code: *const core::ffi::c_void,
     pub(crate) captures: *const crate::tuple::TupleType,
     pub(crate) identity: *const FunctionDescriptor,
+    pub(crate) boxed: *const FunctionDescriptor,
 }
 
 /// A function object: the header, then its descriptor, where an instance keeps its class.
@@ -400,5 +403,6 @@ pub(crate) fn push_ascii(builder: &mut StrBuilder, text: &str) {
     }
 }
 
+mod any_call;
 #[cfg(test)]
 mod tests;

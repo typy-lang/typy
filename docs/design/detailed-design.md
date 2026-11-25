@@ -1933,6 +1933,22 @@ of the shape's item kinds, converting each item with `ItemType::taken` for a
 value held by value, a test of its type for an object, and this rule again for
 a container; lowering downcasts the result to the target's type.
 
+A call of an `Any` value runs the boxed entry of the function it holds
+(ADR-0128). A function descriptor's sixth field, after the identity, is the
+descriptor of that entry, null when the program has none; `TyirFunction::boxed`
+names the entry and, for one that captures the function object, its capture
+layout, which codegen emits as `closure_descriptor`. `typy_rt_any_call` reads the
+field of a function value's descriptor and calls the entry's code with the
+function object, a list of the positional arguments and a dict of the keyword
+arguments, all objects; an entry with captures first gets a function object of
+its own whose first capture is the callee. Any other value raises `TypeError:
+'int' object is not callable`. The entry binds the arguments with
+`typy_rt_any_bind`, which reads the callee's description as `typy_rt_call_check`
+does, raises the same `TypeError` for a call that does not fit, and gives one
+object for each parameter: the positional argument, the keyword argument or the
+next of the defaults the entry passes, a tuple of the positional arguments left
+for `*args`, and a dict of the keyword arguments left for `**kwargs`.
+
 `body::any_operation` binds an attribute, a method, a binary operator, an
 ordering and a unary operator of an `Any` value (ADR-0125). It stores each
 operand in a hidden variable with `Named`, in source order, except a literal,
