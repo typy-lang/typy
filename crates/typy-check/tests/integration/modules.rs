@@ -140,7 +140,7 @@ fn imports_that_cannot_resolve_give_their_codes() {
         ("import shapes\nshapes.NAME()\n", &["E0401"]),
         ("import shapes\nshapes.missing()\n", &["E0425"]),
         ("import shapes\nshapes.NAME += 1\n", &["E0401"]),
-        ("import time\n", &["E0201"]),
+        ("import json\n", &["E0201"]),
         ("import hashlib\n", &["E0206"]),
         ("import collections\n", &["E0201"]),
         ("from collections.abc import Sized\n", &["E0201"]),
@@ -162,7 +162,7 @@ fn imports_that_cannot_resolve_give_their_codes() {
             "from typing import Iterable\ndef f(xs: Iterable[int]) -> bool:\n    return bool(xs)\n",
             &["E0304"],
         ),
-        ("import random\n", &["E0201"]),
+        ("import logging\n", &["E0201"]),
         ("import shapes\nshapes.Point = 1\n", &["E0402"]),
         (
             "def f() -> None:\n    from shapes import missing\n",
@@ -401,4 +401,29 @@ fn a_class_two_imports_bind_read_as_a_value_is_planned() {
         ("shapes_b.py", SHAPES_B),
     ]);
     assert_eq!(found, ["E0201"]);
+}
+
+#[test]
+fn a_name_imports_bind_to_several_functions_is_planned_from_another_module() {
+    let chosen = "\
+import sys
+
+if len(sys.argv) > 5:
+    from first import run
+else:
+    from second import run
+";
+    let run = "def run() -> None:\n    pass\n";
+    for main in [
+        "from chosen import run\nrun()\n",
+        "import chosen\nchosen.run()\n",
+    ] {
+        let files = [
+            ("app.py", main),
+            ("chosen.py", chosen),
+            ("first.py", run),
+            ("second.py", run),
+        ];
+        assert_eq!(rejected(&files)[0], "E0201", "{main}");
+    }
 }

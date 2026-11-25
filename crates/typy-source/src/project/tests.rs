@@ -99,3 +99,29 @@ fn a_module_of_the_program_hides_the_standard_library_module_of_its_name() {
         .expect("the program's own `bisect`");
     assert_eq!(project.path(module.file), "bisect.py");
 }
+
+#[test]
+fn a_standard_library_module_imports_typy() {
+    let (_directory, root) = project_with("import time\nprint(time.time())\n");
+    let project = Project::load(&root.join("app.py"), ProjectSettings::new(root.clone())).unwrap();
+    assert!(
+        project
+            .standard_modules()
+            .any(|standard| standard.as_str() == "_typy")
+    );
+}
+
+#[test]
+fn a_module_of_the_program_named_as_a_standard_one_does_not_import_typy() {
+    let (directory, root) = project_with("import time\nprint(time.now)\n");
+    std::fs::write(directory.path().join("time.py"), "import _typy\nnow = 1\n").unwrap();
+    let failure = Project::load(&root.join("app.py"), ProjectSettings::new(root)).unwrap_err();
+    let diagnostics = failure.diagnostics.clone().into_sorted(&failure);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].code().to_string(), "E0206");
+    assert_eq!(diagnostics[0].message(), "no module named `_typy`");
+    assert_eq!(
+        failure.path(diagnostics[0].span().unwrap().file()),
+        "time.py"
+    );
+}

@@ -403,8 +403,6 @@ impl Program {
             }
             "warnings" => Some(("0.13", RuleId::LIB_38)),
             "json" | "functools" | "argparse" | "logging" | "csv" => Some(("0.14", RuleId::LIB_36)),
-            // These reach the operating system through `_typy` (ADR-0119).
-            "statistics" | "time" | "random" => Some(("0.13", RuleId::LIB_30)),
             // `copy` reads each object's class, so the compiler gives it (ADR-0121).
             "copy" => Some(("0.13", RuleId::LIB_33)),
             _ => None,

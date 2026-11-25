@@ -439,6 +439,87 @@ print(binascii.crc32(b"hello"), binascii.b2a_base64(b"hi", newline=False))
 `a2b_uu`, `b2a_uu`, `a2b_qp`, `b2a_qp` and `crc_hqx` are planned for 0.13
 (LIB-31).
 
+## The time module
+
+`import time` gives CPython's `time` module in typed Python (LIB-30),
+which reaches the clocks and the calendar of the system through the
+private module `_typy`: `time`, `monotonic`, `perf_counter`,
+`process_time` and `thread_time`, each with its `_ns` form, `sleep`,
+`gmtime` and `localtime`, which give a `struct_time`, `mktime`,
+`strftime`, `asctime`, `ctime` and `tzset`, and `timezone`, `altzone`,
+`daylight` and `tzname`. A time tuple is a `struct_time` or a tuple of
+nine integers, and a field out of range raises CPython's `ValueError`:
+
+<!-- typy-expect: accepted -->
+```python
+import time
+
+start = time.perf_counter()
+epoch = time.gmtime(0)
+print(epoch.tm_year, time.strftime("%Y-%m-%d %H:%M", epoch))
+print(time.asctime((2024, 2, 29, 12, 30, 45, 3, 60, 0)))
+print(time.perf_counter() >= start)
+```
+
+`strptime`, which reads a time from text by a format, is planned for
+0.13 with the `re` module (LIB-35). The clock IDs, the functions that
+take one, such as `clock_gettime`, and `get_clock_info` are not given:
+the IDs, and which clocks exist, differ from one operating system to
+another, so a program reads the clocks through the functions above.
+
+## The random module
+
+`import random` gives CPython's `random` module in typed Python
+(LIB-30). The generator is CPython's Mersenne Twister, seeded as CPython
+seeds it from an `int`, a `float`, a `str` or `bytes`, and each
+distribution is CPython's algorithm, so a seed gives CPython's numbers.
+The module gives `Random`, `SystemRandom` and each function of CPython's
+module, such as `random`, `randint`, `choice`, `shuffle`, `sample`,
+`choices`, `gauss` and `binomialvariate`:
+
+<!-- typy-expect: accepted -->
+```python
+import random
+
+random.seed(42)
+print(random.random(), random.randint(1, 6), random.choice("abc"))
+deck = list(range(10))
+random.shuffle(deck)
+print(deck, random.Random(7).gauss(0, 1))
+```
+
+`random.seed()` with no seed, and `SystemRandom`, draw from the
+randomness of the system. `getstate` gives, and `setstate` takes,
+CPython's state tuple.
+
+## The statistics module
+
+`import statistics` gives CPython's `statistics` module in typed Python
+(LIB-30): `mean`, `fmean`, `geometric_mean`, `harmonic_mean`, `median`,
+`median_low`, `median_high`, `median_grouped`, `mode`, `multimode`,
+`quantiles`, `variance`, `pvariance`, `stdev`, `pstdev`, `covariance`,
+`correlation`, `linear_regression`, `NormalDist` and `StatisticsError`.
+Data is an iterable of `int` values, of `float` values, or of
+`float | int` values. A sum is exact, as in CPython, so each result is
+CPython's:
+
+<!-- typy-expect: accepted -->
+```python
+import statistics
+
+print(statistics.mean([1, 2, 3, 4, 4]), statistics.median([1, 3, 5, 7]))
+print(statistics.stdev([2.75, 1.75, 1.25, 0.25, 0.5, 1.25, 3.5]))
+heights = statistics.NormalDist(170, 10)
+print(heights.cdf(180), heights.inv_cdf(0.5))
+```
+
+CPython gives an `int` for `int` data whose result is a whole number,
+such as `mean([1, 3])`, which is `2`, and a `float` otherwise, so such a
+result has the type `int | float`, where typeshed gives the type of the
+data. The `weights` of `fmean` and `harmonic_mean` are of the type of
+the data. `Fraction` and `Decimal` data are not taken. `kde` and
+`kde_random`, which Python 3.13 adds, are planned for 0.13 (LIB-32).
+
 ## The sys module
 
 `import sys` gives these names of CPython's `sys` module (LIB-04,

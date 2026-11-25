@@ -8,6 +8,14 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `time`, `random` and `statistics`, written in typed Python that CPython
+  also runs, which reach the system's clocks, calendar and randomness
+  through the private module `_typy` (LIB-30, ADR-0130). `random` is
+  CPython's Mersenne Twister, seeded as CPython seeds it, so
+  `random.seed(42)` gives CPython's numbers; `statistics` sums exactly,
+  so each result is CPython's, an `int | float`. `time.strptime` is
+  planned for 0.13 with `re` (LIB-35).
+
 - `start`, `stop` and `step` of a range, and its `index` and `count` of
   an `int`, with `ValueError: range.index(x): x not in range` as CPython
   3.15 words it (LIB-40).
@@ -86,6 +94,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- A library's export may no longer be named `time`, `mktime`,
+  `strftime`, `tzset`, `nanosleep`, `clock_gettime`, `gmtime_r`,
+  `localtime_r`, `getrandom` or `getentropy`, which the runtime now calls
+  in the C library for `time` and `random`; such a build reports E0429.
+  Give the export another name (FFI-05, LIB-30).
 - A built-in held as a value no longer adds a frame of its own to a
   traceback, as CPython adds none for it.
 
@@ -100,6 +113,18 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A union whose members are objects of one class, such as
+  `list[float] | list[int]` or the `Sequence[float] | Sequence[int]` a
+  parameter declares, holds a tag that names its member, so an item of a
+  `list[int]` is read as an `int`, where it was read as the bits of a
+  `float` (TYP-14).
+- An optional variable or attribute a tuple is unpacked into, as in
+  `first, count = pair()`, or a loop's optional target, is `None` when
+  its part of the value is, where a test of it for `None` was skipped and
+  the value read as a number (TYP-13).
+- A call that leaves out a parameter whose type is a union, such as
+  `x: float | int = 1.0`, in a module that also catches an exception,
+  compiles, where it stopped the compiler with an internal error (TYP-14).
 - Assigning an attribute read through another attribute, as in
   `holder.child.left = Leaf()`, holds the value as the attribute's
   `Leaf | None`, where it stopped the compiler with an internal error

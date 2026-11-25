@@ -394,7 +394,7 @@ impl BodyChecker<'_> {
             if let Some(declared) = self.conversion_for(target, &ty) {
                 let inner = self.attribute_target(object, attribute, &declared, None, *span)?;
                 // A value that is not `None` narrows the attribute's path (TYP-38).
-                self.narrow_assigned(&inner, value);
+                self.narrow_assigned(&inner, value, &ty);
                 let (holder, converted) = self.conversion(&ty, &declared, *span);
                 return Some(AssignTarget::Converted {
                     holder,
@@ -403,7 +403,7 @@ impl BodyChecker<'_> {
                 });
             }
             let target = self.attribute_target(object, attribute, &ty, None, *span)?;
-            self.narrow_assigned(&target, value);
+            self.narrow_assigned(&target, value, &ty);
             return Some(target);
         }
         let (Expr::Tuple { elements, span } | Expr::List { elements, span }) = target else {
@@ -726,6 +726,7 @@ impl BodyChecker<'_> {
         {
             return None;
         }
+        let assigns = super::path_narrowing::assigns_value(value, &ty);
         // A variable declared as an abstract collection takes what its declaration takes.
         let declared = self
             .declared
@@ -773,11 +774,7 @@ impl BodyChecker<'_> {
         }
         // A value that is not `None` shows the optional variable is not `None` until it is
         // assigned again (TYP-13); a `for` loop's item of the base type shows it too.
-        let not_none = matches!(self.types.get(&symbol), Some(Type::Optional(_)))
-            && match &value.kind {
-                TypedExprKind::Wrap(inner) => inner.ty != Type::NoneType,
-                _ => !matches!(value.ty, Type::NoneType | Type::Optional(_) | Type::Error),
-            };
+        let not_none = matches!(self.types.get(&symbol), Some(Type::Optional(_))) && assigns;
         if let Some(facts) = &mut self.assigned {
             facts.insert(Fact::Assigned(symbol));
             if not_none {

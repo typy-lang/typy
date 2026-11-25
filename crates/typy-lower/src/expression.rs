@@ -26,6 +26,10 @@ impl FunctionLowerer<'_> {
                 function,
                 arguments,
             } => self.math_call(*function, arguments, &expression.ty, span),
+            TypedExprKind::SystemCall {
+                function,
+                arguments,
+            } => self.system_call(*function, arguments, span),
             TypedExprKind::PercentFormat { values, parts } => {
                 self.percent_format(values, parts, span)
             }
@@ -794,6 +798,16 @@ impl FunctionLowerer<'_> {
     ) -> ValueId {
         let default = default.cloned().unwrap_or(TypedConstant::None);
         let constant = self.typed_constant(&default, span).value;
+        // A default of a parameter of a union is held as the union holds the member it is.
+        // The member is an immortal constant, so the call borrows the union and no path
+        // releases it.
+        if matches!(parameter.ty, typy_check::Type::Union(_)) {
+            let member = default.ty();
+            let held = Self::borrowed(constant, self.lowered_type(&member));
+            let ty = self.lowered_type(&parameter.ty);
+            let union = self.union_converted(held, &member, &parameter.ty, ty, true, span);
+            return self.borrowed_result(union).value;
+        }
         match self.lowered_type(&parameter.ty) {
             // A default of an optional parameter is `None` or a value of its base.
             optional @ TyirType::Optional(_) if default == TypedConstant::None => {

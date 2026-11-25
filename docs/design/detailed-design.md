@@ -597,8 +597,18 @@ and plain aliases, and each function's parameters across the stub's
 overloads, by name, how each is passed and whether it may be left out,
 and its result where the stub writes a plain type; a difference kept on
 purpose is listed in `signature-differences.toml` with its reason
-(ADR-0097). The private module `_typy` comes with `statistics`, `time`
-and `random` in 0.13 (LIB-30).
+(ADR-0097).
+
+`statistics`, `time` and `random` reach the operating system through the
+private module `_typy` (ADR-0130, LIB-30). The checker gives it as it
+gives `math`: `SystemFunction` in `crates/typy-check/src/system.rs`
+names each function with the types of its parameters and its result, a
+call of one is `TypedExprKind::SystemCall`, and the lowering calls one
+runtime function for each, `typy_rt_system_*` in
+`crates/typy-runtime/src/system/`. The loader reads `_typy` as a
+standard library module, and a module that is not one of the standard
+library and imports it gets E0206, as for any module TyPy does not
+give.
 
 `math` is not written in Python either (ADR-0018): its functions take an
 `int` or a `float` and some any number of arguments, which the 0.3

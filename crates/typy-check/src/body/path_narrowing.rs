@@ -13,6 +13,19 @@ use crate::exception::{BuiltinException, ExceptionClass};
 use crate::typed::{AssignTarget, ClassId, SymbolId, TypedConstant, TypedExpr, TypedExprKind};
 use crate::types::Type;
 
+/// Returns true when a target assigned a value of type `ty` from `value` is not `None`
+/// afterwards: the value itself, or what it wraps to fit an optional target; for a target a
+/// tuple is unpacked into, or a loop's or a `with` statement's target, `value` is the whole
+/// and `ty` the target's part of it, which decides.
+pub(super) fn assigns_value(value: &TypedExpr, ty: &Type) -> bool {
+    let held = match &value.kind {
+        _ if value.ty != *ty => ty,
+        TypedExprKind::Wrap(inner) => &inner.ty,
+        _ => &value.ty,
+    };
+    !matches!(held, Type::Optional(_) | Type::NoneType | Type::Error)
+}
+
 impl BodyChecker<'_> {
     /// Returns the read of attribute `name`, of type `T | None`, as a `T` read through a
     /// check, when a test or an assignment narrowed its path; any other read as it is.
@@ -63,16 +76,11 @@ impl BodyChecker<'_> {
 
     /// Narrows the path `target` assigns `value` to when the value is not `None`, as mypy
     /// narrows it, so the reads that follow need no test.
-    pub(super) fn narrow_assigned(&mut self, target: &AssignTarget, value: &TypedExpr) {
+    pub(super) fn narrow_assigned(&mut self, target: &AssignTarget, value: &TypedExpr, ty: &Type) {
         let AssignTarget::Attribute { object, index } = target else {
             return;
         };
-        // A value made optional to fit the attribute is the value it wraps.
-        let held = match &value.kind {
-            TypedExprKind::Wrap(inner) => &inner.ty,
-            _ => &value.ty,
-        };
-        if matches!(held, Type::Optional(_) | Type::NoneType | Type::Error) {
+        if !assigns_value(value, ty) {
             return;
         }
         let Some(path) = object

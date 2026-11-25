@@ -18,7 +18,7 @@ reason = "A key function orders the items by values of another type, which needs
 [[difference]]
 module = "string"
 names = ["Formatter"]
-reason = "Formatter's methods take and give values of any type, which needs typing.Any, planned for 0.13 (TYP-25)."
+reason = "Formatter reads the fields of its arguments by their names when the program runs, which TyPy does not do."
 
 [[difference]]
 module = "base64"
@@ -29,3 +29,18 @@ reason = "They read and write binary files of any kind, typed IO[bytes], which n
 module = "binascii"
 names = ["a2b_uu", "b2a_uu", "a2b_qp", "b2a_qp", "crc_hqx"]
 reason = "The uuencode and quoted-printable codecs and crc_hqx are planned for 0.13 (LIB-31)."
+
+[[difference]]
+module = "time"
+names = ["strptime"]
+reason = "Reading a time from text by a format needs re, planned for 0.13 (LIB-35)."
+
+[[difference]]
+module = "time"
+names = ["CLOCK_BOOTTIME", "CLOCK_HIGHRES", "CLOCK_MONOTONIC", "CLOCK_MONOTONIC_RAW", "CLOCK_PROCESS_CPUTIME_ID", "CLOCK_PROF", "CLOCK_REALTIME", "CLOCK_TAI", "CLOCK_THREAD_CPUTIME_ID", "CLOCK_UPTIME", "CLOCK_UPTIME_RAW", "clock_getres", "clock_gettime", "clock_gettime_ns", "clock_settime", "clock_settime_ns", "pthread_getcpuclockid"]
+reason = "The clock IDs, and which clocks exist, differ from one operating system to another; a program reads the clocks every system has through time, monotonic, perf_counter, process_time and thread_time."
+
+[[difference]]
+module = "time"
+names = ["get_clock_info"]
+reason = "It describes a clock as a types.SimpleNamespace, which TyPy does not give."

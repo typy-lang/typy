@@ -559,6 +559,7 @@ impl Dump<'_> {
             TypedExprKind::AsIterable(_) => "AsIterable".to_owned(),
             TypedExprKind::AsIterator(_) => "AsIterator".to_owned(),
             TypedExprKind::MathCall { function, .. } => format!("MathCall {}", function.name()),
+            TypedExprKind::SystemCall { function, .. } => format!("SystemCall {}", function.name()),
             TypedExprKind::SysValue(value) => format!("SysValue {value:?}"),
             TypedExprKind::ForeignLibrary(index) => {
                 let name = self.program.foreign_libraries[*index as usize]

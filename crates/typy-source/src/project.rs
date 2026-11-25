@@ -10,7 +10,8 @@ use typy_diagnostics::{
 
 use crate::built_in_import::add_built_in_imports;
 use crate::loader::{
-    Import, Location, embedded, imports, initialisation_order, is_standard, locate, not_found,
+    Import, Location, STDLIB_DIRECTORY, embedded, imports, initialisation_order, is_standard,
+    locate, not_found,
 };
 use crate::main_source::{CODE_PATH, MainSource};
 use crate::module::{Module, ModuleName};
@@ -288,7 +289,18 @@ impl Loader<'_> {
         for error in errors {
             self.diagnostics.push(error);
         }
+        // Only a standard library module TyPy gives reads `_typy`, not a program's own
+        // module of the same name (ADR-0130).
+        let file = self.modules[name].file;
+        let private = self.files[file.0 as usize]
+            .path()
+            .starts_with(STDLIB_DIRECTORY);
         for import in &imports {
+            if import.module.as_str() == "_typy" && !private {
+                let message = "no module named `_typy`".to_owned();
+                self.diagnostics.push(not_found(import.span, message));
+                continue;
+            }
             if self.modules.contains_key(&import.module) || self.standard.contains(&import.module) {
                 continue;
             }

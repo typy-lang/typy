@@ -357,6 +357,11 @@ pub enum TypedExprKind {
         function: crate::math::MathFunction,
         arguments: Vec<TypedExpr>,
     },
+    /// A call of a function of `_typy`, its arguments by position (LIB-30).
+    SystemCall {
+        function: crate::system::SystemFunction,
+        arguments: Vec<TypedExpr>,
+    },
     /// `format % values` with a literal format: the right operand, evaluated once, and the
     /// pieces that make the text (LIB-10).
     PercentFormat {
@@ -1178,7 +1183,8 @@ impl TypedExpr {
             | TypedExprKind::Named { value: inner, .. } => vec![inner],
             TypedExprKind::PercentFormat { values, .. }
             | TypedExprKind::MathOfList { values, .. } => vec![values],
-            TypedExprKind::MathCall { arguments, .. } => arguments.iter().collect(),
+            TypedExprKind::MathCall { arguments, .. }
+            | TypedExprKind::SystemCall { arguments, .. } => arguments.iter().collect(),
             TypedExprKind::Open { path, options, .. } => [
                 Some(path),
                 options.mode.as_ref(),

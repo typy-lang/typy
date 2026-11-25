@@ -26,8 +26,10 @@ pub struct Export {
 /// `pthread` functions (ADR-0057), and Rust's `core` there calls `bzero`, `memcmp` and
 /// `sysctlbyname`. On Linux a library reads the stack of a thread other than the main one,
 /// told apart by `getpid` and the `gettid` of `syscall`, with `pthread_getattr_np`, and keeps
-/// it under a `pthread` key (ADR-0075).
-pub const RUNTIME_C_FUNCTIONS: [&str; 72] = [
+/// it under a `pthread` key (ADR-0075). The functions of `_typy` read the clocks, the
+/// calendar and the zone of the C library, and the system's random bytes from `getrandom` on
+/// Linux and `getentropy` on macOS (ADR-0130).
+pub const RUNTIME_C_FUNCTIONS: [&str; 82] = [
     "__error",
     "abort",
     "acos",
@@ -41,6 +43,7 @@ pub const RUNTIME_C_FUNCTIONS: [&str; 72] = [
     "bzero",
     "cbrt",
     "ceil",
+    "clock_gettime",
     "close",
     "cos",
     "cosh",
@@ -58,10 +61,14 @@ pub const RUNTIME_C_FUNCTIONS: [&str; 72] = [
     "fstat",
     "ftruncate",
     "getauxval",
+    "getentropy",
     "getpid",
+    "getrandom",
     "getrlimit",
+    "gmtime_r",
     "isatty",
     "ldexp",
+    "localtime_r",
     "log",
     "log10",
     "log1p",
@@ -73,7 +80,9 @@ pub const RUNTIME_C_FUNCTIONS: [&str; 72] = [
     "memcpy",
     "memmove",
     "memset",
+    "mktime",
     "modf",
+    "nanosleep",
     "nextafter",
     "open",
     "pow",
@@ -93,12 +102,15 @@ pub const RUNTIME_C_FUNCTIONS: [&str; 72] = [
     "sinh",
     "sqrt",
     "strerror",
+    "strftime",
     "strlen",
     "syscall",
     "sysctlbyname",
     "tan",
     "tanh",
+    "time",
     "trunc",
+    "tzset",
     "write",
 ];
 

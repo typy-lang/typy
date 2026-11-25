@@ -35,6 +35,9 @@ impl BodyChecker<'_> {
             ModuleFunction::Ctypes(function) => {
                 self.ctypes_call(function, arguments, keywords, span)
             }
+            ModuleFunction::System(function) => {
+                self.system_call(function, arguments, keywords, span)
+            }
         }
     }
 

@@ -132,16 +132,21 @@ impl Type {
             }
             Self::Tuple(items) => Self::Tuple(items.iter().map(|item| *inner(item)).collect()),
             Self::Union(items) => Self::union(items.iter().map(|item| *inner(item)).collect()),
+            // The members follow from the arguments: `Sequence[T]` of `str` holds a `str` too
+            // (LIB-20).
             Self::Abstract(collection) => {
-                Self::Abstract(Box::new(crate::abstract_type::AbstractType {
-                    collection: collection.collection,
-                    arguments: collection
-                        .arguments
-                        .iter()
-                        .map(|item| *inner(item))
-                        .collect(),
-                    members: *inner(&collection.members),
-                }))
+                let arguments: Vec<Self> = collection
+                    .arguments
+                    .iter()
+                    .map(|item| *inner(item))
+                    .collect();
+                collection.collection.of(&arguments).unwrap_or_else(|| {
+                    Self::Abstract(Box::new(crate::abstract_type::AbstractType {
+                        collection: collection.collection,
+                        members: *inner(&collection.members),
+                        arguments,
+                    }))
+                })
             }
             Self::Callable {
                 parameters,
@@ -288,6 +293,14 @@ fn infer_abstract(
         ([key, value], Type::Dict(given_key, given_value)) => {
             infer(key, given_key, owner, solved);
             infer(value, given_value, owner, solved);
+        }
+        // A parameter of an abstract collection holds the built-in collections it takes, so
+        // a generic function that passes its `Sequence[T]` on gives their union, of one item
+        // type (LIB-20).
+        ([item], Type::Union(members)) => {
+            for given in members.iter().filter_map(Type::iterable_item) {
+                infer(item, &given, owner, solved);
+            }
         }
         ([item], given) => {
             if let Some(given) = given.iterable_item() {

@@ -712,6 +712,7 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             }
         }
         TypedExprKind::MathCall { arguments, .. }
+        | TypedExprKind::SystemCall { arguments, .. }
         | TypedExprKind::ForeignCall { arguments, .. } => {
             for argument in arguments {
                 expression(argument, callees);

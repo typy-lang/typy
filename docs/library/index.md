@@ -28,14 +28,16 @@ TyPy 0.12 provides these modules of the standard library:
 | `base64` | The Base64, Base32, Base16, Ascii85 and Base85 encoders and decoders | [Built-in functions and modules](functions-and-modules.md#the-base64-module) |
 | `textwrap` | `TextWrapper`, `wrap`, `fill`, `shorten`, `dedent` and `indent` | [Built-in functions and modules](functions-and-modules.md#the-textwrap-module) |
 | `binascii` | `a2b_base64`, `b2a_base64`, `hexlify`, `unhexlify`, `crc32`, their aliases and `Error` | [Built-in functions and modules](functions-and-modules.md#the-binascii-module) |
+| `time` | The clocks, `sleep`, `struct_time`, `gmtime`, `localtime`, `mktime`, `strftime`, `asctime` and `ctime` | [Built-in functions and modules](functions-and-modules.md#the-time-module) |
+| `random` | CPython's generator and distributions, `Random` and `SystemRandom` | [Built-in functions and modules](functions-and-modules.md#the-random-module) |
+| `statistics` | Averages, middle values, spread, `linear_regression` and `NormalDist` | [Built-in functions and modules](functions-and-modules.md#the-statistics-module) |
 | `typing`, `collections.abc` and `types` | Names for annotations, such as `Iterator`, `Final` and `Protocol` | [Modules](../reference/modules.md) |
 | `ctypes` | Calls into C libraries, with C objects, pointers, arrays and structures | [C interoperability](../extending/c-interop.md) |
 
 A module or name planned for a later release is refused with E0201,
-naming the release: `statistics`, `time` and `random` (LIB-30),
-`copy` (LIB-33), `itertools`, `collections`, `datetime`, `pathlib`,
-`os.path`, `fractions` and `re` (LIB-35), and `warnings` (LIB-38) in
-0.13; `json`, `functools`, `argparse`, `logging` and `csv` (LIB-36) in
-0.14; the rest of `os` (LIB-07) in 1.0; and `doctest` in a release after
-1.0. Each other module is E0206. From the Python floor
+naming the release: `copy` (LIB-33), `itertools`, `collections`,
+`datetime`, `pathlib`, `os.path`, `fractions` and `re` (LIB-35), and
+`warnings` (LIB-38) in 0.13; `json`, `functools`, `argparse`, `logging`
+and `csv` (LIB-36) in 0.14; the rest of `os` (LIB-07) in 1.0; and
+`doctest` in a release after 1.0. Each other module is E0206. From the Python floor
 3.15, `math` also gives `math.integer` (LIB-26).

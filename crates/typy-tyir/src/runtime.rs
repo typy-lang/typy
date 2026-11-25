@@ -123,6 +123,28 @@ pub enum RuntimeFunction {
     BytesZeros,
     /// A `bytes` of one byte, which a search of `bytes` takes for an `int` (LIB-39).
     BytesOfByte,
+    /// The seconds of a clock of the system (LIB-30).
+    SystemClock,
+    /// The nanoseconds of a clock of the system (LIB-30).
+    SystemClockNs,
+    /// `time.sleep` (LIB-30).
+    SystemSleep,
+    /// The ten fields of a time, local or in UTC (LIB-30).
+    SystemBrokenDown,
+    /// The name of the local time zone at a time (LIB-30).
+    SystemZoneOf,
+    /// `time.mktime` of the nine fields of a time (LIB-30).
+    SystemMktime,
+    /// `time.strftime` of the fields, the zone and its offset of a time (LIB-30).
+    SystemStrftime,
+    /// `time.timezone`, `time.altzone` and `time.daylight` (LIB-30).
+    SystemZoneInfo,
+    /// `time.tzname` (LIB-30).
+    SystemZoneNames,
+    /// Random bytes of the system (LIB-30).
+    SystemUrandom,
+    /// The SHA-512 digest of bytes (LIB-30).
+    SystemSha512,
     BytesFromList,
     BytesRepr,
     BytearrayNew,
@@ -691,7 +713,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 471] = [
+    pub const ALL: [Self; 482] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -796,6 +818,17 @@ impl RuntimeFunction {
         Self::BytesContainsByte,
         Self::BytesZeros,
         Self::BytesOfByte,
+        Self::SystemClock,
+        Self::SystemClockNs,
+        Self::SystemSleep,
+        Self::SystemBrokenDown,
+        Self::SystemZoneOf,
+        Self::SystemMktime,
+        Self::SystemStrftime,
+        Self::SystemZoneInfo,
+        Self::SystemZoneNames,
+        Self::SystemUrandom,
+        Self::SystemSha512,
         Self::BytesFromList,
         Self::BytesRepr,
         Self::BytearrayNew,
@@ -1351,7 +1384,18 @@ impl RuntimeFunction {
             Self::BytesCompare => signature(&[BYTES, BYTES, Int], Bool, false),
             Self::BytesContains => signature(&[BYTES, BYTES], Bool, false),
             Self::BytesContainsByte => signature(&[BYTES, Int], Bool, true),
-            Self::BytesZeros | Self::BytesOfByte => signature(&[Int], BYTES, true),
+            Self::BytesZeros | Self::BytesOfByte | Self::SystemUrandom => {
+                signature(&[Int], BYTES, true)
+            }
+            Self::SystemClock => signature(&[Int], Float, false),
+            Self::SystemClockNs => signature(&[Int], Int, false),
+            Self::SystemSleep => signature(&[Float], Unit, true),
+            Self::SystemBrokenDown => signature(&[Float, Bool], TyirType::LIST, true),
+            Self::SystemZoneOf => signature(&[Float, Bool], STR, true),
+            Self::SystemMktime => signature(&[TyirType::LIST], Float, true),
+            Self::SystemStrftime => signature(&[STR, TyirType::LIST, STR, Int], STR, true),
+            Self::SystemZoneInfo | Self::SystemZoneNames => signature(&[], TyirType::LIST, false),
+            Self::SystemSha512 => signature(&[BYTES], BYTES, false),
             Self::BytesFromList => signature(&[LIST], BYTES, true),
             Self::BytesRepr | Self::BytesHex => signature(&[BYTES], STR, false),
             Self::BytearrayNew => signature(&[Int], BYTEARRAY, true),
@@ -1828,6 +1872,17 @@ impl RuntimeFunction {
             Self::BytesContainsByte => "bytes_contains_byte",
             Self::BytesZeros => "bytes_zeros",
             Self::BytesOfByte => "bytes_of_byte",
+            Self::SystemClock => "system_clock",
+            Self::SystemClockNs => "system_clock_ns",
+            Self::SystemSleep => "system_sleep",
+            Self::SystemBrokenDown => "system_broken_down",
+            Self::SystemZoneOf => "system_zone_of",
+            Self::SystemMktime => "system_mktime",
+            Self::SystemStrftime => "system_strftime",
+            Self::SystemZoneInfo => "system_zone_info",
+            Self::SystemZoneNames => "system_zone_names",
+            Self::SystemUrandom => "system_urandom",
+            Self::SystemSha512 => "system_sha512",
             Self::BytesFromList => "bytes_from_list",
             Self::BytesRepr => "bytes_repr",
             Self::BytearrayNew => "bytearray_new",

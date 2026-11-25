@@ -181,10 +181,11 @@ def sqrt(value: float) -> float:
 
 `from m import *` is planned for after 1.0. Standard library modules come
 with their releases: `math` and `sys` in 0.3, `dataclasses` in 0.4,
-`ctypes` in 0.5, and `abc` and `enum` in 0.12 (LIB-04 to LIB-07, FFI-01,
-CLS-44, CLS-45). `textwrap`, `base64`, `heapq`, `bisect`, `copy` and
-`string` are planned for 0.12 (LIB-27), `statistics`, `time` and
-`random` for 0.13 (LIB-30), and `os` for 1.0 (LIB-07). `typing` and
+`ctypes` in 0.5, `abc` and `enum` in 0.12 (LIB-04 to LIB-07, FFI-01,
+CLS-44, CLS-45), `textwrap`, `base64`, `binascii`, `heapq`, `bisect` and
+`string` in 0.12 (LIB-27), and `statistics`, `time` and `random` in 0.13
+(LIB-30). `copy` is planned for 0.13 (LIB-33) and `os` for 1.0
+(LIB-07). `typing` and
 `collections.abc` give `Iterator` and `Iterable`, `typing` gives
 `ClassVar`, `Final` and `Protocol`, and `types` gives `TracebackType`
 and `ModuleType`, for annotations (TYP-15, LIB-06). `dataclasses` gives
@@ -202,5 +203,5 @@ module planned for a later release is refused:
 
 <!-- typy-expect: rejected E0201 at 1:1 -->
 ```python
-import time
+import json
 ```

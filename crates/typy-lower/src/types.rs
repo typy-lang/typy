@@ -75,25 +75,37 @@ pub(crate) fn tyir_type(ty: &Type, tuples: &mut TupleTypes) -> TyirType {
     }
 }
 
-/// Returns how a union is held: one with a member held by value as a tuple of a tag and a
-/// slot for each member; one of objects as its members are when each is held alike, as an
-/// instance of the class every member derives from, or as an object whose header says what
-/// it is (ADR-0027).
+/// Returns how a union is held: one with a member held by value, or with two members whose
+/// objects are of one class, as a tuple of a tag and a slot for each member; one of objects
+/// as its members are when each is held alike, as an instance of the class every member
+/// derives from, or as an object whose header says what it is (ADR-0027).
 fn union_type(ty: &Type, members: &[Type], tuples: &mut TupleTypes) -> TyirType {
-    if let Some(base) = ty.union_base() {
-        return TyirType::Object(TypeId::class(base.id.0));
-    }
     let held: Vec<TyirType> = members
         .iter()
         .map(|member| tyir_type(member, tuples))
         .collect();
-    if !members.iter().all(Type::is_object) {
+    // A test of the object's class tells a `list[int]` from a `list[float]` no more than
+    // CPython can, so the tag says which member the union holds.
+    if !members.iter().all(Type::is_object) || shares_class(members) {
         return tuples.intern_union(&held);
+    }
+    if let Some(base) = ty.union_base() {
+        return TyirType::Object(TypeId::class(base.id.0));
     }
     if held.windows(2).all(|pair| pair[0] == pair[1]) {
         return held[0];
     }
     TyirType::UNION
+}
+
+/// Returns true when the objects of two members pass the same test of their class.
+fn shares_class(members: &[Type]) -> bool {
+    let tests: Vec<typy_check::MemberTest> =
+        members.iter().filter_map(typy_check::member_test).collect();
+    tests
+        .iter()
+        .enumerate()
+        .any(|(position, test)| tests[..position].contains(test))
 }
 
 #[cfg(test)]

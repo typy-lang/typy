@@ -39,3 +39,14 @@ fn a_union_is_held_as_its_members_share_or_as_any_object() {
         TyirType::Object(TypeId::class(0))
     );
 }
+
+#[test]
+fn a_union_of_members_of_one_class_is_held_with_a_tag() {
+    let mut tuples = TupleTypes::default();
+    let lists = Type::union(vec![
+        Type::List(Box::new(Type::Float)),
+        Type::List(Box::new(Type::Int)),
+    ]);
+    let held = tyir_type(&lists, &mut tuples);
+    assert_eq!(held, tuples.intern_union(&[TyirType::LIST, TyirType::LIST]));
+}

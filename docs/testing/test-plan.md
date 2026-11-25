@@ -580,7 +580,7 @@ that the specification does not define.
 | LIB-25 | 1.0 | UT, IT | `typy-check` tests of the refusals while they are planned; `tests/conformance/lib/LIB-25_*.py` |
 | LIB-26 | 0.12 | UT, IT | `typy-check` tests of the floor 3.15; `tests/conformance/lib/LIB-26_*.py` for each function |
 | LIB-27 | 0.12 | UT, IT | The typeshed comparison test of each module's signatures; `tests/conformance/lib/LIB-27_*.py` comparing each module with CPython's |
-| LIB-30 | 0.13 | UT, IT | `typy-check` test of the refusal while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-30_*.py` once given |
+| LIB-30 | 0.13 | UT, IT | `crates/typy-runtime/src/system/tests.rs` for the clocks, the calendar, the system's random bytes and SHA-512; the typeshed comparison test; `tests/conformance/lib/LIB-30_*.py` comparing `time`, `random` and `statistics` with CPython's, and refusing `_typy` in a program |
 | LIB-31 | 0.13 | UT, IT | The typeshed comparison test, which lists the functions while they are planned; `tests/conformance/lib/LIB-31_*.py` comparing each function with CPython's once given |
 | LIB-32 | 0.13 | UT, IT | `typy-check` tests that a name or parameter is refused under an earlier floor; `tests/conformance/lib/LIB-32_*.py` with the floor of each Python version |
 | LIB-33 | 0.13 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-33_*.py` comparing copies of each kind of value with CPython's once given |

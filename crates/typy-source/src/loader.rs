@@ -14,12 +14,15 @@ use crate::syntax::{Alias, Stmt};
 /// only (TYP-15, ADR-0015).
 pub const ANNOTATION_MODULES: [&str; 4] = ["collections", "collections.abc", "types", "typing"];
 
-/// Returns whether a module belongs to CPython's standard library, by its top-level name.
+/// Returns whether a module belongs to CPython's standard library, by its top-level name, or
+/// is `_typy`, the private module TyPy's standard library reaches the system through
+/// (ADR-0130), which the loader refuses to any other module.
 pub(crate) fn is_standard(name: &ModuleName) -> bool {
     let top = name.as_str().split('.').next().unwrap_or_default();
-    crate::stdlib_names::STDLIB_NAMES
-        .binary_search(&top)
-        .is_ok()
+    top == "_typy"
+        || crate::stdlib_names::STDLIB_NAMES
+            .binary_search(&top)
+            .is_ok()
 }
 
 /// One module an import statement needs: the module it names or a package above it.
@@ -195,11 +198,15 @@ pub(crate) struct Location {
     pub(crate) embedded: Option<&'static str>,
 }
 
+/// The directory the path of a standard library module TyPy gives in Python names, which
+/// no file of a program is in.
+pub(crate) const STDLIB_DIRECTORY: &str = "<typy-stdlib>";
+
 /// Returns the location of the standard library module `name` that TyPy gives in Python,
 /// whose path names it under `<typy-stdlib>`; `None` when TyPy gives no such module.
 pub(crate) fn embedded(name: &ModuleName) -> Option<Location> {
     typy_stdlib::source(name.as_str()).map(|source| Location {
-        path: Utf8PathBuf::from(format!("<typy-stdlib>/{name}.py")),
+        path: Utf8PathBuf::from(format!("{STDLIB_DIRECTORY}/{name}.py")),
         is_package: false,
         embedded: Some(source),
     })

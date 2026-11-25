@@ -42,6 +42,23 @@ fn calls_solve_type_parameters_from_every_kind_of_argument() {
 }
 
 #[test]
+fn a_generic_function_passes_its_sequence_on_to_another() {
+    let source = concat!(
+        "from collections.abc import Mapping, Sequence\n",
+        "def first[T](items: Sequence[T]) -> T:\n",
+        "    return items[0]\n",
+        "def last[T](items: Sequence[T]) -> T:\n",
+        "    return items[len(items) - 1] if len(items) > 1 else first(items)\n",
+        "def value[K, V](table: Mapping[K, V], key: K) -> V:\n",
+        "    return table[key]\n",
+        "def looked[K, V](table: Mapping[K, V], key: K) -> V:\n",
+        "    return value(table, key)\n",
+        "print(last('abc'), last(range(3)), last([1.5]), last((1, 2)), looked({'a': 1}, 'a'))\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
 fn type_parameters_are_solved_and_replaced_through_callable_and_generator_types() {
     let source = concat!(
         "from collections.abc import Callable, Generator, Iterator\n",

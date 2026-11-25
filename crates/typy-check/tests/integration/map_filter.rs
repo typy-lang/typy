@@ -133,4 +133,10 @@ fn map_reports_its_source_and_takes_strict_from_the_floor_that_gives_it() {
         crate::common::messages_at(strict, typy_source::PythonFloor::V3_14),
         Vec::new()
     );
+    let other = "print(list(map(str, [1], other=True)))\n";
+    let found = crate::common::messages_at(other, typy_source::PythonFloor::V3_14);
+    assert_eq!(
+        found[0].1,
+        "map() got an unexpected keyword argument 'other', as CPython raises `TypeError`"
+    );
 }

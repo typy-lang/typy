@@ -339,7 +339,8 @@ impl BodyChecker<'_> {
             ModuleFunction::SetRecursionLimit => ("sys", "setrecursionlimit"),
             ModuleFunction::LoadLibrary
             | ModuleFunction::CtypesType(_)
-            | ModuleFunction::Ctypes(_) => return None,
+            | ModuleFunction::Ctypes(_)
+            | ModuleFunction::System(_) => return None,
         };
         Some((module.to_owned(), name))
     }

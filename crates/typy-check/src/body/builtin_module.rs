@@ -13,7 +13,7 @@ use crate::typed::{TypedConstant, TypedExpr, TypedExprKind};
 use crate::types::Type;
 
 /// The standard library modules TyPy provides as built-in modules.
-const BUILTIN_MODULES: [&str; 3] = ["math", "sys", "ctypes"];
+const BUILTIN_MODULES: [&str; 4] = ["math", "sys", "ctypes", "_typy"];
 
 /// The submodule of `math` from Python 3.15 that gives its functions of integers (LIB-26).
 pub(crate) const MATH_INTEGER: &str = "math.integer";
@@ -44,6 +44,8 @@ pub(crate) enum ModuleFunction {
     CtypesType(crate::ctypes::CType),
     /// `ctypes.POINTER`, `ctypes.pointer`, `ctypes.byref` and `ctypes.sizeof` (FFI-03).
     Ctypes(crate::ctypes::CtypesFunction),
+    /// A function of `_typy`, which the standard library modules call (LIB-30).
+    System(crate::system::SystemFunction),
 }
 
 /// A value of a built-in module.
@@ -111,6 +113,18 @@ impl Program {
         }
         if module == "ctypes" {
             return Self::ctypes_lookup(name, span);
+        }
+        if module == "_typy" {
+            return crate::system::SystemFunction::named(name)
+                .map(|function| BuiltinName::Function(ModuleFunction::System(function)))
+                .ok_or_else(|| {
+                    error(
+                        425,
+                        span,
+                        format!("module `_typy` has no name `{name}`"),
+                        RuleId::LIB_30,
+                    )
+                });
         }
         // `math.integer` gives the functions of `math` that take integers (LIB-26, PEP 791).
         if module == MATH_INTEGER && !INTEGER_FUNCTIONS.contains(&name) {

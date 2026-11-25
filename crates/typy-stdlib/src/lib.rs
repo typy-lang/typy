@@ -5,14 +5,17 @@
 #![forbid(unsafe_code)]
 
 /// Each module TyPy gives, by its name, with its source.
-const MODULES: [(&str, &str); 7] = [
+const MODULES: [(&str, &str); 10] = [
     ("_frozendict", include_str!("../lib/_frozendict.py")),
     ("base64", include_str!("../lib/base64.py")),
     ("binascii", include_str!("../lib/binascii.py")),
     ("bisect", include_str!("../lib/bisect.py")),
     ("heapq", include_str!("../lib/heapq.py")),
+    ("random", include_str!("../lib/random.py")),
+    ("statistics", include_str!("../lib/statistics.py")),
     ("string", include_str!("../lib/string.py")),
     ("textwrap", include_str!("../lib/textwrap.py")),
+    ("time", include_str!("../lib/time.py")),
 ];
 
 /// Returns the source of the standard library module `name`, or `None` when TyPy gives no

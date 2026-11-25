@@ -27,6 +27,7 @@ mod self_type;
 pub use protocol_fits::ProgramScope;
 mod subset;
 mod sys;
+mod system;
 mod typed;
 mod types;
 mod union_type;
@@ -50,6 +51,7 @@ pub use math::{MathFunction, MathShape};
 pub use method::Method;
 pub use open::OpenAccess;
 pub use sys::SysValue;
+pub use system::SystemFunction;
 pub use typed::{
     AnyOperation, Argument, AssignTarget, Attribute, BuiltinValue, CDataExpr, CDataPlace,
     CapturedVariable, CastCheck, ClassId, CollectionOperation, Conversion, DictPart, EachMember,
