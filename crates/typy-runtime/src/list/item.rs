@@ -825,6 +825,31 @@ pub(crate) unsafe fn objects_equal(left: *mut ObjectHeader, right: *mut ObjectHe
     }
 }
 
+/// Returns whether two values of two item types stand in the comparison `comparison`, as
+/// their objects order: each value boxed as its type holds it, then the two objects ordered
+/// as `objects_order` orders them, with CPython's `TypeError` left with the runtime for two
+/// that do not order (TYP-25).
+///
+/// # Safety
+///
+/// Each is a live value of its type.
+pub(crate) unsafe fn values_order(
+    left_type: ItemType,
+    left: u64,
+    right_type: ItemType,
+    right: u64,
+    comparison: i64,
+) -> bool {
+    // SAFETY: the caller's guarantee; both objects made here are released.
+    unsafe {
+        let (left, right) = (left_type.object(left), right_type.object(right));
+        let ordered = objects_order(left, right, comparison);
+        crate::refcount::typy_rt_decrement(left);
+        crate::refcount::typy_rt_decrement(right);
+        ordered
+    }
+}
+
 /// Returns whether two objects stand in the comparison `comparison`, as CPython orders them:
 /// two of one type, or two instances of a class and a class derived from it, through the
 /// type's function, and two numbers by their values; sets order as subsets and supersets. Any

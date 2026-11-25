@@ -706,6 +706,26 @@ impl Type {
         }
     }
 
+    /// Returns true when the type is `Any`, or a collection or a tuple that holds it, whose
+    /// items the runtime compares by the kinds they are held as when the program runs, so it
+    /// compares with a collection of other item types (TYP-25).
+    #[must_use]
+    pub fn holds_any(&self) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Tuple(items) => items.iter().any(Self::holds_any),
+            Self::List(item) | Self::TupleOf(item) | Self::Set(item) => item.holds_any(),
+            Self::Dict(key, value) => key.holds_any() || value.holds_any(),
+            _ => false,
+        }
+    }
+
+    /// Returns true when two item types differ but the runtime compares their collections item
+    /// by item, as one of them holds `Any` (TYP-25).
+    fn compared_when_run(left: &Self, right: &Self) -> bool {
+        (left.holds_any() || right.holds_any()) && left.can_test_equality(right)
+    }
+
     /// Returns true when the type is `Any`, or a list or a tuple that holds it, whose order
     /// the runtime decides when the program runs (TYP-25).
     #[must_use]
@@ -786,11 +806,19 @@ impl Type {
             | (Self::Typing(_), Self::Typing(_))
             | (Self::Callable { .. }, Self::Callable { .. }) => true,
             // The runtime compares items by the list's own item kind, so two lists compare when
-            // their items have one type.
+            // their items have one type, or when one holds `Any`, item by item as each holds
+            // its items (TYP-25).
             (Self::List(left), Self::List(right))
             | (Self::TupleOf(left), Self::TupleOf(right))
-            | (Self::Set(left), Self::Set(right)) => left == right,
-            (Self::Dict(..), Self::Dict(..)) => self == other,
+            | (Self::Set(left), Self::Set(right)) => {
+                left == right || Self::compared_when_run(left, right)
+            }
+            (Self::Dict(left_key, left_value), Self::Dict(right_key, right_value)) => {
+                self == other
+                    || (self.holds_any() || other.holds_any())
+                        && left_key.can_test_equality(right_key)
+                        && left_value.can_test_equality(right_value)
+            }
             (left, right) if left.is_bytes_like() && right.is_bytes_like() => true,
             // An instance is equal only to itself, so a class compares with its bases and its
             // subclasses, whose instances it may be (CLS-04).
@@ -857,9 +885,11 @@ impl Type {
             (left, right) if left.is_bytes_like() && right.is_bytes_like() => true,
             // Two lists or tuples of any length order item by item, so their items must order.
             (Self::TupleOf(left), Self::TupleOf(right)) | (Self::List(left), Self::List(right)) => {
-                left == right && left.can_order(right)
+                (left == right || left.holds_any() || right.holds_any()) && left.can_order(right)
             }
-            (Self::Set(left), Self::Set(right)) => left == right,
+            (Self::Set(left), Self::Set(right)) => {
+                left == right || Self::compared_when_run(left, right)
+            }
             // Instances order through `__lt__`, or a reflected `__gt__` (CLS-07).
             (Self::Instance(left), Self::Instance(right)) => {
                 (left.derives_from(right) || right.derives_from(left))

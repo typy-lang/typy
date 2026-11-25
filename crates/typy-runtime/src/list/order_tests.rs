@@ -133,3 +133,45 @@ fn typ_25_instances_of_a_class_and_its_derived_class_order_through_its_function(
         }
     }
 }
+
+/// Returns a list of `kind` holding `items`, taking a reference of its own to each object.
+fn list_of(kind: u32, items: &[u64]) -> *mut super::ListObject {
+    let list = super::new_list(ItemType::of(kind, core::ptr::null()), items.len());
+    for item in items {
+        // SAFETY: each item is live, of the list's kind.
+        unsafe { super::push_retained(list, *item) };
+    }
+    list
+}
+
+#[test]
+fn typ_25_lists_of_two_item_types_order_by_their_first_unequal_items() {
+    let word = |value: i64| inline(value).unwrap().cast_unsigned();
+    let ints = list_of(ItemKind::Int as u32, &[word(1), word(3)]);
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        let (one, half, letter) = (
+            typy_rt_box_int(inline(1).unwrap()),
+            typy_rt_box_float(2.5),
+            crate::string::from_str("a").cast::<ObjectHeader>(),
+        );
+        let numbers = list_of(super::OPEN_ITEMS, &[item(one), item(half)]);
+        let words = list_of(super::OPEN_ITEMS, &[item(one), item(letter)]);
+        assert!(super::typy_rt_list_compare(numbers, ints, less()));
+        assert!(!super::typy_rt_list_compare(ints, numbers, less()));
+        assert_eq!(pending_text(), None);
+        assert!(super::typy_rt_list_compare(
+            numbers,
+            ints,
+            inline(1).unwrap()
+        ));
+        assert!(!super::typy_rt_list_compare(words, ints, less()));
+        assert_eq!(
+            pending_text().as_deref(),
+            Some("'<' not supported between instances of 'str' and 'int'")
+        );
+        for object in [ints.cast(), numbers.cast(), words.cast(), one, half, letter] {
+            typy_rt_decrement(object);
+        }
+    }
+}

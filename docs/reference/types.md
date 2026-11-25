@@ -264,6 +264,11 @@ A slice of an `Any` value is taken as its type takes it, and `set()`,
 `list()` and `dict()` where `Any` is expected hold items of any type, as
 a display there does.
 
+A list, a tuple, a set or a dict whose declared item types differ by
+`Any`, such as `list[Any]` and `list[int]`, compares and orders item by
+item as CPython compares them, and a tuple looked for through an `Any`
+value among the tuples a typed collection holds is found by its items.
+
 `sum`, `dict` and `reversed` of an `Any` value, or of items of type
 `Any`, run on the objects as CPython runs them. `sum` adds `int` items
 as integers and `float` items with compensated rounding, joins lists

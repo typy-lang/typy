@@ -67,11 +67,12 @@ pub unsafe extern "C" fn typy_rt_list_repeat(
 
 /// Returns whether two lists stand in the comparison whose code is the `int` word `comparison`.
 /// The first pair of items that are not equal decides it; when one list runs out first, the
-/// lengths do.
+/// lengths do. Lists of two item types, as an `object` or an `Any` value orders them, compare
+/// item by item as each holds its items (TYP-25).
 ///
 /// # Safety
 ///
-/// Both point to live lists of one item kind.
+/// Both point to live lists.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn typy_rt_list_compare(
     left: *const ListObject,
@@ -80,15 +81,16 @@ pub unsafe extern "C" fn typy_rt_list_compare(
 ) -> bool {
     // SAFETY: the caller passes live lists; every index stays below both lengths.
     unsafe {
-        let item_type = (*left).item_type();
+        let (item_type, other) = ((*left).item_type(), (*right).item_type());
         let shared = (*left).length.min((*right).length);
         for index in 0..shared {
             let (a, b) = ((*left).item(index), (*right).item(index));
-            if !item_type.equal(a, b) {
+            if !super::values_equal(item_type, a, other, b) {
                 return match inline_value(comparison) {
                     0 => false,
                     1 => true,
-                    _ => item_type.order(a, b, comparison),
+                    _ if item_type == other => item_type.order(a, b, comparison),
+                    _ => super::values_order(item_type, a, other, b, comparison),
                 };
             }
         }

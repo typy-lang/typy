@@ -2,6 +2,7 @@
 //! crate links its tests once.
 
 mod abstract_classes;
+mod any_comparisons;
 mod any_iterables;
 mod any_values;
 mod attribute_narrowing;

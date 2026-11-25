@@ -1567,7 +1567,10 @@ xs` needs an `x` of the item type; on a `str` it is a substring test and
 needs a `str`; on a tuple it compares with each item, which must all compare
 with `x` for equality, or E0407, and two lists compare with `==` when
 their item types are equal, because the runtime compares items by the
-list's own item kind. A list holds items of any type: `int`, `float`,
+list's own item kind, or when one holds `Any` (`Type::holds_any`), which
+`typy_rt_list_equal` and `typy_rt_list_compare` compare item by item as
+each list holds its items, ordering the first unequal pair as objects
+through `values_order` (TYP-25). A list holds items of any type: `int`, `float`,
 `bool`, `None`, `str`, lists and tuples of these.
 
 In a comparison chain, an empty display takes its type from a neighbouring

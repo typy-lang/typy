@@ -46,7 +46,9 @@ All notable changes to TyPy are recorded here. The format follows
   `dict()` where `Any` is expected hold items of any type. `sum`, `dict`
   and `reversed` of an `Any` value or of `Any` items, and `min` and `max`
   of several values one of which is `Any`, run on the objects as CPython
-  3.14 runs them.
+  3.14 runs them. Lists, tuples, sets and dicts whose item types differ by
+  `Any` compare and order item by item, and a tuple is found by its items
+  among the tuples a typed collection holds.
 
 ### Changed
 
