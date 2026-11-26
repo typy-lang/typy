@@ -132,8 +132,9 @@ impl BodyChecker<'_> {
             _ => None,
         };
         let target = member.as_ref().or(target);
-        // `frozendict(...)` takes the item types of the `frozendict` expected (DAT-18).
-        if let Some(made) = self.frozendict_expecting(expression, target) {
+        // A call of a generic class makes the copy of it expected, as `frozendict(...)` takes
+        // the item types of the `frozendict` expected (DAT-18, GEN-19).
+        if let Some(made) = self.class_call_expecting(expression, target) {
             return Self::converted(made, expected);
         }
         let value = match (expression, target) {

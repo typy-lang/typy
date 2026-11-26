@@ -668,6 +668,18 @@ impl BodyChecker<'_> {
         else {
             return Ok(class);
         };
+        if let Some(copy) = self.expected_copy.take()
+            && self
+                .program
+                .class_copies
+                .borrow()
+                .copy(copy)
+                .map(|made| made.root)
+                == Some(class)
+        {
+            self.program.make_class_copies();
+            return Ok(copy);
+        }
         let name = generic.instance.name.clone();
         let given = (arguments, keywords);
         let solved = match self.program.method(class, "__init__") {
@@ -701,6 +713,50 @@ impl BodyChecker<'_> {
         let instance = self.program.class_copies.borrow_mut().applied(class, types);
         self.program.make_class_copies();
         Ok(instance.class_id().unwrap_or(class))
+    }
+
+    /// Returns `Class(...)` of a generic class checked as the copy of it `expected` is, so the
+    /// call takes the copy's type arguments where its own arguments give none, as
+    /// `defaultdict(list)` does where `defaultdict[str, list[int]]` is declared (GEN-19);
+    /// `None` for any other expression.
+    pub(super) fn class_call_expecting(
+        &mut self,
+        expression: &Expr,
+        expected: Option<&Type>,
+    ) -> Option<TypedExpr> {
+        let Expr::Call { function, .. } = expression else {
+            return None;
+        };
+        let Some(Type::Instance(copy)) = expected else {
+            return None;
+        };
+        let root = self.program.class_copies.borrow().copy(copy.id)?.root;
+        if self.class_a_call_makes(function) != Some(root) {
+            return None;
+        }
+        self.expected_copy = Some(copy.id);
+        let made = self.expression(expression);
+        self.expected_copy = None;
+        Some(made)
+    }
+
+    /// Returns the class a call of `function` makes an instance of, named alone or through
+    /// its module.
+    fn class_a_call_makes(&self, function: &Expr) -> Option<crate::typed::ClassId> {
+        if let Some(class) = self.class_named_by(function) {
+            return Some(class);
+        }
+        let Expr::Attribute {
+            value, attribute, ..
+        } = function
+        else {
+            return None;
+        };
+        let module = self.module_of(value)?;
+        match self.program.named(&module, &attribute.name) {
+            Some(super::import::Named::Class(class)) => Some(class),
+            _ => None,
+        }
     }
 
     /// Checks `Class[arguments](...)`: a call of the copy of a generic class for the type

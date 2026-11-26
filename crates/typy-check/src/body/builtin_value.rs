@@ -535,9 +535,19 @@ impl BodyChecker<'_> {
         parameters: &[Type],
         returns: Option<&Type>,
     ) -> TypedExpr {
-        let function = match self.program.builtin_value(&called.key(), parameters) {
+        // A built-in type called with no arguments, such as `list` where a `Callable[[],
+        // list[int]]` is expected, makes the empty value of the result expected (GEN-19).
+        let made = match (called, parameters, returns) {
+            (Called::Type(_), [], Some(wanted)) if !wanted.has_error() => Some(wanted),
+            _ => None,
+        };
+        let key = match made {
+            Some(wanted) => format!("{} -> {wanted}", called.key()),
+            None => called.key(),
+        };
+        let function = match self.program.builtin_value(&key, parameters) {
             Some(function) => function,
-            None => match self.make_builtin_value(called, span, parameters) {
+            None => match self.make_builtin_value(called, (span, &key), parameters, made) {
                 Some(function) => function,
                 None => {
                     return Self::typed(
@@ -581,12 +591,16 @@ impl BodyChecker<'_> {
     fn make_builtin_value(
         &mut self,
         called: Called<'_>,
-        span: Span,
+        (span, key): (Span, &str),
         parameters: &[Type],
+        made: Option<&Type>,
     ) -> Option<FunctionId> {
         let function = self.program.next_function();
         let names = hidden_parameters(parameters.len());
-        let signature = hidden_signature(&names, parameters);
+        let mut signature = hidden_signature(&names, parameters);
+        if let Some(made) = made {
+            signature.returns = made.clone();
+        }
         self.program.signatures.push(signature.clone());
         self.program.functions.push(None);
         let statements = hidden_body(called, &names, span);
@@ -615,7 +629,7 @@ impl BodyChecker<'_> {
             return None;
         }
         self.program
-            .add_builtin_value(&called.key(), parameters.to_vec(), function, called.kind());
+            .add_builtin_value(key, parameters.to_vec(), function, called.kind());
         Some(function)
     }
 }

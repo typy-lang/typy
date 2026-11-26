@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.153 |
+| Version | 2.154 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -1793,8 +1793,16 @@ class while the copy's are unknown, and a copy of each method, checked as
 function copies are. `Program::substitute` maps a copy to the copy for the
 substituted arguments, so a recursive class such as `Node[T]` refers to its own
 copies. A call of a generic class solves its type arguments from `__init__` in
-`BodyChecker::class_to_call`. A static method that names no type parameter of
-its class, in its signature or in its body, is left out of
+`BodyChecker::class_to_call`. Where a copy of the class the call names is
+expected, `BodyChecker::class_call_expecting` sets `BodyChecker::expected_copy`
+while it checks the call, and `class_to_call` takes that copy in place of
+solving one, before it reads an argument, so a call inside an argument never
+sees it (GEN-19, ADR-0144). The hidden function that a built-in type passed as
+a `Callable` value calls declares the result expected when it takes no
+arguments, so `list` where a `Callable[[], list[int]]` is expected makes an
+empty `list[int]`; `Program::builtin_value` keys it by that result. A static
+method that names no type parameter of its class, in its signature or in its
+body, is left out of
 `finish_generic_class`'s copies, so it is compiled once; any other static or
 class method called through the generic class takes the type arguments its
 arguments give, solved by `BodyChecker::solved_arguments`, and a class method

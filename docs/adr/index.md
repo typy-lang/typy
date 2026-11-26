@@ -149,3 +149,4 @@ supersedes it.
 | [ADR-0141](0141-let-an-init-overload-name-the-copy-its-calls-make.md) | Let an `__init__` overload name the copy its calls make | Accepted | 2026-11-26 |
 | [ADR-0142](0142-convert-an-any-value-to-a-type-parameter-in-each-copy.md) | Convert an `Any` value to a type parameter in each copy | Accepted | 2026-11-26 |
 | [ADR-0143](0143-make-an-instance-of-a-class-derived-from-dict-or-list-that-built-in.md) | Make an instance of a class derived from dict or list that built-in | Accepted | 2026-11-26 |
+| [ADR-0144](0144-make-the-copy-of-a-generic-class-that-its-declared-type-names.md) | Make the copy of a generic class that its declared type names | Accepted | 2026-11-26 |

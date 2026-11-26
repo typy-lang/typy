@@ -222,6 +222,9 @@ pub(crate) struct BodyChecker<'program> {
     /// Each parameter of a copy whose annotation names a protocol, with the protocol, whose
     /// overloads a call of the parameter's methods reads (TYP-35).
     protocol_parameters: BTreeMap<String, crate::typed::ClassId>,
+    /// The copy of a generic class the call being checked makes, where the call names the
+    /// class and a copy of it is expected (GEN-19); set only until that call takes it.
+    expected_copy: Option<crate::typed::ClassId>,
     program: &'program mut Program,
     diagnostics: &'program mut Diagnostics,
     locals: BTreeMap<String, SymbolId>,
@@ -321,6 +324,7 @@ impl<'program> BodyChecker<'program> {
     ) -> Self {
         Self {
             spread: None,
+            expected_copy: None,
             protocol_parameters: BTreeMap::new(),
             program,
             diagnostics,

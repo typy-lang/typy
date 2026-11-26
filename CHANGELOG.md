@@ -8,6 +8,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- A call of a generic class where a copy of it is declared makes that
+  copy, so `groups: Table[str, list[int]] = Table(list)` is accepted
+  where no argument gives the key type; a built-in type such as `list`
+  passed as a `Callable[[], list[int]]` makes an empty `list[int]`
+  (GEN-19, ADR-0144).
+
 - A class may derive from `dict[K, V]` or `list[T]`: its instances are
   dicts or lists, held where the built-in is declared, with the
   built-in's methods and `__missing__`, `__repr__`, `__str__`, `__eq__`,

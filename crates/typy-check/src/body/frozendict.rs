@@ -101,32 +101,6 @@ impl BodyChecker<'_> {
         Some(self.instance_made(class, &[items], &[], span))
     }
 
-    /// Returns `frozendict(...)` checked as the copy `expected` holds, so an empty call, or
-    /// one of an empty display, takes the copy's item types; `None` for any other call.
-    pub(super) fn frozendict_expecting(
-        &mut self,
-        expression: &Expr,
-        expected: Option<&Type>,
-    ) -> Option<TypedExpr> {
-        let Expr::Call {
-            function,
-            arguments,
-            keywords,
-            span,
-        } = expression
-        else {
-            return None;
-        };
-        let Some(Type::Instance(copy)) = expected else {
-            return None;
-        };
-        let named = self.class_named_by(function)?;
-        if !self.program.is_frozendict(named) || !self.program.is_frozendict(copy.id) {
-            return None;
-        }
-        self.frozendict_made(copy.id, arguments, keywords, *span)
-    }
-
     /// Returns `receiver` as the dict it holds when it is a `frozendict` and `method` reads
     /// its items as a dict's method does; any other receiver as it is.
     pub(super) fn frozendict_receiver(&self, receiver: TypedExpr, method: &str) -> TypedExpr {

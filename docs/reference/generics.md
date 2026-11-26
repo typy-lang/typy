@@ -15,6 +15,7 @@ those types costs (GEN-01 to GEN-03, ADR-0023, ADR-0028).
 | `def name[T](self, ...)`: a method with type parameters, also a static method | GEN-01 |
 | `class Name(Protocol):`, satisfied by any class with its members | GEN-04 |
 | `class Name[T]:`, a generic class, and `Name[int]` in annotations and calls | GEN-01 |
+| `x: Name[int] = Name()`, a call that makes the copy declared | GEN-19 |
 | `class Name[T](Base):`, a generic class with a base of the program | GEN-08 |
 | `class Sub(Name[int]):` and `class Sub[T](Name[T]):`, a class derived from a copy | GEN-08 |
 | `isinstance(x, Name)` and `case Name(...)` with a generic class | GEN-14 |
@@ -209,6 +210,32 @@ chain = Node(1, Node(2, None))
 words = Node[str]("a", None)
 print(chain.values(), first(words))
 print(type(chain) is Node, isinstance(words, Node))
+```
+
+Where a copy of the class is declared, a call makes that copy, as mypy
+and pyright read it, so the arguments need not give every type
+parameter. A call whose argument the declared copy does not take is
+E0404 at the argument (GEN-19, ADR-0144):
+
+<!-- typy-expect: accepted -->
+```python
+from collections.abc import Callable
+
+
+class Table[K, V]:
+    def __init__(self, make: Callable[[], V]) -> None:
+        self.make = make
+        self.rows: dict[K, V] = {}
+
+    def row(self, key: K) -> V:
+        if key not in self.rows:
+            self.rows[key] = self.make()
+        return self.rows[key]
+
+
+groups: Table[str, list[int]] = Table(list)
+groups.row("a").append(1)
+print(groups.rows)
 ```
 
 Each copy, such as `Node[int]`, is a class of its own, which holds an
