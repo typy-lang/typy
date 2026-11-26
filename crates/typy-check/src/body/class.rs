@@ -113,6 +113,46 @@ impl BodyChecker<'_> {
         Ok(object)
     }
 
+    /// Returns `object.name` read through a dispatcher: of a protocol value, the member of the
+    /// object's class (ADR-0041), and of some copy of a generic class, the member of the copy
+    /// it is of (GEN-14); gives back the object for any other value.
+    fn dispatched_read(
+        &mut self,
+        object: TypedExpr,
+        attribute: &Identifier,
+        span: Span,
+    ) -> Result<TypedExpr, TypedExpr> {
+        if let Some(root) = super::copy_view::view_root(&object.ty) {
+            return Ok(self.view_read(object, root, attribute, span));
+        }
+        match object.ty.class_id() {
+            Some(class) if self.program.is_protocol(class) => {
+                Ok(self.protocol_attribute(object, class, attribute, span))
+            }
+            _ => Err(object),
+        }
+    }
+
+    /// Returns the target of `object.name = value` through a dispatcher, as `dispatched_read`
+    /// reads one; gives back the object for any other value.
+    fn dispatched_target(
+        &mut self,
+        object: TypedExpr,
+        attribute: &Identifier,
+        ty: &Type,
+        span: Span,
+    ) -> Result<Option<AssignTarget>, TypedExpr> {
+        if let Some(root) = super::copy_view::view_root(&object.ty) {
+            return Ok(self.view_target(object, root, attribute, ty, span));
+        }
+        match object.ty.class_id() {
+            Some(class) if self.program.is_protocol(class) => {
+                Ok(self.protocol_attribute_target((object, class), attribute, ty, span))
+            }
+            _ => Err(object),
+        }
+    }
+
     /// Returns an instance with its class, after reporting a value that is not an instance.
     fn as_instance(&mut self, object: TypedExpr) -> Option<(TypedExpr, ClassId)> {
         match &object.ty {
@@ -228,13 +268,13 @@ impl BodyChecker<'_> {
         {
             return self.bound_builtin_method(object, attribute, span);
         }
+        let object = match self.dispatched_read(object, attribute, span) {
+            Ok(read) => return read,
+            Err(object) => object,
+        };
         let Some((object, class)) = self.as_instance(object) else {
             return Self::invalid_call(span);
         };
-        // A protocol value reads the attribute of the object's class (ADR-0041).
-        if self.program.is_protocol(class) {
-            return self.protocol_attribute(object, class, attribute, span);
-        }
         if let Some(getter) = self.property_getter(class, &attribute.name) {
             return self.property_read(object, getter, span);
         }
@@ -358,6 +398,10 @@ impl BodyChecker<'_> {
         if let Type::CData(class) = object.ty.clone() {
             return self.cdata_attribute_target((object, class), attribute, ty, span);
         }
+        let object = match self.dispatched_target(object, attribute, ty, span) {
+            Ok(target) => return target,
+            Err(object) => object,
+        };
         self.instance_attribute_target((object, value), attribute, ty, declared, span)
     }
 
@@ -373,9 +417,6 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Option<AssignTarget> {
         let (object, class) = self.as_instance(object)?;
-        if self.program.is_protocol(class) {
-            return self.protocol_attribute_target((object, class), attribute, ty, span);
-        }
         if self.class_variable_through_instance(class, attribute, span) {
             return None;
         }
@@ -665,6 +706,10 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        // A value of some copy of a generic class calls through the copies (GEN-14).
+        if let Some(root) = super::copy_view::view_root(&receiver.ty) {
+            return self.view_call(receiver, root, name, (arguments, keywords), span);
+        }
         let found = self.program.method(class, &name.name);
         if found.is_none()
             && let Some(call) = self.class_method_through_instance(

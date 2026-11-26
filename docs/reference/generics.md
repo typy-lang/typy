@@ -17,6 +17,7 @@ those types costs (GEN-01 to GEN-03, ADR-0023, ADR-0028).
 | `class Name[T]:`, a generic class, and `Name[int]` in annotations and calls | GEN-01 |
 | `class Name[T](Base):`, a generic class with a base of the program | GEN-08 |
 | `class Sub(Name[int]):` and `class Sub[T](Name[T]):`, a class derived from a copy | GEN-08 |
+| `isinstance(x, Name)` and `case Name(...)` with a generic class | GEN-14 |
 | A protocol as the type of a variable, an attribute, a result or an item | GEN-10 |
 | Properties, static and class methods, class variables and defaults of a protocol | GEN-17 |
 | `class Name(Proto):`, a class derived from a protocol | GEN-17 |
@@ -328,6 +329,35 @@ class Named(Pair[str, int]):
 
 print(Named("a", 1), Named("a", 1) == Named("a", 1))
 ```
+
+## Testing for a generic class
+
+`isinstance(x, Box)` and a class pattern `case Box(...):` with a generic
+class narrow `x` to some copy of `Box`, written `Box[Any]` (GEN-14,
+ADR-0135). A member not typed by a type parameter keeps its type, and one
+typed by one is an `Any` value, whose operations are bound when the
+program runs:
+
+<!-- typy-expect: accepted -->
+```python
+class Box[T]:
+    def __init__(self, item: T, count: int) -> None:
+        self.item = item
+        self.count = count
+
+
+def describe(value: object) -> str:
+    if isinstance(value, Box):
+        return f"{value.item} x{value.count + 1}"
+    return "other"
+
+
+print(describe(Box("a", 1)), describe(Box(2.5, 2)), describe(3))
+```
+
+A method with type parameters of its own, and a static method, are
+refused through such a value, since the copy a call needs depends on the
+copy the value is of.
 
 ## Generic methods
 

@@ -532,12 +532,7 @@ impl BodyChecker<'_> {
                 let TypeObjectOf::Instance(id, _) = class else {
                     return None;
                 };
-                // A generic class has no instances of its own: the variable keeps its type, as
-                // the copy the object belongs to is known only when the program runs (GEN-14).
-                if self.program.is_opaque_class(*id) {
-                    return None;
-                }
-                let Type::Instance(tested) = self.program.instance_type(*id) else {
+                let Type::Instance(tested) = self.tested_instance(*id)? else {
                     return None;
                 };
                 if !tested.derives_from(own) {
@@ -633,15 +628,22 @@ impl BodyChecker<'_> {
                 TypeObjectOf::Range => vec![Type::Range],
                 TypeObjectOf::Slice => vec![Type::Slice],
                 TypeObjectOf::Exception(exception) => vec![Type::Exception(exception.clone())],
-                // A generic class has no instances of its own (GEN-14).
-                TypeObjectOf::Instance(id, _) if self.program.is_opaque_class(*id) => {
-                    return None;
-                }
-                TypeObjectOf::Instance(id, _) => vec![self.program.instance_type(*id)],
+                TypeObjectOf::Instance(id, _) => vec![self.tested_instance(*id)?],
                 _ => return Some(Type::Any),
             });
         }
         Some(Type::union(found))
+    }
+
+    /// Returns the type of a value an `isinstance` test with the class `class` found: an
+    /// instance of the class, or for a generic class a view of every copy of it, as the copy
+    /// is known only when the program runs (GEN-14); `None` for a protocol, which has no
+    /// instances.
+    fn tested_instance(&self, class: crate::typed::ClassId) -> Option<Type> {
+        if self.program.is_opaque_class(class) {
+            return self.program.copy_view(class);
+        }
+        Some(self.program.instance_type(class))
     }
 
     /// Returns the position of `narrowed` in the function's table of narrowed types, unless

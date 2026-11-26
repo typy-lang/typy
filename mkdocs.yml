@@ -268,6 +268,7 @@ nav:
           - adr/0132-share-a-default-typed-by-a-type-parameter-as-one-object.md
           - adr/0133-fit-generic-overrides-to-each-copy-and-copy-special-methods-per-call.md
           - adr/0134-dispatch-every-protocol-member-and-built-in-values-through-any.md
+          - adr/0135-narrow-to-a-view-of-every-copy-of-a-generic-class.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

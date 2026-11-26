@@ -344,6 +344,8 @@ impl Checked<'_> {
         }
         // Every class that satisfies a protocol is known now (ADR-0041).
         program.write_protocol_dispatchers();
+        // Every copy of a generic class is known now (GEN-14).
+        program.write_copy_views();
         program.write_protocol_method_values(diagnostics);
         // Every function value is known now, and each one a call of an `Any` value may run
         // gets its boxed entry (ADR-0128).

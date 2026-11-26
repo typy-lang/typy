@@ -116,6 +116,8 @@ pub(crate) struct Program {
     /// Each override that does not fit a copy of the generic method it overrides, reported
     /// once the module's copies are made (GEN-16).
     pub(crate) override_refusals: Vec<typy_diagnostics::Diagnostic>,
+    /// The dispatchers of views of every copy of a generic class (GEN-14, ADR-0135).
+    pub(crate) copy_views: super::copy_view::CopyViews,
     /// The classes that satisfy each protocol, and the dispatchers of protocol values
     /// (GEN-10, ADR-0041).
     pub(crate) protocol_values: super::protocol_value::ProtocolValues,
@@ -296,6 +298,7 @@ impl Program {
             spreads: BTreeMap::new(),
             instance_class_methods: Vec::new(),
             override_refusals: Vec::new(),
+            copy_views: std::collections::BTreeMap::new(),
             protocol_values: super::protocol_value::ProtocolValues::default(),
             class_copies: std::cell::RefCell::default(),
             annotation_names: BTreeMap::new(),
@@ -1116,6 +1119,7 @@ impl Program {
             .retain(|_, function| function.is_none_or(|function| function < first_new));
         self.valued.retain(|function| *function < first_new);
         self.boxed.retain(|function, _| *function < first_new);
+        self.copy_views.retain(|_, function| *function < first_new);
         if self
             .call_dispatcher
             .is_some_and(|(function, _)| function >= first_new)

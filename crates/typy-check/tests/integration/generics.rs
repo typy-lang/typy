@@ -241,10 +241,10 @@ fn a_generic_class_derives_from_a_class_of_the_program() {
             &[],
         ),
         ("items: list[Base] = [Box(1), Box('a'), Base('b')]\n", &[]),
-        // The variable keeps its type, as the object's copy is known only when it runs.
+        // The variable is some copy of `Box`, whose copy is known only when it runs (GEN-14).
         (
             "def f(b: Base) -> None:\n    if isinstance(b, Box):\n        print(b.held())\n",
-            &["E0414"],
+            &[],
         ),
         (
             "class Wrong[T](Base):\n    def __init__(self, item: T) -> None:\n        super().__init__('w')\n        self.item = item\n    def get(self) -> T:\n        return self.item\n",
@@ -256,8 +256,8 @@ fn a_generic_class_derives_from_a_class_of_the_program() {
             &[],
         ),
         (
-            "from dataclasses import dataclass\n@dataclass\nclass P:\n    x: int\n@dataclass\nclass Q[T](P):\n    y: T\n",
-            &["E0201"],
+            "from dataclasses import dataclass\n@dataclass\nclass P:\n    x: int\n@dataclass\nclass Q[T](P):\n    y: T\nprint(Q(1, 'a') == Q(1, 'a'))\n",
+            &[],
         ),
         (
             "from dataclasses import dataclass\n@dataclass\nclass P:\n    x: int\n@dataclass(eq=False)\nclass Q[T](P):\n    y: T\nprint(Q(1, 'a').y)\n",
@@ -560,5 +560,32 @@ fn gen_16_a_special_method_no_value_can_give_a_copy_is_refused() {
     ];
     for (source, code) in cases {
         assert_eq!(app(source), vec![(*code).to_owned()], "{source}");
+    }
+}
+
+#[test]
+fn gen_14_a_member_some_copy_reaches_only_through_its_copy_is_refused() {
+    let class = concat!(
+        "class Box[T]:\n",
+        "    def __init__(self, item: T) -> None:\n",
+        "        self.item = item\n",
+        "    def paired[U](self, other: U) -> tuple[T, U]:\n",
+        "        return (self.item, other)\n",
+        "    @staticmethod\n",
+        "    def made() -> int:\n",
+        "        return 1\n",
+        "    def get(self) -> T:\n",
+        "        return self.item\n",
+        "print(Box(1).get())\n",
+    );
+    let cases = [
+        "def f(x: object) -> None:\n    if isinstance(x, Box):\n        print(x.paired(2))\n",
+        "def f(x: object) -> None:\n    if isinstance(x, Box):\n        print(x.made())\n",
+        "def f(x: object) -> None:\n    if isinstance(x, Box):\n        print(x.get)\n",
+        "def f(x: object) -> None:\n    if isinstance(x, Box):\n        print(x.missing)\n",
+    ];
+    for case in cases {
+        let found = app(&format!("{class}{case}"));
+        assert_eq!(found.len(), 1, "{case}\n{found:?}");
     }
 }

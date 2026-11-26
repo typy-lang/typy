@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.69 |
+| Version | 1.70 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -514,7 +514,7 @@ that the specification does not define.
 | GEN-11 | 0.13 | IT | `tests/conformance/gen/GEN-11_*.py` comparing shared defaults with CPython and refusing a list default; `crates/typy-check/tests/integration/generics.rs`, tests named for GEN-11, for a default of another type and a `ClassVar` |
 | GEN-12 | 0.13 | IT | `tests/conformance/gen/GEN-12_*.py`; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-13 | 0.13 | IT | `tests/conformance/gen/GEN-13_*.py` comparing generic protocols as parameters, values and list items with CPython, and refusing a class without the protocol's member; `crates/typy-check/tests/integration/protocols.rs` |
-| GEN-14 | 0.13 | IT | `tests/conformance/gen/GEN-14_*.py`; `crates/typy-check/tests/integration/generics.rs` |
+| GEN-14 | 0.13 | IT | `tests/conformance/gen/GEN-14_*.py` comparing `isinstance` and class patterns with generic classes, values of `object` and of a class derived from a copy, and generic dataclass comparisons with CPython, and refusing a value of another type assigned to an attribute through the narrowed value |
 | GEN-15 | 0.13 | IT | `tests/conformance/gen/GEN-15_*.py` comparing inherited class methods and dataclass fields through a copy with CPython, and refusing an argument of another type than the copy's |
 | GEN-16 | 0.13 | IT | `tests/conformance/gen/GEN-16_*.py` comparing overrides fitted to each copy, class methods through instances, special methods copied per call and properties that take their defaults with CPython, and refusing a property type parameter without a default and an override that does not take a copy's types; `GEN-09_a_special_method_of_a_generic_class_takes_type_parameters.py`; `crates/typy-check/tests/integration/generics.rs` and `class_signatures.rs` |
 | GEN-17 | 0.13 | IT | `tests/conformance/gen/GEN-17_*.py` comparing protocols that name themselves, assignments through protocol values, properties, static and class methods and class variables of a protocol, classes derived from a protocol and built-in values held as protocols with CPython, and refusing a derived class that leaves an empty member out and a built-in value without a member; `crates/typy-check/tests/integration/protocols.rs` |

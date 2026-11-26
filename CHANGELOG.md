@@ -8,6 +8,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `isinstance(x, Box)` and `case Box(...)` with a generic class narrow
+  `x` to some copy of `Box`, whose members not typed by a type parameter
+  keep their types and whose others are `Any` values (GEN-14,
+  ADR-0135). A generic dataclass derived from a dataclass gets its
+  comparison methods.
+
 - Protocols in full (GEN-17, ADR-0134): properties, static methods, class
   methods, class variables and defaults in a protocol; a protocol named
   in its own methods' signatures; assigning an attribute through a

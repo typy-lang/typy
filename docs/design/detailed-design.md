@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.143 |
+| Version | 2.144 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -1727,28 +1727,27 @@ function with `Program::type_arguments` naming the arguments. A copy made inside
 64 others is E0428. `generic::infer` and `Type::substituted_with` reach every
 type that can hold a parameter, the parameters and result of a `Callable` and
 the three types of a `Generator` included, so `apply(1, increment)` with
-`change: Callable[[T], T]` solves `T` from both arguments (ADR-0081). A copy
-of another module's generic, a function or a method
-of a generic class, is checked in that module's names, which
-`Program::context_of` kept when the module ended, from the definitions
-`ModuleDefinitions` holds for it, so its body reads its own module's functions,
-classes and variables (GEN-07). The module body's first look gives back the
-copies it made, with the function IDs they took. Generic classes (ADR-0028) are
-noted before any signature is read, by
-`check::generic_class::note_generic_classes`, in `body::ClassCopies`
-behind a `RefCell` the annotation scope shares, so `Box[int]` in a signature
-asks for a copy, which takes a class ID after the module's classes.
-`ClassCopies::applied` gives the generic class's own instances for its own
-parameters and otherwise the copy's, an `InstanceClass` whose `generic` names
-the class and the type arguments. The generic class's methods are generic over
-its parameters; `Program::make_class_copies` adds each copy's `ClassInfo`, with
-its attribute types substituted, which `Program::attribute_ty` also reads from
-the generic class while the copy's are unknown, and a copy of each method,
-checked as function copies are. `Program::substitute` maps a copy to the copy
-for the substituted arguments, so a recursive class such as `Node[T]` refers to
-its own copies. A call of a generic class solves its type arguments from
-`__init__` in `BodyChecker::class_to_call`. A static method that names no type
-parameter of its class, in its signature or in its body, is left out of
+`change: Callable[[T], T]` solves `T` from both arguments (ADR-0081). A copy of
+another module's generic, a function or a method of a generic class, is checked
+in that module's names, which `Program::context_of` kept when the module ended,
+from the definitions `ModuleDefinitions` holds for it, so its body reads its own
+module's functions, classes and variables (GEN-07). The module body's first look
+gives back the copies it made, with the function IDs they took. Generic classes
+(ADR-0028) are noted before any signature is read, by
+`check::generic_class::note_generic_classes`, in `body::ClassCopies` behind a
+`RefCell` the annotation scope shares, so `Box[int]` in a signature asks for a
+copy, which takes a class ID after the module's classes. `ClassCopies::applied`
+gives the generic class's own instances for its own parameters and otherwise the
+copy's, an `InstanceClass` whose `generic` names the class and the type
+arguments. The generic class's methods are generic over its parameters;
+`Program::make_class_copies` adds each copy's `ClassInfo`, with its attribute
+types substituted, which `Program::attribute_ty` also reads from the generic
+class while the copy's are unknown, and a copy of each method, checked as
+function copies are. `Program::substitute` maps a copy to the copy for the
+substituted arguments, so a recursive class such as `Node[T]` refers to its own
+copies. A call of a generic class solves its type arguments from `__init__` in
+`BodyChecker::class_to_call`. A static method that names no type parameter of
+its class, in its signature or in its body, is left out of
 `finish_generic_class`'s copies, so it is compiled once; any other static or
 class method called through the generic class takes the type arguments its
 arguments give, solved by `BodyChecker::solved_arguments`, and a class method
@@ -1757,44 +1756,48 @@ calls the method of the copy `BodyChecker::applied_class` names. A class
 variable or a default of a generic class is one module variable, `Class.name`,
 which a copy's `ClassInfo`, cloned from the generic class's, names as the
 generic class does, so every copy shares it as every instance shares it in
-CPython. A default whose annotation names a type parameter of the class is
-held as an `object` (GEN-11, ADR-0132): `class_values` writes its module
-variable with that annotation, and `Program::default_reads` reads it in each
-copy through `BodyChecker::from_any`, the checked conversion to the copy's
-attribute type. `check::class::refuse_shared_parameter` refuses a `ClassVar`
-that names a type parameter and a default that is not a constant of the
-declared type. A generic class
-may derive from a class of the program (GEN-08, ADR-0040): its
+CPython. A default whose annotation names a type parameter of the class is held
+as an `object` (GEN-11, ADR-0132): `class_values` writes its module variable
+with that annotation, and `Program::default_reads` reads it in each copy through
+`BodyChecker::from_any`, the checked conversion to the copy's attribute type.
+`check::class::refuse_shared_parameter` refuses a `ClassVar` that names a type
+parameter and a default that is not a constant of the declared type. A generic
+class may derive from a class of the program (GEN-08, ADR-0040): its
 `GenericClass::instance` holds the chain `class_types` gives it, and
-`ClassCopies::applied` gives each copy that chain through `copy_ancestors`,
-each copy in it made again for the copy's arguments by
-`ClassCopies::substitute`, which `Program::substitute` now calls. A copy's
-`ClassInfo` keeps the generic class's base, so its layout and method table
-extend the base's. `isinstance` with a generic class does not narrow a
-variable, since `Program::is_opaque_class` holds for the generic class
-(GEN-14); for the same reason `@dataclass` refuses the comparison methods of
-a generic dataclass derived from a dataclass, and a generic exception class is
-E0201 from `refuse_generic_kind` (GEN-12). A copy of a generic protocol is a
-protocol (GEN-13): `ClassCopies::applied` keeps the flag, and
-`Program::make_class_copies` gives each protocol copy its dispatchers and notes
-every class against it. `BodyChecker::solve` solves a generic protocol's
-arguments from the members of the class a protocol parameter is given, through
-`protocol_member_pairs`, and `solved_bounds` checks the class against the copy
-those arguments make. The generic protocol's own dispatchers are generic
-functions, checked and never compiled. A base that
-names a copy, `Box[int]` or `Box[T]`, is read after the module's generic classes
-are noted, by `check::generic_base::derive_from_copies`, which goes over the
-classes in source order, gives each class whose base is a copy, and each class
-derived from one, the chain of the copy, and gives a generic class its new
+`ClassCopies::applied` gives each copy that chain through `copy_ancestors`, each
+copy in it made again for the copy's arguments by `ClassCopies::substitute`,
+which `Program::substitute` now calls. A copy's `ClassInfo` keeps the generic
+class's base, so its layout and method table extend the base's. `isinstance` and
+a class pattern with a generic class narrow to `Program::copy_view`, the generic
+class's instance type with `Any` for each type parameter, which
+`copy_view::view_root` recognises; reads, assignments and calls through it go to
+`view_read`, `view_target` and `view_call`, each calling a dispatcher `<copies
+Class.name>` of `Program::copy_views` that takes the object as an `object`, made
+at the first use and given its body by `write_copy_views` once every copy is
+known: an `EachMember` over the made copies of the generic class, each arm using
+the copy's member with `Any` arguments converted through `from_any` (GEN-14,
+ADR-0135). A generic exception class is E0201 from `refuse_generic_kind`
+(GEN-12). A copy of a generic protocol is a protocol (GEN-13):
+`ClassCopies::applied` keeps the flag, and `Program::make_class_copies` gives
+each protocol copy its dispatchers and notes every class against it.
+`BodyChecker::solve` solves a generic protocol's arguments from the members of
+the class a protocol parameter is given, through `protocol_member_pairs`, and
+`solved_bounds` checks the class against the copy those arguments make. The
+generic protocol's own dispatchers are generic functions, checked and never
+compiled. A base that names a copy, `Box[int]` or `Box[T]`, is read after the
+module's generic classes are noted, by
+`check::generic_base::derive_from_copies`, which goes over the classes in source
+order, gives each class whose base is a copy, and each class derived from one,
+the chain of the copy, and gives a generic class its new
 `GenericClass::instance`; `class_types` passes over such a base, and a bare
 generic class as a base is E0408. Collecting the members reads a copy base
 through `Classes::get`, which gives the generic class's `ClassInfo`, its
 attributes taking the copy's arguments through `Classes::as_member_of`, and an
 override is checked against the base method's signature with the arguments of
-each copy `inherited_method` passed through. `make_class_copy` gives a copy of
-a generic class derived from a copy the copy of that base for its own
-arguments, and `make_class_copies` adds the bridges of the copies it made once
-all are, since a base copy may be made after the copy that names it, and
+each copy `inherited_method` passed through. `make_class_copy` gives a copy of a
+generic class derived from a copy the copy of that base for its own arguments,
+and `make_class_copies` adds the bridges of the copies it made once all are,
+since a base copy may be made after the copy that names it, and
 `Program::begin_module` makes the copies a module's classes name before it adds
 their bridges. A class derived from a copy inherits the generic class's class
 methods (GEN-15): `check::class::through_copy` gives `ClassMethodCopies::make`

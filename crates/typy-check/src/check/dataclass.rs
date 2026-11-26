@@ -180,12 +180,6 @@ impl Dataclasses {
             diagnostics.push(fields_through_copy(&name.name, at));
             return None;
         };
-        // `options` refuses `order=True` without `eq=True`, so `eq` alone says whether the
-        // class gets comparison methods.
-        if !type_parameters.is_empty() && compared != name.name && options.eq {
-            diagnostics.push(generic_comparisons(&name.name, &compared, at));
-            return None;
-        }
         if let Some(base) = base
             && inherited.is_some()
             && !self.frozen_as_base(base, module_name, names, (options, at), diagnostics)
@@ -1146,22 +1140,6 @@ fn planned(span: Span, what: &str) -> Diagnostic {
         format!("{what} is planned for TyPy 0.14 (CLS-28)"),
     )
     .with_rule(RuleId::CLS_28)
-}
-
-/// Returns the error for the comparison methods of a generic dataclass derived from the
-/// dataclass `compared`: they take its instances and read the fields after `isinstance`, which
-/// narrows to a copy of a generic class only with GEN-14.
-fn generic_comparisons(class: &str, compared: &str, at: Span) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        at,
-        format!(
-            "the comparison methods of `{class}`, a generic dataclass derived from the dataclass \
-             `{compared}`, are planned for TyPy 0.13 (GEN-14)"
-        ),
-    )
-    .with_rule(RuleId::GEN_14)
-    .with_help("pass `eq=False` to `@dataclass`, or derive from a class that is not a dataclass")
 }
 
 /// Returns the error for a dataclass derived from a copy of a generic dataclass whose type

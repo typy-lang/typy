@@ -38,6 +38,7 @@ mod comparison_chain;
 mod comprehension;
 mod conditional;
 mod container_method;
+mod copy_view;
 mod delete;
 mod dict;
 mod dict_call;
