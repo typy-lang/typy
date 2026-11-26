@@ -83,13 +83,8 @@ impl FunctionLowerer<'_> {
     ) {
         let program = self.program;
         let exception = program.class(class).exception.is_some().then_some(class.0);
-        for (index, symbol) in &program.class(class).defaults {
-            let read = TypedExpr {
-                kind: typy_check::TypedExprKind::ModuleVariable(*symbol),
-                ty: program.symbols[symbol.0 as usize].ty.clone(),
-                span,
-            };
-            let default = self.expression(&read);
+        for (index, read) in &program.class(class).defaults {
+            let default = self.expression(read);
             let stored = self.take_reference(default, span);
             self.builder.push(
                 Operation::SetField {

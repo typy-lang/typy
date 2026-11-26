@@ -195,9 +195,14 @@ CPython. A generic dataclass gets its methods for each copy.
 A class variable or a default the class body gives belongs to the
 generic class, so every copy shares it, as every instance shares it in
 CPython: `Counter.made += 1` in `Counter[int]` and in `Counter[str]`
-counts in one variable. Its annotation may not name a type parameter,
-since one value cannot have each copy's type; declare such an attribute
-without a value and assign it in `__init__`.
+counts in one variable. A default whose annotation names a type
+parameter, such as `last: T | None = None`, is shared too, and each
+instance holds it as the type of its own copy until it assigns the
+attribute (GEN-11, ADR-0132). Since every copy shares it, it is a
+constant of the declared type; a list or another object there, which
+CPython would share among the instances of every type, is E0408, and so
+is a `ClassVar` that names a type parameter, as PEP 526 has it. Declare
+such an attribute without a value and assign it in `__init__`.
 A static method that names none of the class's type parameters is the
 same for every copy and is compiled once. Another static or class
 method called through the class takes the types from its arguments,
@@ -581,9 +586,7 @@ planned for 0.13 (GEN-16). A class that names a protocol as its base,
 properties, static methods, class methods, class variables and defaults
 of a protocol, a protocol in the signature of its own methods,
 assigning an attribute through a protocol value, and a value of a
-built-in type held as a protocol are planned for 0.13 (GEN-17). A class
-variable or a default whose
-annotation names a type parameter of its class (GEN-11), a generic
+built-in type held as a protocol are planned for 0.13 (GEN-17). A generic
 exception class (GEN-12), a generic protocol (GEN-13), and class methods
 and dataclass fields inherited through a copy (GEN-15) are planned for
 0.13.

@@ -231,11 +231,10 @@ fn every_copy_of_a_generic_class_shares_its_class_variables() {
     assert_eq!(app(accepted), Vec::<String>::new());
     let refused = [
         "from typing import ClassVar\nclass Box[T]:\n    shared: ClassVar[list[T]] = []\n",
-        "class Box[T]:\n    last: T | None = None\n    def __init__(self, item: T) -> None:\n        self.item = item\nprint(Box(1).last)\n",
         "class Box[T]:\n    last: 'list[T]' = []\n",
     ];
     for source in refused {
-        assert_eq!(app(source), vec!["E0201".to_string()], "{source}");
+        assert_eq!(app(source), vec!["E0408".to_string()], "{source}");
     }
 }
 
@@ -467,7 +466,7 @@ fn generic_classes_check_their_type_arguments() {
         ("x: Held[int] = Held(Shape())\n", "E0408"),
         ("x: Either[float] = Either(1)\n", "E0408"),
         ("x: Box = Box(1)\n", "E0408"),
-        ("class Box2[T]:\n    count: T | None = None\n", "E0201"),
+        ("class Box2[T]:\n    count: T = 0\n", "E0408"),
         ("class Sub(Box):\n    pass\n", "E0408"),
         ("class Sub(list[int]):\n    pass\n", "E0201"),
         ("@decorated\nclass Box3[T]:\n    pass\n", "E0201"),
@@ -520,4 +519,29 @@ fn gen_18_a_type_parameter_compares_in_each_copy() {
     let refused = "def first_over[T](items: list[T], limit: T) -> bool:\n    \
                    return limit < items[0]\n\n\nprint(first_over([{'a': 1}], {'b': 2}))\n";
     assert_eq!(app(refused), ["E0407"]);
+}
+
+#[test]
+fn gen_11_a_default_typed_by_a_type_parameter_is_a_constant_of_its_type() {
+    let cases = [
+        (
+            "class Box[T]:\n    last: T = 0\n",
+            "`last` is declared as T, and its default is an int",
+        ),
+        (
+            "class Box[T]:\n    items: list[T] = []\n",
+            "the default of `items` in the generic class `Box` is shared by every copy",
+        ),
+        (
+            "from typing import ClassVar\nclass Box[T]:\n    shared: ClassVar[T | None] = None\n",
+            "a class variable of `Box` names no type parameter of its class",
+        ),
+    ];
+    for (source, wanted) in cases {
+        let found = crate::common::messages(source);
+        assert_eq!(found[0].0, "E0408", "{source}");
+        assert!(found[0].1.starts_with(wanted), "{source}: {found:?}");
+    }
+    let accepted = "class Box[T]:\n    last: T | None = None\n    def __init__(self, item: T) -> None:\n        self.item = item\nprint(Box(1).last, Box('a').last)\n";
+    assert_eq!(crate::common::messages(accepted), Vec::new());
 }

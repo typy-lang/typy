@@ -8,6 +8,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- A default of a generic class's attribute whose annotation names a type
+  parameter of the class, such as `last: T | None = None`, shared by
+  every copy as CPython shares it (GEN-11, ADR-0132).
+
 - Type variable tuples, `def pack[*Ts](*args: *Ts) -> tuple[*Ts]`,
   parameter specifications, `def call[**P, R](f: Callable[P, R], *args:
   P.args, **kwargs: P.kwargs) -> R`, with `Concatenate`, and from the

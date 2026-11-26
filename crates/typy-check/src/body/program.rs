@@ -8,7 +8,7 @@ use crate::check::{ClassInfo, Definition};
 use crate::exception::ExceptionClass;
 use crate::typed::{
     Attribute, ClassId, FunctionId, FunctionSignature, Symbol, SymbolId, SymbolKind, TypedClass,
-    TypedFunction, TypedModule, TypedProgram, TypedStmt,
+    TypedExpr, TypedExprKind, TypedFunction, TypedModule, TypedProgram, TypedStmt,
 };
 use crate::types::Type;
 
@@ -840,6 +840,37 @@ impl Program {
         None
     }
 
+    /// Returns each attribute of `class` with a default, its own or a base's, with the read
+    /// of the module variable that holds it (ADR-0024). A default whose type names a type
+    /// parameter of its class is one `object` every copy shares, which each copy reads as
+    /// its attribute's type through a test (GEN-11, ADR-0132).
+    fn default_reads(&self, class: ClassId) -> Vec<(usize, TypedExpr)> {
+        let attributes = &self.classes[class.0 as usize].attributes;
+        self.default_variables(class)
+            .into_iter()
+            .map(|(index, symbol)| {
+                let held = self.symbols[symbol.0 as usize].ty.clone();
+                let span = self.symbols[symbol.0 as usize].span;
+                let read = TypedExpr {
+                    kind: TypedExprKind::ModuleVariable(symbol),
+                    ty: held.clone(),
+                    span,
+                };
+                let read = match &attributes[index].ty {
+                    Some(wanted)
+                        if held == Type::Object
+                            && *wanted != Type::Object
+                            && !wanted.has_parameter() =>
+                    {
+                        super::BodyChecker::from_any(read, wanted).unwrap_or_else(|read| read)
+                    }
+                    _ => read,
+                };
+                (index, read)
+            })
+            .collect()
+    }
+
     /// Returns each attribute of `class` with a default, its own or a base's, with the module
     /// variable that holds the default (ADR-0024).
     fn default_variables(&self, class: ClassId) -> Vec<(usize, SymbolId)> {
@@ -1123,7 +1154,7 @@ impl Program {
                     } else {
                         self.method(class.id, "__init__")
                     },
-                    defaults: self.default_variables(class.id),
+                    defaults: self.default_reads(class.id),
                     adapters: if opaque {
                         Vec::new()
                     } else {

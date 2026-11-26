@@ -1757,9 +1757,13 @@ calls the method of the copy `BodyChecker::applied_class` names. A class
 variable or a default of a generic class is one module variable, `Class.name`,
 which a copy's `ClassInfo`, cloned from the generic class's, names as the
 generic class does, so every copy shares it as every instance shares it in
-CPython. One whose annotation names a type parameter of the class, which
-`check::class::refuse_shared_parameter` finds, is E0201, planned for 0.13
-(GEN-11), and `class_values` makes no module variable for it. A generic class
+CPython. A default whose annotation names a type parameter of the class is
+held as an `object` (GEN-11, ADR-0132): `class_values` writes its module
+variable with that annotation, and `Program::default_reads` reads it in each
+copy through `BodyChecker::from_any`, the checked conversion to the copy's
+attribute type. `check::class::refuse_shared_parameter` refuses a `ClassVar`
+that names a type parameter and a default that is not a constant of the
+declared type. A generic class
 may derive from a class of the program (GEN-08, ADR-0040): its
 `GenericClass::instance` holds the chain `class_types` gives it, and
 `ClassCopies::applied` gives each copy that chain through `copy_ancestors`,

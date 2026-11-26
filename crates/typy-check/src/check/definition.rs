@@ -481,15 +481,12 @@ pub(crate) fn factory_call(default: &Expr) -> Option<String> {
 }
 
 /// Returns the constant of a default value, checked against the parameter's type (TYP-09).
-fn default_value(
-    default: &Expr,
-    ty: &Type,
-    diagnostics: &mut Diagnostics,
-) -> Option<TypedConstant> {
-    let Expr::Constant { value, span } = default else {
+/// Returns the constant an expression writes, when it is a constant TyPy holds.
+pub(super) fn constant_of(default: &Expr) -> Option<TypedConstant> {
+    let Expr::Constant { value, .. } = default else {
         return None;
     };
-    let constant = match value {
+    Some(match value {
         Constant::None => TypedConstant::None,
         Constant::Bool(value) => TypedConstant::Bool(*value),
         Constant::Int(digits) => TypedConstant::Int(digits.clone()),
@@ -498,7 +495,17 @@ fn default_value(
         Constant::StrPoints(points) => TypedConstant::StrPoints(points.clone()),
         Constant::Bytes(value) => TypedConstant::Bytes(value.clone()),
         Constant::Complex { .. } | Constant::Ellipsis => return None,
-    };
+    })
+}
+
+fn default_value(
+    default: &Expr,
+    ty: &Type,
+    diagnostics: &mut Diagnostics,
+) -> Option<TypedConstant> {
+    let constant = constant_of(default)?;
+    let span = default.span();
+    let span = &span;
     if !constant.ty().is_assignable_to(ty) {
         let mut diagnostic = Diagnostic::new(
             DiagnosticCode::error(404),

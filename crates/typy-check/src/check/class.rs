@@ -1638,16 +1638,23 @@ fn class_body_name(
             value,
             ..
         } => {
-            // A refused value leaves the attribute declared with its default, so its uses are
-            // still checked; the program is not compiled.
-            let refused = value.is_some()
-                && refuse_shared_parameter(id, annotation, info, scope, diagnostics);
             // A `Final` the class body gives a value is a class variable, as PEP 591 has it.
             let class_var =
                 super::annotation::class_var_type(annotation, &names.names, &names.standard)
                     .is_some()
                     || super::annotation::final_type(annotation, &names.names, &names.standard)
                         .is_some();
+            // A refused value leaves the attribute declared with its default, so its uses are
+            // still checked; the program is not compiled.
+            let refused = value.as_ref().is_some_and(|value| {
+                refuse_shared_parameter(
+                    (id, annotation, value),
+                    class_var,
+                    info,
+                    scope,
+                    diagnostics,
+                )
+            });
             if class_var && value.is_some() {
                 if !refused {
                     info.class_variables.push(id.clone());
@@ -1675,11 +1682,13 @@ fn class_body_name(
 }
 
 /// Reports a value a generic class's body gives whose annotation names a type parameter of
-/// the class: the module variable that holds it is shared by every copy, so it cannot take
-/// each copy's type (GEN-11). Returns true when it reports one.
+/// the class and that no copy may share: a class variable, which PEP 526 gives no type
+/// parameter, or a default other than a constant of the declared type. One value is shared
+/// by every copy, as CPython shares it, held as an `object` that each copy's instances read
+/// as their own type (GEN-11, ADR-0132). Returns true when it reports one.
 fn refuse_shared_parameter(
-    id: &str,
-    annotation: &Expr,
+    (id, annotation, value): (&str, &Expr, &Expr),
+    class_var: bool,
     info: &ClassInfo,
     scope: &AnnotationScope<'_>,
     diagnostics: &mut Diagnostics,
@@ -1691,20 +1700,34 @@ fn refuse_shared_parameter(
     else {
         return false;
     };
-    diagnostics.push(
-        Diagnostic::new(
-            DiagnosticCode::error(201),
-            annotation.span(),
-            format!(
-                "a value of the generic class `{}` whose type names its type parameter \
-                 `{parameter}` is planned for TyPy 0.13 (GEN-11)",
-                info.name
-            ),
+    let message = if class_var {
+        format!(
+            "a class variable of `{}` names no type parameter of its class, as PEP 526 has it, \
+             and this one names `{parameter}`",
+            info.name
         )
-        .with_rule(RuleId::GEN_11)
-        .with_help(format!(
-            "declare `{id}` without a value and assign it in `__init__`"
-        )),
+    } else if let Some(constant) = super::definition::constant_of(value) {
+        let declared = annotation_type(annotation, scope, &mut Diagnostics::new());
+        if constant.ty().is_assignable_to(&declared) {
+            return false;
+        }
+        format!(
+            "`{id}` is declared as {declared}, and its default is {}",
+            constant.ty().with_article()
+        )
+    } else {
+        format!(
+            "the default of `{id}` in the generic class `{}` is shared by every copy, so it is a \
+             constant, such as `None`",
+            info.name
+        )
+    };
+    diagnostics.push(
+        Diagnostic::new(DiagnosticCode::error(408), value.span(), message)
+            .with_rule(RuleId::GEN_11)
+            .with_help(format!(
+                "declare `{id}` without a value and assign it in `__init__`"
+            )),
     );
     true
 }
@@ -2123,11 +2146,30 @@ pub(crate) fn class_values(
         .collect();
     body.iter()
         .filter_map(|statement| match statement {
-            // A value whose type names a type parameter of the class is refused (GEN-11).
-            Stmt::AnnAssign { annotation, .. }
-                if super::generic_class::annotation_names(annotation, &parameters) =>
-            {
-                None
+            // A default whose type names a type parameter of the class is one `object` every
+            // copy shares, which each copy reads as its own type (GEN-11, ADR-0132).
+            Stmt::AnnAssign {
+                target: Expr::Name { id, span },
+                annotation,
+                value: Some(value),
+                simple,
+                span: whole,
+            } if super::generic_class::annotation_names(annotation, &parameters) => {
+                // Any other value is refused where the class is read.
+                super::definition::constant_of(value)?;
+                Some(ClassValue {
+                    name: id.clone(),
+                    assignment: Stmt::AnnAssign {
+                        target: renamed(id, *span),
+                        annotation: Expr::Name {
+                            id: "object".to_owned(),
+                            span: annotation.span(),
+                        },
+                        value: Some(value.clone()),
+                        simple: *simple,
+                        span: *whole,
+                    },
+                })
             }
             Stmt::AnnAssign {
                 target: Expr::Name { id, span },
