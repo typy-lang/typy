@@ -798,6 +798,26 @@ impl FunctionLowerer<'_> {
     ) -> ValueId {
         let default = default.cloned().unwrap_or(TypedConstant::None);
         let constant = self.typed_constant(&default, span).value;
+        // A default of an `object` or `Any` parameter is an object of its own type, which the
+        // call owns and releases (TYP-23, TYP-25).
+        if parameter.ty.is_open() {
+            let member = default.ty();
+            let held = Self::borrowed(constant, self.lowered_type(&member));
+            let boxed = self.boxed(held, &member, span);
+            let ty = self.lowered_type(&parameter.ty);
+            if boxed.ty == ty {
+                return boxed.value;
+            }
+            let open = self.builder.push_value(
+                Operation::Upcast {
+                    value: boxed.value,
+                    ty,
+                },
+                ty,
+                span,
+            );
+            return self.transfer(boxed, open, ty).value;
+        }
         // A default of a parameter of a union is held as the union holds the member it is.
         // The member is an immortal constant, so the call borrows the union and no path
         // releases it.
@@ -822,6 +842,23 @@ impl FunctionLowerer<'_> {
                 span,
             ),
             _ => constant,
+        }
+    }
+
+    /// Returns the default `default` of `parameter` as `default_value` makes it, owned when it
+    /// is an object made for the call.
+    pub(crate) fn default_lowered(
+        &mut self,
+        parameter: &SignatureParameter,
+        default: Option<&TypedConstant>,
+        span: Span,
+    ) -> Lowered {
+        let value = self.default_value(parameter, default, span);
+        let ty = self.lowered_type(&parameter.ty);
+        Lowered {
+            value,
+            ty,
+            owned: self.temporaries.contains(&value),
         }
     }
 
@@ -872,8 +909,7 @@ impl FunctionLowerer<'_> {
         span: Span,
     ) -> Lowered {
         let Some(((class, default), rest)) = overrides.split_first() else {
-            let value = self.default_value(parameter, parameter.default.as_ref(), span);
-            return Self::borrowed(value, ty);
+            return self.default_lowered(parameter, parameter.default.as_ref(), span);
         };
         let object = self.bits(instance, span);
         let name = self.program.class(*class).name.clone();
@@ -885,10 +921,7 @@ impl FunctionLowerer<'_> {
             found,
             ty,
             span,
-            |this| {
-                let value = this.default_value(parameter, default.as_ref(), span);
-                Self::borrowed(value, ty)
-            },
+            |this| this.default_lowered(parameter, default.as_ref(), span),
             |this| this.default_of_class((parameter, rest), instance, ty, span),
         )
     }
@@ -920,6 +953,9 @@ impl FunctionLowerer<'_> {
         let parameters: Vec<SignatureParameter> =
             self.program.function(function).signature.parameters.clone();
         let mut ordered: Vec<ValueId> = Vec::with_capacity(parameters.len() + 1);
+        // A default made for the call, such as an `object` of its constant, is released after
+        // it.
+        let mut made: Vec<Lowered> = Vec::new();
         for (index, parameter) in parameters.iter().enumerate() {
             let value = if let Some((_, lowered)) =
                 arguments.iter().find(|(position, _)| *position == index)
@@ -947,6 +983,16 @@ impl FunctionLowerer<'_> {
             } else {
                 self.default_value(parameter, parameter.default.as_ref(), span)
             };
+            if !arguments.iter().any(|(position, _)| *position == index)
+                && self.temporaries.contains(&value)
+            {
+                let ty = self.lowered_type(&parameter.ty);
+                made.push(Lowered {
+                    value,
+                    ty,
+                    owned: true,
+                });
+            }
             ordered.push(value);
         }
         if let Some(closure) = closure {
@@ -984,6 +1030,9 @@ impl FunctionLowerer<'_> {
             self.builder.push_value(operation, ty, span)
         };
         let result = self.produced(value, ty);
+        for lowered in made.into_iter().rev() {
+            self.release(lowered, span);
+        }
         for (_, lowered) in arguments.into_iter().rev() {
             self.release(lowered, span);
         }

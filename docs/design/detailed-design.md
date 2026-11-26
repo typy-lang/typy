@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.147 |
+| Version | 2.148 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -1993,7 +1993,10 @@ and so is `object | None`. Lowering holds it as `TypeId::UNION`. `FunctionLowere
 a `bool` or `None` through `typy_rt_box_int`, `typy_rt_box_float`,
 `typy_rt_box_bool` and `typy_rt_box_none`, an optional by its presence, a tagged
 union member by member, and a fixed tuple as a tuple object of its items, each
-boxed. Without a test an `object` takes `==`, `!=` and `is` with any value
+boxed. `default_value` boxes the constant default of an `object` or `Any`
+parameter the same way; the object is the call's, so `default_lowered` and
+the lowering's own `call` release it after the call. Without a test an
+`object` takes `==`, `!=` and `is` with any value
 (`Type::can_test_equality`, `body::operator::objects_compared`, which holds the
 other operand as an `object` too, and `x in items` of `object` items), `str`,
 `repr`, an f-string, `type()`, a truth test and `isinstance`; any other operation

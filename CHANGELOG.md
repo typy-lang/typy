@@ -187,6 +187,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A call that leaves out a parameter declared `object` or `Any` with a
+  default other than `None`, such as `def f(x: object = 0)`, passes the
+  default as an object, where it stopped the compiler with an internal
+  error (TYP-23).
 - The result of an overload that is a container, such as `list[str]`,
   and a cast to one, such as `cast(list[str], value)`, are tested by the
   value's class, where they raised `TypeError: cast to list[str] found
