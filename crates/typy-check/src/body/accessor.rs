@@ -685,7 +685,7 @@ impl BodyChecker<'_> {
 
     /// Returns the type arguments of the copy of a generic class `class`, when `function` is
     /// generic over that class's type parameters first; none otherwise.
-    fn copy_arguments_of(&self, class: ClassId, function: FunctionId) -> Vec<Type> {
+    pub(super) fn copy_arguments_of(&self, class: ClassId, function: FunctionId) -> Vec<Type> {
         let copies = self.program.class_copies.borrow();
         let Some(copy) = copies.copy(class) else {
             return Vec::new();
@@ -756,39 +756,22 @@ impl BodyChecker<'_> {
         name: &Identifier,
     ) -> bool {
         let info = &self.program.classes[class.0 as usize];
-        let Some(copy) = info
+        if info
             .class_methods
             .iter()
-            .find(|(each, _)| *each == name.name)
-            .map(|(_, copy)| *copy)
-        else {
+            .all(|(each, _)| *each != name.name)
+        {
             return false;
-        };
+        }
         let class_name = info.name.clone();
-        let of_generic_class = self.program.is_opaque_class(class)
-            || self.program.class_copies.borrow().copy(class).is_some();
-        let (message, rule) = if of_generic_class || self.program.generic(copy).is_none() {
-            (
-                format!(
-                    "calling the class method `{}` of a generic class through an instance is \
-                     planned for TyPy 0.14 (CLS-30)",
-                    name.name
-                ),
-                RuleId::CLS_30,
-            )
-        } else {
-            (
-                format!(
-                    "calling the class method `{}`, which has type parameters, through an \
-                     instance is planned for TyPy 0.13 (GEN-16)",
-                    name.name
-                ),
-                RuleId::GEN_16,
-            )
-        };
+        let message = format!(
+            "calling the class method `{}` of a generic class through an instance is planned \
+             for TyPy 0.14 (CLS-30)",
+            name.name
+        );
         self.diagnostics.push(
             Diagnostic::new(DiagnosticCode::error(201), name.span, message)
-                .with_rule(rule)
+                .with_rule(RuleId::CLS_30)
                 .with_help(format!(
                     "call it through its class, `{class_name}.{}(...)`",
                     name.name

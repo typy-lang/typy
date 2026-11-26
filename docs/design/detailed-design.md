@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.141 |
+| Version | 2.142 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-24 |
+| Last updated | 2026-11-26 |
 
 ## 1. Purpose and scope
 
@@ -1832,13 +1832,13 @@ body calls with `*args, **kwargs`. A function read where a signature is wanted,
 `ValueContext::Signed`, is a `SignedCallable`, and `body::signed_call` binds a
 call through one by its names and fills each default left out.
 
-A method with type parameters of its own (GEN-01) is a generic function owned
-by its class: `check::class::method_definition` resolves its parameters in a
-scope that adds them to the class's, and notes its name in
+A method with type parameters of its own (GEN-01) is a generic function owned by
+its class: `check::class::method_definition` resolves its parameters in a scope
+that adds them to the class's, and notes its name in
 `ClassInfo::generic_methods`. `BodyChecker::method_target` sends a call of such
 a method, through an instance, its class or `super()`, to
-`BodyChecker::call_target`, which solves the parameters from the arguments
-after the first `skip` and returns the copy and its signature; the call does not
+`BodyChecker::call_target`, which solves the parameters from the arguments after
+the first `skip` and returns the copy and its signature; the call does not
 dispatch. A generic method may override one with as many type parameters, in
 classes that are not generic: `check_override` compares it with its own
 parameters named as the base's, `as_parameters_of`, and when the copies of a
@@ -1847,24 +1847,40 @@ overridden generic method, and the copy of each override for the same type
 arguments, a place in their classes' methods under the key `name[arguments]`,
 which no Python name can be, so lowering's method tables dispatch a call through
 the base to the object's class's copy; the generic stand-ins themselves stay out
-of the tables. Other overrides of or by a generic method are E0201, planned for
-0.13 (GEN-16). A class method's own type parameters are resolved for each class's
-copy in `ClassMethodCopies::make`, which also lets a protocol parameter make it
-generic; a call through a class goes to `call_target_with` with the arguments of
-a copy of a generic class first, `copy_arguments_of`. Such a class method has no
-bridge, so a call through an instance is E0201, and so are type parameters of a
-special method or a property, from `later_generic_method`, all planned for 0.13
-(GEN-16). A method of a generic class with type parameters of its own is generic
-over the class's first and its own after them, two lists with two owners that
-`Program::substitute_each` replaces in turn; `finish_generic_class` keeps it out
-of the copies' methods, and a call takes the class's arguments from the copy
-that holds the method, `holder_arguments`, solves the method's own by
-`solve_each`, and runs the copy `call_target_with` makes for the copy of the
-class. A static method that names none of the class's type parameters is generic
-over its own alone. A generic type alias (SMT-10) is expanded by
-`check::type_alias` before any annotation is read: `Pair[int]` becomes the
-alias's value with `int` in place of `T`, and a type parameter of an enclosing
-function or class hides an alias of its name.
+of the tables. An override `check_override` cannot settle at the class, one with
+other type parameters or none, or of or under a generic class, is recorded in
+`ClassInfo::per_copy_overrides` and fitted to each copy by
+`Program::override_for_copy`: `arguments_from_base` solves its type parameters
+from the base copy's signature after a class copy's arguments, `Override::check`
+compares the two, and an adapter holds a method without type parameters, or one
+held otherwise, under the key; a refusal is kept in `Program::override_refusals`
+and reported when the module's copies are checked (GEN-16, ADR-0133). A generic
+method over one without type parameters keeps the types the base gives in
+`ClassInfo::solved_overrides`, held by `hold_solved_overrides`, and for each
+copy of a generic class by `hold_copied_solved_overrides`. A class method's own
+type parameters are resolved for each class's copy in `ClassMethodCopies::make`,
+which also lets a protocol parameter make it generic; a call through a class
+goes to `call_target_with` with the arguments of a copy of a generic class
+first, `copy_arguments_of`. A call through an instance,
+`class_method_through_instance`, records the class, name and type arguments in
+`Program::instance_class_methods`, and `make_class_method_bridges` adds a bridge
+of each class's copy under the key in that class and each class derived from it.
+A special method that an operator, a subscript or `in` calls with values runs
+the copy `special_target` makes for their types, and a comparison bridge runs
+the one `slot_copy` makes for the class's instances; a property, and a special
+method no operator passes a value whose type names its type parameters to, takes
+their defaults in `take_defaults`, its body reading them through
+`Definition::type_arguments` (GEN-16). A method of a generic class with type
+parameters of its own is generic over the class's first and its own after them,
+two lists with two owners that `Program::substitute_each` replaces in turn;
+`finish_generic_class` keeps it out of the copies' methods, and a call takes the
+class's arguments from the copy that holds the method, `holder_arguments`,
+solves the method's own by `solve_each`, and runs the copy `call_target_with`
+makes for the copy of the class. A static method that names none of the class's
+type parameters is generic over its own alone. A generic type alias (SMT-10) is
+expanded by `check::type_alias` before any annotation is read: `Pair[int]`
+becomes the alias's value with `int` in place of `T`, and a type parameter of an
+enclosing function or class hides an alias of its name.
 
 A protocol (GEN-04, ADR-0023) is a class whose base names `typing.Protocol`;
 `check::class::class_types` marks its `InstanceClass::protocol`. It has no

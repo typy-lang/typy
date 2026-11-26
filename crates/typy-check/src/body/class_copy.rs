@@ -269,11 +269,45 @@ impl Program {
             .collect();
         info.adapters = Vec::new();
         info.static_bridges = Vec::new();
+        info.solved_overrides = Vec::new();
         let module = self.class_modules[copy.root.0 as usize].clone();
         self.classes.push(info);
         self.class_modules.push(module);
         super::program::note_bases(copy.id, &copy.instance);
         self.instances.insert(copy.id, copy.instance.clone());
+        self.hold_copied_solved_overrides(&root, copy, owner);
+    }
+
+    /// Holds in the copy `copy` of the generic class `root` the copy of each generic method
+    /// of `root` that overrides one without type parameters, for the copy's type arguments
+    /// and the types the base method gives its own, where a call through the base reaches it
+    /// (GEN-16).
+    fn hold_copied_solved_overrides(
+        &mut self,
+        root: &crate::check::ClassInfo,
+        copy: &ClassCopy,
+        owner: Span,
+    ) {
+        let solved_overrides = root
+            .solved_overrides
+            .iter()
+            .filter_map(|(name, solved)| Some((name, solved, root.method(name)?)));
+        for (name, solved, generic) in solved_overrides {
+            let mut arguments = copy.arguments.clone();
+            arguments.extend(
+                solved
+                    .iter()
+                    .map(|ty| self.substitute(ty, owner, &copy.arguments)),
+            );
+            let made = self.made_copy(generic, arguments, Some(copy.id));
+            let info = &mut self.classes[copy.id.0 as usize];
+            info.methods.push((name.clone(), made));
+            for adapted in &mut info.adapted {
+                if adapted.0 == *name && adapted.2 == generic {
+                    adapted.2 = made;
+                }
+            }
+        }
     }
 
     /// Returns true when the function is a copy whose type arguments hold a type parameter,

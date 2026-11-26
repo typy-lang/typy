@@ -38,7 +38,7 @@ impl BodyChecker<'_> {
         };
         let (forward, _) = super::operator_method::binary_names(operator);
         let name = format!("__i{}", &forward[2..]);
-        let Some(method) = self.operator_method(&current.ty, &name, &value.ty) else {
+        let Some(method) = self.operator_method(&current.ty, &name, &value.ty, span) else {
             // CPython calls the in-place method whatever the value is, so one that does not
             // take the value is refused, never passed over for the plain operator's method.
             if let Some(defined) = self.program.method(class.id, &name)

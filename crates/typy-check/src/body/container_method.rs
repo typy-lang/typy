@@ -27,6 +27,14 @@ impl BodyChecker<'_> {
         values: Vec<TypedExpr>,
         span: Span,
     ) -> TypedExpr {
+        // A method with type parameters is called through the copy the values give (GEN-16).
+        let operands: Vec<Type> = values.iter().map(|value| value.ty.clone()).collect();
+        let method = match receiver.ty.class_id() {
+            Some(class) if self.program.generic(method).is_some() => self
+                .special_target(class, method, &operands, span)
+                .map_or(method, |(copy, _)| copy),
+            _ => method,
+        };
         let signature = self.program.signatures[method.0 as usize].clone();
         let mut arguments = vec![Argument {
             passed: crate::typed::Passed::Position,
@@ -301,8 +309,18 @@ impl BodyChecker<'_> {
         else {
             return false;
         };
+        // A `__getitem__` with type parameters is called through a copy (GEN-16).
         arguments.first().is_some_and(|container| {
-            self.instance_method(&container.value.ty, "__getitem__") == Some(*function)
+            self.instance_method(&container.value.ty, "__getitem__")
+                .is_some_and(|method| {
+                    method == *function
+                        || self
+                            .program
+                            .generics
+                            .copies
+                            .iter()
+                            .any(|copy| copy.generic == method && copy.copy == *function)
+                })
         })
     }
 

@@ -14,15 +14,25 @@ use crate::types::Type;
 impl Program {
     /// Adds the adapter of each method of `class` that overrides one held otherwise.
     pub(crate) fn add_override_adapters(&mut self, class: ClassId) {
+        // A generic class is checked, never run; each copy adapts to its own base's method,
+        // the copy of the generic base's for the copy's arguments (GEN-16).
+        if self.is_opaque_class(class) {
+            return;
+        }
+        let of_copy = self.class_copies.borrow().copy(class).is_some();
         let adapted = self.classes[class.0 as usize].adapted.clone();
         for (name, base, own) in adapted {
+            let base = match self.classes[class.0 as usize].base {
+                Some(class_base) if of_copy => self.method(class_base, &name).unwrap_or(base),
+                _ => base,
+            };
             let made = self.override_adapter(class, &name, base, own);
             self.classes[class.0 as usize].adapters.push((name, made));
         }
     }
 
     /// Returns the adapter of `own`, the method `name` of `class`, to `base`'s signature.
-    fn override_adapter(
+    pub(crate) fn override_adapter(
         &mut self,
         class: ClassId,
         name: &str,

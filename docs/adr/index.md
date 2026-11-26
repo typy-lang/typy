@@ -138,3 +138,4 @@ supersedes it.
 | [ADR-0130](0130-reach-the-operating-system-through-a-private-builtin-module.md) | Reach the operating system through a private built-in module | Accepted | 2026-11-25 |
 | [ADR-0131](0131-expand-variadic-and-signature-type-parameters-into-each-copy.md) | Expand variadic and signature type parameters into each copy | Accepted | 2026-11-26 |
 | [ADR-0132](0132-share-a-default-typed-by-a-type-parameter-as-one-object.md) | Share a default typed by a type parameter as one object | Accepted | 2026-11-26 |
+| [ADR-0133](0133-fit-generic-overrides-to-each-copy-and-copy-special-methods-per-call.md) | Fit generic overrides to each copy and copy special methods per call | Accepted | 2026-11-26 |

@@ -32,7 +32,12 @@ impl Program {
     }
 
     /// Returns the bridge of the copy `copy` of the class method `name` of `class`.
-    fn class_method_bridge(&mut self, class: ClassId, name: &str, copy: FunctionId) -> FunctionId {
+    pub(super) fn class_method_bridge(
+        &mut self,
+        class: ClassId,
+        name: &str,
+        copy: FunctionId,
+    ) -> FunctionId {
         let id = self.next_function();
         let info = &self.classes[class.0 as usize];
         let (class_name, span) = (info.name.clone(), info.span);

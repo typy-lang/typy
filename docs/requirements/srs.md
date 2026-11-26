@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.146 |
+| Version | 1.147 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-24 |
+| Last updated | 2026-11-26 |
 
 ## 1. Introduction
 
@@ -422,7 +422,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | GEN-13 | A generic protocol shall be accepted, satisfied by the classes whose members fit it for its type arguments. | C | 0.13 | 8.10 |
 | GEN-14 | `isinstance` and a class pattern with a generic class shall narrow a variable of a base's type to the copies of the class the program makes. | C | 0.13 | 8.10 |
 | GEN-15 | A class derived from a copy of a generic class shall inherit the generic class's class methods, and a dataclass derived from a copy of a generic dataclass its fields. | C | 0.13 | 8.10 |
-| GEN-16 | Type parameters shall be accepted on a special method, on a property, and on a method that overrides or is overridden by one with other type parameters or in a generic class, and a class method with type parameters shall be callable through an instance. | C | 0.13 | 8.10 |
+| GEN-16 | Type parameters shall be accepted on a special method, on a property, and on a method that overrides or is overridden by one with other type parameters or in a generic class, and a class method with type parameters shall be callable through an instance; a type parameter that no value a call passes gives shall take its default. | C | 0.13 | 8.10 |
 | GEN-17 | A protocol shall be usable as the base of a class, with properties, static methods, class methods, class variables and defaults, and in the signatures of its own methods; an attribute shall be assignable through a protocol value, and a value of a built-in type shall be held as a protocol. | C | 0.13 | 8.10 |
 | GEN-18 | A comparison of values whose type holds a type parameter without a bound shall be accepted in a generic function and checked in each copy the program makes of it (ADR-0120). | S | 0.12 | |
 

@@ -94,7 +94,11 @@ impl BodyChecker<'_> {
     /// Makes the copy of the generic class whose type parameters `function` is generic over,
     /// first among its own, if it is a method of one, and returns it, so the copy of the
     /// method belongs to it (ADR-0028).
-    fn make_owner_copy(&mut self, function: FunctionId, types: &[Type]) -> Option<ClassId> {
+    pub(super) fn make_owner_copy(
+        &mut self,
+        function: FunctionId,
+        types: &[Type],
+    ) -> Option<ClassId> {
         let parameters = self
             .program
             .generic(function)
@@ -298,7 +302,7 @@ impl BodyChecker<'_> {
     /// Returns the parameters with each bound that names other parameters of the definition,
     /// such as a protocol parameter's `Getter[T]`, made for their solutions, so a class is
     /// checked against the copy it must satisfy (GEN-13).
-    fn solved_bounds(
+    pub(super) fn solved_bounds(
         &mut self,
         parameters: &[TypeParameter],
         solved: &[Option<Type>],
@@ -394,7 +398,7 @@ impl BodyChecker<'_> {
 
     /// Returns the type argument of `parameter`: its solution, made one of its constraints,
     /// after checking its bound; `None` after reporting one that does not fit (GEN-02).
-    fn type_argument(
+    pub(super) fn type_argument(
         &mut self,
         parameter: &TypeParameter,
         solution: Option<Type>,
@@ -608,7 +612,10 @@ impl BodyChecker<'_> {
 /// Solves `parameters` from each pair of a parameter's type and its argument's: the parameters
 /// of each definition apart, as a method of a generic class with type parameters of its own has
 /// two (GEN-09).
-fn solve_each(parameters: &[TypeParameter], pairs: &[(Type, Type)]) -> Vec<Option<Type>> {
+pub(super) fn solve_each(
+    parameters: &[TypeParameter],
+    pairs: &[(Type, Type)],
+) -> Vec<Option<Type>> {
     let mut solved = vec![None; parameters.len()];
     let mut owners: Vec<Span> = Vec::new();
     for parameter in parameters {

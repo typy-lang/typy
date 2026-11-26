@@ -27,7 +27,7 @@ mod module_scope;
 pub(crate) mod not_implemented;
 pub(crate) mod overload_fit;
 mod overloads;
-mod overriding;
+pub(crate) mod overriding;
 mod protocol;
 mod spread_annotation;
 pub(crate) mod subclass_variables;
@@ -584,6 +584,7 @@ fn check_initializers<'definitions, 'tree>(
             .type_parameters
             .iter()
             .map(|parameter| (parameter.name.clone(), Type::parameter(parameter.clone())))
+            .chain(definition.type_arguments.iter().cloned())
             .collect();
         let id = FunctionId(u32::try_from(first_function + index).unwrap_or(u32::MAX));
         BodyChecker::check_function(program, id, definition, diagnostics);
@@ -733,12 +734,13 @@ fn check_body(
         generic_body::check(program, id, definition, diagnostics);
         return;
     }
-    if definition.copy_of.is_none() {
+    if definition.copy_of.is_none() && definition.type_arguments.is_empty() {
         BodyChecker::check_function(program, id, definition, diagnostics);
         return;
     }
     // A class method inherited through a copy of a generic class reads its type parameters
-    // as the copy's arguments (GEN-15).
+    // as the copy's arguments (GEN-15), and a property or a special method that takes its
+    // type parameters' defaults reads them as those (GEN-16).
     let saved = program.type_arguments.clone();
     program
         .type_arguments

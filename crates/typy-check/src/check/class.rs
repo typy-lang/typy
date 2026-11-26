@@ -67,6 +67,14 @@ pub(crate) struct ClassInfo {
     pub(crate) adapted: Vec<(String, FunctionId, FunctionId)>,
     /// The adapter of each such method, by its name.
     pub(crate) adapters: Vec<(String, FunctionId)>,
+    /// Each generic method that overrides a method without type parameters, by its name,
+    /// with the types the base method's signature gives its type parameters; the copy for
+    /// them takes the base method's place in the method table (GEN-16).
+    pub(crate) solved_overrides: Vec<(String, Vec<Type>)>,
+    /// Each method that overrides a generic one and is fitted to each copy of it when the
+    /// copy is made, by its name: one held otherwise, one with other type parameters, and one
+    /// of or under a generic class (GEN-16).
+    pub(crate) per_copy_overrides: Vec<(String, Span)>,
     /// The bridge of each static method of the class's own, by its name: a method that takes
     /// the instance first, which the method table holds in the static method's place (CLS-06).
     pub(crate) static_bridges: Vec<(String, FunctionId)>,
@@ -625,9 +633,18 @@ fn note_override(
     };
     match check_override(info, classes, signatures, (method, is_static), name) {
         Err(diagnostic) => diagnostics.push(*diagnostic),
-        // A call through the base reaches the override through an adapter.
-        Ok(Some(base)) => info.adapted.push((name.name.clone(), base, id)),
-        Ok(None) => {}
+        Ok(checked) => {
+            // A call through the base reaches the override through an adapter.
+            if let Some(base) = checked.adapted {
+                info.adapted.push((name.name.clone(), base, id));
+            }
+            if let Some(arguments) = checked.solved {
+                info.solved_overrides.push((name.name.clone(), arguments));
+            }
+            if checked.per_copy {
+                info.per_copy_overrides.push((name.name.clone(), name.span));
+            }
+        }
     }
 }
 
@@ -791,6 +808,8 @@ fn new_info(class: &ClassStatement<'_>, instance: &Type, classes: Classes<'_>) -
         defaults: Vec::new(),
         adapted: Vec::new(),
         adapters: Vec::new(),
+        solved_overrides: Vec::new(),
+        per_copy_overrides: Vec::new(),
         static_bridges: Vec::new(),
         frozen: None,
         generated_init: false,
@@ -1276,6 +1295,21 @@ fn method_definition<'tree>(
     // A parameter that names a protocol makes the method generic; a special method or a
     // property has one body, so its parameter takes protocol values (ADR-0041).
     super::protocol::protocol_parameters(&mut method, special || !plain, diagnostics);
+    // A property, and a special method no operator passes a value its type parameters name,
+    // is called with nothing that gives them, so each takes its default; one that takes such
+    // values needs a default for each type parameter they do not name (GEN-16).
+    if !method.type_parameters.is_empty() && (special || !plain) {
+        let given = given_by_operands(name, &method);
+        if given.is_empty() {
+            take_defaults(&mut method, parts.name, diagnostics);
+        } else if let Some(missing) = method
+            .type_parameters
+            .iter()
+            .find(|parameter| parameter.default.is_none() && !given.contains(parameter))
+        {
+            diagnostics.push(no_default(parts.name, &missing.name));
+        }
+    }
     if !method.type_parameters.is_empty() {
         info.generic_methods.push(registered.clone());
     }
@@ -1307,17 +1341,6 @@ fn refused_method(
     let special = name.starts_with("__") && name.ends_with("__");
     if special && !SPECIAL_METHODS.contains(&name.as_str()) {
         return Some(planned_method(parts.name));
-    }
-    let generic = !parts.type_parameters.is_empty();
-    let plain = matches!(
-        kind,
-        MethodKind::Instance | MethodKind::Static | MethodKind::Class
-    );
-    if generic && (special || !plain) {
-        return Some(later_generic_method(
-            parts.name,
-            "type parameters of a special method or a property are",
-        ));
     }
     if special && *kind != MethodKind::Instance {
         return refuse(
@@ -1445,16 +1468,21 @@ fn check_override(
     signatures: Signatures<'_, '_>,
     (method, static_own): (&Definition<'_>, bool),
     name: &Identifier,
-) -> Result<Option<FunctionId>, Box<Diagnostic>> {
+) -> Result<CheckedOverride, Box<Diagnostic>> {
+    let none = CheckedOverride {
+        adapted: None,
+        solved: None,
+        per_copy: false,
+    };
     if name.name == "__init__" {
-        return Ok(None);
+        return Ok(none);
     }
     let Some((base_id, base_class, through)) = inherited_method(classes, info.base, &name.name)
     else {
-        return Ok(None);
+        return Ok(none);
     };
     let Some(base) = signatures.get(base_id) else {
-        return Ok(None);
+        return Ok(none);
     };
     // A generic method overrides one with as many type parameters, each copy of the one taking
     // the place of the other's copy for the same arguments; it is compared with its own
@@ -1467,38 +1495,27 @@ fn check_override(
         .filter(|parameter| !classes.is_class_parameter(parameter))
         .cloned()
         .collect();
-    let own_signature = if method.type_parameters.is_empty() && base_parameters.is_empty() {
+    let base = &seen_through(classes, base, &through);
+    let solved = solved_override(info, method, base, (name, base_class), &base_parameters)?;
+    let own_signature = if let Some(arguments) = &solved {
+        instantiated_signature(method, arguments)
+    } else if method.type_parameters.is_empty() && base_parameters.is_empty() {
         method.signature.clone()
     } else {
         let fits = method.type_parameters.len() == base_parameters.len()
             && through.is_empty()
             && !classes.is_generic(info.id);
+        // A method with other type parameters, or of or under a generic class, is fitted to
+        // each copy of the generic method when the copy is made (GEN-16).
         if !fits {
-            return Err(Box::new(later_generic_method(
-                name,
-                "a generic method that overrides or is overridden by one with other type \
-                 parameters, or in a generic class, is",
-            )));
+            return Ok(CheckedOverride {
+                adapted: None,
+                solved: None,
+                per_copy: !base_parameters.is_empty(),
+            });
         }
         as_parameters_of(&method.signature, &method.type_parameters, &base_parameters)
     };
-    // A method a copy of a generic class has takes the copy's type arguments, the copy nearest
-    // the method first (ADR-0040).
-    let mut base = base.clone();
-    for copy in through.iter().rev() {
-        base = FunctionSignature {
-            parameters: base
-                .parameters
-                .iter()
-                .map(|parameter| SignatureParameter {
-                    ty: classes.as_member_of(*copy, &parameter.ty),
-                    ..parameter.clone()
-                })
-                .collect(),
-            returns: classes.as_member_of(*copy, &base.returns),
-        };
-    }
-    let base = &base;
     // A static method is reached through an instance by its bridge, which takes the instance
     // first, so it is compared as a method that takes one (CLS-06).
     let static_base = nearest_is_static(classes, info.base, &name.name);
@@ -1530,12 +1547,13 @@ fn check_override(
         span: name.span,
     }
     .check()?;
-    // An adapter is one function, which cannot stand for each copy of a generic method.
+    // Each copy of a generic method held otherwise gets an adapter of its own (GEN-16).
     if fit == super::overriding::Fit::Adapted && !base_parameters.is_empty() {
-        return Err(Box::new(later_generic_method(
-            name,
-            "a generic method that overrides one with a parameter or result held otherwise is",
-        )));
+        return Ok(CheckedOverride {
+            adapted: None,
+            solved: None,
+            per_copy: true,
+        });
     }
     if fit == super::overriding::Fit::Adapted && (static_own || static_base) {
         return Err(Box::new(
@@ -1551,7 +1569,242 @@ fn check_override(
             .with_rule(RuleId::CLS_35),
         ));
     }
-    Ok((fit == super::overriding::Fit::Adapted).then_some(base_id))
+    Ok(CheckedOverride {
+        adapted: (fit == super::overriding::Fit::Adapted).then_some(base_id),
+        solved,
+        per_copy: false,
+    })
+}
+
+/// Returns the signature of a base method as the class reaches it through the copies of
+/// generic classes `through`, the copy nearest the method first (ADR-0040).
+fn seen_through(
+    classes: Classes<'_>,
+    base: &FunctionSignature,
+    through: &[ClassId],
+) -> FunctionSignature {
+    let mut base = base.clone();
+    for copy in through.iter().rev() {
+        base = FunctionSignature {
+            parameters: base
+                .parameters
+                .iter()
+                .map(|parameter| SignatureParameter {
+                    ty: classes.as_member_of(*copy, &parameter.ty),
+                    ..parameter.clone()
+                })
+                .collect(),
+            returns: classes.as_member_of(*copy, &base.returns),
+        };
+    }
+    base
+}
+
+/// Returns, for a generic method that overrides one without type parameters, the types the
+/// base method's signature gives its own, which a call through the base takes; `None` for
+/// any other method (GEN-16).
+fn solved_override(
+    info: &ClassInfo,
+    method: &Definition<'_>,
+    base: &FunctionSignature,
+    (name, base_class): (&Identifier, &str),
+    base_parameters: &[crate::generic::TypeParameter],
+) -> Result<Option<Vec<Type>>, Box<Diagnostic>> {
+    if method.type_parameters.is_empty() || !base_parameters.is_empty() {
+        return Ok(None);
+    }
+    solved_by_base(method, base).map(Some).map_err(|()| {
+        Box::new(
+            Diagnostic::new(
+                DiagnosticCode::error(404),
+                name.span,
+                format!(
+                    "`{}.{}` overrides `{base_class}.{}`, whose signature gives each of its \
+                     type parameters a type, and this one gives some none",
+                    info.name, name.name, name.name
+                ),
+            )
+            .with_rule(RuleId::GEN_16),
+        )
+    })
+}
+
+/// What checking a method against the one it overrides found: the base method a call through
+/// the base reaches the override by through an adapter, and for a generic method over one
+/// without type parameters, the types the base gives them (CLS-04, GEN-16).
+struct CheckedOverride {
+    adapted: Option<FunctionId>,
+    solved: Option<Vec<Type>>,
+    /// A method fitted to each copy of the generic one it overrides when the copy is made.
+    per_copy: bool,
+}
+
+/// Returns the types the signature of `base` gives the type parameters of `method`, which
+/// overrides it, or an error when it gives one none (GEN-16).
+fn solved_by_base(method: &Definition<'_>, base: &FunctionSignature) -> Result<Vec<Type>, ()> {
+    let owner = method
+        .type_parameters
+        .first()
+        .map_or(method.span, |first| first.owner);
+    let mut solved = vec![None; method.type_parameters.len()];
+    for (own, given) in method
+        .signature
+        .parameters
+        .iter()
+        .zip(&base.parameters)
+        .skip(1)
+    {
+        crate::generic::infer(&own.ty, &given.ty, owner, &mut solved);
+    }
+    crate::generic::infer(&method.signature.returns, &base.returns, owner, &mut solved);
+    solved.into_iter().collect::<Option<Vec<Type>>>().ok_or(())
+}
+
+/// The special methods an operator, a subscript or `in` calls with a value, whose type
+/// parameters that value may give (GEN-16).
+const OPERAND_METHODS: [&str; 46] = [
+    "__eq__",
+    "__ne__",
+    "__lt__",
+    "__le__",
+    "__gt__",
+    "__ge__",
+    "__add__",
+    "__radd__",
+    "__sub__",
+    "__rsub__",
+    "__mul__",
+    "__rmul__",
+    "__matmul__",
+    "__rmatmul__",
+    "__truediv__",
+    "__rtruediv__",
+    "__floordiv__",
+    "__rfloordiv__",
+    "__mod__",
+    "__rmod__",
+    "__pow__",
+    "__rpow__",
+    "__lshift__",
+    "__rlshift__",
+    "__rshift__",
+    "__rrshift__",
+    "__and__",
+    "__rand__",
+    "__or__",
+    "__ror__",
+    "__xor__",
+    "__rxor__",
+    "__iadd__",
+    "__isub__",
+    "__imul__",
+    "__imatmul__",
+    "__itruediv__",
+    "__ifloordiv__",
+    "__imod__",
+    "__ipow__",
+    "__ilshift__",
+    "__irshift__",
+    "__iand__",
+    "__ior__",
+    "__ixor__",
+    "__getitem__",
+];
+
+/// Returns the type parameters of the special method `name` that the types of the values an
+/// operator, a subscript or `in` passes it name, which each call gives; none for a method
+/// called with no value.
+fn given_by_operands(name: &str, method: &Definition<'_>) -> Vec<crate::generic::TypeParameter> {
+    let called_with_values = OPERAND_METHODS.contains(&name)
+        || matches!(name, "__setitem__" | "__delitem__" | "__contains__");
+    if !called_with_values {
+        return Vec::new();
+    }
+    let mut given = Vec::new();
+    for parameter in method.signature.parameters.iter().skip(1) {
+        parameter.ty.visit(&mut |each| {
+            if let Type::Parameter(named) = each
+                && method.type_parameters.contains(named)
+                && !given.contains(named.as_ref())
+            {
+                given.push(named.as_ref().clone());
+            }
+        });
+    }
+    given
+}
+
+/// Returns the report of a type parameter `missing` of the method `name` that no value a call
+/// passes gives and that has no default (GEN-16).
+fn no_default(name: &Identifier, missing: &str) -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticCode::error(404),
+        name.span,
+        format!(
+            "no value a call of `{}` passes gives its type parameter `{missing}`, so it takes \
+             its default, and it has none",
+            name.name
+        ),
+    )
+    .with_rule(RuleId::GEN_16)
+    .with_help(format!(
+        "give it a default, `def {}[{missing} = object]`, which Python 3.13 and later accept",
+        name.name
+    ))
+}
+
+/// Gives each type parameter of `method` its default, the method then having none; one
+/// without a default is reported and stands for an error (GEN-16).
+fn take_defaults(method: &mut Definition<'_>, name: &Identifier, diagnostics: &mut Diagnostics) {
+    let parameters = std::mem::take(&mut method.type_parameters);
+    let solved = crate::generic::with_defaults(&parameters, vec![None; parameters.len()]);
+    if let Some((missing, _)) = parameters
+        .iter()
+        .zip(&solved)
+        .find(|(_, solution)| solution.is_none())
+    {
+        diagnostics.push(no_default(name, &missing.name));
+    }
+    let arguments: Vec<Type> = solved
+        .into_iter()
+        .map(|solution| solution.unwrap_or(Type::Error))
+        .collect();
+    let owner = parameters.first().map_or(method.span, |first| first.owner);
+    method.signature = substituted_signature(&method.signature, owner, &arguments);
+    method.type_arguments.extend(
+        parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .zip(arguments),
+    );
+}
+
+/// Returns the signature of a generic method with its type parameters given `arguments`.
+fn instantiated_signature(method: &Definition<'_>, arguments: &[Type]) -> FunctionSignature {
+    let owner = method
+        .type_parameters
+        .first()
+        .map_or(method.span, |first| first.owner);
+    substituted_signature(&method.signature, owner, arguments)
+}
+
+/// Returns `signature` with each type parameter of `owner` given its argument.
+fn substituted_signature(
+    signature: &FunctionSignature,
+    owner: Span,
+    arguments: &[Type],
+) -> FunctionSignature {
+    FunctionSignature {
+        parameters: signature
+            .parameters
+            .iter()
+            .map(|parameter| SignatureParameter {
+                ty: parameter.ty.substituted(owner, arguments),
+                ..parameter.clone()
+            })
+            .collect(),
+        returns: signature.returns.substituted(owner, arguments),
+    }
 }
 
 /// Returns `signature` with each of the method's own type parameters, `own`, named as the
@@ -1586,16 +1839,6 @@ fn nearest_is_static(classes: Classes<'_>, base: Option<ClassId>, name: &str) ->
     })
     .find(|info| info.method(name).is_some())
     .is_some_and(|info| info.static_methods.iter().any(|each| each == name))
-}
-
-/// Reports a method with type parameters that TyPy 1.0 accepts (GEN-16).
-fn later_generic_method(name: &Identifier, what: &str) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        name.span,
-        format!("{what} planned for TyPy 0.13 (GEN-16)"),
-    )
-    .with_rule(RuleId::GEN_16)
 }
 
 /// Returns the method `name` of `base` or of the nearest class it derives from that defines
@@ -1977,9 +2220,7 @@ fn check_container_method(
 fn check_comparison(method: &Definition<'_>, name: &Identifier, diagnostics: &mut Diagnostics) {
     let signature = &method.signature;
     let fits = signature.parameters.len() == 2
-        && signature.parameters[0]
-            .ty
-            .is_assignable_to(&signature.parameters[1].ty)
+        && takes_value(&signature.parameters[1].ty, &signature.parameters[0].ty)
         && signature.returns.implemented().matches(&Type::Bool);
     if !fits {
         let class = signature
@@ -2003,6 +2244,23 @@ fn check_comparison(method: &Definition<'_>, name: &Identifier, diagnostics: &mu
                 )
             })),
         );
+    }
+}
+
+/// Returns true when a parameter of type `declared` takes a value of type `value`: a type
+/// parameter takes one its bound or a constraint takes, and any value when it has neither,
+/// since each call gives it the value's type (GEN-16).
+fn takes_value(declared: &Type, value: &Type) -> bool {
+    match declared {
+        Type::Parameter(parameter) if parameter.constraints.is_empty() => parameter
+            .bound
+            .as_ref()
+            .is_none_or(|bound| value.is_assignable_to(bound)),
+        Type::Parameter(parameter) => parameter
+            .constraints
+            .iter()
+            .any(|constraint| value.is_assignable_to(constraint)),
+        _ => value.is_assignable_to(declared),
     }
 }
 

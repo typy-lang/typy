@@ -9,17 +9,17 @@ use crate::typed::FunctionSignature;
 use crate::types::Type;
 
 /// A method and the base method it overrides, each by its qualified name.
-pub(super) struct Override<'signatures> {
-    pub(super) name: &'signatures str,
-    pub(super) signature: &'signatures FunctionSignature,
-    pub(super) base_name: &'signatures str,
-    pub(super) base: &'signatures FunctionSignature,
-    pub(super) span: Span,
+pub(crate) struct Override<'signatures> {
+    pub(crate) name: &'signatures str,
+    pub(crate) signature: &'signatures FunctionSignature,
+    pub(crate) base_name: &'signatures str,
+    pub(crate) base: &'signatures FunctionSignature,
+    pub(crate) span: Span,
 }
 
 /// How an override fits its base method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Fit {
+pub(crate) enum Fit {
     /// Each parameter and the result are held as the base's are.
     Exact,
     /// A parameter or the result is held otherwise, such as `int | None` for `int`, so a call
@@ -32,7 +32,7 @@ impl Override<'_> {
     /// base's parameters in the same order with the same names, each of a type that accepts
     /// the base's and with a default where the base has one, and returns a type the base's
     /// return type accepts. The instance, the first parameter, is not compared.
-    pub(super) fn check(&self) -> Result<Fit, Box<Diagnostic>> {
+    pub(crate) fn check(&self) -> Result<Fit, Box<Diagnostic>> {
         let (own, base) = (&self.signature.parameters, &self.base.parameters);
         let mut fit = Fit::Exact;
         if own.len() != base.len() {

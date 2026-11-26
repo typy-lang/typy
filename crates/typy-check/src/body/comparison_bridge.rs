@@ -80,8 +80,16 @@ impl Program {
         };
         let instance = self.instance_type(class);
         let other = self.instance_type(takes);
-        let left_reflected = self.method(class, reflected);
-        let reflected = self.method(takes, reflected).filter(|method| {
+        // A comparison method with type parameters runs as the copy for the objects the slot
+        // passes (GEN-16).
+        let method = self.slot_copy(class, method, std::slice::from_ref(&other));
+        let left_reflected = self
+            .method(class, reflected)
+            .map(|each| self.slot_copy(class, each, std::slice::from_ref(&instance)));
+        let reflected = self
+            .method(takes, reflected)
+            .map(|each| self.slot_copy(takes, each, std::slice::from_ref(&instance)));
+        let reflected = reflected.filter(|method| {
             self.signatures[method.0 as usize]
                 .parameters
                 .get(1)

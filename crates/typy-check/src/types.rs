@@ -597,11 +597,21 @@ impl Type {
             // instance (CLS-04).
             (Self::Exception(class), Self::Exception(base)) => class.derives_from(base),
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
-            // A bounded type parameter is held where its bound is (GEN-02).
-            (Self::Parameter(parameter), _) if *self != *target => parameter
-                .bound
-                .as_ref()
-                .is_some_and(|bound| bound.is_assignable_to(target)),
+            // A bounded type parameter is held where its bound is (GEN-02), and any type
+            // parameter where an optional or a union of it is.
+            (Self::Parameter(parameter), _) if *self != *target => {
+                parameter
+                    .bound
+                    .as_ref()
+                    .is_some_and(|bound| bound.is_assignable_to(target))
+                    || match target {
+                        Self::Optional(inner) => self.is_assignable_to(inner),
+                        Self::Union(members) => {
+                            members.iter().any(|member| self.is_assignable_to(member))
+                        }
+                        _ => false,
+                    }
+            }
             // A union is held where each of its members is, and a member where its union is
             // (TYP-14).
             (Self::Union(members), _) => {

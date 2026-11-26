@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.67 |
+| Version | 1.68 |
 | Status | Draft |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-24 |
+| Last updated | 2026-11-26 |
 
 ## 1. Purpose
 
@@ -516,7 +516,7 @@ that the specification does not define.
 | GEN-13 | 0.13 | IT | `tests/conformance/gen/GEN-13_*.py` comparing generic protocols as parameters, values and list items with CPython, and refusing a class without the protocol's member; `crates/typy-check/tests/integration/protocols.rs` |
 | GEN-14 | 0.13 | IT | `tests/conformance/gen/GEN-14_*.py`; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-15 | 0.13 | IT | `tests/conformance/gen/GEN-15_*.py` comparing inherited class methods and dataclass fields through a copy with CPython, and refusing an argument of another type than the copy's |
-| GEN-16 | 0.13 | IT | `tests/conformance/gen/GEN-16_*.py`; `crates/typy-check/tests/integration/generics.rs` |
+| GEN-16 | 0.13 | IT | `tests/conformance/gen/GEN-16_*.py` comparing overrides fitted to each copy, class methods through instances, special methods copied per call and properties that take their defaults with CPython, and refusing a property type parameter without a default and an override that does not take a copy's types; `GEN-09_a_special_method_of_a_generic_class_takes_type_parameters.py`; `crates/typy-check/tests/integration/generics.rs` and `class_signatures.rs` |
 | GEN-17 | 0.13 | IT | `tests/conformance/gen/GEN-17_*.py`; `crates/typy-check/tests/integration/protocols.rs` |
 | GEN-18 | 0.12 | UT, IT | `crates/typy-check/tests/integration/generics.rs` for comparisons of a type parameter accepted and a copy of types that do not compare refused; `tests/conformance/gen/GEN-18_*.py` |
 | EXC-01 | 0.3 | IT | `tests/conformance/exc/EXC-01_*.py` |

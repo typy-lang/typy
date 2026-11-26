@@ -374,9 +374,34 @@ run(Visitor())
 run(Doubler())
 ```
 
-A generic method that overrides a method without type parameters, or
-one with another number of them, or one in a generic class, is planned
-for 0.13 (GEN-16).
+A generic method may also override a method without type parameters,
+and a method may override a generic one with another number of type
+parameters, or none, in a generic class or not (GEN-16). For each copy
+of the base's method a call through the base needs, the override takes
+the types the copy's signature gives its own type parameters, or their
+defaults, and must fit the copy as any override fits its base (CLS-04).
+
+<!-- typy-expect: accepted -->
+```python
+class Base:
+    def pick[T](self, item: T) -> T:
+        return item
+
+
+class Plain(Base):
+    def pick(self, item: int) -> int:
+        return item + 1
+
+
+def use(base: Base) -> int:
+    return base.pick(3)
+
+
+print(use(Base()), use(Plain()))
+```
+
+A call `base.pick("a")` would be E0404 at `Plain.pick`, which takes an
+`int` where CPython would pass it the `str`.
 
 A method of a generic class may take type parameters of its own. A call
 takes the class's from the instance's copy and solves the method's own
@@ -388,8 +413,18 @@ type argument of `Box` (GEN-09).
 A class method may take type parameters of its own, and so may one
 whose parameter names a protocol: `Registry.make("r", 1.5)` runs the
 copy for a `float`, and a class derived from `Registry` gets copies of
-its own, as for any class method (GEN-09). It is called through its
-class; through an instance it is planned for 0.13 (GEN-16).
+its own, as for any class method (GEN-09). It may be called through an
+instance too: the call runs the copy of the object's own class, which
+`cls` is (GEN-16).
+
+A special method may take type parameters. An operator, a subscript and
+`in` call the copy for the types of the values they pass, so
+`R(1) + "a"` and `R(2) + 3` run two copies of `__add__[U]`. A property,
+and a special method no operator passes a value to, such as `__len__`
+or `__str__`, is called with nothing that gives its type parameters, so
+each takes its default, which Python 3.13 and later accept: a property
+`def empty[T = int](self) -> list[T]` gives a `list[int]`. One without
+a default is E0404 (GEN-16).
 
 ## Generics of other modules
 
@@ -638,12 +673,11 @@ CPython's parser reports it.
 `TypeVar` and `Generic` from `typing` are E0202: a type parameter list
 replaces them (GEN-01). A generic type alias, `type Pair[T] = tuple[T,
 T]`, is described with the other [type aliases](types.md#type-aliases).
-Type parameters of a special method or a property, of a method that
-overrides or is overridden by one with other type parameters, and a
-class method with type parameters called through an instance, are
-planned for 0.13 (GEN-16). A class that names a protocol as its base,
-properties, static methods, class methods, class variables and defaults
-of a protocol, a protocol in the signature of its own methods,
-assigning an attribute through a protocol value, and a value of a
-built-in type held as a protocol are planned for 0.13 (GEN-17). A generic
-exception class is planned for 0.13 (GEN-12).
+A type parameter of a property, or of a special method no operator
+passes a value to, without a default is E0404 (GEN-16). A class that
+names a protocol as its base, properties, static methods, class
+methods, class variables and defaults of a protocol, a protocol in the
+signature of its own methods, assigning an attribute through a protocol
+value, and a value of a built-in type held as a protocol are planned
+for 0.13 (GEN-17). A generic exception class is planned for 0.13
+(GEN-12).

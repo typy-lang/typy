@@ -26,12 +26,25 @@ fn signatures_that_fit_their_bases_and_protocols_are_accepted() {
 fn a_signature_that_does_not_fit_is_refused_with_the_reason() {
     let refused = [
         (
-            "class Base[T]:\n    def pick[U](self, item: U) -> U:\n        return item\n\n\n\
-            class Derived(Base[int]):\n    def pick[U](self, item: U) -> U:\n        \
-            return item\n\n\nprint(Derived().pick(\"a\"))\n",
-            "E0201",
-            "a generic method that overrides or is overridden by one with other type \
-            parameters, or in a generic class, is planned for TyPy 0.13 (GEN-16)",
+            "class Base:\n    def pick[T](self, item: T) -> T:\n        return item\n\n\n\
+            class Plain(Base):\n    def pick(self, item: int) -> int:\n        \
+            return item\n\n\ndef use(base: Base) -> str:\n    return base.pick(\"a\")\n",
+            "E0404",
+            "`Plain.pick` takes int for `item`, which does not accept the str `Base.pick` takes",
+        ),
+        (
+            "class Base:\n    def pick[T](self, item: T) -> T:\n        return item\n\n\n\
+            class More(Base):\n    def pick[T, U](self, item: T) -> T:\n        \
+            return item\n\n\ndef use(base: Base) -> int:\n    return base.pick(1)\n",
+            "E0404",
+            "`More.pick` overrides `Base.pick`, whose signature for int gives its type \
+            parameter `U` no type, and `U` has no default",
+        ),
+        (
+            "class Size:\n    @property\n    def value[T](self) -> int:\n        return 1\n",
+            "E0404",
+            "no value a call of `value` passes gives its type parameter `T`, so it takes its \
+            default, and it has none",
         ),
         (
             "from collections.abc import Callable\nfrom typing import Protocol\n\n\n\

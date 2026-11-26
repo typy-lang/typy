@@ -110,6 +110,12 @@ pub(crate) struct Program {
     /// How the signature of each copy, or nested function in one, spells out `*args: *Ts`
     /// or `*args: P.args, **kwargs: P.kwargs` (GEN-06, ADR-0131).
     pub(crate) spreads: BTreeMap<FunctionId, crate::callable_signature::Spread>,
+    /// Each class method with type parameters called through an instance: the class the call
+    /// is typed at, the name and the type arguments (GEN-16).
+    pub(crate) instance_class_methods: Vec<(ClassId, String, Vec<Type>)>,
+    /// Each override that does not fit a copy of the generic method it overrides, reported
+    /// once the module's copies are made (GEN-16).
+    pub(crate) override_refusals: Vec<typy_diagnostics::Diagnostic>,
     /// The classes that satisfy each protocol, and the dispatchers of protocol values
     /// (GEN-10, ADR-0041).
     pub(crate) protocol_values: super::protocol_value::ProtocolValues,
@@ -288,6 +294,8 @@ impl Program {
             generic_pass: None,
             generics: super::generic_copy::Generics::default(),
             spreads: BTreeMap::new(),
+            instance_class_methods: Vec::new(),
+            override_refusals: Vec::new(),
             protocol_values: super::protocol_value::ProtocolValues::default(),
             class_copies: std::cell::RefCell::default(),
             annotation_names: BTreeMap::new(),
@@ -432,6 +440,9 @@ impl Program {
         // so a bridge of a class derived from it finds its methods (GEN-15).
         let own_classes = self.classes.len();
         self.make_class_copies();
+        for index in first_class..own_classes {
+            self.hold_solved_overrides(ClassId(id(index)));
+        }
         // A generic class's copies are made from its definitions, which have no bridges
         // (CLS-30); a protocol has no instances, and a value of it reaches the methods of the
         // object's class (ADR-0041).
@@ -831,6 +842,32 @@ impl Program {
         let base = self.classes.get(class.0 as usize)?.base?;
         self.method(base, name)
             .filter(|method| self.overloads.contains_key(method))
+    }
+
+    /// Holds, for each generic method of `class` that overrides a method without type
+    /// parameters, the copy for the types the base method gives them where a call through
+    /// the base reaches it; a call by the class itself still finds the generic method, which
+    /// comes first (GEN-16).
+    fn hold_solved_overrides(&mut self, class: ClassId) {
+        // A generic class keeps them for its copies, each of which holds its own (GEN-16).
+        if self.class_copies.borrow().roots.contains_key(&class) {
+            return;
+        }
+        let solved = std::mem::take(&mut self.classes[class.0 as usize].solved_overrides);
+        for (name, arguments) in solved {
+            let Some(generic) = self.classes[class.0 as usize].method(&name) else {
+                continue;
+            };
+            let copy = self.made_copy(generic, arguments, None);
+            let info = &mut self.classes[class.0 as usize];
+            info.methods.push((name.clone(), copy));
+            // An adapter a call through the base needs takes the copy's signature.
+            for adapted in &mut info.adapted {
+                if adapted.0 == name && adapted.2 == generic {
+                    adapted.2 = copy;
+                }
+            }
+        }
     }
 
     pub(super) fn method(&self, class: ClassId, name: &str) -> Option<FunctionId> {

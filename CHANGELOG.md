@@ -8,6 +8,15 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- Type parameters in the places 0.12 refused them (GEN-16, ADR-0133): a
+  method that overrides or is overridden by one with other type
+  parameters or none, in a generic class or not, fitted to each copy a
+  call through the base makes; a class method with type parameters
+  called through an instance; a special method, copied for the values
+  an operator, a subscript or `in` passes, so `R(1) + "a"` gives a
+  `list[str]`; and a property, or a special method no operator passes a
+  value to, whose type parameters take their defaults.
+
 - A class derived from a copy of a generic class, `class IntBox(Box[int])`,
   inherits the generic class's class methods, and a dataclass derived from
   a copy of a generic dataclass takes its fields (GEN-15).

@@ -128,9 +128,9 @@ impl BodyChecker<'_> {
         kind: OperatorKind,
         span: Span,
     ) -> Option<TypedExpr> {
-        let forward = self.operator_method(&left.ty, name, &right.ty);
+        let forward = self.operator_method(&left.ty, name, &right.ty, span);
         let mut left_reflected = None;
-        let mut backward = self.operator_method(&right.ty, reflected, &left.ty);
+        let mut backward = self.operator_method(&right.ty, reflected, &left.ty, span);
         // A class derived from the right operand's may define the reflected method its own
         // class lacks, which CPython calls for an object of that class (CLS-07).
         let reported = self.diagnostics.len();
@@ -147,7 +147,15 @@ impl BodyChecker<'_> {
         if let (Type::Instance(left_class), Type::Instance(_)) = (&left.ty, &right.ty) {
             // Which runs is the runtime's to decide, from the objects' classes, which may
             // derive from the static ones.
-            left_reflected = self.program.method(left_class.id, reflected);
+            // The right object's class may derive from the left's, whose reflected method
+            // then takes the left operand.
+            left_reflected = self
+                .program
+                .method(left_class.id, reflected)
+                .and_then(|method| {
+                    self.special_target(left_class.id, method, std::slice::from_ref(&left.ty), span)
+                })
+                .map(|(method, _)| method);
         } else {
             // The left operand is not an instance, so only the reflected method applies.
             backward = backward.filter(|_| forward.is_none());
@@ -225,10 +233,12 @@ impl BodyChecker<'_> {
             .collect();
         let mut below = Vec::new();
         for (other, method, other_name) in definers {
-            let takes = self.program.signatures[method.0 as usize]
-                .parameters
-                .get(1)
+            let target = self.special_target(other, method, std::slice::from_ref(left), span);
+            let takes = target
+                .as_ref()
+                .and_then(|(_, signature)| signature.parameters.get(1))
                 .map(|parameter| parameter.ty.clone());
+            let method = target.map_or(method, |(method, _)| method);
             if takes
                 .as_ref()
                 .is_some_and(|takes| left.is_assignable_to(takes))
@@ -290,16 +300,19 @@ impl BodyChecker<'_> {
     /// Returns the comparison method `name` of the class of an instance of type `ty`, when
     /// its class defines or inherits one that takes a value of type `other`.
     pub(super) fn operator_method(
-        &self,
+        &mut self,
         ty: &Type,
         name: &str,
         other: &Type,
+        span: Span,
     ) -> Option<FunctionId> {
         let class = ty.class_id().filter(|_| matches!(ty, Type::Instance(_)))?;
         let method = self.program.method(class, name)?;
-        let parameter = self.program.signatures[method.0 as usize]
-            .parameters
-            .get(1)?;
+        // A method with type parameters is called through the copy the operand gives
+        // (GEN-16).
+        let (method, signature) =
+            self.special_target(class, method, std::slice::from_ref(other), span)?;
+        let parameter = signature.parameters.get(1)?;
         other.is_assignable_to(&parameter.ty).then_some(method)
     }
 }

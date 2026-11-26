@@ -82,6 +82,9 @@ pub(super) fn check(
         }
         program.type_arguments.clear();
     }
+    for refusal in std::mem::take(&mut program.override_refusals) {
+        diagnostics.push(refusal);
+    }
     program.end_copies();
 }
 
@@ -91,7 +94,9 @@ fn next_copy(program: &mut Program) -> Option<crate::body::GenericCopy> {
     if let Some(copy) = program.next_pending_copy() {
         return Some(copy);
     }
-    if program.make_override_copies() {
+    // Both run, so each makes what the other's copies ask for.
+    let overrides = program.make_override_copies();
+    if program.make_class_method_bridges() || overrides {
         return program.next_pending_copy();
     }
     None

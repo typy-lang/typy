@@ -142,24 +142,6 @@ fn calls_that_give_no_fitting_type_are_refused() {
             "def f[T](x: T | str) -> int:\n    return 0\nprint(f('s'))\n",
             "E0404",
         ),
-        // A generic method overrides or is overridden by one with as many type parameters
-        // alone (GEN-09, GEN-16).
-        (
-            "class B:\n    def m(self, x: int) -> int:\n        return x\nclass C(B):\n    def m[T](self, x: T) -> T:\n        return x\n",
-            "E0201",
-        ),
-        (
-            "class B:\n    def m[T](self, x: T) -> T:\n        return x\nclass C(B):\n    def m(self, x: int) -> int:\n        return x\n",
-            "E0201",
-        ),
-        (
-            "class C:\n    @classmethod\n    def m[T](cls, x: T) -> T:\n        return x\nprint(C().m(1))\n",
-            "E0201",
-        ),
-        (
-            "class C:\n    def __eq__[T](self, other: T) -> bool:\n        return True\n",
-            "E0201",
-        ),
         (
             "class C:\n    def m[T](self, x: T) -> T:\n        return x\nprint(C().m())\n",
             "E0404",
@@ -331,13 +313,19 @@ fn a_generic_method_overrides_one_with_as_many_type_parameters() {
             "class C(B):\n    def m[T](self, x: T) -> T:\n        return x\n",
             &["E0404"],
         ),
+        // An override with other type parameters, or none, is fitted to each copy a call
+        // through the base makes, and refused for one it does not fit (GEN-16).
         (
-            "class C(B):\n    def m(self, x: int) -> list[int]:\n        return [x]\n",
-            &["E0201"],
+            "class C(B):\n    def m(self, x: int) -> list[int]:\n        return [x]\ndef f(b: B) -> int:\n    return len(b.m(1))\nprint(f(C()))\n",
+            &[],
         ),
         (
-            "class C(B):\n    def m[T, U](self, x: T) -> list[T]:\n        return [x]\n",
-            &["E0201"],
+            "class C(B):\n    def m(self, x: int) -> list[int]:\n        return [x]\ndef f(b: B) -> int:\n    return len(b.m('a'))\n",
+            &["E0404"],
+        ),
+        (
+            "class C(B):\n    def m[T, U](self, x: T) -> list[T]:\n        return [x]\ndef f(b: B) -> int:\n    return len(b.m(1))\n",
+            &["E0404"],
         ),
     ];
     for (body, expected) in cases {
@@ -544,4 +532,28 @@ fn gen_11_a_default_typed_by_a_type_parameter_is_a_constant_of_its_type() {
     }
     let accepted = "class Box[T]:\n    last: T | None = None\n    def __init__(self, item: T) -> None:\n        self.item = item\nprint(Box(1).last, Box('a').last)\n";
     assert_eq!(crate::common::messages(accepted), Vec::new());
+}
+
+#[test]
+fn gen_16_a_special_method_no_value_can_give_a_copy_is_refused() {
+    let cases: &[(&str, &str)] = &[
+        // The operand gives `list[U]` no type, so `+` finds no method.
+        (
+            "class R:\n    def __add__[U](self, other: list[U]) -> int:\n        return 1\nprint(R() + 1)\n",
+            "E0401",
+        ),
+        // No operand names `V`, which has no default.
+        (
+            "class R:\n    def __eq__[U, V](self, other: U) -> bool:\n        return True\n",
+            "E0404",
+        ),
+        // The constraints of `U` take no instance of the class, which lists compare.
+        (
+            "class R:\n    def __eq__[U: (int, str)](self, other: U) -> bool:\n        return True\n",
+            "E0404",
+        ),
+    ];
+    for (source, code) in cases {
+        assert_eq!(app(source), vec![(*code).to_owned()], "{source}");
+    }
 }
