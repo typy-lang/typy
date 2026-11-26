@@ -320,8 +320,11 @@ impl FunctionLowerer<'_> {
         span: Span,
     ) -> Lowered {
         // A value becomes an `object` or an `Any`, and one a test narrowed becomes the value
-        // again (TYP-23, TYP-25, ADR-0090).
-        if up && target.is_open() {
+        // again (TYP-23, TYP-25, ADR-0090); a built-in value becomes a protocol it satisfies
+        // as the same object (GEN-17).
+        let built_in_as_protocol = matches!(target, Type::Instance(class) if class.protocol)
+            && !matches!(inner.ty, Type::Instance(_) | Type::Exception(_));
+        if up && (target.is_open() || built_in_as_protocol) {
             let value = self.expression(inner);
             let boxed = self.boxed(value, &inner.ty, span);
             // The object is held as a value of the open type, which a collection of them

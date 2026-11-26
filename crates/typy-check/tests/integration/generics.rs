@@ -547,6 +547,11 @@ fn gen_16_a_special_method_no_value_can_give_a_copy_is_refused() {
             "class R:\n    def __eq__[U, V](self, other: U) -> bool:\n        return True\n",
             "E0404",
         ),
+        // A type parameter two values give stays one.
+        (
+            "class R:\n    def __setitem__[K](self, key: K, value: K) -> None:\n        pass\nr = R()\nr[1] = 2\nr['a'] = 'b'\nprint(R() + 1)\n",
+            "E0401",
+        ),
         // The constraints of `U` take no instance of the class, which lists compare.
         (
             "class R:\n    def __eq__[U: (int, str)](self, other: U) -> bool:\n        return True\n",

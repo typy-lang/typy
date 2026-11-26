@@ -120,19 +120,11 @@ fn a_protocol_is_refused_where_typy_does_not_hold_one() {
         // GEN-10: a value of a class that does not satisfy the protocol.
         ("def f() -> Shape:\n    return Base()\n", "E0405"),
         ("x: list[Shape] = [Square(), Base()]\n", "E0409"),
-        ("x: Shape = Square()\nx.sides = 3\n", "E0201"),
-        // GEN-17: a base, members, and the protocol in its own signatures.
-        ("class C(Shape):\n    pass\n", "E0201"),
-        (
-            "class P(Protocol):\n    @property\n    def size(self) -> int: ...\n",
-            "E0201",
-        ),
-        ("class P(Protocol):\n    size: int = 0\n", "E0201"),
-        ("class P(Protocol):\n    size = 0\n", "E0201"),
-        (
-            "class P(Protocol):\n    def merge(self, other: Shape) -> None: ...\n",
-            "E0201",
-        ),
+        // GEN-17: a member a protocol value assigns must be an attribute of its type, and a
+        // class derived from a protocol defines each member whose body is `...`.
+        ("x: Shape = Square()\nx.sides = 'three'\n", "E0402"),
+        ("x: Shape = Square()\nx.area = 3\n", "E0414"),
+        ("class C(Shape):\n    pass\nprint(C())\n", "E0404"),
     ];
     for (program, code) in cases {
         let found = app(&format!("{SHAPES}{program}"));
@@ -248,4 +240,115 @@ fn gen_13_a_copy_of_a_generic_protocol_bounds_a_parameter_as_it_is() {
         "print(twice(Box()), held(Holder(3)))\n",
     );
     assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn gen_17_a_member_of_another_kind_needs_one_of_its_kind() {
+    let protocol = concat!(
+        "from typing import ClassVar, Protocol\n",
+        "class Kind(Protocol):\n",
+        "    @staticmethod\n",
+        "    def kind() -> str: ...\n",
+        "class Made(Protocol):\n",
+        "    @classmethod\n",
+        "    def make(cls) -> int: ...\n",
+        "class Unit(Protocol):\n",
+        "    unit: ClassVar[str]\n",
+        "class Level(Protocol):\n",
+        "    @property\n",
+        "    def level(self) -> int: ...\n",
+        "    @level.setter\n",
+        "    def level(self, value: int) -> None: ...\n",
+    );
+    let cases: &[(&str, &str)] = &[
+        ("class C:\n    pass\nx: Kind = C()\n", "E0402"),
+        (
+            "class C:\n    @staticmethod\n    def kind(extra: int) -> str:\n        return ''\nx: Kind = C()\n",
+            "E0402",
+        ),
+        ("class C:\n    pass\nx: Made = C()\n", "E0402"),
+        (
+            "class C:\n    @classmethod\n    def make(cls) -> str:\n        return ''\nx: Made = C()\n",
+            "E0402",
+        ),
+        (
+            "class C:\n    unit: ClassVar[int] = 1\nx: Unit = C()\n",
+            "E0402",
+        ),
+        ("class C:\n    pass\nx: Level = C()\n", "E0402"),
+        (
+            "class C:\n    @property\n    def level(self) -> int:\n        return 1\nx: Level = C()\n",
+            "E0402",
+        ),
+        (
+            "class C:\n    def __init__(self) -> None:\n        self.level = 'high'\nx: Level = C()\n",
+            "E0402",
+        ),
+    ];
+    for (program, code) in cases {
+        let found = app(&format!("{protocol}{program}"));
+        assert_eq!(
+            found.first().map(String::as_str),
+            Some(*code),
+            "{program}\n{found:?}"
+        );
+    }
+}
+
+#[test]
+fn gen_17_a_built_in_value_needs_each_member_a_built_in_type_has() {
+    let cases: &[(&str, &str)] = &[
+        // An attribute a protocol value assigns, a static method and a special method TyPy
+        // reaches through no operator are not a built-in value's.
+        (
+            "from typing import Protocol\nclass Named(Protocol):\n    name: str\nx: Named = 'a'\n",
+            "E0402",
+        ),
+        (
+            "from typing import Protocol\nclass Maker(Protocol):\n    @staticmethod\n    def make() -> int: ...\nx: Maker = 1\n",
+            "E0402",
+        ),
+        (
+            "from typing import Protocol\nclass Added(Protocol):\n    def __radd__(self, other: int) -> int: ...\nx: Added = 1\n",
+            "E0402",
+        ),
+        // `None` is no built-in value a protocol describes.
+        (
+            "from typing import Protocol\nclass HasLen(Protocol):\n    def __len__(self) -> int: ...\ndef size(item: HasLen) -> int:\n    return 0\nprint(size(None))\n",
+            "E0404",
+        ),
+        // The reason of each refusal is its own.
+        (
+            "from typing import Protocol\nclass HasLen(Protocol):\n    def __len__(self) -> int: ...\nx: HasLen = 5\ny: HasLen = 2.5\n",
+            "E0402",
+        ),
+    ];
+    for (program, code) in cases {
+        let found = app(program);
+        assert_eq!(
+            found.first().map(String::as_str),
+            Some(*code),
+            "{program}\n{found:?}"
+        );
+    }
+}
+
+#[test]
+fn gen_17_a_member_that_raises_not_implemented_error_is_abstract() {
+    let protocol = concat!(
+        "from typing import Protocol\n",
+        "class Shape(Protocol):\n",
+        "    def area(self) -> float:\n",
+        "        raise NotImplementedError\n",
+        "    def name(self) -> str:\n",
+        "        raise NotImplementedError('no name')\n",
+        "    def sides(self) -> int:\n",
+        "        raise ValueError('none')\n",
+    );
+    let refused = format!("{protocol}class C(Shape):\n    pass\nprint(C())\n");
+    assert_eq!(app(&refused), ["E0404"]);
+    let accepted = format!(
+        "{protocol}class C(Shape):\n    def area(self) -> float:\n        return 1.0\n    def name(self) -> str:\n        return 'c'\nprint(C().name())\n"
+    );
+    assert_eq!(app(&accepted), Vec::<String>::new());
 }

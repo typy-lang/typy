@@ -75,7 +75,7 @@ impl Program {
     }
 
     /// Returns the module variable that holds the class variable `name` of `class`.
-    fn holder_symbol(&self, class: ClassId, name: &str) -> Option<SymbolId> {
+    pub(super) fn holder_symbol(&self, class: ClassId, name: &str) -> Option<SymbolId> {
         let (module, class_name) = self.class_key(class);
         let variable = crate::check::class_value_variable(&class_name, name);
         if module == self.module {

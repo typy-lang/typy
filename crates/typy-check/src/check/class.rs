@@ -47,6 +47,9 @@ pub(crate) struct ClassInfo {
     /// The class variables the class body gives a value, each held as the module variable
     /// `Class.name` (CLS-11, ADR-0024).
     pub(crate) class_variables: Vec<String>,
+    /// The class variables a protocol declares without a value, each with its type, which a
+    /// class that satisfies the protocol holds (GEN-17).
+    pub(crate) class_variable_members: Vec<(String, Type)>,
     /// The copies of the class methods the class has, each by its name (ADR-0025).
     pub(crate) class_methods: Vec<(String, FunctionId)>,
     /// The copy each class method of the class is made from, by its name: the one of the
@@ -328,23 +331,6 @@ fn derived_type(
                 parent.builtin,
             )))
         }
-        // A class satisfies a protocol by its members; naming the protocol as its base
-        // would also inherit the protocol's methods (GEN-17).
-        Type::Instance(parent) if parent.protocol => {
-            diagnostics.push(
-                Diagnostic::new(
-                    DiagnosticCode::error(201),
-                    span,
-                    format!(
-                        "a class derived from the protocol `{written}` is planned for TyPy 0.13 \
-                         (GEN-17)"
-                    ),
-                )
-                .with_rule(RuleId::GEN_17)
-                .with_help("leave the protocol out: a class with its members satisfies it"),
-            );
-            None
-        }
         Type::Instance(parent) => {
             let mut ancestors = vec![(base_id, parent.name.clone())];
             ancestors.extend(parent.ancestors.iter().cloned());
@@ -511,17 +497,19 @@ pub(super) fn collect_members<'tree>(
         for statement in class.body {
             match (statement, FunctionParts::of(statement)) {
                 (Stmt::AnnAssign { .. } | Stmt::Assign { .. } | Stmt::TypeAlias { .. }, _) => {
-                    class_body_name(statement, &mut info, &scope, names, diagnostics);
+                    let protocol = is_protocol_class(&owner.instance);
+                    class_body_name(statement, (&mut info, protocol), &scope, names, diagnostics);
                 }
                 (_, Some(parts)) => {
                     let name = &parts.name.name;
                     let kind = parts.method_kind();
                     let registered = registered_name(&kind, name);
-                    if let Some(refused) = refused_method(&parts, &kind, &registered, &info)
-                        .or_else(|| super::protocol::refused_member(&owner.instance, &kind, &parts))
-                    {
+                    if let Some(refused) = refused_method(&parts, &kind, &registered, &info) {
                         diagnostics.push(refused);
                         continue;
+                    }
+                    if is_protocol_class(&owner.instance) {
+                        note_protocol_member(&mut info, &parts);
                     }
                     if kind == MethodKind::Class {
                         own_class_methods.push(statement);
@@ -576,7 +564,7 @@ pub(super) fn collect_members<'tree>(
             first_function,
             first_method,
         );
-        let at = (known, &scope, &owner, class.name.span);
+        let at = (known, &scope, class.name.span);
         finish_class(&mut info, at, copies, made, diagnostics);
         infos.push(info);
     }
@@ -585,11 +573,10 @@ pub(super) fn collect_members<'tree>(
 }
 
 /// Adds the copies of a class's own class methods to `methods`, then reports names its
-/// members give twice, checks its values against a protocol it is, and finishes a generic
-/// class's methods.
+/// members give twice, and finishes a generic class's methods.
 fn finish_class<'tree>(
     info: &mut ClassInfo,
-    (known, scope, owner, name): (&KnownClasses<'_>, &AnnotationScope<'_>, &Owner, Span),
+    (known, scope, name): (&KnownClasses<'_>, &AnnotationScope<'_>, Span),
     copies: &mut ClassMethodCopies<'tree>,
     (own_class_methods, methods, first_function, first_method): (
         &[&'tree Stmt],
@@ -611,7 +598,6 @@ fn finish_class<'tree>(
         diagnostics,
     );
     report_name_conflicts(info, name, diagnostics);
-    super::protocol::check_values(&owner.instance, info, name, diagnostics);
     finish_generic_class(info, &mut methods[first_method..], known.copies);
 }
 
@@ -800,6 +786,7 @@ fn new_info(class: &ClassStatement<'_>, instance: &Type, classes: Classes<'_>) -
         inferred_methods: Vec::new(),
         init: None,
         class_variables: Vec::new(),
+        class_variable_members: Vec::new(),
         class_methods: Vec::new(),
         class_method_origins: Vec::new(),
         static_methods: Vec::new(),
@@ -1019,7 +1006,7 @@ impl<'tree> ClassMethodCopies<'tree> {
             method.home = home;
             // A parameter that names a protocol makes the copy generic, as its own type
             // parameters do (GEN-09).
-            super::protocol::protocol_parameters(&mut method, false, sink);
+            super::protocol::protocol_parameters(&mut method, false);
             method.qualified_name = format!("{}.{}", info.name, parts.name.name);
             method.copy_of = origin;
             info.class_methods.push((parts.name.name.clone(), id));
@@ -1209,6 +1196,16 @@ fn give_way(
     method.signature.returns = Type::union(vec![declared, Type::NotImplemented]);
 }
 
+/// Notes a protocol's member whose body is trivial as abstract: a class derived from the
+/// protocol defines it itself, as PEP 544 type checkers read it (GEN-17).
+fn note_protocol_member(info: &mut ClassInfo, parts: &FunctionParts<'_>) {
+    let name = &parts.name.name;
+    if super::is_trivial_body(parts.body) && !info.abstract_methods.contains(name) {
+        info.abstract_base = true;
+        info.abstract_methods.push(name.clone());
+    }
+}
+
 /// Returns the name a method is held under: its own, or `name.setter` for the setter of the
 /// property `name`, beside its getter, under a name no Python name can be (CLS-06).
 fn registered_name(kind: &MethodKind, name: &str) -> String {
@@ -1294,7 +1291,7 @@ fn method_definition<'tree>(
     refuse_method_guard(&mut method, parts.name, diagnostics);
     // A parameter that names a protocol makes the method generic; a special method or a
     // property has one body, so its parameter takes protocol values (ADR-0041).
-    super::protocol::protocol_parameters(&mut method, special || !plain, diagnostics);
+    super::protocol::protocol_parameters(&mut method, special || !plain);
     // A property, and a special method no operator passes a value its type parameters name,
     // is called with nothing that gives them, so each takes its default; one that takes such
     // values needs a default for each type parameter they do not name (GEN-16).
@@ -1900,7 +1897,7 @@ fn report_name_conflicts(info: &ClassInfo, span: Span, diagnostics: &mut Diagnos
 /// or without a default, or a class variable (CLS-01, CLS-11, ADR-0024).
 fn class_body_name(
     statement: &Stmt,
-    info: &mut ClassInfo,
+    (info, protocol): (&mut ClassInfo, bool),
     scope: &AnnotationScope<'_>,
     names: &crate::check::ImportedNames,
     diagnostics: &mut Diagnostics,
@@ -1933,6 +1930,16 @@ fn class_body_name(
                 if !refused {
                     info.class_variables.push(id.clone());
                 }
+                return;
+            }
+            // A protocol's class variable without a value says what a class that satisfies
+            // the protocol holds (GEN-17).
+            if protocol
+                && let Some(super::annotation::ClassVarAnnotation::Typed(inner)) =
+                    super::annotation::class_var_type(annotation, &names.names, &names.standard)
+            {
+                let ty = annotation_type(inner, scope, diagnostics);
+                info.class_variable_members.push((id.clone(), ty));
                 return;
             }
             let ty = annotation_type(annotation, scope, diagnostics);

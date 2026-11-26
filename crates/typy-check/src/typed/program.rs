@@ -112,6 +112,8 @@ pub(crate) struct ClassTables {
         std::collections::BTreeMap<super::ClassId, crate::iterator_fits::Iteration>,
     /// The bases of each class, nearest first (CLS-18).
     pub(crate) bases: std::collections::BTreeMap<super::ClassId, Vec<super::ClassId>>,
+    /// Each built-in type and a protocol its values satisfy (GEN-17).
+    pub(crate) builtins: Vec<(crate::types::Type, super::ClassId)>,
 }
 
 /// What a hidden function of a built-in stands for (FUN-08, ADR-0077).

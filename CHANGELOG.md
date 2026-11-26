@@ -8,6 +8,14 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- Protocols in full (GEN-17, ADR-0134): properties, static methods, class
+  methods, class variables and defaults in a protocol; a protocol named
+  in its own methods' signatures; assigning an attribute through a
+  protocol value; a class derived from a protocol, which inherits its
+  methods with bodies; and values of built-in types that have a
+  protocol's members, such as `size([1, 2])` with `def size(item:
+  HasLen)` or `word: Upper = "abc"`.
+
 - Type parameters in the places 0.12 refused them (GEN-16, ADR-0133): a
   method that overrides or is overridden by one with other type
   parameters or none, in a generic class or not, fitted to each copy a

@@ -597,6 +597,12 @@ impl Type {
             // instance (CLS-04).
             (Self::Exception(class), Self::Exception(base)) => class.derives_from(base),
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
+            // A value of a built-in type is held as a protocol it satisfies (GEN-17).
+            (_, Self::Instance(base))
+                if base.protocol && crate::protocol_fits::builtin_fits(self, base.id) =>
+            {
+                true
+            }
             // A bounded type parameter is held where its bound is (GEN-02), and any type
             // parameter where an optional or a union of it is.
             (Self::Parameter(parameter), _) if *self != *target => {
@@ -650,6 +656,12 @@ impl Type {
                     && self.is_assignable_to(target)
             }
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
+            // A value of a built-in type becomes a protocol it satisfies as an object (GEN-17).
+            (_, Self::Instance(base))
+                if base.protocol && crate::protocol_fits::builtin_fits(self, base.id) =>
+            {
+                true
+            }
             (Self::Optional(inner), Self::Optional(base)) => inner.is_upcast_to(base),
             // A function value is held where a `Callable` it fits is, as the same object.
             (Self::Callable { .. }, Self::Callable { .. }) => {

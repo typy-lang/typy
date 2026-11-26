@@ -18,6 +18,9 @@ those types costs (GEN-01 to GEN-03, ADR-0023, ADR-0028).
 | `class Name[T](Base):`, a generic class with a base of the program | GEN-08 |
 | `class Sub(Name[int]):` and `class Sub[T](Name[T]):`, a class derived from a copy | GEN-08 |
 | A protocol as the type of a variable, an attribute, a result or an item | GEN-10 |
+| Properties, static and class methods, class variables and defaults of a protocol | GEN-17 |
+| `class Name(Proto):`, a class derived from a protocol | GEN-17 |
+| A value of a built-in type that has a protocol's members, held as the protocol | GEN-17 |
 | `[T: Bound]`, a bound, and `[T: (A, B)]`, constraints | GEN-02 |
 | One compiled copy for each set of type arguments, with no type at run time | GEN-03 |
 | A generic function or class of another module, by name or through the module | GEN-07 |
@@ -490,8 +493,78 @@ parameters by name with types that accept the protocol's, a default
 where the protocol's method has one, and then only parameters with
 defaults, and returning a type the protocol's accepts; and each
 attribute with the same type. A call with a class that falls short is
-E0404, and the message names the member. A protocol's methods are never
-run, so their bodies are usually `...`.
+E0404, and the message names the member. A protocol's methods are
+usually written with the body `...`.
+
+A protocol may also have properties, satisfied by an attribute or a
+property of the class, with a setter when the protocol's property has
+one; static methods, class methods and class variables, satisfied by
+members of the same kind; and attributes with defaults. It may name
+itself in its methods' signatures, as in `def joined(self, other:
+"Node") -> "Node"` (GEN-17).
+
+A value of a built-in type satisfies a protocol whose members it has,
+as type checkers read typeshed: `"abc"` satisfies a protocol with
+`def upper(self) -> str`, and `[1, 2]` one with `def __len__(self) ->
+int`, a special method being checked through its operator or built-in
+function (GEN-17):
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Protocol
+
+
+class HasLen(Protocol):
+    def __len__(self) -> int: ...
+
+
+def size(item: HasLen) -> int:
+    return len(item)
+
+
+print(size("abc"), size([1, 2]), size({"a": 1}))
+```
+
+A built-in value does not satisfy a protocol with attributes, static
+methods, class methods or class variables, and `x: HasLen = 5` is
+E0402, whose help names the member.
+
+## Classes derived from a protocol
+
+A class may name a protocol as its base. It inherits the protocol's
+methods that have bodies of their own and its defaults, and defines each
+member whose body is `...`, `pass`, a docstring or `raise
+NotImplementedError`, as PEP 544 type checkers read it (GEN-17,
+ADR-0134):
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Protocol
+
+
+class Greeter(Protocol):
+    name: str
+
+    def greeting(self) -> str:
+        return "hello " + self.name
+
+    def label(self) -> str: ...
+
+
+class Plain(Greeter):
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def label(self) -> str:
+        return self.greeting().upper()
+
+
+print(Plain("ann").label())
+```
+
+Making an instance of a derived class that leaves out a member whose
+body is `...` is E0404, as type checkers refuse it, though CPython
+makes the instance and the member returns `None`.
 
 A protocol has no instances: calling it is E0401, and so is
 `isinstance` with a protocol, which raises `TypeError` in CPython
@@ -589,6 +662,13 @@ meets reach the object's class. A value of a class that lacks a member
 of the protocol, or has it with another type, is refused where it would
 be held, and the message names the member.
 
+An attribute or a property with a setter is assigned through a protocol
+value, also by an augmented assignment, and a static method, a class
+method or a class variable is reached through it, each of the object's
+class. A protocol value may hold a built-in value too, beside instances
+of classes; its members are then reached through the value's type, as
+those of an `Any` value are (GEN-17, ADR-0134).
+
 ## Type variable tuples
 
 `*Ts` stands for any number of types (GEN-06, ADR-0131): those of the
@@ -674,10 +754,5 @@ CPython's parser reports it.
 replaces them (GEN-01). A generic type alias, `type Pair[T] = tuple[T,
 T]`, is described with the other [type aliases](types.md#type-aliases).
 A type parameter of a property, or of a special method no operator
-passes a value to, without a default is E0404 (GEN-16). A class that
-names a protocol as its base, properties, static methods, class
-methods, class variables and defaults of a protocol, a protocol in the
-signature of its own methods, assigning an attribute through a protocol
-value, and a value of a built-in type held as a protocol are planned
-for 0.13 (GEN-17). A generic exception class is planned for 0.13
-(GEN-12).
+passes a value to, without a default is E0404 (GEN-16). A generic
+exception class is planned for 0.13 (GEN-12).

@@ -221,14 +221,39 @@ fn gives_no_value(function: &Stmt) -> bool {
     let Stmt::FunctionDef { body, .. } = function else {
         return false;
     };
-    body.iter().all(|statement| match statement {
+    body.iter().all(is_empty_statement)
+}
+
+/// Returns whether a protocol member's body says only what a class that satisfies the
+/// protocol has: a docstring, `pass`, `...` or `raise NotImplementedError`, as PEP 544 type
+/// checkers read it. A class derived from the protocol defines such a member itself (GEN-17).
+pub(crate) fn is_trivial_body(body: &[Stmt]) -> bool {
+    body.iter().all(|statement| {
+        is_empty_statement(statement)
+            || matches!(statement, Stmt::Raise { exception: Some(raised), .. }
+                if names_not_implemented(raised))
+    })
+}
+
+/// Returns whether `statement` is a docstring, `pass` or `...`.
+fn is_empty_statement(statement: &Stmt) -> bool {
+    match statement {
         Stmt::Pass { .. } => true,
         Stmt::Expr {
             value: Expr::Constant { value, .. },
             ..
         } => matches!(value, Constant::Ellipsis | Constant::Str(_)),
         _ => false,
-    })
+    }
+}
+
+/// Returns whether `raised` is `NotImplementedError` or a call of it.
+fn names_not_implemented(raised: &Expr) -> bool {
+    let called = match raised {
+        Expr::Call { function, .. } => function.as_ref(),
+        other => other,
+    };
+    matches!(called, Expr::Name { id, .. } if id == "NotImplementedError")
 }
 
 #[cfg(test)]

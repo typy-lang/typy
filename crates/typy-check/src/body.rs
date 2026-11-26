@@ -18,6 +18,7 @@ mod bool_operation;
 mod builtin_any;
 mod builtin_call;
 mod builtin_module;
+mod builtin_protocol;
 mod builtin_type_any;
 mod builtin_unpacking;
 mod builtin_value;
@@ -57,6 +58,8 @@ mod instance_class_method;
 mod override_adapter;
 mod override_copy;
 mod path_narrowing;
+mod protocol_dispatcher;
+mod protocol_members;
 mod protocol_method_value;
 mod protocol_value;
 mod special_copy;
@@ -442,11 +445,13 @@ impl<'program> BodyChecker<'program> {
                 facts.extend(defaults.into_iter().map(flow::Fact::Attribute));
             }
         }
-        // A protocol's method only says what a class that satisfies the protocol has, so its
-        // body, often `...`, is never run or checked (GEN-04).
+        // A protocol's method whose body is `...` only says what a class that satisfies the
+        // protocol has, so it is never run or checked (GEN-04); one with a body of its own is
+        // the method a class derived from the protocol inherits (GEN-17).
         let protocol = definition
             .class
-            .is_some_and(|class| checker.program.is_protocol(class));
+            .is_some_and(|class| checker.program.is_protocol(class))
+            && crate::check::is_trivial_body(definition.body);
         checker.spread = program_spread(&checker, function);
         let spread_body = spread_prologue(checker.spread.clone(), definition);
         let checked_body: &[Stmt] = if protocol {

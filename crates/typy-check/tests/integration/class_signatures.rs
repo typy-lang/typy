@@ -64,12 +64,10 @@ fn a_signature_that_does_not_fit_is_refused_with_the_reason() {
             `*values`",
         ),
         (
-            "from typing import Protocol\n\n\nclass Sized(Protocol):\n    \
-            def size(self) -> int: ...\n\n\nclass Shape(Protocol):\n    \
-            def bounds(self) -> Sized: ...\n",
-            "E0201",
-            "the protocol `Sized` in the signature of a protocol's method is planned for \
-            TyPy 0.13 (GEN-17)",
+            "from typing import Protocol\n\n\nclass HasLen(Protocol):\n    \
+            def __len__(self) -> int: ...\n\n\nx: HasLen = 5\n",
+            "E0402",
+            "`x` was declared as HasLen and is assigned an int",
         ),
         (
             "class Counter:\n    count: int\n\n\nCounter.count = 1\n",

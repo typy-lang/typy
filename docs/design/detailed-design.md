@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.142 |
+| Version | 2.143 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -1910,8 +1910,8 @@ generic class `make_class_copies` makes too. It notes each pair in the table of
 ends, and `InstanceClass::derives_from` holds for a class and a protocol it
 satisfies, so every conversion that takes an instance of a base takes one of a
 satisfying class as an `Upcast`. `begin_module` gives a protocol no bridges and
-makes its dispatchers, `<protocol Protocol.name>`, one for each method, with
-the method's signature, and a getter for each attribute; `Program::method` of a
+makes its dispatchers, `<protocol Protocol.name>`, one for each method, with the
+method's signature, and a getter for each attribute; `Program::method` of a
 protocol gives the dispatcher, so a call through a protocol value, by a method
 call, an operator or a builtin such as `len`, reaches it, and an attribute read
 calls the getter through `protocol_attribute`. Once every module is checked,
@@ -1920,11 +1920,34 @@ satisfying classes, the most derived first, each arm calling the class's method
 through its table with the arguments and the result converted, or reading its
 attribute. `==` and `!=` of protocol values call `typy_rt_objects_equal`, which
 the `equal` slot of the class that decides answers. A mismatch where a protocol
-is wanted takes the reason as its help, from `protocol_help`. Assigning an
-attribute through a protocol value, a class derived from a protocol, a
-protocol's properties, static and class methods, class variables and defaults,
-a protocol in its own methods' signatures, and a value of a built-in type held
-as a protocol are E0201, planned for 0.13 (GEN-17).
+is wanted takes the reason as its help, from `protocol_help`. The dispatchers
+live in `body/protocol_dispatcher.rs`: `make_protocol_dispatchers` makes one for
+each member, its `Member` kind recorded in `ProtocolValues::members`: a method,
+an attribute and its setter (key `name=`), a property and its setter, a static
+method and a class method, which take the protocol value first, and a class
+variable. `dispatcher_arm` reaches the member of each class: an attribute read
+or stored through `TypedExprKind::Stored`, a property's getter or setter, a
+static method called without the object, a class method called with the class
+object, a class variable read through its chain (`class_variable_read`), and a
+method copied for the protocol's parameter types when it names a protocol itself
+(`ProtocolValues::arm_methods`, made by `copy_arm_methods` when the fit is
+noted). `body/protocol_members.rs` holds the fit rules of these members
+(`other_members_unmet`), and `note_protocol_fits` notes a pair while it checks
+it, so a protocol may name itself (GEN-17, ADR-0134). Assigning through a
+protocol value goes to `protocol_attribute_target`, which returns an
+`AssignTarget::Property` with the setter dispatcher. A class may name a protocol
+as its base: the protocol's members whose bodies are trivial
+(`check::is_trivial_body`) are abstract (`ClassInfo::abstract_methods`), its
+other methods are checked and kept in its table, and the TyIR verifier takes a
+union and an instance as one convention in a table slot.
+`body/builtin_protocol.rs` checks a built-in type against a protocol with a
+hidden function for each member, records the answer in
+`ProtocolValues::builtin_reasons` and a fit in `builtin_types` and the scoped
+table `protocol_fits::note_builtin`, which `Type::is_assignable_to` and
+`is_upcast_to` read, and makes the `Any` arm of each dispatcher
+(`builtin_arms`), which `dispatcher_body` calls as the `EachMember` otherwise;
+`expression_expecting` asks for the fit where a value meets a protocol, and
+`unsatisfied` where a protocol bounds a type parameter.
 
 `Type::Object` is `object` (TYP-23, ADR-0090): every type with a value when
 the program runs is assignable to it through `Upcast` (`Type::has_value`

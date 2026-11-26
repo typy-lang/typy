@@ -11,10 +11,13 @@ use crate::types::Type;
 impl BodyChecker<'_> {
     /// Returns the method `name` of the class of an instance of type `ty`, own or inherited.
     pub(super) fn instance_method(&self, ty: &Type, name: &str) -> Option<FunctionId> {
-        let Type::Instance(class) = ty else {
-            return None;
+        let class = match ty {
+            Type::Instance(class) => class.id,
+            // A type parameter that a protocol bounds has the protocol's methods (GEN-04).
+            Type::Parameter(parameter) => parameter.bound.as_ref()?.class_id()?,
+            _ => return None,
         };
-        self.program.method(class.id, name)
+        self.program.method(class, name)
     }
 
     /// Returns the call of `method` on `receiver` with `values`, each checked against its
@@ -291,9 +294,13 @@ impl BodyChecker<'_> {
         else {
             return false;
         };
+        // An attribute read through a protocol value calls its getter dispatcher (GEN-17).
         arguments.first().is_some_and(|object| {
             object.value.ty.class_id().is_some_and(|class| {
-                self.property_getter(class, &attribute.name) == Some(*function)
+                let getter = self
+                    .property_getter(class, &attribute.name)
+                    .or_else(|| self.program.dispatcher(class, &attribute.name));
+                getter == Some(*function)
             })
         })
     }

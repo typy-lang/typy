@@ -9,7 +9,9 @@ pub(crate) mod ctypes_declarations;
 mod dataclass;
 pub(crate) mod decorators;
 
+pub(crate) use abstract_class::is_trivial_body;
 pub(crate) use annotation::{unhashable, unhashable_key};
+pub(crate) use protocol::protocols;
 pub(crate) mod class_index;
 mod definition;
 mod definition_order;
@@ -265,6 +267,7 @@ impl Checked<'_> {
             .foreign
             .set_declarations(self.foreign.clone(), self.structures.to_vec());
         crate::protocol_fits::reset(&program.protocol_values.fits);
+        crate::protocol_fits::reset_builtins(&program.protocol_values.builtin_types);
         crate::iterator_fits::reset(&program.protocol_values.iterations);
         program.set_floor(project.settings().python_floor.minor());
         program.set_platform(project.settings().platform);

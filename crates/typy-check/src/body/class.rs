@@ -373,9 +373,10 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Option<AssignTarget> {
         let (object, class) = self.as_instance(object)?;
-        if self.refuse_through_protocol(class, attribute)
-            || self.class_variable_through_instance(class, attribute, span)
-        {
+        if self.program.is_protocol(class) {
+            return self.protocol_attribute_target((object, class), attribute, ty, span);
+        }
+        if self.class_variable_through_instance(class, attribute, span) {
             return None;
         }
         if let Some(getter) = self.property_getter(class, &attribute.name) {
@@ -684,7 +685,11 @@ impl BodyChecker<'_> {
                 span,
             );
         }
-        if let Some(method) = found.filter(|_| self.is_static_method(class, &name.name)) {
+        // A protocol's static method is reached through its dispatcher, which takes the value
+        // (GEN-17).
+        if let Some(method) = found.filter(|_| {
+            self.is_static_method(class, &name.name) && !self.program.is_protocol(class)
+        }) {
             return self.static_call_through_instance(
                 receiver,
                 (method, class, name),

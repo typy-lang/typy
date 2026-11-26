@@ -192,7 +192,7 @@ pub(super) fn collect_functions<'tree>(
         // (TYP-26, ADR-0092).
         let mut made = definition(&parts, (None, true), &scope, diagnostics);
         made.type_parameters = type_parameters;
-        super::protocol::protocol_parameters(&mut made, false, diagnostics);
+        super::protocol::protocol_parameters(&mut made, false);
         let signatures =
             overload_signatures(stubs.of_function(&made.name), None, &scope, diagnostics);
         if !signatures.is_empty() {

@@ -45,7 +45,14 @@ impl BodyChecker<'_> {
         let before = std::mem::replace(&mut self.value_context, context);
         let value = self.expression_expecting_inner(expression, expected);
         self.value_context = before;
-        value
+        // A value of a built-in type converts to a protocol it satisfies (GEN-17).
+        match expected {
+            Some(expected) if value.ty != *expected => {
+                self.note_builtin_fits(&value.ty, expected, value.span);
+                Self::converted(value, Some(expected))
+            }
+            _ => value,
+        }
     }
 
     /// Checks `expression` for the type `expected`, as `expression_expecting` does.

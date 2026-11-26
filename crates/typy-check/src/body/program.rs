@@ -871,8 +871,13 @@ impl Program {
     }
 
     pub(super) fn method(&self, class: ClassId, name: &str) -> Option<FunctionId> {
-        // A method of a protocol is reached through its dispatcher (ADR-0041).
-        if self.is_protocol(class) && self.classes[class.0 as usize].method(name).is_some() {
+        // A method of a protocol, a class method too, is reached through its dispatcher
+        // (ADR-0041, GEN-17).
+        let info = &self.classes[class.0 as usize];
+        if self.is_protocol(class)
+            && (info.method(name).is_some()
+                || info.class_methods.iter().any(|(each, _)| each == name))
+        {
             return self.dispatcher(class, name);
         }
         let mut current = Some(class);
@@ -1126,6 +1131,7 @@ impl Program {
         self.class_copies.replace(snapshot.class_copies);
         self.protocol_values = snapshot.protocol_values;
         crate::protocol_fits::reset(&self.protocol_values.fits);
+        crate::protocol_fits::reset_builtins(&self.protocol_values.builtin_types);
         crate::iterator_fits::reset(&self.protocol_values.iterations);
     }
 
@@ -1190,7 +1196,9 @@ impl Program {
                             })
                             .collect()
                     },
-                    methods: if opaque {
+                    // A protocol's methods with bodies of their own are inherited by the
+                    // classes derived from it (GEN-17).
+                    methods: if opaque && !self.is_protocol(class.id) {
                         Vec::new()
                     } else {
                         class.methods.clone()
@@ -1291,6 +1299,7 @@ impl Program {
                 protocols: self.protocol_values.fits.clone(),
                 iterations: self.protocol_values.iterations.clone(),
                 bases: crate::class_bases::table(),
+                builtins: self.protocol_values.builtin_types.clone(),
             },
         }
     }

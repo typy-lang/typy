@@ -484,7 +484,7 @@ impl BodyChecker<'_> {
             .as_ref()
             .and_then(|bound| self.bound_protocol(bound))
         {
-            if let Some(reason) = self.unsatisfied(&solution, protocol) {
+            if let Some(reason) = self.unsatisfied(&solution, protocol, span) {
                 let protocol = self.program.classes[protocol.0 as usize].name.clone();
                 self.diagnostics.push(
                     Diagnostic::new(

@@ -32,6 +32,17 @@ impl Program {
     }
 }
 
+impl Program {
+    /// Returns the name of the protocol that declares the member `name` `class` inherits,
+    /// when the nearest class that defines it is one (GEN-17).
+    fn protocol_declaring(&self, class: ClassId, name: &str) -> Option<String> {
+        std::iter::successors(Some(class), |each| self.classes[each.0 as usize].base)
+            .find(|each| self.classes[each.0 as usize].method(name).is_some())
+            .filter(|each| self.is_protocol(*each))
+            .map(|each| self.classes[each.0 as usize].name.clone())
+    }
+}
+
 impl BodyChecker<'_> {
     /// Returns E0404 for a call that names a class with abstract methods without an override,
     /// after checking the arguments; `None` for any other class.
@@ -52,11 +63,23 @@ impl BodyChecker<'_> {
             ("methods", "them")
         };
         let names: Vec<String> = methods.iter().map(|method| format!("`{method}`")).collect();
-        let message = format!(
-            "`{name}` leaves the abstract {noun} {} without an override, so it has no \
-             instances; CPython raises `TypeError`",
-            names.join(", ")
-        );
+        // A protocol's member whose body is `...` is abstract as PEP 544 type checkers read
+        // it, though CPython makes the instance (GEN-17).
+        let protocol = methods
+            .iter()
+            .find_map(|method| self.program.protocol_declaring(class, method));
+        let message = match protocol {
+            Some(protocol) => format!(
+                "`{name}` leaves {} of the protocol `{protocol}`, whose body is `...`, without \
+                 a definition, so TyPy makes no instance of it, as type checkers refuse one",
+                names.join(", ")
+            ),
+            None => format!(
+                "`{name}` leaves the abstract {noun} {} without an override, so it has no \
+                 instances; CPython raises `TypeError`",
+                names.join(", ")
+            ),
+        };
         for argument in arguments {
             self.expression(argument);
         }

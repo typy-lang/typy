@@ -139,3 +139,4 @@ supersedes it.
 | [ADR-0131](0131-expand-variadic-and-signature-type-parameters-into-each-copy.md) | Expand variadic and signature type parameters into each copy | Accepted | 2026-11-26 |
 | [ADR-0132](0132-share-a-default-typed-by-a-type-parameter-as-one-object.md) | Share a default typed by a type parameter as one object | Accepted | 2026-11-26 |
 | [ADR-0133](0133-fit-generic-overrides-to-each-copy-and-copy-special-methods-per-call.md) | Fit generic overrides to each copy and copy special methods per call | Accepted | 2026-11-26 |
+| [ADR-0134](0134-dispatch-every-protocol-member-and-built-in-values-through-any.md) | Dispatch every protocol member, and built-in values through Any | Accepted | 2026-11-26 |
