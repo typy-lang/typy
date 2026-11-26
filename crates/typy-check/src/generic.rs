@@ -139,6 +139,11 @@ impl Type {
                 .cloned()
                 .unwrap_or_else(|| self.clone()),
             Self::Instance(class) => classes(class).unwrap_or_else(|| self.clone()),
+            // A generic exception class and its copies become copies as instances do
+            // (GEN-12).
+            Self::Exception(crate::exception::ExceptionClass::Class(class)) => {
+                classes(&as_instance(class)).unwrap_or_else(|| self.clone())
+            }
             Self::List(item) => Self::List(inner(item)),
             Self::TupleOf(item) => Self::TupleOf(inner(item)),
             Self::Set(item) => Self::Set(inner(item)),
@@ -231,6 +236,15 @@ impl Type {
             },
             other => other.clone(),
         }
+    }
+}
+
+/// Returns a class of the program derived from an exception class as an instance class, as
+/// a substitution reads it (GEN-12).
+fn as_instance(class: &crate::exception::ProgramException) -> crate::class_type::InstanceClass {
+    crate::class_type::InstanceClass {
+        generic: class.generic.clone(),
+        ..crate::class_type::InstanceClass::root(class.id, &class.name)
     }
 }
 

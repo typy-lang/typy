@@ -33,15 +33,19 @@ pub(crate) type CopyViews = BTreeMap<(ClassId, String, ViewUse), FunctionId>;
 
 /// Returns the generic class a value of type `ty` is some copy of, when `ty` is a copy view.
 pub(crate) fn view_root(ty: &Type) -> Option<ClassId> {
-    match ty {
-        Type::Instance(class) => match &class.generic {
-            Some((root, arguments))
-                if *root == class.id && arguments.iter().all(|each| *each == Type::Any) =>
-            {
-                Some(*root)
-            }
-            _ => None,
-        },
+    let (id, generic) = match ty {
+        Type::Instance(class) => (class.id, &class.generic),
+        Type::Exception(crate::exception::ExceptionClass::Class(class)) => {
+            (class.id, &class.generic)
+        }
+        _ => return None,
+    };
+    match generic {
+        Some((root, arguments))
+            if *root == id && arguments.iter().all(|each| *each == Type::Any) =>
+        {
+            Some(*root)
+        }
         _ => None,
     }
 }
@@ -51,8 +55,17 @@ impl Program {
     pub(crate) fn copy_view(&self, root: ClassId) -> Option<Type> {
         let copies = self.class_copies.borrow();
         let generic = copies.roots.get(&root)?;
+        let arguments = vec![Type::Any; generic.parameters.len()];
+        // A view of a generic exception class is an exception class (GEN-12).
+        if let Some(crate::exception::ExceptionClass::Class(class)) = &generic.exception {
+            return Some(Type::Exception(crate::exception::ExceptionClass::copy_of(
+                class,
+                (root, class.name.clone()),
+                (root, arguments),
+            )));
+        }
         Some(Type::instance(InstanceClass {
-            generic: Some((root, vec![Type::Any; generic.parameters.len()])),
+            generic: Some((root, arguments)),
             ..generic.instance.clone()
         }))
     }
@@ -171,7 +184,10 @@ impl Program {
             let Some(arm) = self.view_arm(copy, (name, used), (&signature, &symbols), span) else {
                 continue;
             };
-            let of = TypeObjectOf::Instance(copy, self.classes[copy.0 as usize].name.clone());
+            let of = match self.instance_type(copy) {
+                Type::Exception(exception) => TypeObjectOf::Exception(exception),
+                _ => TypeObjectOf::Instance(copy, self.classes[copy.0 as usize].name.clone()),
+            };
             arms.push((MemberTest::Class(of), arm));
         }
         // A view holds an instance of one of the copies, so with none the body never runs.

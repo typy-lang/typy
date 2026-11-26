@@ -19,6 +19,8 @@ pub(crate) struct GenericClass {
     pub(crate) parameters: Vec<TypeParameter>,
     /// The type of its own instances, inside its body, where its parameters are opaque.
     pub(crate) instance: InstanceClass,
+    /// For a generic exception class, the class as an exception class (GEN-12).
+    pub(crate) exception: Option<crate::exception::ExceptionClass>,
 }
 
 /// A copy of a generic class for its type arguments.
@@ -68,17 +70,27 @@ impl ClassCopies {
         let given: Vec<String> = arguments.iter().map(ToString::to_string).collect();
         let name = format!("{}[{}]", generic.instance.name, given.join(", "));
         let operators = generic.instance.operators;
-        // A copy of a generic protocol is a protocol (GEN-13).
+        // A copy of a generic protocol is a protocol (GEN-13), and a copy of a generic
+        // exception class an exception class (GEN-12).
         let protocol = generic.instance.protocol;
-        let ancestors = self.copy_ancestors(root, &arguments);
-        let instance = Type::instance(InstanceClass {
-            id,
-            name,
-            ancestors,
-            operators,
-            generic: Some((root, arguments.clone())),
-            protocol,
-        });
+        let exception = generic.exception.clone();
+        let instance = if let Some(crate::exception::ExceptionClass::Class(class)) = exception {
+            Type::Exception(crate::exception::ExceptionClass::copy_of(
+                &class,
+                (id, name),
+                (root, arguments.clone()),
+            ))
+        } else {
+            let ancestors = self.copy_ancestors(root, &arguments);
+            Type::instance(InstanceClass {
+                id,
+                name,
+                ancestors,
+                operators,
+                generic: Some((root, arguments.clone())),
+                protocol,
+            })
+        };
         self.copies.push(ClassCopy {
             root,
             arguments,
@@ -270,6 +282,9 @@ impl Program {
         info.adapters = Vec::new();
         info.static_bridges = Vec::new();
         info.solved_overrides = Vec::new();
+        if let Type::Exception(exception) = &copy.instance {
+            info.exception = Some(exception.clone());
+        }
         let module = self.class_modules[copy.root.0 as usize].clone();
         self.classes.push(info);
         self.class_modules.push(module);

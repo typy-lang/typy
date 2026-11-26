@@ -141,3 +141,4 @@ supersedes it.
 | [ADR-0133](0133-fit-generic-overrides-to-each-copy-and-copy-special-methods-per-call.md) | Fit generic overrides to each copy and copy special methods per call | Accepted | 2026-11-26 |
 | [ADR-0134](0134-dispatch-every-protocol-member-and-built-in-values-through-any.md) | Dispatch every protocol member, and built-in values through Any | Accepted | 2026-11-26 |
 | [ADR-0135](0135-narrow-to-a-view-of-every-copy-of-a-generic-class.md) | Narrow to a view of every copy of a generic class | Accepted | 2026-11-26 |
+| [ADR-0136](0136-make-each-copy-of-a-generic-exception-class-an-exception-class.md) | Make each copy of a generic exception class an exception class | Accepted | 2026-11-26 |

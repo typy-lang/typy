@@ -18,6 +18,7 @@ those types costs (GEN-01 to GEN-03, ADR-0023, ADR-0028).
 | `class Name[T](Base):`, a generic class with a base of the program | GEN-08 |
 | `class Sub(Name[int]):` and `class Sub[T](Name[T]):`, a class derived from a copy | GEN-08 |
 | `isinstance(x, Name)` and `case Name(...)` with a generic class | GEN-14 |
+| `class Name[T](Exception):`, a generic exception class | GEN-12 |
 | A protocol as the type of a variable, an attribute, a result or an item | GEN-10 |
 | Properties, static and class methods, class variables and defaults of a protocol | GEN-17 |
 | `class Name(Proto):`, a class derived from a protocol | GEN-17 |
@@ -358,6 +359,33 @@ print(describe(Box("a", 1)), describe(Box(2.5, 2)), describe(3))
 A method with type parameters of its own, and a static method, are
 refused through such a value, since the copy a call needs depends on the
 copy the value is of.
+
+## Generic exception classes
+
+A generic class may derive from an exception class. Each copy is an
+exception class, and `except Failure as error:` binds some copy of
+`Failure`, as `isinstance` does (GEN-12, ADR-0136):
+
+<!-- typy-expect: accepted -->
+```python
+class Failure[T](Exception):
+    def __init__(self, detail: T, code: int) -> None:
+        super().__init__("failed")
+        self.detail = detail
+        self.code = code
+
+
+for value in [1, 2]:
+    try:
+        if value == 1:
+            raise Failure("text", 3)
+        raise Failure(2.5, 4)
+    except Failure as error:
+        print(error.detail, error.code + 1, error.args)
+```
+
+A copy is raised by the arguments of its `__init__`, which give its type
+parameters, or named with its type arguments, `Failure[int](7, 1)`.
 
 ## Generic methods
 
@@ -784,5 +812,4 @@ CPython's parser reports it.
 replaces them (GEN-01). A generic type alias, `type Pair[T] = tuple[T,
 T]`, is described with the other [type aliases](types.md#type-aliases).
 A type parameter of a property, or of a special method no operator
-passes a value to, without a default is E0404 (GEN-16). A generic
-exception class is planned for 0.13 (GEN-12).
+passes a value to, without a default is E0404 (GEN-16).

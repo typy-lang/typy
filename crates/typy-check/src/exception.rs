@@ -241,6 +241,9 @@ pub struct ProgramException {
     pub ancestors: Vec<(ClassId, String)>,
     /// The built-in class its chain of bases reaches.
     pub builtin: BuiltinException,
+    /// For a copy of a generic exception class, the generic class and the copy's type
+    /// arguments, `Any` for each in a view of every copy (GEN-12).
+    pub generic: Option<(ClassId, Vec<crate::types::Type>)>,
 }
 
 impl ExceptionClass {
@@ -257,6 +260,24 @@ impl ExceptionClass {
             name,
             ancestors,
             builtin,
+            generic: None,
+        }))
+    }
+
+    /// Returns the class `class` of the program as a copy of the generic exception class
+    /// `root` for `arguments`, named `name` (GEN-12).
+    #[must_use]
+    pub(crate) fn copy_of(
+        class: &ProgramException,
+        (id, name): (ClassId, String),
+        (root, arguments): (ClassId, Vec<crate::types::Type>),
+    ) -> Self {
+        Self::Class(Arc::new(ProgramException {
+            id,
+            name,
+            ancestors: class.ancestors.clone(),
+            builtin: class.builtin,
+            generic: Some((root, arguments)),
         }))
     }
 

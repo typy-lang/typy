@@ -703,9 +703,11 @@ pub(crate) fn type_object<'ctx>(
         None,
         &format!("typy.class{index}"),
     );
+    // A type object is its class's identity, which `isinstance`, `type(x) is C` and the
+    // switch over the copies of a generic class compare, so two copies whose type objects
+    // hold the same bytes keep addresses of their own (GEN-14).
     global.set_constant(true);
     global.set_linkage(Linkage::Private);
-    global.set_unnamed_addr(true);
     shared
         .statics
         .add_type_object(index, global.as_pointer_value());

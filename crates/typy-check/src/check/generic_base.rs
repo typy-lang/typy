@@ -10,6 +10,7 @@ use typy_source::syntax::Expr;
 use super::annotation::{AnnotationScope, annotation_type};
 use super::class::{ClassStatement, method_names, unsupported_base};
 use crate::class_type::{InstanceClass, Operators};
+use crate::exception::ExceptionClass;
 use crate::typed::ClassId;
 use crate::types::Type;
 
@@ -41,22 +42,38 @@ pub(super) fn derive_from_copies(
                     bound: class.id.0,
                     ..*scope
                 };
-                match annotation_type(base, &inner, diagnostics) {
-                    Type::Instance(parent) => parent.as_ref().clone(),
-                    _ => continue,
-                }
+                annotation_type(base, &inner, diagnostics)
             }
             named if names_generic_class(named, scope) => {
                 diagnostics.push(bare_generic_base(named));
                 continue;
             }
             named => match base_class(named, scope).filter(|id| changed.contains(id)) {
-                Some(id) => match instances.get(&id) {
-                    Some(Type::Instance(parent)) => parent.as_ref().clone(),
-                    _ => continue,
-                },
+                Some(id) => instances.get(&id).cloned().unwrap_or(Type::Error),
                 None => continue,
             },
+        };
+        // A class derived from a copy of a generic exception class is an exception class
+        // (GEN-12).
+        let parent = match parent {
+            Type::Instance(parent) => parent.as_ref().clone(),
+            Type::Exception(ExceptionClass::Class(parent)) => {
+                let mut chain = vec![(parent.id, parent.name.clone())];
+                chain.extend(parent.ancestors.iter().cloned());
+                let exception = ExceptionClass::program(
+                    class.id,
+                    class.name.name.clone(),
+                    chain,
+                    parent.builtin,
+                );
+                if let Some(generic) = scope.copies.borrow_mut().roots.get_mut(&class.id) {
+                    generic.exception = Some(exception.clone());
+                }
+                instances.insert(class.id, Type::Exception(exception));
+                changed.insert(class.id);
+                continue;
+            }
+            _ => continue,
         };
         let mut ancestors = vec![(parent.id, parent.name.clone())];
         ancestors.extend(parent.ancestors.iter().cloned());

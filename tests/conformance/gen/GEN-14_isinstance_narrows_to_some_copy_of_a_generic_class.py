@@ -36,3 +36,20 @@ def describe(value: Base) -> str:
 
 
 print(describe(Box(1, 2)), describe(Box("a", 3)), describe(Base()))
+
+
+class Holder[T]:
+    def __init__(self, detail: T) -> None:
+        self.detail = detail
+
+    def describe(self) -> str:
+        return "holder " + str(self.detail)
+
+
+def held(value: object) -> None:
+    if isinstance(value, Holder):
+        print(value.describe())
+
+
+held(Holder([1, 2]))
+held(Holder("text"))

@@ -250,7 +250,7 @@ fn a_generic_class_derives_from_a_class_of_the_program() {
             "class Wrong[T](Base):\n    def __init__(self, item: T) -> None:\n        super().__init__('w')\n        self.item = item\n    def get(self) -> T:\n        return self.item\n",
             &["E0404"],
         ),
-        ("class Failure[T](Exception):\n    pass\n", &["E0201"]),
+        ("class Failure[T](Exception):\n    pass\n", &[]),
         (
             "from typing import Protocol\nclass Getter[T](Protocol):\n    def get(self) -> T: ...\n",
             &[],

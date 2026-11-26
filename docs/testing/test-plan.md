@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.70 |
+| Version | 1.71 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -512,7 +512,7 @@ that the specification does not define.
 | GEN-09 | 0.5 | IT | `tests/conformance/gen/GEN-09_*.py`; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-10 | 0.5 | IT | `tests/conformance/gen/GEN-10_*`; `crates/typy-check/tests/integration/protocols.rs` |
 | GEN-11 | 0.13 | IT | `tests/conformance/gen/GEN-11_*.py` comparing shared defaults with CPython and refusing a list default; `crates/typy-check/tests/integration/generics.rs`, tests named for GEN-11, for a default of another type and a `ClassVar` |
-| GEN-12 | 0.13 | IT | `tests/conformance/gen/GEN-12_*.py`; `crates/typy-check/tests/integration/generics.rs` |
+| GEN-12 | 0.13 | IT | `tests/conformance/gen/GEN-12_*.py` comparing generic exception classes raised, caught, narrowed and derived from with CPython, and refusing a raise whose arguments give no type parameter; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-13 | 0.13 | IT | `tests/conformance/gen/GEN-13_*.py` comparing generic protocols as parameters, values and list items with CPython, and refusing a class without the protocol's member; `crates/typy-check/tests/integration/protocols.rs` |
 | GEN-14 | 0.13 | IT | `tests/conformance/gen/GEN-14_*.py` comparing `isinstance` and class patterns with generic classes, values of `object` and of a class derived from a copy, and generic dataclass comparisons with CPython, and refusing a value of another type assigned to an attribute through the narrowed value |
 | GEN-15 | 0.13 | IT | `tests/conformance/gen/GEN-15_*.py` comparing inherited class methods and dataclass fields through a copy with CPython, and refusing an argument of another type than the copy's |

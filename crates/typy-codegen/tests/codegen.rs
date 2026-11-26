@@ -969,3 +969,43 @@ fn an_export_takes_and_returns_a_bool_as_clang_lowers_it_on_each_target() {
         );
     }
 }
+
+#[test]
+fn gen_14_each_copy_of_a_generic_class_keeps_a_type_object_of_its_own() {
+    // `Box[list[int]]` and `Box[str]` hold one address each, so their type objects hold the
+    // same bytes; a test of an object's class tells them apart by address.
+    let (project, module) = compile(concat!(
+        "class Box[T]:\n",
+        "    def __init__(self, detail: T) -> None:\n",
+        "        self.detail = detail\n",
+        "def look(value: object) -> None:\n",
+        "    if isinstance(value, Box):\n",
+        "        print(value.detail)\n",
+        "look(Box([1, 2]))\n",
+        "look(Box('text'))\n",
+    ));
+    let ir = llvm_ir(
+        &module,
+        Target::host(),
+        &CodegenOptions::new(Optimization::Speed),
+        &project,
+    )
+    .unwrap();
+    // `@typy.class2 = ...` is a type object; `@typy.class2.name` its name's bytes.
+    let type_objects: Vec<&str> = ir
+        .lines()
+        .filter(|line| {
+            line.split(' ')
+                .next()
+                .and_then(|name| name.strip_prefix("@typy.class"))
+                .is_some_and(|rest| rest.chars().all(|each| each.is_ascii_digit()))
+        })
+        .collect();
+    assert_eq!(type_objects.len(), 3, "{ir}");
+    assert!(
+        type_objects
+            .iter()
+            .all(|line| !line.contains("unnamed_addr")),
+        "{type_objects:?}"
+    );
+}

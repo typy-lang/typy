@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.144 |
+| Version | 2.145 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -1776,16 +1776,21 @@ Class.name>` of `Program::copy_views` that takes the object as an `object`, made
 at the first use and given its body by `write_copy_views` once every copy is
 known: an `EachMember` over the made copies of the generic class, each arm using
 the copy's member with `Any` arguments converted through `from_any` (GEN-14,
-ADR-0135). A generic exception class is E0201 from `refuse_generic_kind`
-(GEN-12). A copy of a generic protocol is a protocol (GEN-13):
-`ClassCopies::applied` keeps the flag, and `Program::make_class_copies` gives
-each protocol copy its dispatchers and notes every class against it.
-`BodyChecker::solve` solves a generic protocol's arguments from the members of
-the class a protocol parameter is given, through `protocol_member_pairs`, and
-`solved_bounds` checks the class against the copy those arguments make. The
-generic protocol's own dispatchers are generic functions, checked and never
-compiled. A base that names a copy, `Box[int]` or `Box[T]`, is read after the
-module's generic classes are noted, by
+ADR-0135). A generic exception class keeps its exception class in
+`GenericClass::exception`, and `ClassCopies::applied` makes each copy an
+exception class through `ExceptionClass::copy_of`, whose
+`ProgramException::generic` names the generic class and the arguments;
+`Type::substituted_with` maps a generic exception class as it maps an instance
+class, `derive_from_copies` makes a class derived from such a copy an exception
+class, and an `except` clause and `isinstance` bind the view (GEN-12, ADR-0136).
+A copy of a generic protocol is a protocol (GEN-13): `ClassCopies::applied`
+keeps the flag, and `Program::make_class_copies` gives each protocol copy its
+dispatchers and notes every class against it. `BodyChecker::solve` solves a
+generic protocol's arguments from the members of the class a protocol parameter
+is given, through `protocol_member_pairs`, and `solved_bounds` checks the class
+against the copy those arguments make. The generic protocol's own dispatchers
+are generic functions, checked and never compiled. A base that names a copy,
+`Box[int]` or `Box[T]`, is read after the module's generic classes are noted, by
 `check::generic_base::derive_from_copies`, which goes over the classes in source
 order, gives each class whose base is a copy, and each class derived from one,
 the chain of the copy, and gives a generic class its new

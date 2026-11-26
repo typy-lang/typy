@@ -243,8 +243,19 @@ impl BodyChecker<'_> {
             self.deletes_shared_variable(&name.name, name.span);
         }
         let bound = handler.name.as_ref().map(|name| {
-            // The name holds one of the classes, as type checkers read it (TYP-14).
-            let ty = Type::union(classes.iter().cloned().map(Type::Exception).collect());
+            // The name holds one of the classes, as type checkers read it (TYP-14), and for a
+            // generic exception class some copy of it (GEN-12).
+            let ty = Type::union(
+                classes
+                    .iter()
+                    .map(|class| {
+                        class
+                            .class_id()
+                            .and_then(|id| self.program.copy_view(id))
+                            .unwrap_or_else(|| Type::Exception(class.clone()))
+                    })
+                    .collect(),
+            );
             let symbol =
                 self.program
                     .add_symbol(&name.name, SymbolKind::Local, ty.clone(), name.span);

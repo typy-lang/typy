@@ -36,11 +36,16 @@ pub(super) fn note_generic_classes(
             Some(Type::Instance(instance)) => instance.as_ref().clone(),
             _ => InstanceClass::root(class.id, &class.name.name),
         };
+        let exception = match scope.instances.get(&class.id) {
+            Some(Type::Exception(exception)) => Some(exception.clone()),
+            _ => None,
+        };
         copies.borrow_mut().roots.insert(
             class.id,
             GenericClass {
                 parameters,
                 instance,
+                exception,
             },
         );
     }

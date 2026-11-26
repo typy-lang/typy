@@ -599,8 +599,11 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
-        if let Type::Instance(class) = self.annotation(function) {
-            return self.new_instance(class.id, arguments, keywords, span);
+        // A copy of a generic exception class is an exception class (GEN-12).
+        if let ty @ (Type::Instance(_) | Type::Exception(_)) = self.annotation(function)
+            && let Some(class) = ty.class_id()
+        {
+            return self.new_instance(class, arguments, keywords, span);
         }
         for argument in arguments {
             self.expression(argument);

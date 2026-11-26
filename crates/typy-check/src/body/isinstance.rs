@@ -509,7 +509,14 @@ impl BodyChecker<'_> {
             if tested.is_empty() {
                 return None;
             }
-            Type::Exception(crate::exception::common_base(&tested))
+            // A generic exception class narrows to some copy of it (GEN-12).
+            match tested.as_slice() {
+                [only] => only
+                    .class_id()
+                    .and_then(|class| self.program.copy_view(class))
+                    .unwrap_or_else(|| Type::Exception(only.clone())),
+                _ => Type::Exception(crate::exception::common_base(&tested)),
+            }
         } else if let Type::Iterable(item) = inner
             && classes.iter().all(|class| {
                 matches!(
@@ -627,7 +634,12 @@ impl BodyChecker<'_> {
                 TypeObjectOf::Type => vec![Type::TypeObject(None)],
                 TypeObjectOf::Range => vec![Type::Range],
                 TypeObjectOf::Slice => vec![Type::Slice],
-                TypeObjectOf::Exception(exception) => vec![Type::Exception(exception.clone())],
+                TypeObjectOf::Exception(exception) => vec![
+                    exception
+                        .class_id()
+                        .and_then(|class| self.program.copy_view(class))
+                        .unwrap_or_else(|| Type::Exception(exception.clone())),
+                ],
                 TypeObjectOf::Instance(id, _) => vec![self.tested_instance(*id)?],
                 _ => return Some(Type::Any),
             });

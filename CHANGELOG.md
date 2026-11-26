@@ -8,6 +8,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- Generic exception classes, `class Failure[T](Exception):`, raised and
+  caught as in CPython; `except Failure as error:` binds some copy of the
+  class (GEN-12, ADR-0136).
+
 - `isinstance(x, Box)` and `case Box(...)` with a generic class narrow
   `x` to some copy of `Box`, whose members not typed by a type parameter
   keep their types and whose others are `Any` values (GEN-14,
