@@ -29,8 +29,8 @@ pub use library::{
     CDataShape, CType, TyirCDataClass, TyirExport, TyirField, TyirForeignFunction, TyirLibrary,
 };
 pub use module::{
-    GlobalId, TyirAllocator, TyirClass, TyirGlobal, TyirModule, TyirModuleObject, TyirTypeAlias,
-    TyirTypingValue,
+    ContainerBase, GlobalId, TyirAllocator, TyirClass, TyirGlobal, TyirModule, TyirModuleObject,
+    TyirTypeAlias, TyirTypingValue,
 };
 pub use operation::{
     BoolOperator, Comparison, FloatOperator, IntOperator, IntUnaryOperator, Operation, ScalarKind,

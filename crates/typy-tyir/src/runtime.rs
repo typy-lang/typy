@@ -57,6 +57,7 @@ pub enum RuntimeFunction {
     ModuleAttributeError,
     ModuleImportError,
     ListNew,
+    ListDerive,
     ListAppend,
     ListLength,
     ListGet,
@@ -216,6 +217,7 @@ pub enum RuntimeFunction {
     SetReplace,
     SetRelation,
     DictNew,
+    DictDerive,
     DictSet,
     DictFind,
     DictContains,
@@ -713,7 +715,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 482] = [
+    pub const ALL: [Self; 484] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -756,6 +758,7 @@ impl RuntimeFunction {
         Self::ModuleAttributeError,
         Self::ModuleImportError,
         Self::ListNew,
+        Self::ListDerive,
         Self::ListAppend,
         Self::ListLength,
         Self::ListGet,
@@ -900,6 +903,7 @@ impl RuntimeFunction {
         Self::SetReplace,
         Self::SetRelation,
         Self::DictNew,
+        Self::DictDerive,
         Self::DictSet,
         Self::DictFind,
         Self::DictContains,
@@ -1325,6 +1329,7 @@ impl RuntimeFunction {
                 signature(&[TyirType::MODULE, STR, Int], Unit, true)
             }
             Self::ListNew => signature(&[Int, Int, Bits], LIST, false),
+            Self::ListDerive => signature(&[LIST, TYPE], LIST, false),
             Self::ListAppend | Self::ListAppendMoved => signature(&[LIST, Bits], Unit, false),
             Self::ListLength | Self::MathGcdList | Self::MathLcmList => {
                 signature(&[LIST], Int, false)
@@ -1451,6 +1456,7 @@ impl RuntimeFunction {
             Self::SetReplace => signature(&[SET, SET], Unit, false),
             Self::SetRelation => signature(&[SET, Bits, Int], Bool, false),
             Self::DictNew => signature(&[Int, Bits, Int, Bits, Int], DICT, false),
+            Self::DictDerive => signature(&[DICT, TYPE], DICT, false),
             Self::DictSet | Self::DictSetMoved => signature(&[DICT, Bits, Bits], Unit, false),
             Self::DictFind => signature(&[DICT, Bits], Int, false),
             Self::DictContains => signature(&[DICT, Bits], Bool, false),
@@ -1810,6 +1816,7 @@ impl RuntimeFunction {
             Self::ModuleAttributeError => "module_attribute_error",
             Self::ModuleImportError => "module_import_error",
             Self::ListNew => "list_new",
+            Self::ListDerive => "list_derive",
             Self::ListAppend => "list_append",
             Self::ListLength => "list_length",
             Self::ListGet => "list_get",
@@ -1954,6 +1961,7 @@ impl RuntimeFunction {
             Self::SetReplace => "set_replace",
             Self::SetRelation => "set_relation",
             Self::DictNew => "dict_new",
+            Self::DictDerive => "dict_derive",
             Self::DictSet => "dict_set",
             Self::DictFind => "dict_find",
             Self::DictContains => "dict_contains",

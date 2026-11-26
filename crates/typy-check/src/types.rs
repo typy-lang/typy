@@ -597,6 +597,16 @@ impl Type {
             // instance (CLS-04).
             (Self::Exception(class), Self::Exception(base)) => class.derives_from(base),
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
+            // An instance of a class derived from `dict` or `list` is held where the built-in
+            // is (CLS-48).
+            (Self::Instance(class), _)
+                if class
+                    .builtin
+                    .as_deref()
+                    .is_some_and(|built_in| built_in.is_assignable_to(target)) =>
+            {
+                true
+            }
             // A value of a built-in type is held as a protocol it satisfies (GEN-17).
             (_, Self::Instance(base))
                 if base.protocol && crate::protocol_fits::builtin_fits(self, base.id) =>

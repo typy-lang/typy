@@ -73,6 +73,15 @@ impl ClassCopies {
         // A copy of a generic protocol is a protocol (GEN-13), and a copy of a generic
         // exception class an exception class (GEN-12).
         let protocol = generic.instance.protocol;
+        // A copy of a class derived from `dict` or `list` holds its own type arguments in the
+        // built-in it is (CLS-48).
+        let builtin = generic.instance.builtin.as_ref().map(|base| {
+            let owner = generic.parameters.first().map(|parameter| parameter.owner);
+            Box::new(owner.map_or_else(
+                || base.as_ref().clone(),
+                |owner| base.substituted(owner, &arguments),
+            ))
+        });
         let exception = generic.exception.clone();
         let instance = if let Some(crate::exception::ExceptionClass::Class(class)) = exception {
             Type::Exception(crate::exception::ExceptionClass::copy_of(
@@ -89,6 +98,7 @@ impl ClassCopies {
                 operators,
                 generic: Some((root, arguments.clone())),
                 protocol,
+                builtin,
             })
         };
         self.copies.push(ClassCopy {

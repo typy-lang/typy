@@ -377,10 +377,28 @@ impl BodyChecker<'_> {
         }
     }
 
-    /// Returns `value` held as `expected` when an open type is involved: `object` and `Any`
-    /// hold a value alike, and an `Any` value converts to a declared type through the test of
-    /// a cast (TYP-25, ADR-0125). Gives back the value for any other conversion.
+    /// Returns an instance of a class derived from `dict` or `list` held as the built-in, then
+    /// as `expected`, where neither a class nor an open type is expected (CLS-48). Gives back
+    /// any other value.
+    fn converted_derived(value: TypedExpr, expected: &Type) -> Result<TypedExpr, TypedExpr> {
+        if super::built_in_class::built_in_of(&value.ty).is_none()
+            || matches!(expected, Type::Instance(_) | Type::Object | Type::Any)
+            || value.ty == *expected
+        {
+            return Err(value);
+        }
+        Ok(Self::converted(Self::built_in_view(value), Some(expected)))
+    }
+
+    /// Returns `value` held as `expected` when an open type or a class derived from a built-in
+    /// is involved: `object` and `Any` hold a value alike, and an `Any` value converts to a
+    /// declared type through the test of a cast (TYP-25, ADR-0125). Gives back the value for
+    /// any other conversion.
     fn converted_open(value: TypedExpr, expected: &Type) -> Result<TypedExpr, TypedExpr> {
+        let value = match Self::converted_derived(value, expected) {
+            Ok(held) => return Ok(held),
+            Err(value) => value,
+        };
         if expected.is_open() && value.ty.is_open() {
             return Ok(TypedExpr {
                 ty: expected.clone(),

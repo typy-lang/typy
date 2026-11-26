@@ -8,6 +8,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- A class may derive from `dict[K, V]` or `list[T]`: its instances are
+  dicts or lists, held where the built-in is declared, with the
+  built-in's methods and `__missing__`, `__repr__`, `__str__`, `__eq__`,
+  `__init__` and methods of its own; `d[key]` calls `__missing__` also
+  where the dict is declared as a `dict` (CLS-48, ADR-0143).
+
 - `itertools`, written in typed Python that CPython also runs: `count`,
   `cycle`, `repeat`, `accumulate`, `batched`, `chain`, `compress`,
   `dropwhile`, `filterfalse`, `groupby`, `islice`, `pairwise`,

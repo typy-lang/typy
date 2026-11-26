@@ -19,6 +19,7 @@ class body or assigned in `__init__`, and has one type.
 | `__len__`, `__getitem__`, `__setitem__`, `__delitem__`, `__contains__` and `__bool__` | CLS-07 |
 | `@dataclass`, with `eq`, `order`, `frozen`, `match_args` and `field(default=...)` | CLS-05, CST-06 |
 | A class derived from `typing.NamedTuple`, whose instances are tuples of its fields | CLS-27 |
+| A class derived from `dict[K, V]` or `list[T]`, whose instances are dicts or lists; see [Classes derived from dict and list](#classes-derived-from-dict-and-list) | CLS-48 |
 | A class derived from `abc.ABC`, with `@abstractmethod`; see [Abstract classes](#abstract-classes) | CLS-45 |
 | A class derived from `enum.Enum`, `IntEnum`, `StrEnum`, `Flag` or `IntFlag`, with its members; see [Enum classes](#enum-classes) | CLS-44 |
 | `__str__` and `__repr__`, used by `print`, `str`, `repr`, f-strings and containers | CLS-08 |
@@ -843,6 +844,47 @@ class derived from a named tuple with `__new__`, `__init__` or
 attributes of its own, and one that defines `__len__`, `__getitem__`,
 `__iter__` or `__contains__` are planned for 1.0 (CLS-41), and a named
 tuple where a plain tuple is expected also for 1.0 (CLS-42).
+
+## Classes derived from dict and list
+
+A class may derive from `dict[K, V]` or `list[T]`, written with its type
+arguments (CLS-48, ADR-0143). Its instances are dicts or lists: they
+pass where the built-in is declared as the same object, have its methods
+and operations, and `isinstance(x, dict)` holds. A class without
+`__init__` takes what `dict()` or `list()` takes, and one with
+`__init__` may call `super().__init__(...)` with those arguments:
+
+<!-- typy-expect: accepted -->
+```python
+class Tally(dict[str, int]):
+    def __missing__(self, key: str) -> int:
+        return 0
+
+    def add(self, key: str) -> None:
+        self[key] = self[key] + 1
+
+
+class Stack(list[int]):
+    def top(self) -> int:
+        return self[-1]
+
+
+def count(table: dict[str, int], key: str) -> int:
+    return table[key]
+
+
+tally = Tally()
+tally.add("a")
+stack = Stack([1, 2])
+print(tally, count(tally, "zz"), stack.top(), isinstance(stack, list))
+```
+
+The class may define `__missing__`, which `d[key]` calls for a missing
+key also where the dict is declared as a `dict`, `__repr__`, `__str__`,
+`__eq__`, `__init__` and methods of its own. Typed code that holds an
+instance as the built-in runs the built-in's own methods, so defining
+another method the built-in has, such as `__setitem__` or `append`, is
+E0201, planned for a release after TyPy 1.0.
 
 ## Abstract classes
 

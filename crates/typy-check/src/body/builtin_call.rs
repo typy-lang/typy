@@ -84,6 +84,13 @@ impl BodyChecker<'_> {
             .iter()
             .map(|argument| {
                 let value = self.expression(argument);
+                // An instance of a class derived from `dict` or `list` is the built-in to a
+                // builtin that does not read its class (CLS-48).
+                let value = if reads_its_class(builtin) {
+                    value
+                } else {
+                    Self::built_in_view(value)
+                };
                 // `len` of an enum class is its number of members, and a member of an `IntEnum`
                 // or a `StrEnum` is its value to the builtins of numbers and text (CLS-44).
                 let value = if matches!(
@@ -681,4 +688,21 @@ impl BodyChecker<'_> {
             span,
         )
     }
+}
+
+/// Returns true for a builtin that reads the class of its argument, as its type, its text or
+/// its identity, which an instance of a class derived from `dict` or `list` keeps (CLS-48).
+fn reads_its_class(builtin: Builtin) -> bool {
+    matches!(
+        builtin,
+        Builtin::Str
+            | Builtin::Repr
+            | Builtin::Print
+            | Builtin::Type
+            | Builtin::IsInstance
+            | Builtin::IsSubclass
+            | Builtin::Hash
+            | Builtin::Format
+            | Builtin::Callable
+    )
 }

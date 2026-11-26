@@ -1292,6 +1292,7 @@ impl Program {
                         ),
                     iterates: !opaque && self.protocol_values.iterations.contains_key(&class.id),
                     named_tuple: class.frozen == Some(crate::check::Frozen::NamedTuple),
+                    builtin: super::built_in_class::built_in_of(&self.instance_type(class.id)),
                 }
             })
             .collect()

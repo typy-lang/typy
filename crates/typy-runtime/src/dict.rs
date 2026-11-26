@@ -67,6 +67,9 @@ pub struct DictObject {
     pub entries: *mut u64,
     /// Whether each entry holds an item.
     pub live: *mut u8,
+    /// For an instance of a class derived from `dict`, its class, whose attributes follow;
+    /// null for a dict (CLS-48, ADR-0143).
+    pub class: *const crate::type_object::TypeObject,
 }
 
 /// Returns the entries a table of `2**log2` index slots holds, CPython's `USABLE_FRACTION`.
@@ -286,6 +289,7 @@ pub(crate) fn new_dict(
             indices: core::ptr::null_mut(),
             entries: core::ptr::null_mut(),
             live: core::ptr::null_mut(),
+            class: core::ptr::null(),
         });
         if capacity > 0 {
             resize(&mut *dict, log2_for(capacity));
@@ -534,7 +538,16 @@ pub(crate) unsafe fn clear(dict: *mut DictObject) {
 /// `dict` points to a live dict that nothing else refers to.
 pub(crate) unsafe fn destroy(dict: *mut DictObject) {
     // SAFETY: the caller's guarantee.
-    unsafe { release_table(&*dict) };
+    unsafe {
+        // An instance of a class derived from `dict` holds its attributes after the dict
+        // (CLS-48).
+        crate::derived::release_attributes(
+            dict.cast(),
+            core::mem::size_of::<DictObject>(),
+            (*dict).class,
+        );
+        release_table(&*dict);
+    }
     free(dict.cast());
 }
 
@@ -569,4 +582,5 @@ pub static typy_rt_placeholder_dict: Placeholder = Placeholder(DictObject {
     indices: core::ptr::null_mut(),
     entries: core::ptr::null_mut(),
     live: core::ptr::null_mut(),
+    class: core::ptr::null(),
 });

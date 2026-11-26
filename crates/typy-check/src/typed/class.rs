@@ -71,4 +71,7 @@ pub struct TypedClass {
     /// Whether the class is a named tuple or derives from one, whose type object names
     /// `tuple` as the base of the first (CLS-27, ADR-0088).
     pub named_tuple: bool,
+    /// For a class derived from `dict` or `list`, the built-in type its instances are
+    /// (CLS-48, ADR-0143).
+    pub builtin: Option<crate::types::Type>,
 }

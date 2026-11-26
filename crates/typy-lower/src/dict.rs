@@ -2,7 +2,7 @@
 //! methods (DAT-09, LIB-03). Each runtime dict function borrows its arguments; one that stores a
 //! key or a value takes a reference of its own.
 
-use typy_check::{LoopSource, Method, Type, TypedExpr, View};
+use typy_check::{ClassId, FunctionId, LoopSource, Method, Type, TypedExpr, View};
 use typy_diagnostics::Span;
 use typy_tyir::{Constant, Operation, RuntimeFunction, TyirType, ValueId};
 
@@ -120,6 +120,112 @@ impl FunctionLowerer<'_> {
         let kept = self.owned_copy(found, value, span);
         self.release(dict, span);
         kept
+    }
+
+    /// Returns the classes derived from the dict type `dict` that define `__missing__`, each
+    /// with the method, which `d[key]` calls for a missing key of a dict of that class
+    /// (CLS-48, ADR-0143).
+    pub(crate) fn missing_classes(&self, dict: &typy_check::Type) -> Vec<(ClassId, FunctionId)> {
+        self.program
+            .classes
+            .iter()
+            .filter(|class| !class.opaque && class.builtin.as_ref() == Some(dict))
+            .filter_map(|class| {
+                let (_, method) = class
+                    .methods
+                    .iter()
+                    .find(|(name, _)| name == "__missing__")?;
+                Some((class.id, *method))
+            })
+            .collect()
+    }
+
+    /// Lowers `dict[key]` where the dict may be an instance of a class of `missing`: the
+    /// value of a key it holds, else the value its class's `__missing__` gives, else
+    /// `KeyError`; the result is owned (CLS-48, ADR-0143).
+    pub(crate) fn dict_item_or_missing(
+        &mut self,
+        dict: Lowered,
+        key: Lowered,
+        (value, missing): (TyirType, &[(ClassId, FunctionId)]),
+        span: Span,
+    ) -> Lowered {
+        let key_bits = self.bits(Self::borrowed(key.value, key.ty), span);
+        let holds = self.call_runtime(
+            RuntimeFunction::DictContains,
+            vec![dict.value, key_bits],
+            span,
+        );
+        let found = self.either(
+            holds.value,
+            value,
+            span,
+            |this| {
+                let read = this.dict_item(
+                    Self::borrowed(dict.value, dict.ty),
+                    Self::borrowed(key.value, key.ty),
+                    value,
+                    span,
+                );
+                this.owned_copy(read.value, value, span)
+            },
+            |this| this.missing_value((dict, key), (value, missing), span),
+        );
+        self.release(key, span);
+        self.release(dict, span);
+        found
+    }
+
+    /// Returns the value `__missing__` of the first of `missing` whose class the dict is an
+    /// instance of gives for `key`, or raises `KeyError` as the dict's read does.
+    fn missing_value(
+        &mut self,
+        (dict, key): (Lowered, Lowered),
+        (value, missing): (TyirType, &[(ClassId, FunctionId)]),
+        span: Span,
+    ) -> Lowered {
+        let Some(((class, method), rest)) = missing.split_first() else {
+            let read = self.dict_item(
+                Self::borrowed(dict.value, dict.ty),
+                Self::borrowed(key.value, key.ty),
+                value,
+                span,
+            );
+            return self.owned_copy(read.value, value, span);
+        };
+        let name = self.program.class(*class).name.clone();
+        let of = self.type_object(&typy_check::TypeObjectOf::Instance(*class, name), span);
+        let object = self.bits(Self::borrowed(dict.value, dict.ty), span);
+        let instance = self
+            .call_runtime(RuntimeFunction::IsInstance, vec![object, of.value], span)
+            .value;
+        let (class, method) = (*class, *method);
+        self.either(
+            instance,
+            value,
+            span,
+            |this| {
+                let ty = TyirType::Object(typy_tyir::TypeId::class(class.0));
+                let receiver = this.builder.push_value(
+                    Operation::Downcast {
+                        value: dict.value,
+                        ty,
+                    },
+                    ty,
+                    span,
+                );
+                this.call_method(
+                    method,
+                    vec![
+                        (0, Self::borrowed(receiver, ty)),
+                        (1, Self::borrowed(key.value, key.ty)),
+                    ],
+                    value,
+                    span,
+                )
+            },
+            |this| this.missing_value((dict, key), (value, rest), span),
+        )
     }
 
     /// Returns a value of type `ty` made from the bits a runtime function gave.

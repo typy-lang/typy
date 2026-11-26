@@ -517,6 +517,13 @@ impl BodyChecker<'_> {
                     .unwrap_or_else(|| Type::Exception(only.clone())),
                 _ => Type::Exception(crate::exception::common_base(&tested)),
             }
+        } else if matches!(inner, Type::Dict(..) | Type::List(_)) {
+            // A dict or a list narrows to a class derived from it (CLS-48).
+            let kept = self.member_when_true(inner, classes);
+            if kept.is_empty() {
+                return None;
+            }
+            Type::union(kept)
         } else if let Type::Iterable(item) = inner
             && classes.iter().all(|class| {
                 matches!(
@@ -705,11 +712,35 @@ impl BodyChecker<'_> {
                     }
                     // With single inheritance, an unrelated class takes no instance.
                     (Type::Instance(_), TypeObjectOf::Instance(..)) => {}
+                    // A dict or a list is an instance of a class derived from it, which it
+                    // narrows to, and of no other class (CLS-48).
+                    (Type::Dict(..) | Type::List(_), TypeObjectOf::Instance(id, _)) => {
+                        found.extend(self.derived_from(*id, member));
+                    }
                     _ => return vec![member.clone()],
                 },
             }
         }
         found
+    }
+
+    /// Returns the instance type of class `id`, or of the copy of it when it is generic, whose
+    /// instances are the dict or the list `built_in`, when it derives from it (CLS-48).
+    fn derived_from(&self, id: crate::typed::ClassId, built_in: &Type) -> Option<Type> {
+        let tested = self.program.instance_type(id);
+        if super::built_in_class::built_in_of(&tested).as_ref() == Some(built_in) {
+            return Some(tested);
+        }
+        self.program
+            .class_copies
+            .borrow()
+            .copies
+            .iter()
+            .filter(|copy| copy.root == id)
+            .map(|copy| copy.instance.clone())
+            .find(|instance| {
+                super::built_in_class::built_in_of(instance).as_ref() == Some(built_in)
+            })
     }
 
     /// Returns the position of the type a false test gives a variable that holds a union: the
@@ -846,6 +877,14 @@ fn abstract_outcome(
 
 /// Returns what testing a value of type `ty`, which is not optional, against `class` gives.
 fn outcome(ty: &Type, class: &TypeObjectOf) -> Outcome {
+    // An instance of a class derived from `dict` or `list` is an instance of what the
+    // built-in always is (CLS-48).
+    if let Type::Instance(own) = ty
+        && let Some(built_in) = &own.builtin
+        && matches!(outcome(built_in, class), Outcome::Always)
+    {
+        return Outcome::Always;
+    }
     if let TypeObjectOf::Abstract { kind, implementers } = class
         && !matches!(ty, Type::Union(_) | Type::Object | Type::Any)
     {
@@ -897,8 +936,10 @@ fn outcome(ty: &Type, class: &TypeObjectOf) -> Outcome {
         (Type::Instance(own), TypeObjectOf::Tuple) if own.operators.named_tuple() => {
             Outcome::Always
         }
-        // These hold an object whose type only the object knows.
-        (Type::Iterator(_) | Type::Iterable(_) | Type::AnyModule, _) => Outcome::Checked,
+        // These hold an object whose type only the object knows, and a dict or a list may be
+        // an instance of a class derived from it (CLS-48).
+        (Type::Iterator(_) | Type::Iterable(_) | Type::AnyModule, _)
+        | (Type::Dict(..) | Type::List(_), TypeObjectOf::Instance(..)) => Outcome::Checked,
         _ => match TypeObjectOf::of(ty) {
             Some(own) if own == *class => Outcome::Always,
             _ => Outcome::Never,

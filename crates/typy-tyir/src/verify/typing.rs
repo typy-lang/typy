@@ -561,6 +561,14 @@ impl Checker<'_> {
         if (from, to) == (TyirType::GENERATOR, TyirType::ITERATOR) {
             return true;
         }
+        // An instance of a class derived from `dict` or `list` is that built-in (CLS-48).
+        if let TyirType::Object(class) = from
+            && self
+                .container_base(class)
+                .is_some_and(|base| base.ty() == to)
+        {
+            return true;
+        }
         let classes = match (from, to) {
             (TyirType::Object(from), TyirType::Object(to))
             | (
@@ -590,6 +598,20 @@ impl Checker<'_> {
             }
         }
         false
+    }
+
+    /// Returns the built-in container the class whose instances have type `class` derives
+    /// from, through its chain of bases.
+    fn container_base(&self, class: TypeId) -> Option<crate::module::ContainerBase> {
+        let mut current = class.class_index()?;
+        for _ in 0..=self.module.classes.len() {
+            let found = self.module.classes.get(current as usize)?;
+            if let Some(base) = found.container_base {
+                return Some(base);
+            }
+            current = found.base?;
+        }
+        None
     }
 
     /// Returns the type an optional value holds, after checking it is optional.

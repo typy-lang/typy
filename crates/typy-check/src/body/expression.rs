@@ -258,6 +258,9 @@ impl BodyChecker<'_> {
                     return self.any_ordering(*operator, (left, right), written, span);
                 }
                 let operands = self.enum_containers(operators, operands);
+                // An instance of a class derived from `dict` or `list` compares as it, unless
+                // its class defines its own comparison (CLS-48).
+                let operands = Self::built_in_operands(operators, operands);
                 let operands = self.enum_values_compared(operators, operands);
                 // What the comparison shows of a variable, read before a `bool` is compared as
                 // an `int` (TYP-28).
@@ -361,6 +364,8 @@ impl BodyChecker<'_> {
                     Ok(call) => return call,
                     Err(value) => value,
                 };
+                // An instance of a class derived from `dict` or `list` is read as it (CLS-48).
+                let value = Self::built_in_view(value);
                 if let Expr::Slice {
                     lower, upper, step, ..
                 } = index.as_ref()

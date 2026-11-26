@@ -24,6 +24,9 @@ pub struct InstanceClass {
     /// Whether the class is a protocol, which any class with its members satisfies (GEN-04,
     /// ADR-0023).
     pub protocol: bool,
+    /// For a class derived from `dict` or `list`, the built-in type its instances are, with
+    /// the class's type arguments (CLS-48, ADR-0143).
+    pub builtin: Option<Box<crate::types::Type>>,
 }
 
 /// The hidden method the compiler writes for a named tuple, which returns its fields as a
@@ -162,6 +165,7 @@ impl InstanceClass {
             operators: Operators::default(),
             generic: None,
             protocol: false,
+            builtin: None,
         }
     }
 
@@ -186,6 +190,7 @@ impl InstanceClass {
             operators: Operators::default(),
             generic: None,
             protocol: false,
+            builtin: self.builtin.clone(),
         })
     }
 

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.77 |
+| Version | 1.78 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -501,6 +501,7 @@ that the specification does not define.
 | CLS-45 | 0.12 | UT, IT | `crates/typy-check/src/check/abstract_class/tests.rs` for what the reading of `abc` takes out and marks; `crates/typy-check/tests/integration/abstract_classes.rs` for the forms accepted, an abstract class named in a call, abstract methods through other modules and copies of generic classes, a direct call of an empty abstract method, a misplaced `@abstractmethod` and the names of `abc` refused; `tests/conformance/cls/CLS-45_*.py` for overrides, the `TypeError` of `cls()` on an abstract class, and the refusals |
 | CLS-46 | 0.14 | IT | `tests/conformance/cls/CLS-46_*.py` |
 | CLS-47 | 0.13 | UT, IT | `crates/typy-check/tests/integration/enum_classes.rs` for the refusals while they are planned; `tests/conformance/cls/CLS-47_*.py` |
+| CLS-48 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for a class derived from `dict` and from `list`, a generic one and one derived from it, the methods of the built-in defined again refused, and a dict narrowed to a class derived from it; `tests/conformance/cls/CLS-48_*.py` comparing dict and list classes with CPython, through a reference of the built-in's type and through `Any` |
 | GEN-01 | 0.4 | IT | `tests/conformance/gen/GEN-01_*.py`; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-02 | 0.4 | IT | `tests/conformance/gen/GEN-02_*.py` |
 | GEN-03 | 0.4 | IT | `tests/conformance/gen/GEN-03_*.py`, among them a generator expression in a copy that is only checked |

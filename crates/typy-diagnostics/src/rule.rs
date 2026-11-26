@@ -103,6 +103,8 @@ impl RuleId {
     pub const CLS_46: Self = Self("CLS-46");
     /// An enum class with other bases, keywords, decorators or type parameters, derived from an enum class without members, with a member annotated, assigned with several targets or a tuple of names, named `name`, `value` or a `_sunder_` name, of a value other than an `int`, `str`, `bytes` or `bool` constant or `auto()`, or, for a flag, of other than one bit, or defining `__init__`, `__new__`, `_missing_` or `_generate_next_value_`, shall be accepted as CPython gives it.
     pub const CLS_47: Self = Self("CLS-47");
+    /// A class shall be accepted with `dict[K, V]` or `list[T]` as its base, its instances dicts or lists held where the base is declared, with the base's methods; it shall define `__missing__`, `__repr__`, `__str__`, `__eq__`, `__init__` and methods of its own, and another method of the base shall be refused (ADR-0143).
+    pub const CLS_48: Self = Self("CLS-48");
     /// `for` shall iterate over `range`, `str`, `bytes`, `list`, `tuple`, `dict`, `set` and any class with `__iter__` and `__next__`.
     pub const CST_03: Self = Self("CST-03");
     /// `try` with `except`, `else` and `finally` clauses shall be accepted, and `finally` shall run on `return`, `break`, `continue` and exceptions.
@@ -557,6 +559,7 @@ impl RuleId {
         Self::CLS_45,
         Self::CLS_46,
         Self::CLS_47,
+        Self::CLS_48,
         Self::CST_03,
         Self::CST_04,
         Self::CST_05,

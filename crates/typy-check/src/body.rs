@@ -15,6 +15,7 @@ mod arity_table;
 mod attribute_path;
 mod binding;
 mod bool_operation;
+mod built_in_class;
 mod builtin_any;
 mod builtin_call;
 mod builtin_module;

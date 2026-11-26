@@ -12,6 +12,12 @@ pub const EXCEPTION_TYPE_ID: u32 = 2;
 /// The bytes of an exception's fixed part, which a class's attributes follow; the runtime's
 /// `exception::PREFIX`, which its tests pin to this number.
 pub(crate) const EXCEPTION_PREFIX: u32 = 96;
+/// The bytes of a dict object, which the attributes of an instance of a class derived from
+/// `dict` follow; the runtime's `DictObject`, whose size its tests pin to this number (CLS-48).
+pub(crate) const DICT_PREFIX: u32 = 96;
+/// The bytes of a list object, which the attributes of an instance of a class derived from
+/// `list` follow; the runtime's `ListObject`, whose size its tests pin to this number (CLS-48).
+pub(crate) const LIST_PREFIX: u32 = 56;
 /// The type ID of large integers.
 pub const BIG_INT_TYPE_ID: u32 = 3;
 /// The type ID of a type object, such as a class's (ADR-0012).

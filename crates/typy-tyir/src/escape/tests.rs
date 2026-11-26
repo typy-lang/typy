@@ -39,6 +39,7 @@ fn class(name: &str, fields: crate::types::TupleTypeId) -> TyirClass {
         exception_base: None,
         os_error: false,
         tuple_base: false,
+        container_base: None,
         public: None,
         constructor: None,
     }

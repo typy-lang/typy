@@ -149,9 +149,14 @@ impl FunctionLowerer<'_> {
                 generators,
             } => self.comprehension(element, value.as_deref(), generators, &expression.ty, span),
             TypedExprKind::DictItem { dict, key } => {
+                let missing = self.missing_classes(&dict.ty);
                 let dict = self.operand_before(dict, &[key], span);
                 let key = self.expression(key);
-                self.dict_item(dict, key, ty, span)
+                if missing.is_empty() {
+                    self.dict_item(dict, key, ty, span)
+                } else {
+                    self.dict_item_or_missing(dict, key, (ty, &missing), span)
+                }
             }
             TypedExprKind::SetOf(source) => {
                 let item = self.set_item_type(&expression.ty);

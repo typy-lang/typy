@@ -486,7 +486,7 @@ fn generic_classes_check_their_type_arguments() {
         ("x: Box = Box(1)\n", "E0408"),
         ("class Box2[T]:\n    count: T = 0\n", "E0408"),
         ("class Sub(Box):\n    pass\n", "E0408"),
-        ("class Sub(list[int]):\n    pass\n", "E0201"),
+        ("class Sub(set[int]):\n    pass\n", "E0201"),
         ("@decorated\nclass Box3[T]:\n    pass\n", "E0201"),
     ];
     for (body, code) in refused {

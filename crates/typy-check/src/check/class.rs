@@ -320,6 +320,7 @@ fn derived_type(
                 operators: Operators::of(method_names(class.body), parent.operators),
                 generic: None,
                 protocol: false,
+                builtin: parent.builtin.clone(),
             }))
         }
         _ => None,
@@ -332,6 +333,74 @@ pub(super) fn method_names(body: &[Stmt]) -> impl Iterator<Item = &str> {
         Stmt::FunctionDef { name, .. } => Some(name.name.as_str()),
         _ => None,
     })
+}
+
+/// Returns the built-in `dict` or `list` a class whose instances are `instance` derives from.
+fn built_in_base(instance: &Type) -> Option<&Type> {
+    match instance {
+        Type::Instance(class) => class.builtin.as_deref(),
+        _ => None,
+    }
+}
+
+/// The methods a class derived from `dict` or `list` defines, which typed code that holds an
+/// instance as the built-in does not run but the runtime calls through its type (ADR-0143).
+const BUILT_IN_OVERRIDES: [&str; 5] = ["__init__", "__repr__", "__str__", "__eq__", "__missing__"];
+
+/// The methods of `dict` a class derived from it may not define again (ADR-0143).
+const DICT_METHODS: [&str; 11] = [
+    "clear",
+    "copy",
+    "fromkeys",
+    "get",
+    "items",
+    "keys",
+    "pop",
+    "popitem",
+    "setdefault",
+    "update",
+    "values",
+];
+
+/// The methods of `list` a class derived from it may not define again (ADR-0143).
+const LIST_METHODS: [&str; 11] = [
+    "append", "clear", "copy", "count", "extend", "index", "insert", "pop", "remove", "reverse",
+    "sort",
+];
+
+/// Returns E0201 for a method of a class derived from `built_in`, `dict` or `list`, that
+/// defines one of the built-in's again: typed code that holds an instance as the built-in runs
+/// the built-in's own, so only the methods the runtime calls through the type are taken
+/// (CLS-48, ADR-0143).
+fn refused_override(name: &Identifier, built_in: &Type, special: bool) -> Option<Diagnostic> {
+    let (container, methods) = match built_in {
+        Type::Dict(..) => ("dict", &DICT_METHODS),
+        _ => ("list", &LIST_METHODS),
+    };
+    let text = name.name.as_str();
+    if BUILT_IN_OVERRIDES.contains(&text) || !(special || methods.contains(&text)) {
+        return None;
+    }
+    Some(
+        Diagnostic::new(
+            DiagnosticCode::error(201),
+            name.span,
+            format!(
+                "a class derived from `{container}` defining `{text}` again is planned for a \
+                 release after TyPy 1.0 (CLS-48)"
+            ),
+        )
+        .with_rule(RuleId::CLS_48)
+        .with_help(format!(
+            "give the method another name; a class derived from `{container}` defines \
+             `__init__`, `__repr__`, `__str__`, `__eq__`{}",
+            if container == "dict" {
+                " and `__missing__`"
+            } else {
+                ""
+            }
+        )),
+    )
 }
 
 /// Returns the error for a base other than `object`, an exception class or a class of the
@@ -482,8 +551,7 @@ pub(super) fn collect_members<'tree>(
                 (_, Some(parts)) => {
                     let name = &parts.name.name;
                     let kind = parts.method_kind();
-                    let registered = registered_name(&kind, name);
-                    if let Some(refused) = refused_method(&parts, &kind, &registered, &info) {
+                    if let Some(refused) = refused_method(&parts, &info, &owner.instance) {
                         diagnostics.push(refused);
                         continue;
                     }
@@ -1313,26 +1381,36 @@ fn method_definition<'tree>(
     method
 }
 
-/// Returns why a method cannot be defined, if it cannot: the class already defines it, it is
-/// a special method planned with the operator methods, or it has no `self`.
+/// Returns why a method of the class whose instances are `instance` cannot be defined, if it
+/// cannot: the class already defines it, it is a special method planned with the operator
+/// methods or one its built-in base runs, or it has no `self`.
 fn refused_method(
     parts: &FunctionParts<'_>,
-    kind: &MethodKind,
-    registered: &str,
     info: &ClassInfo,
+    instance: &Type,
 ) -> Option<Diagnostic> {
     let name = &parts.name.name;
+    let kind = &parts.method_kind();
+    let registered = registered_name(kind, name);
+    let built_in = built_in_base(instance);
     let refuse = |code: u16, message: String| {
         Some(
             Diagnostic::new(DiagnosticCode::error(code), parts.name.span, message)
                 .with_rule(RuleId::CLS_06),
         )
     };
-    if info.method(registered).is_some() {
+    if info.method(&registered).is_some() {
         return Some(defined_twice(parts.name));
     }
     let special = name.starts_with("__") && name.ends_with("__");
-    if special && !SPECIAL_METHODS.contains(&name.as_str()) {
+    if let Some(built_in) = built_in
+        && let Some(refused) = refused_override(parts.name, built_in, special)
+    {
+        return Some(refused);
+    }
+    // A class derived from `dict` gives a missing key's value (CLS-48).
+    let missing = name == "__missing__" && matches!(built_in, Some(Type::Dict(..)));
+    if special && !missing && !SPECIAL_METHODS.contains(&name.as_str()) {
         return Some(planned_method(parts.name));
     }
     if special && *kind != MethodKind::Instance {

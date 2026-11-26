@@ -394,10 +394,17 @@ pub(crate) unsafe fn type_of(object: *const ObjectHeader) -> &'static TypeObject
             BYTES_TYPE_ID => &BYTES,
             crate::header::BYTEARRAY_TYPE_ID => &builtin::BYTEARRAY,
             BIG_INT_TYPE_ID | crate::header::BOXED_INT_TYPE_ID => &INT,
-            LIST_TYPE_ID => &LIST,
+            // An instance of a class derived from `list` or `dict` is of its class (CLS-48).
+            LIST_TYPE_ID => match (*object.cast::<crate::list::ListObject>()).class {
+                class if class.is_null() => &LIST,
+                class => &*class,
+            },
             TUPLE_TYPE_ID => &TUPLE,
             SET_TYPE_ID => &SET,
-            DICT_TYPE_ID => &DICT,
+            DICT_TYPE_ID => match (*object.cast::<crate::dict::DictObject>()).class {
+                class if class.is_null() => &DICT,
+                class => &*class,
+            },
             DICT_VIEW_TYPE_ID => match (*object.cast::<crate::dict::ViewObject>()).kind {
                 0 => &DICT_KEYS,
                 1 => &DICT_VALUES,

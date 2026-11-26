@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.152 |
+| Version | 2.153 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -2914,6 +2914,41 @@ as a value or through the class, planned for 0.14 (CLS-43).
 `isinstance` of one against `tuple` is
 always true, and `TypedClass::named_tuple` becomes `TyirClass::tuple_base`,
 which gives the type object the runtime's `tuple` as its base.
+A class whose base is `dict[K, V]` or `list[T]` gets
+`InstanceClass::builtin`, the built-in its instances are, from
+`generic_base::derive_from_copies`, which reads the base through
+`names_built_in_container`; a class derived from it and each copy of a
+generic one inherit it, a copy with its own type arguments (CLS-48,
+ADR-0143). `body/built_in_class.rs` gives `built_in_view`, an `Upcast` of
+such an instance to its built-in, which the subscript, the item target,
+`sequence_of`, the builtins that do not read the class
+(`reads_its_class`), the comparison operands (`built_in_operands`) and a
+method the class does not define (`built_in_receiver`) take;
+`Type::is_assignable_to` holds the instance where its built-in is, and
+`converted` views it first, but for a class or an open type.
+`built_in_contents` types `dict(...)` or `list(...)` of a constructor's
+arguments, which `New` of a class without `__init__` carries and
+`super().__init__(...)` passes to `update` or `extend` through `filled`.
+`refused_override` refuses with E0201 a method of the built-in defined
+again, but `BUILT_IN_OVERRIDES`; `__missing__` is taken in a class derived
+from `dict`. `isinstance` of the instance against what its built-in always
+is holds, and a dict or a list tested against a class narrows to the
+class, or the copy of a generic one, whose built-in it is. Lowering's
+`made_instance` makes the built-in empty, calls `dict_derive` or
+`list_derive`, which grow it to hold the attributes and set its `class`
+field, and downcasts it; `fill_derived` fills it from the constructor's
+contents; `instance_text` writes it through its type; and `DictItem` of a
+dict type some class with `__missing__` derives from reads through
+`dict_item_or_missing`, a test of the key, then `__missing__` of the first
+such class the dict is an instance of, else `KeyError`.
+`TypedClass::builtin` becomes `TyirClass::container_base`, which TyIR's
+`derives_from` takes from the class to `dict` or `list`, and codegen's
+`instance_layout` places the attributes after `DICT_PREFIX` or
+`LIST_PREFIX` bytes and fills the type object's empty slots with the
+runtime's `typy_rt_dict_slot_*` or `typy_rt_list_slot_*`, with no hash.
+The runtime's `DictObject` and `ListObject` end with `class`, null for a
+plain one; `type_of` gives it, and `destroy` releases the attributes
+through `derived::release_attributes`.
 `check::builtin_iterators` adds to a module that calls `map` or `filter`,
 and binds neither name nor `next`, a generic iterator class for each form
 it calls (LIB-23, ADR-0089): `map` with each number of iterables, which

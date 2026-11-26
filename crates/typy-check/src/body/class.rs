@@ -9,6 +9,7 @@ use typy_source::syntax::{Expr, Identifier, Keyword};
 use super::BodyChecker;
 use super::builtin_module::is_builtin_module;
 use super::flow::Fact;
+use crate::exception::ExceptionClass;
 use crate::typed::{Argument, AssignTarget, ClassId, InitCall, SymbolId, TypedExpr, TypedExprKind};
 use crate::types::Type;
 
@@ -615,53 +616,7 @@ impl BodyChecker<'_> {
         let ty = self.program.instance_type(class);
         if let Type::Exception(exception) = &ty {
             let exception = exception.clone();
-            return match init {
-                Some(function)
-                    if super::call_expression::unpacking(arguments, keywords).is_some() =>
-                {
-                    self.exception_init_unpacked(
-                        exception,
-                        function,
-                        &name,
-                        (arguments, keywords),
-                        span,
-                    )
-                }
-                Some(function) => {
-                    match self.bind_arguments(function, 1, &name, arguments, keywords, span) {
-                        Ok(bound) => {
-                            // `BaseException.__new__` keeps the arguments given by position
-                            // as `args`, before `__init__` runs; `OSError.__new__` keeps none
-                            // (ADR-0034).
-                            let kept = if exception.builtin().is_os_error() {
-                                0
-                            } else {
-                                arguments.len()
-                            };
-                            let given: Vec<Type> = bound[..kept]
-                                .iter()
-                                .map(|argument| argument.value.ty.clone())
-                                .collect();
-                            self.program.record_creation(&exception, &given);
-                            Self::typed(
-                                TypedExprKind::NewException {
-                                    class: exception,
-                                    arguments: Vec::new(),
-                                    init: Some(Box::new(InitCall {
-                                        function,
-                                        arguments: bound,
-                                        positional: arguments.len(),
-                                    })),
-                                },
-                                ty,
-                                span,
-                            )
-                        }
-                        Err(error) => error,
-                    }
-                }
-                None => self.exception_with_arguments(exception, arguments, keywords, span),
-            };
+            return self.exception_made(exception, init, &name, (arguments, keywords), span);
         }
         let (init, arguments) = match init {
             // A call of `__init__` with overloads takes the arguments the first that fits
@@ -680,6 +635,12 @@ impl BodyChecker<'_> {
                 Err(error) => return error,
             },
             None if arguments.is_empty() && keywords.is_empty() => (None, Vec::new()),
+            // A class derived from `dict` or `list` without `__init__` takes what the
+            // built-in's constructor takes (CLS-48).
+            None if let Some(built_in) = super::built_in_class::built_in_of(&ty) => {
+                let contents = self.built_in_contents(&built_in, (arguments, keywords), span);
+                (None, vec![contents])
+            }
             None => {
                 for argument in arguments {
                     self.expression(argument);
@@ -704,6 +665,58 @@ impl BodyChecker<'_> {
             ty,
             span,
         )
+    }
+
+    /// Checks `Class(arguments)` for an exception class: the arguments of its `__init__`, or
+    /// positional arguments of any type without one, as its built-in base takes.
+    fn exception_made(
+        &mut self,
+        exception: ExceptionClass,
+        init: Option<crate::typed::FunctionId>,
+        name: &str,
+        (arguments, keywords): (&[Expr], &[Keyword]),
+        span: Span,
+    ) -> TypedExpr {
+        let ty = Type::Exception(exception.clone());
+        match init {
+            Some(function) if super::call_expression::unpacking(arguments, keywords).is_some() => {
+                self.exception_init_unpacked(exception, function, name, (arguments, keywords), span)
+            }
+            Some(function) => {
+                match self.bind_arguments(function, 1, name, arguments, keywords, span) {
+                    Ok(bound) => {
+                        // `BaseException.__new__` keeps the arguments given by position
+                        // as `args`, before `__init__` runs; `OSError.__new__` keeps none
+                        // (ADR-0034).
+                        let kept = if exception.builtin().is_os_error() {
+                            0
+                        } else {
+                            arguments.len()
+                        };
+                        let given: Vec<Type> = bound[..kept]
+                            .iter()
+                            .map(|argument| argument.value.ty.clone())
+                            .collect();
+                        self.program.record_creation(&exception, &given);
+                        Self::typed(
+                            TypedExprKind::NewException {
+                                class: exception,
+                                arguments: Vec::new(),
+                                init: Some(Box::new(InitCall {
+                                    function,
+                                    arguments: bound,
+                                    positional: arguments.len(),
+                                })),
+                            },
+                            ty,
+                            span,
+                        )
+                    }
+                    Err(error) => error,
+                }
+            }
+            None => self.exception_with_arguments(exception, arguments, keywords, span),
+        }
     }
 
     /// Checks `receiver.name(arguments)` on an instance: a call of the method with the

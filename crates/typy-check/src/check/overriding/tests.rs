@@ -60,6 +60,7 @@ fn an_override_widens_parameters_and_narrows_its_result() {
         operators: crate::class_type::Operators::default(),
         generic: None,
         protocol: false,
+        builtin: None,
     });
     let base = signature(vec![parameter("other", circle.clone())], shape.clone());
     let own = signature(

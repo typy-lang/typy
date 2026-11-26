@@ -7,6 +7,7 @@ mod any_comparisons;
 mod any_iterables;
 mod any_values;
 mod attribute_narrowing;
+mod built_in_bases;
 mod call_arguments;
 mod call_unpacking;
 mod callable_adapters;

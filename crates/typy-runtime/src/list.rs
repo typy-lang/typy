@@ -69,6 +69,9 @@ pub struct ListObject {
     pub items: *mut u64,
     /// The descriptor of tuple items, or null.
     pub tuple: *const crate::tuple::TupleType,
+    /// For an instance of a class derived from `list`, its class, whose attributes follow;
+    /// null for a list or a tuple (CLS-48, ADR-0143).
+    pub class: *const crate::type_object::TypeObject,
 }
 
 impl ListObject {
@@ -134,6 +137,7 @@ pub static typy_rt_placeholder_list: Placeholder = Placeholder(ListObject {
     words: 1,
     items: core::ptr::null_mut(),
     tuple: core::ptr::null(),
+    class: core::ptr::null(),
 });
 
 /// Returns a new empty list of items of `item_type` with room for `capacity` items.
@@ -160,6 +164,7 @@ pub(crate) fn new_list(item_type: impl Into<ItemType>, capacity: usize) -> *mut 
             words: u32::try_from(words).unwrap_or(u32::MAX),
             items,
             tuple: item_type.descriptor(),
+            class: core::ptr::null(),
         });
     }
     object
@@ -275,6 +280,13 @@ pub(crate) unsafe fn take_out(list: *mut ListObject, position: usize) -> u64 {
 pub(crate) unsafe fn destroy(list: *mut ListObject) {
     // SAFETY: the list is live, and its first `length` items are initialised.
     unsafe {
+        // An instance of a class derived from `list` holds its attributes after the list
+        // (CLS-48).
+        crate::derived::release_attributes(
+            list.cast(),
+            core::mem::size_of::<ListObject>(),
+            (*list).class,
+        );
         let item_type = (*list).item_type();
         // The last item goes first, as CPython frees a list's items, so generators the list
         // drops close in CPython's order (FUN-11).

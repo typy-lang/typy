@@ -463,7 +463,8 @@ impl BodyChecker<'_> {
         ty: &Type,
         span: Span,
     ) -> Option<AssignTarget> {
-        let list = self.expression(list);
+        // An instance of a class derived from `dict` or `list` takes items as it (CLS-48).
+        let list = Self::built_in_view(self.expression(list));
         if let Type::CData(class) = list.ty.clone() {
             if matches!(index, Expr::Slice { .. }) {
                 self.cdata_item((list, &class), index, span);

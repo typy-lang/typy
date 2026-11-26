@@ -49,6 +49,7 @@ mod cdata;
 mod cell;
 mod codec;
 mod compare;
+mod derived;
 mod dict;
 mod entry;
 mod exception;

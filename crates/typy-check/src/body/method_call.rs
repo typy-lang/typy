@@ -157,6 +157,9 @@ impl BodyChecker<'_> {
         // A member of an `IntEnum` or a `StrEnum` has the methods of its value (CLS-44).
         let receiver = self.enum_receiver(receiver, &name.name);
         let receiver = self.frozendict_receiver(receiver, &name.name);
+        // An instance of a class derived from `dict` or `list` has the built-in's methods
+        // its class does not define (CLS-48).
+        let receiver = self.built_in_receiver(receiver, &name.name);
         // `count` and `index` of a fixed tuple read it as a `tuple[T, ...]` (LIB-37).
         let receiver = Self::tuple_receiver(receiver, &name.name);
         if name.name == "from_bytes"

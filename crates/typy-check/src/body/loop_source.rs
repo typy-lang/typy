@@ -379,6 +379,8 @@ impl BodyChecker<'_> {
 
     /// Returns the checked `value` as the sequence a loop reads, as `sequence` does.
     pub(super) fn sequence_of(value: TypedExpr) -> TypedExpr {
+        // An instance of a class derived from `dict` or `list` is gone over as it (CLS-48).
+        let value = Self::built_in_view(value);
         // An `Any` value is gone over through an iterator that gives each item as an object
         // (TYP-25).
         if value.ty == Type::Any {

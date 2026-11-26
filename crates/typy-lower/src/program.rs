@@ -439,6 +439,15 @@ fn tyir_class(
             .as_ref()
             .is_some_and(|exception| exception.builtin().is_os_error()),
         tuple_base: class.named_tuple && class.base.is_none(),
+        container_base: match &class.builtin {
+            Some(typy_check::Type::Dict(..)) if class.base.is_none() => {
+                Some(typy_tyir::ContainerBase::Dict)
+            }
+            Some(typy_check::Type::List(_)) if class.base.is_none() => {
+                Some(typy_tyir::ContainerBase::List)
+            }
+            _ => None,
+        },
         public: class.generic.map(|generic| generic.0),
         constructor: program
             .boxed_classes
