@@ -83,6 +83,7 @@ impl BodyChecker<'_> {
             home: None,
             signature: program.instantiated(generic, arguments),
             type_parameters: Vec::new(),
+            type_arguments: Vec::new(),
             parameters: nested.definition.parameters.clone(),
             body: &nested.body,
             span: nested.definition.span,

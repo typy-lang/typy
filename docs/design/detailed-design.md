@@ -1794,10 +1794,16 @@ override is checked against the base method's signature with the arguments of
 each copy `inherited_method` passed through. `make_class_copy` gives a copy of
 a generic class derived from a copy the copy of that base for its own
 arguments, and `make_class_copies` adds the bridges of the copies it made once
-all are, since a base copy may be made after the copy that names it. A class
-derived from a copy whose generic class has class methods, and a dataclass
-derived from a copy of a generic dataclass, are E0201, planned for 0.13
-(GEN-15). Since a class may derive from a copy with a higher ID,
+all are, since a base copy may be made after the copy that names it, and
+`Program::begin_module` makes the copies a module's classes name before it adds
+their bridges. A class derived from a copy inherits the generic class's class
+methods (GEN-15): `check::class::through_copy` gives `ClassMethodCopies::make`
+the generic class and its parameters with the copy's arguments, which read the
+method's signature and, through `Definition::type_arguments`, its body. A
+dataclass derived from a copy takes the generic dataclass's fields from
+`Dataclasses::through_copy`, each annotation with the parameters replaced by the
+copy's arguments, and its methods compare the copy, written again by
+`dataclass::written`. Since a class may derive from a copy with a higher ID,
 `lower::methods::MethodTables::new` lays out the tables with each base first,
 and the TyIR verifier walks a chain of bases as far as there are classes,
 refusing one that comes back to its class. A copy whose arguments hold a

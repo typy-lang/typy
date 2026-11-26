@@ -77,6 +77,7 @@ impl BodyChecker<'_> {
             home: None,
             signature,
             type_parameters: Vec::new(),
+            type_arguments: Vec::new(),
             parameters: vec![(FIRST_ITERATOR.to_owned(), first.iter.span())],
             body: &statements,
             span,

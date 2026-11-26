@@ -737,8 +737,15 @@ fn check_body(
         BodyChecker::check_function(program, id, definition, diagnostics);
         return;
     }
+    // A class method inherited through a copy of a generic class reads its type parameters
+    // as the copy's arguments (GEN-15).
+    let saved = program.type_arguments.clone();
+    program
+        .type_arguments
+        .extend(definition.type_arguments.iter().cloned());
     let mut found = Diagnostics::new();
     BodyChecker::check_function(program, id, definition, &mut found);
+    program.type_arguments = saved;
     for diagnostic in found.iter() {
         if !diagnostics.iter().any(|reported| reported == diagnostic) {
             diagnostics.push(diagnostic.clone());

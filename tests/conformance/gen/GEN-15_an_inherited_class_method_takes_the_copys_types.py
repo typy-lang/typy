@@ -1,5 +1,7 @@
 # typy-test: GEN-15
-# typy-expect: rejected E0201 at 12:1
+# typy-expect: rejected E0404 at 18:19
+# A class method a class inherits through `Box[int]` takes an `int` where the generic class
+# names its type parameter.
 class Box[T]:
     def __init__(self, item: T) -> None:
         self.item = item
@@ -11,3 +13,6 @@ class Box[T]:
 
 class IntBox(Box[int]):
     pass
+
+
+print(IntBox.make("text").item)

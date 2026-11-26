@@ -8,6 +8,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- A class derived from a copy of a generic class, `class IntBox(Box[int])`,
+  inherits the generic class's class methods, and a dataclass derived from
+  a copy of a generic dataclass takes its fields (GEN-15).
+
 - Generic protocols, `class Getter[T](Protocol):`, satisfied by each class
   whose members fit a copy such as `Getter[int]`; a call solves their type
   arguments from the class it is given (GEN-13).

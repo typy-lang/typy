@@ -584,6 +584,7 @@ impl BodyChecker<'_> {
                 home: None,
                 signature: nested.definition.signature,
                 type_parameters: Vec::new(),
+                type_arguments: Vec::new(),
                 parameters: nested.definition.parameters,
                 body: &nested.body,
                 span: nested.definition.span,

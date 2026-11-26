@@ -802,6 +802,7 @@ fn entry_definition<'body>(name: &str, statements: &'body [Stmt], span: Span) ->
         home: None,
         signature: entry_signature(),
         type_parameters: Vec::new(),
+        type_arguments: Vec::new(),
         parameters: vec![(ARGUMENTS.to_owned(), span), (KEYWORDS.to_owned(), span)],
         body: statements,
         span,

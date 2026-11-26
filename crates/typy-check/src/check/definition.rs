@@ -30,6 +30,9 @@ pub(crate) struct Definition<'tree> {
     pub(crate) signature: FunctionSignature,
     /// The type parameters of a generic function, whose copies run in its place (GEN-01).
     pub(crate) type_parameters: Vec<crate::generic::TypeParameter>,
+    /// For a class method a class inherits through a copy of a generic class, the type the
+    /// generic class's parameters stand for, which its body's annotations read (GEN-15).
+    pub(crate) type_arguments: Vec<(String, Type)>,
     pub(crate) parameters: Vec<(String, Span)>,
     pub(crate) body: &'tree [Stmt],
     pub(crate) span: Span,
@@ -447,6 +450,7 @@ pub(super) fn definition<'tree>(
         copy_of: None,
         home: None,
         type_parameters: Vec::new(),
+        type_arguments: Vec::new(),
         signature: FunctionSignature {
             parameters: signature_parameters,
             returns,

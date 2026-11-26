@@ -428,10 +428,14 @@ impl Program {
             note_bases(*class, instance);
         }
         self.instances.extend(instances);
+        // A copy the module's classes name, such as a base `Pair[str, int]`, is made first,
+        // so a bridge of a class derived from it finds its methods (GEN-15).
+        let own_classes = self.classes.len();
+        self.make_class_copies();
         // A generic class's copies are made from its definitions, which have no bridges
         // (CLS-30); a protocol has no instances, and a value of it reaches the methods of the
         // object's class (ADR-0041).
-        for index in first_class..self.classes.len() {
+        for index in first_class..own_classes {
             let class = ClassId(id(index));
             if self.is_protocol(class) {
                 self.make_protocol_dispatchers(class);
@@ -803,12 +807,17 @@ impl Program {
 
     /// Returns the type of the instances of a class: an exception for an exception class.
     pub(super) fn instance_type(&self, class: ClassId) -> Type {
-        self.instances.get(&class).cloned().unwrap_or_else(|| {
-            Type::instance(crate::class_type::InstanceClass::root(
-                class,
-                &self.classes[class.0 as usize].name,
-            ))
-        })
+        if let Some(instance) = self.instances.get(&class) {
+            return instance.clone();
+        }
+        // A copy of a generic class named before it is made is known by its type (ADR-0028).
+        if let Some(copy) = self.class_copies.borrow().copy(class) {
+            return copy.instance.clone();
+        }
+        Type::instance(crate::class_type::InstanceClass::root(
+            class,
+            &self.classes[class.0 as usize].name,
+        ))
     }
 
     /// Returns true when the class is a protocol, which has no instances (GEN-04).

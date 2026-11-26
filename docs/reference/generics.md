@@ -299,9 +299,32 @@ print(isinstance(IntBox(1), Box), type(Pair(1, 2)) is Pair)
 An override takes the copy's types: `def get(self) -> str` in `IntBox`
 is E0404, since `Box[int].get` returns an `int`. The bare name of a
 generic class as a base, `class Sub(Box)`, is E0408, as in annotations.
-A class derived from a copy of a generic class that has class methods,
-and a dataclass derived from a copy of a generic dataclass, are planned
-for 0.13 (GEN-15).
+A class derived from a copy inherits the generic class's class methods,
+the type parameters standing for the copy's arguments and `cls` for the
+class the method is called through, so `IntBox.make(4)` makes an
+`IntBox`, as in CPython (GEN-15). A dataclass derived from a copy of a
+generic dataclass, such as `class Named(Pair[str, int])`, takes its
+fields with the copy's arguments in their types, and its generated
+methods compare what the copy's compare:
+
+<!-- typy-expect: accepted -->
+```python
+from dataclasses import dataclass
+
+
+@dataclass
+class Pair[K, V]:
+    key: K
+    value: V
+
+
+@dataclass
+class Named(Pair[str, int]):
+    note: str = "none"
+
+
+print(Named("a", 1), Named("a", 1) == Named("a", 1))
+```
 
 ## Generic methods
 
@@ -623,6 +646,4 @@ properties, static methods, class methods, class variables and defaults
 of a protocol, a protocol in the signature of its own methods,
 assigning an attribute through a protocol value, and a value of a
 built-in type held as a protocol are planned for 0.13 (GEN-17). A generic
-exception class (GEN-12), and class methods
-and dataclass fields inherited through a copy (GEN-15) are planned for
-0.13.
+exception class is planned for 0.13 (GEN-12).

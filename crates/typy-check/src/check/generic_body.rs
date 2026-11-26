@@ -27,6 +27,7 @@ pub(super) fn check(
         let checked = Definition {
             signature: program.instantiated(id, &arguments),
             type_parameters: Vec::new(),
+            type_arguments: Vec::new(),
             ..definition.clone()
         };
         BodyChecker::check_function(program, id, &checked, diagnostics);

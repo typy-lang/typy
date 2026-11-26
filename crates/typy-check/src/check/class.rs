@@ -876,13 +876,18 @@ struct Collected<'methods, 'tree> {
     first_function: usize,
 }
 
+/// A class method a class has: its `def`, the copy of the class that defines it, that class's
+/// module, and the types the parameters of a generic class it comes through stand for
+/// (GEN-15).
+type Inherited<'tree> = (&'tree Stmt, FunctionId, String, Vec<(String, Type)>);
+
 /// The class methods each class of the program has, its own and those it inherits, each with
 /// the copy of the class that defines it and that class's module; and the names each module
 /// checked so far gives its annotations, which a copy made in another module reads
 /// (ADR-0025, ADR-0037).
 #[derive(Default)]
 pub(crate) struct ClassMethodCopies<'tree> {
-    by_class: BTreeMap<ClassId, Vec<(&'tree Stmt, FunctionId, String)>>,
+    by_class: BTreeMap<ClassId, Vec<Inherited<'tree>>>,
     names: BTreeMap<String, (BTreeMap<String, ClassId>, crate::check::ImportedNames)>,
     module: String,
 }
@@ -916,24 +921,7 @@ impl<'tree> ClassMethodCopies<'tree> {
         collected: &mut Collected<'_, 'tree>,
         diagnostics: &mut Diagnostics,
     ) {
-        let name_of = |statement: &Stmt| match statement {
-            Stmt::FunctionDef { name, .. } => name.name.clone(),
-            _ => String::new(),
-        };
-        let own_names: Vec<String> = own.iter().map(|statement| name_of(statement)).collect();
-        let mut visible: Vec<(&'tree Stmt, Option<FunctionId>, String)> = own
-            .iter()
-            .map(|statement| (*statement, None, self.module.clone()))
-            .collect();
-        self.refuse_through_copy(info, known, diagnostics);
-        if let Some(inherited) = info.base.and_then(|base| self.by_class.get(&base)) {
-            visible.extend(
-                inherited
-                    .iter()
-                    .filter(|(statement, _, _)| !own_names.contains(&name_of(statement)))
-                    .map(|(statement, origin, module)| (*statement, Some(*origin), module.clone())),
-            );
-        }
+        let visible = self.visible(own, info.base, known);
         let class_object = match &info.exception {
             Some(exception) => TypeObjectOf::Exception(exception.clone()),
             None => TypeObjectOf::Instance(info.id, info.name.clone()),
@@ -945,11 +933,19 @@ impl<'tree> ClassMethodCopies<'tree> {
         };
         let mut made = Vec::new();
         // Each statement is a `def`, since only methods are copied.
-        for (statement, parts, origin, module) in
+        for (statement, parts, origin, module, arguments) in
             visible
                 .into_iter()
-                .filter_map(|(statement, origin, module)| {
-                    Some((statement, FunctionParts::of(statement)?, origin, module))
+                .filter_map(|(statement, origin, module, arguments)| {
+                    // A class's own `def` has no copy it is made from.
+                    let origin = (origin != FunctionId(u32::MAX)).then_some(origin);
+                    Some((
+                        statement,
+                        FunctionParts::of(statement)?,
+                        origin,
+                        module,
+                        arguments,
+                    ))
                 })
         {
             let id = FunctionId(
@@ -991,11 +987,13 @@ impl<'tree> ClassMethodCopies<'tree> {
                     instance.clone(),
                 );
             }
+            with_self.extend(arguments.iter().cloned());
             let read_in = AnnotationScope {
                 parameters: &with_self,
                 ..read_in
             };
             let mut method = class_method_definition(&parts, &owner, &read_in, sink);
+            method.type_arguments.clone_from(&arguments);
             if !method.type_parameters.is_empty() {
                 info.generic_methods.push(parts.name.name.clone());
             }
@@ -1008,44 +1006,78 @@ impl<'tree> ClassMethodCopies<'tree> {
             info.class_methods.push((parts.name.name.clone(), id));
             info.class_method_origins
                 .push((parts.name.name.clone(), origin.unwrap_or(id)));
-            made.push((statement, origin.unwrap_or(id), module));
+            made.push((statement, origin.unwrap_or(id), module, arguments));
             collected.methods.push(method);
         }
         self.by_class.insert(info.id, made);
     }
 }
 
-impl ClassMethodCopies<'_> {
-    /// Reports a class derived from a copy of a generic class with class methods: the copy
-    /// has no class methods of its own here, and the generic class's would need its type
-    /// arguments (GEN-15).
-    fn refuse_through_copy(
+impl<'tree> ClassMethodCopies<'tree> {
+    /// Returns the class methods a class has: its own `def`s, then each one its base has
+    /// that it does not define again; through a copy of a generic class, the generic class's,
+    /// its type parameters standing for the copy's arguments (GEN-15). A class's own `def`
+    /// takes `FunctionId(u32::MAX)` as the copy it is made from, since it is made from none.
+    fn visible(
         &self,
-        info: &ClassInfo,
+        own: &[&'tree Stmt],
+        base: Option<ClassId>,
         known: &KnownClasses<'_>,
-        diagnostics: &mut Diagnostics,
-    ) {
-        let through_copy = info
-            .base
-            .and_then(|base| Some(known.copies.borrow().copy(base)?.root));
-        let has_class_methods = through_copy
-            .and_then(|root| self.by_class.get(&root))
-            .is_some_and(|made| !made.is_empty());
-        if has_class_methods {
-            diagnostics.push(
-                Diagnostic::new(
-                    DiagnosticCode::error(201),
-                    info.span,
-                    format!(
-                        "`{}` derives from a copy of a generic class with class methods, which it \
-                         inherits from TyPy 0.13 (GEN-15)",
-                        info.name
-                    ),
+    ) -> Vec<Inherited<'tree>> {
+        let name_of = |statement: &Stmt| match statement {
+            Stmt::FunctionDef { name, .. } => name.name.clone(),
+            _ => String::new(),
+        };
+        let own_names: Vec<String> = own.iter().map(|statement| name_of(statement)).collect();
+        let mut visible: Vec<Inherited<'tree>> = own
+            .iter()
+            .map(|statement| {
+                (
+                    *statement,
+                    FunctionId(u32::MAX),
+                    self.module.clone(),
+                    Vec::new(),
                 )
-                .with_rule(RuleId::GEN_15),
+            })
+            .collect();
+        let (from, through) = through_copy(base, known);
+        if let Some(inherited) = from.and_then(|base| self.by_class.get(&base)) {
+            visible.extend(
+                inherited
+                    .iter()
+                    .filter(|(statement, ..)| !own_names.contains(&name_of(statement)))
+                    .map(|(statement, origin, module, arguments)| {
+                        let mut arguments = arguments.clone();
+                        arguments.extend(through.iter().cloned());
+                        (*statement, *origin, module.clone(), arguments)
+                    }),
             );
         }
+        visible
     }
+}
+
+/// Returns the class whose class methods a class with the base `base` inherits, and, when
+/// the base is a copy of a generic class, the generic class with the copy's arguments for its
+/// type parameters (GEN-15).
+fn through_copy(
+    base: Option<ClassId>,
+    known: &KnownClasses<'_>,
+) -> (Option<ClassId>, Vec<(String, Type)>) {
+    let Some(base) = base else {
+        return (None, Vec::new());
+    };
+    let copies = known.copies.borrow();
+    let Some(copy) = copies.copy(base) else {
+        return (Some(base), Vec::new());
+    };
+    let arguments = copies.roots[&copy.root]
+        .parameters
+        .iter()
+        .map(|parameter| parameter.name.clone())
+        .zip(copy.arguments.iter().cloned())
+        .collect();
+    (Some(copy.root), arguments)
 }
 
 /// Returns the definition of a class method for one class, read in `scope` with its own type

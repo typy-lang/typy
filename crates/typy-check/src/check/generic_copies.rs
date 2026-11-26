@@ -62,6 +62,7 @@ pub(super) fn check(
             copy_of: Some(copy.generic),
             signature: program.instantiated(copy.generic, &copy.arguments),
             type_parameters: Vec::new(),
+            type_arguments: Vec::new(),
             ..generic.clone()
         };
         program.type_arguments = generic

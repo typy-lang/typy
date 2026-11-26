@@ -99,6 +99,7 @@ impl BodyChecker<'_> {
             home: None,
             signature,
             type_parameters: Vec::new(),
+            type_arguments: Vec::new(),
             parameters: parameters
                 .iter()
                 .map(|parameter| (parameter.name.name.clone(), parameter.name.span))
