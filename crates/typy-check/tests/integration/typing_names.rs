@@ -101,3 +101,10 @@ fn lib_20_a_collection_that_reads_its_items_takes_a_derived_class() {
         assert_eq!(found[0].1, message);
     }
 }
+
+#[test]
+fn reversible_takes_sequences_and_dicts_but_not_sets() {
+    let source = "from collections.abc import Reversible\n\
+                  print(isinstance([1], Reversible), isinstance({1}, Reversible))\n";
+    assert_eq!(messages(source), Vec::new());
+}

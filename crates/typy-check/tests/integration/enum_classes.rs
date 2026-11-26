@@ -316,3 +316,10 @@ fn members_of_every_written_form_are_read_or_planned() {
     // A keyword other than `value` is refused as any other call of the class.
     assert_eq!(app(&format!("{COLOR}print(Color(val=1))\n")), ["E0404"]);
 }
+
+#[test]
+fn cls_44_a_dunder_name_in_an_enum_body_is_no_member() {
+    let source = "from enum import Enum\nclass Color(Enum):\n    RED = 1\n    __doc__ = 'colors'\n\
+                  print(list(Color))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}

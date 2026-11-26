@@ -87,3 +87,20 @@ fn typ_25_a_method_held_as_any_is_called_with_its_instance_or_class() {
                   later: Any = apply\nprint(add(2, times=2), named('<'), later)\n";
     assert_eq!(app(source), Vec::<String>::new());
 }
+
+#[test]
+fn typ_25_a_property_and_a_static_method_are_read_through_an_any_instance() {
+    let source = concat!(
+        "from typing import Any\n",
+        "class C:\n",
+        "    @property\n",
+        "    def size(self) -> int:\n",
+        "        return 3\n",
+        "    @staticmethod\n",
+        "    def make() -> str:\n",
+        "        return 'm'\n",
+        "held: Any = C()\n",
+        "print(held.size, held.make())\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}

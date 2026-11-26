@@ -858,3 +858,28 @@ fn fun_06_a_decorated_function_inside_a_block_of_a_function_binds_what_its_decor
     );
     assert_eq!(app(&module), ["E0202"]);
 }
+
+#[test]
+fn fun_16_a_built_in_exception_class_as_a_callable_is_planned() {
+    let found = messages(
+        "from collections.abc import Callable\nmake: Callable[[str], ValueError] = ValueError\n",
+    );
+    assert!(
+        found
+            .iter()
+            .any(|(code, _, rule)| code == "E0201" && rule == "FUN-16"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn issubclass_takes_no_keyword_arguments() {
+    let found = messages("print(issubclass(int, object, flag=True))\n");
+    assert!(
+        found
+            .iter()
+            .any(|(code, text, _)| code == "E0404"
+                && text == "issubclass() takes no keyword arguments"),
+        "{found:?}"
+    );
+}

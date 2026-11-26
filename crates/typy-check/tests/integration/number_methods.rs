@@ -61,3 +61,9 @@ fn lib_40_a_range_gives_its_bounds_index_and_count_and_no_other_name() {
         "{found:?}"
     );
 }
+
+#[test]
+fn lib_28_a_search_of_bytes_takes_a_bytearray_needle() {
+    let source = "print(b'abcb'.count(bytearray(b'b')), b'abc'.find(bytearray(b'c')))\n";
+    assert_eq!(messages(source), Vec::new());
+}
