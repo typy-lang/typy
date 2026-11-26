@@ -8,6 +8,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- An overload's positional-only parameter is taken by the
+  implementation's positional parameter in its place, whatever its name,
+  or by `*args`, so overloads per number of values, as typeshed writes
+  them, fit an implementation that takes `*values` (TYP-29, ADR-0140).
+
 - `@overload` in every form (TYP-35, ADR-0137): on static, class and
   special methods, inside functions and blocks, with a decorated
   implementation, with type parameters on the overloads and the

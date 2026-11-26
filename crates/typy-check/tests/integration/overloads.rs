@@ -127,10 +127,17 @@ fn typ_29_an_overload_its_implementation_does_not_take_is_e0432() {
              has no default in the implementation",
         ),
         (
-            "from typing import overload\n\n\n@overload\ndef f(a: int, /) -> int: ...\n\
-             @overload\ndef f(a: str) -> int: ...\ndef f(a: int | str) -> int:\n    return 1\n",
+            "from typing import overload\n\n\n@overload\ndef f(a: int) -> int: ...\n\
+             @overload\ndef f(a: str, /) -> int: ...\ndef f(a: int | str, /) -> int:\n    \
+             return 1\n",
             "overload 1 of `f` does not fit its implementation: it passes `a` otherwise than \
              the implementation does",
+        ),
+        (
+            "from typing import overload\n\n\n@overload\ndef f(a: int, b: int = ..., /) -> int: \
+             ...\ndef f(*values: int) -> int:\n    return 0\n",
+            "overload 1 of `f` does not fit its implementation: a call may leave out `b`, which \
+             has no default in the implementation",
         ),
         (
             "from typing import overload\n\n\n@overload\ndef f(a: int) -> list[int]: ...\n\
@@ -224,6 +231,33 @@ fn typ_35_each_overload_runs_a_copy_with_its_own_parameter_types() {
         "        self.x = x\n",
         "print(big([1, 2]), big((3, 4), key=None), bigger([5]))\n",
         "print(big([Point(1)], key=lambda point: point.x).x)\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_29_a_positional_only_overload_parameter_is_taken_by_its_place() {
+    let source = concat!(
+        "from typing import overload\n",
+        "@overload\n",
+        "def total(a: int, /) -> int: ...\n",
+        "@overload\n",
+        "def total(a: int, b: int, /, *, scale: int = 1) -> int: ...\n",
+        "@overload\n",
+        "def total(a: str, b: str, /) -> str: ...\n",
+        "def total(*values: int | str, scale: int = 1) -> int | str:\n",
+        "    if isinstance(values[0], str):\n",
+        "        return ''.join(str(value) for value in values)\n",
+        "    return sum(value for value in values if isinstance(value, int)) * scale\n",
+        "@overload\n",
+        "def pick(first: int, /) -> int: ...\n",
+        "@overload\n",
+        "def pick(first: str, /) -> str: ...\n",
+        "def pick(item: int | str) -> int | str:\n",
+        "    return item\n",
+        "given = (3, 4)\n",
+        "a: int = total(1) + total(2, 3, scale=2) + total(*given) + pick(5)\n",
+        "b: str = total('a', 'b') + pick('x')\n",
     );
     assert_eq!(app(source), Vec::<String>::new());
 }

@@ -5,7 +5,7 @@
 //! the body's check against that overload shows it is.
 
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Severity, Span};
-use typy_source::syntax::{Expr, Keyword, ParameterKind};
+use typy_source::syntax::{Expr, Keyword};
 
 use super::BodyChecker;
 use crate::check::overload_fit;
@@ -174,17 +174,7 @@ impl BodyChecker<'_> {
         let Some(generic) = self.program.generic(function) else {
             return (None, implementation);
         };
-        let mut pairs: Vec<(Type, Type)> = implementation
-            .parameters
-            .iter()
-            .filter_map(|own| {
-                let given = overload
-                    .parameters
-                    .iter()
-                    .find(|each| each.name == own.name)?;
-                Some((own.ty.clone(), given.ty.clone()))
-            })
-            .collect();
+        let mut pairs = overload_fit::typed_pairs(overload, &implementation);
         pairs.push((implementation.returns.clone(), overload.returns.clone()));
         let solved = super::generic_call::solve_each(&generic.parameters, &pairs);
         let types: Vec<Type> = crate::generic::with_defaults(&generic.parameters, solved)
@@ -337,12 +327,7 @@ fn retargeted(
         .into_iter()
         .map(|argument| {
             let at = positions[argument.parameter];
-            let own = &implementation.parameters[at];
-            let held = match (&own.kind, &own.ty) {
-                (ParameterKind::VarPositional, Type::TupleOf(item)) => item.as_ref(),
-                (ParameterKind::VarKeyword, Type::Dict(_, value)) => value.as_ref(),
-                (_, ty) => ty,
-            };
+            let held = overload_fit::held_type(&implementation.parameters[at]);
             Argument {
                 parameter: at,
                 passed: argument.passed,

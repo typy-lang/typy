@@ -136,6 +136,33 @@ implementation. The implementation's result holds each overload's, in a
 form a test of the value's class tells apart; `list[int] | list[str]`
 gives no such test.
 
+A positional-only parameter, before `/`, is passed by its place, so it is
+the implementation's positional parameter in that place, whatever its
+name, or one value of its `*args` (ADR-0140). An overload per number of
+values, as typeshed writes `itertools.product`, fits an implementation
+that takes them all with `*args`:
+
+<!-- typy-expect: accepted -->
+```python
+from typing import overload
+
+
+@overload
+def total(a: int, /) -> int: ...
+@overload
+def total(a: str, b: str, /) -> str: ...
+def total(*values: int | str) -> int | str:
+    if isinstance(values[0], str):
+        return "".join(str(value) for value in values)
+    return sum(value for value in values if isinstance(value, int))
+
+
+print(total(1) + 1, total("a", "b").upper())
+```
+
+A value `*args` takes has no default, so an overload that lets a call
+leave out such a value is E0432.
+
 Overloads stand on static, class and special methods too, inside a
 function or a block, in a generic class and in a protocol, and on a
 method a derived class overrides (TYP-35, ADR-0137). `@staticmethod` and

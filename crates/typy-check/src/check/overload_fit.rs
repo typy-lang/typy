@@ -8,8 +8,8 @@ use crate::typed::{FunctionSignature, SignatureParameter};
 use crate::types::Type;
 
 /// How a call of an implementation reads one of its overloads: the overload's parameters,
-/// each passed as the implementation's of the same name and with its default, and the
-/// position of that parameter in the implementation's signature.
+/// each with the default of the implementation's parameter that takes it, and the position
+/// of that parameter in the implementation's signature.
 pub(crate) struct OverloadView {
     pub(crate) signature: FunctionSignature,
     pub(crate) positions: Vec<usize>,
@@ -27,14 +27,8 @@ pub(crate) fn fit_generic(
         return fit(overload, implementation);
     };
     let mut solved = vec![None; parameters.len()];
-    for own in &implementation.parameters {
-        if let Some(given) = overload
-            .parameters
-            .iter()
-            .find(|each| each.name == own.name)
-        {
-            crate::generic::infer(&own.ty, &given.ty, owner, &mut solved);
-        }
+    for (own, given) in typed_pairs(overload, implementation) {
+        crate::generic::infer(&own, &given, owner, &mut solved);
     }
     crate::generic::infer(
         &implementation.returns,
@@ -63,8 +57,9 @@ pub(crate) fn fit_generic(
 
 /// Returns how calls read `overload` as a call of `implementation`, or why the
 /// implementation does not take what the overload does: each of the overload's parameters
-/// is the implementation's of the same name, in the same order and passed alike, whose type
-/// holds the overload's; each parameter the overload leaves out, or lets a call leave out,
+/// is the implementation's of the same name, in the same order and passed alike, or for a
+/// positional-only one the positional parameter or `*args` in its place, whose type holds
+/// the overload's; each parameter the overload leaves out, or lets a call leave out,
 /// has a default in the implementation; and the implementation's result holds the
 /// overload's.
 pub(crate) fn fit(
@@ -75,16 +70,12 @@ pub(crate) fn fit(
     let mut parameters = Vec::with_capacity(overload.parameters.len());
     let mut next = 0;
     for parameter in &overload.parameters {
-        let Some(offset) = implementation.parameters[next..]
-            .iter()
-            .position(|own| own.name == parameter.name)
-        else {
+        let Some(at) = place(implementation, next, parameter) else {
             return Err(format!(
                 "the implementation has no parameter `{}` in that place",
                 parameter.name
             ));
         };
-        let at = next + offset;
         if let Some(skipped) = implementation.parameters[next..at]
             .iter()
             .find(|own| !may_be_left_out(own))
@@ -95,23 +86,27 @@ pub(crate) fn fit(
             ));
         }
         let own = &implementation.parameters[at];
-        if own.kind != parameter.kind {
+        let into_args = takes_into_args(own, parameter);
+        if own.kind != parameter.kind && !by_place(parameter) {
             return Err(format!(
                 "it passes `{}` otherwise than the implementation does",
                 parameter.name
             ));
         }
         let optional = parameter.default.is_some() || parameter.default_call.is_some();
-        if optional && !may_be_left_out(own) {
+        // `*args` holds only the values a call gives, so it has no default to stand in for one
+        // a call leaves out.
+        if optional && (into_args || !may_be_left_out(own)) {
             return Err(format!(
                 "a call may leave out `{}`, which has no default in the implementation",
                 parameter.name
             ));
         }
-        if !parameter.ty.is_assignable_to(&own.ty) {
+        let held = if into_args { held_type(own) } else { &own.ty };
+        if !parameter.ty.is_assignable_to(held) {
             return Err(format!(
                 "its `{}: {}` is not held by the implementation's `{}: {}`",
-                parameter.name, parameter.ty, own.name, own.ty
+                parameter.name, parameter.ty, own.name, held
             ));
         }
         parameters.push(SignatureParameter {
@@ -123,10 +118,11 @@ pub(crate) fn fit(
             } else {
                 None
             },
-            kind: own.kind,
+            kind: parameter.kind,
         });
         positions.push(at);
-        next = at + 1;
+        // `*args` takes each positional value left, so it stays the next place.
+        next = if into_args { at } else { at + 1 };
     }
     if let Some(left) = implementation.parameters[next..]
         .iter()
@@ -152,6 +148,71 @@ pub(crate) fn fit(
     })
 }
 
+/// Returns the implementation's parameter from `next` on that takes the overload's
+/// `parameter`: the one of the same name, or for a positional-only one, which a call passes
+/// by its place, the positional parameter in that place, whatever its name, or `*args`
+/// (TYP-35).
+fn place(
+    implementation: &FunctionSignature,
+    next: usize,
+    parameter: &SignatureParameter,
+) -> Option<usize> {
+    if by_place(parameter) {
+        let own = implementation.parameters.get(next)?;
+        return matches!(
+            own.kind,
+            ParameterKind::PositionalOnly | ParameterKind::Normal | ParameterKind::VarPositional
+        )
+        .then_some(next);
+    }
+    implementation.parameters[next..]
+        .iter()
+        .position(|own| own.name == parameter.name)
+        .map(|offset| next + offset)
+}
+
+fn by_place(parameter: &SignatureParameter) -> bool {
+    parameter.kind == ParameterKind::PositionalOnly
+}
+
+/// Returns true when the overload's `parameter` is one value of the implementation's
+/// `*args`, `own`.
+fn takes_into_args(own: &SignatureParameter, parameter: &SignatureParameter) -> bool {
+    own.kind == ParameterKind::VarPositional && parameter.kind != ParameterKind::VarPositional
+}
+
+/// Returns the type of one value a parameter takes: an item of `*args` or a value of
+/// `**kwargs`, and the parameter's type for any other.
+pub(crate) fn held_type(own: &SignatureParameter) -> &Type {
+    match (&own.kind, &own.ty) {
+        (ParameterKind::VarPositional, Type::TupleOf(item)) => item,
+        (ParameterKind::VarKeyword, Type::Dict(_, value)) => value,
+        (_, ty) => ty,
+    }
+}
+
+/// Returns each of the overload's parameter types with the type of the implementation's
+/// parameter that takes it, one value of `*args` for one `*args` takes, so a generic
+/// implementation's type parameters are solved from the overload's.
+pub(crate) fn typed_pairs(
+    overload: &FunctionSignature,
+    implementation: &FunctionSignature,
+) -> Vec<(Type, Type)> {
+    let mut pairs = Vec::with_capacity(overload.parameters.len());
+    let mut next = 0;
+    for parameter in &overload.parameters {
+        let Some(at) = place(implementation, next, parameter) else {
+            continue;
+        };
+        let own = &implementation.parameters[at];
+        let into_args = takes_into_args(own, parameter);
+        let held = if into_args { held_type(own) } else { &own.ty };
+        pairs.push((held.clone(), parameter.ty.clone()));
+        next = if into_args { at } else { at + 1 };
+    }
+    pairs
+}
+
 /// Returns whether a call may leave out a parameter: one with a default, `*args` and
 /// `**kwargs`.
 fn may_be_left_out(parameter: &SignatureParameter) -> bool {
@@ -171,8 +232,21 @@ pub(crate) fn body_signature(
     implementation: &FunctionSignature,
 ) -> FunctionSignature {
     let mut parameters = implementation.parameters.clone();
+    let mut values: Vec<(usize, Vec<Type>)> = Vec::new();
     for (parameter, at) in view.signature.parameters.iter().zip(&view.positions) {
-        parameters[*at].ty = parameter.ty.clone();
+        if !takes_into_args(&parameters[*at], parameter) {
+            parameters[*at].ty = parameter.ty.clone();
+            continue;
+        }
+        match values.iter_mut().find(|(place, _)| place == at) {
+            Some((_, types)) => types.push(parameter.ty.clone()),
+            None => values.push((*at, vec![parameter.ty.clone()])),
+        }
+    }
+    // `*args` that takes the overload's values holds values of their types, any number of
+    // them, so the body reads it as it reads any `*args`.
+    for (at, types) in values {
+        parameters[at].ty = Type::TupleOf(Box::new(Type::union(types)));
     }
     FunctionSignature {
         parameters,

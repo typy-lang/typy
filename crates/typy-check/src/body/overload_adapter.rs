@@ -64,7 +64,9 @@ impl Program {
                     parameter: *at,
                     value: super::BodyChecker::converted(
                         read,
-                        Some(&implementation.parameters[*at].ty),
+                        Some(crate::check::overload_fit::held_type(
+                            &implementation.parameters[*at],
+                        )),
                     ),
                 }
             })

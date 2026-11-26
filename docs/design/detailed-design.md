@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.146 |
+| Version | 2.147 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -1272,12 +1272,16 @@ on an overload and refuses any other decorator with E0404.
 scope of the implementation into `Program::overloads`, each overload's own
 type parameters in scope, a parameter written with a default, often `...`,
 marked as one a call may leave out. `overloads::check_fits` reports with
-E0432 each overload `overload_fit::fit_generic` refuses, and one whose
-result `body::can_test` cannot tell from the implementation's others.
-`Program::overloads_of` finds the overloads of a copy of a generic class's
-method, of a class method's bridge and of a protocol's dispatcher, which
-take the overloads of what they copy. `overloaded_call`, from
-`call_function`, `instance_method_call`, `static_call`, `nested_call` and
+E0432 each overload `overload_fit::fit_generic` refuses; `fit` pairs each
+overload parameter with the implementation's through `place`, by name, or
+for a positional-only one by its place, `*args` taking each later
+positional value, and `typed_pairs` gives the same pairs for solving a
+generic implementation (ADR-0140); and one whose result `body::can_test`
+cannot tell from the implementation's others. `Program::overloads_of`
+finds the overloads of a copy of a generic class's method, of a class
+method's bridge and of a protocol's dispatcher, which take the overloads
+of what they copy. `overloaded_call`, from `call_function`,
+`instance_method_call`, `static_call`, `nested_call` and
 `call_named_value`, solves each overload's type parameters with
 `solved_overload`, binds the arguments to the view `fit` gives of it, and
 keeps the first binding with no error. `implementation_types` solves a
