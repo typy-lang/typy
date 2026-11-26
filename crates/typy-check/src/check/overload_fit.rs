@@ -262,6 +262,10 @@ pub(crate) fn body_signature(
             parameters[*at].ty = parameter.ty.clone();
             continue;
         }
+        // `*args` of `object` or `Any` values holds them as objects, whatever their types.
+        if held_type(&parameters[*at]).is_open() {
+            continue;
+        }
         match values.iter_mut().find(|(place, _)| place == at) {
             Some((_, types)) => types.push(parameter.ty.clone()),
             None => values.push((*at, vec![parameter.ty.clone()])),

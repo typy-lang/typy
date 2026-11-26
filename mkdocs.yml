@@ -275,6 +275,7 @@ nav:
           - adr/0139-read-a-lambda-argument-after-the-arguments-that-type-it.md
           - adr/0140-fit-a-positional-only-overload-parameter-by-its-place.md
           - adr/0141-let-an-init-overload-name-the-copy-its-calls-make.md
+          - adr/0142-convert-an-any-value-to-a-type-parameter-in-each-copy.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

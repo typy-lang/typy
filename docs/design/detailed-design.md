@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.149 |
+| Version | 2.150 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -2120,7 +2120,11 @@ The rest of what `Any` values need is hidden Python functions (ADR-0129).
 `BodyChecker::hidden_function` checks a body in `Program::neutral_context`, the
 tables of a module that binds no name, so `len` or `isinstance` in a body is the
 built-in whatever the program binds; a body that does not check is replaced by
-one that raises `TypeError`. `Program::any_conversions` keeps each hidden
+one that raises `TypeError`. Where the declared type names a type parameter,
+`converted_from_any` gives the value that type unconverted, since only the
+generic body sees it and each copy converts it again (ADR-0142); `yielded`
+reads a generator expression's element without an expected type while its
+item type is still inferred. `Program::any_conversions` keeps each hidden
 function by a key, and `Program::undo` forgets those a first look made:
 
 | Hidden function | Made by | Body |

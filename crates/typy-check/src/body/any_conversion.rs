@@ -36,6 +36,15 @@ impl BodyChecker<'_> {
         if converted.ty != Type::Any || target.is_open() {
             return converted;
         }
+        // A generic body is checked and never compiled, so an `Any` value where a type
+        // parameter is declared is that type there, and each copy converts it to its own
+        // (ADR-0142).
+        if target.has_parameter() {
+            return TypedExpr {
+                ty: target.clone(),
+                ..converted
+            };
+        }
         // A type that holds an error was reported where it is written.
         if target.has_error() {
             return TypedExpr {

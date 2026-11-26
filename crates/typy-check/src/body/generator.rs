@@ -77,8 +77,11 @@ impl BodyChecker<'_> {
             .generator
             .as_ref()
             .map_or(Type::Error, |types| types.yields.clone());
+        // A generator expression's items take the element's type once its body is checked,
+        // so they have no type to read the element as yet (EXP-15).
+        let known = (yields != Type::Error).then_some(&yields);
         let value = match value {
-            Some(value) => self.expression_expecting(value, Some(&yields)),
+            Some(value) => self.expression_expecting(value, known),
             None => Self::typed(
                 TypedExprKind::Constant(TypedConstant::None),
                 Type::NoneType,

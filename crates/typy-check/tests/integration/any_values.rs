@@ -14,6 +14,37 @@ fn typ_25_every_value_passes_as_any() {
 }
 
 #[test]
+fn typ_25_an_any_value_passes_where_a_type_parameter_is_declared() {
+    let source = concat!(
+        "from typing import Any\n",
+        "def pick[T](values: list[Any], like: T) -> T:\n",
+        "    held: T = values[0]\n",
+        "    return held\n",
+        "class Box[T]:\n",
+        "    def __init__(self, item: Any, like: T) -> None:\n",
+        "        self.item: T = item\n",
+        "a: int = pick([1], 0)\n",
+        "b: tuple[int, str] = pick([(1, 'x')], (0, ''))\n",
+        "c: str = Box('a', '').item\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_25_a_generator_expression_of_any_values_gives_any_items() {
+    let source = concat!(
+        "from typing import Any\n",
+        "def f(items: list[Any]) -> list[Any]:\n",
+        "    made = tuple(x for x in items)\n",
+        "    rows: list[Any] = [list(x for x in items), made]\n",
+        "    return rows\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(&format!("{source}print(f([1]))\n"));
+    assert!(tree.contains("Generator[Any, None, None]"), "{tree}");
+}
+
+#[test]
 fn typ_25_an_any_value_passes_to_a_type_a_test_of_its_class_decides() {
     let source = "from typing import Any\n\n\nclass Node:\n    pass\n\n\n\
                   def f(value: Any) -> None:\n    a: int = value\n    b: str | None = value\n    \

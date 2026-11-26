@@ -8,6 +8,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- An `Any` value passes where a type parameter is declared, as in
+  `def first[T](rows: list[Any]) -> T`, and each copy of the generic
+  function or class converts it to its own type (TYP-25, ADR-0142).
+
 - An overload of `__init__` whose `self` names a copy of its generic
   class, such as `self: "Pairs[tuple[A, B]]"` or `self: "Counter[int]"`,
   makes that copy for the calls it takes (TYP-35, ADR-0141).

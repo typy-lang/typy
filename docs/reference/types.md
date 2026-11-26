@@ -91,7 +91,9 @@ converts through a function TyPy writes for it, which makes a new value:
 a container of union items or of fixed tuples, a fixed tuple, an
 optional of one, and a `Callable`, which calls the value it holds and
 converts the result (ADR-0129). A union with a container member, such as
-`list[int] | str`, is E0402.
+`list[int] | str`, is E0402. Where a type parameter is declared, as in
+`def first[T](rows: list[Any]) -> T`, the generic function's body takes
+the value, and each copy converts it to its own type (ADR-0142).
 
 A list, a set, a dict or a `tuple[T, ...]` held as `Any` passes where a
 container of the same kind is declared, such as `list[int]` or
