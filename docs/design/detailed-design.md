@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.145 |
+| Version | 2.146 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -1262,25 +1262,49 @@ as the instance's type, converts each argument to the compiled
 parameter's type, and reads the result through `tested_as`; `bind_to`
 reads `Self` as the own class in any other call. `refuse_nested_self`
 refuses `Self` inside another type, planned for 0.13 (TYP-36).
-`check/overloads.rs` takes the `@overload` definitions out of a module and
-its classes before decorators are expanded, keeping them by the name of
-the implementation that follows, and refuses the forms TYP-35 plans with
-E0201 (TYP-29, ADR-0112). `collect_functions` and `collect_members` read
-their signatures in the scope of the implementation into
-`Program::overloads`, a parameter written with a default, often `...`,
+`check/overloads.rs` takes the `@overload` definitions out of a module,
+its classes and its function bodies before decorators are expanded,
+keeping them by the name of the implementation that follows, or for a
+nested one by the span of its name in `Overloads::nested` (TYP-29, TYP-35,
+ADR-0112, ADR-0137). `check_stub` keeps `@staticmethod` and `@classmethod`
+on an overload and refuses any other decorator with E0404.
+`collect_functions` and `collect_members` read their signatures in the
+scope of the implementation into `Program::overloads`, each overload's own
+type parameters in scope, a parameter written with a default, often `...`,
 marked as one a call may leave out. `overloads::check_fits` reports with
-E0432 each overload `overload_fit::fit` refuses, one whose result
-`body::can_test` cannot tell from the implementation's others, and a
-derived class's override of an overloaded method. `overloaded_call`,
-from `call_function` and `instance_method_call`, binds the arguments to
-the view `fit` gives of each overload in turn, keeping the first binding
-with no error, retargets them to the implementation's parameters, and
+E0432 each overload `overload_fit::fit_generic` refuses, and one whose
+result `body::can_test` cannot tell from the implementation's others.
+`Program::overloads_of` finds the overloads of a copy of a generic class's
+method, of a class method's bridge and of a protocol's dispatcher, which
+take the overloads of what they copy. `overloaded_call`, from
+`call_function`, `instance_method_call`, `static_call`, `nested_call` and
+`call_named_value`, solves each overload's type parameters with
+`solved_overload`, binds the arguments to the view `fit` gives of it, and
+keeps the first binding with no error. `implementation_types` solves a
+generic implementation's type parameters from the overload, `object` for
+one it leaves open, and `implementation_copy` asks for its copy: for a
+function that is not a method, `request_overload_copy` makes one whose
+parameters have the overload's types where they are narrower, kept apart
+from the plain copy by `GenericCopy::narrowed`, which `check_nested_body`
+also reads for a nested function's copy (ADR-0138). A call in a generic
+body gets no copy and is read with the types it gives. The arguments are
+retargeted to the implementation's parameters, or for a call that unpacks
+bound to the overload's adapter, which `Program::overload_adapter` makes
+once per overload and calls the implementation with them.
 `overload_result` reads the call's result through `tested_as`, the checked
-cast of `typing.cast`. `check_against_overloads` checks the body once more
-for each overload as a look with `body_signature`, keeping the errors the
-check of the body did not report, labelled with the overload, while
-`Program::overload_look` lets `test_reach` decide code by a `LiteralTest`'s
-`may_hold` and `may_fail`.
+cast of `typing.cast`, and an operator's result through
+`special_overload_result`. `check_against_overloads` checks the body once
+more for each overload as a look with `body_signature`, keeping the errors
+the check of the body did not report, labelled with the overload, while
+`Program::overload_look` lets `test_reach` decide code by a
+`LiteralTest`'s `may_hold` and `may_fail`. `test_reach` decides `x is
+None` by `none_test_reach` everywhere: always for a value of type `None`,
+never for one of a type that does not hold `None`. `generic_call::solve`
+puts aside a `lambda` or a built-in function given for a `Callable` whose
+result names a type parameter, and `value_for_solving` reads it, under a
+`Program::snapshot` it then undoes, with the parameter types the other
+arguments solve (ADR-0139). `Program::undo` also forgets the closures,
+cells, spreads and inferred results of the function IDs it gives back.
 `check/abstract_class.rs` reads the classes of `abc` before the dataclass
 expansion (CLS-45, ADR-0093, ADR-0115). `read` takes `ABC` out of each
 class's bases and the last `@abstractmethod` out of each function's

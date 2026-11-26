@@ -47,6 +47,39 @@ impl BodyChecker<'_> {
         }
     }
 
+    /// Returns the call of `callee`, the value the name `name` holds, read as the result of
+    /// the overload the arguments fit when it holds a decorated function with overloads
+    /// (TYP-35).
+    fn call_named_value(
+        &mut self,
+        name: &str,
+        callee: TypedExpr,
+        (arguments, keywords): (&[Expr], &[Keyword]),
+        span: Span,
+    ) -> TypedExpr {
+        let hidden = format!("{name}{}", crate::check::decorators::UNDECORATED);
+        // A nested decorated function is held by a variable of its own (FUN-06).
+        let undecorated = self
+            .program
+            .function_ids
+            .get(&hidden)
+            .copied()
+            .or_else(|| self.function_held(&hidden));
+        if let Some(function) =
+            undecorated.filter(|function| self.program.overloads_of(*function).is_some())
+        {
+            match self.overloaded_call(function, 0, name, (arguments, keywords), span) {
+                Some(Ok((_, _, result))) => {
+                    let call = self.call_value(callee, arguments, keywords, span);
+                    return Self::overload_result(call, &result);
+                }
+                Some(Err(error)) => return error,
+                None => {}
+            }
+        }
+        self.call_value(callee, arguments, keywords, span)
+    }
+
     pub(super) fn call(
         &mut self,
         name: &str,
@@ -68,7 +101,7 @@ impl BodyChecker<'_> {
         // A captured variable that holds a function value is called through it.
         if let Some(callee) = self.closure_read(name, name_span) {
             if let Type::Callable { .. } | Type::SignedCallable { .. } = callee.ty {
-                return self.call_value(callee, arguments, keywords, span);
+                return self.call_named_value(name, callee, (arguments, keywords), span);
             }
             if callee.ty == Type::Any {
                 return self.any_call(callee, arguments, keywords, span);
@@ -141,7 +174,7 @@ impl BodyChecker<'_> {
                 return made;
             }
             if let Type::Callable { .. } | Type::SignedCallable { .. } = read.ty {
-                return self.call_value(read, arguments, keywords, span);
+                return self.call_named_value(name, read, (arguments, keywords), span);
             }
             if read.ty == Type::Any {
                 return self.any_call(read, arguments, keywords, span);
@@ -196,7 +229,7 @@ impl BodyChecker<'_> {
         ) {
             let callee = self.name(name, name_span);
             if let Type::Callable { .. } | Type::SignedCallable { .. } = callee.ty {
-                return self.call_value(callee, arguments, keywords, span);
+                return self.call_named_value(name, callee, (arguments, keywords), span);
             }
         }
         // An `Any` value is called through the boxed entry of the function it holds
@@ -277,23 +310,24 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
-        if self.program.generic(function).is_some() {
+        if self.program.generic(function).is_some() && self.program.overloads_of(function).is_none()
+        {
             return self.generic_call(function, name, arguments, keywords, span);
         }
         // A function with overloads takes the arguments the first that fits takes, and
-        // gives that overload's result (TYP-29).
+        // gives that overload's result (TYP-29), a generic one running as its copy (TYP-35).
         if let Some(overloaded) =
             self.overloaded_call(function, 0, name, (arguments, keywords), span)
         {
             return match overloaded {
-                Ok((bound, result)) => {
+                Ok((runs, bound, result)) => {
                     let call = Self::typed(
                         TypedExprKind::Call {
-                            function,
+                            function: runs,
                             arguments: bound,
                             dispatch: false,
                         },
-                        self.program.signatures[function.0 as usize].returns.clone(),
+                        self.program.signatures[runs.0 as usize].returns.clone(),
                         span,
                     );
                     Self::overload_result(call, &result)

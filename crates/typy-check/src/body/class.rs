@@ -776,14 +776,14 @@ impl BodyChecker<'_> {
             parameter: 0,
             value: Self::converted(receiver, owner.as_ref()),
         }];
-        let (target, signature) = match self.method_target(
-            (class, &name.name),
-            method,
-            1,
-            &qualified,
-            (arguments, keywords),
-            span,
-        ) {
+        // A generic method with overloads runs as the copy its overload gives (TYP-35).
+        let found = if self.program.overloads_of(method).is_some() {
+            Ok((method, self.program.signatures[method.0 as usize].clone()))
+        } else {
+            let given = (arguments, keywords);
+            self.method_target((class, &name.name), method, 1, &qualified, given, span)
+        };
+        let (target, signature) = match found {
             Ok(found) => found,
             Err(error) => return error,
         };

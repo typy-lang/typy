@@ -217,7 +217,20 @@ pub(super) fn overload_signatures(
         .iter()
         .filter_map(FunctionParts::of)
         .map(|parts| {
-            let mut signature = definition(&parts, (owner, false), scope, diagnostics).signature;
+            // An overload's own type parameters stand in its annotations, which each call
+            // solves (TYP-35).
+            let own =
+                resolve_type_parameters(parts.type_parameters, parts.span, scope, diagnostics);
+            let mut in_scope = scope.parameters.clone();
+            in_scope.extend(
+                own.iter()
+                    .map(|parameter| (parameter.name.clone(), Type::parameter(parameter.clone()))),
+            );
+            let scope = AnnotationScope {
+                parameters: &in_scope,
+                ..*scope
+            };
+            let mut signature = definition(&parts, (owner, false), &scope, diagnostics).signature;
             // An overload's default, often `...`, only says a call may leave the parameter
             // out; the implementation's default is the value.
             for (parameter, written) in signature.parameters.iter_mut().zip(parts.parameters) {
@@ -231,6 +244,16 @@ pub(super) fn overload_signatures(
             signature
         })
         .collect()
+}
+
+/// Returns the signatures of the overloads of a function, `stubs`, as `overload_signatures`
+/// reads them for a function that is no method (TYP-35).
+pub(crate) fn function_overload_signatures(
+    stubs: &[Stmt],
+    scope: &AnnotationScope<'_>,
+    diagnostics: &mut Diagnostics,
+) -> Vec<FunctionSignature> {
+    overload_signatures(stubs, None, scope, diagnostics)
 }
 
 /// Returns the type parameters of a generic function, each with its bound or its

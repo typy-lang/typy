@@ -60,7 +60,10 @@ pub(super) fn check(
             qualified_name,
             class: copy.class.or(generic.class),
             copy_of: Some(copy.generic),
-            signature: program.instantiated(copy.generic, &copy.arguments),
+            signature: copy
+                .narrowed
+                .clone()
+                .unwrap_or_else(|| program.instantiated(copy.generic, &copy.arguments)),
             type_parameters: Vec::new(),
             type_arguments: Vec::new(),
             ..generic.clone()

@@ -136,7 +136,8 @@ impl BodyChecker<'_> {
             .generic(function)
             .map(|generic| generic.parameters.clone())
             .unwrap_or_default();
-        let solved = self.solve(function, skip, &parameters, arguments, keywords);
+        let signature = self.program.signatures[function.0 as usize].clone();
+        let solved = self.solve(&signature, skip, &parameters, (arguments, keywords));
         let solved = crate::generic::with_defaults(&parameters, solved);
         let bounded = self.solved_bounds(&parameters, &solved);
         let mut types: Vec<Type> = known.to_vec();
@@ -152,15 +153,13 @@ impl BodyChecker<'_> {
     /// Solves the type parameters from the types of the arguments, each typed once without
     /// an expected type; what that first look reports is dropped, since the call is then
     /// checked against the solved signature.
-    fn solve(
+    pub(super) fn solve(
         &mut self,
-        function: FunctionId,
+        signature: &FunctionSignature,
         skip: usize,
         parameters: &[TypeParameter],
-        arguments: &[Expr],
-        keywords: &[Keyword],
+        (arguments, keywords): (&[Expr], &[Keyword]),
     ) -> Vec<Option<Type>> {
-        let signature = self.program.signatures[function.0 as usize].clone();
         let mut pairs: Vec<(Type, Type)> = Vec::new();
         let reported = self.diagnostics.len();
         let before = self.assigned.clone();
@@ -181,11 +180,23 @@ impl BodyChecker<'_> {
         let mut spread_types: Option<Vec<Type>> = spread.as_ref().map(|_| Vec::new());
         let mut position = 0;
         let mut tail = false;
+        // A `lambda`, or a built-in function, is read once the other arguments give the types
+        // of its parameters.
+        let mut lambdas: Vec<(Type, Vec<Type>, &Expr)> = Vec::new();
         for argument in arguments {
             let (value, unpacked) = match argument {
                 Expr::Starred { value, .. } => (value.as_ref(), true),
                 other => (other, false),
             };
+            if !unpacked
+                && !tail
+                && let Some(expected) = shape.of_position(position).and_then(Slot::expected)
+                && let Some((expected, wanted)) = self.deferred(expected, value)
+            {
+                lambdas.push((expected, wanted, value));
+                position += 1;
+                continue;
+            }
             if spread_types.is_some() && position >= shape.positional() {
                 spread_types = self.spread_argument(value, unpacked, spread_types);
                 position += 1;
@@ -236,6 +247,33 @@ impl BodyChecker<'_> {
             }
             position += 1;
         }
+        self.keyword_pairs(&shape, keywords, &mut pairs, &mut lambdas);
+        if let (Some(spread), Some(types)) = (spread, spread_types) {
+            pairs.push((spread, Type::Tuple(types)));
+        }
+        if !lambdas.is_empty() {
+            let solved = self.solve_with_protocols(parameters, pairs.clone());
+            for (expected, wanted, value) in lambdas {
+                if let Some(ty) = self.value_for_solving(&wanted, value, parameters, &solved) {
+                    pairs.push((expected, ty));
+                }
+            }
+        }
+        self.diagnostics.truncate(reported);
+        self.assigned = before;
+        self.solve_with_protocols(parameters, pairs)
+    }
+
+    /// Adds the pairs of each keyword argument to `pairs`: its value's type with its
+    /// parameter's, or for `**` each value's with the parameters it may reach; a `lambda` or a
+    /// built-in function goes to `lambdas`, to be read once the other arguments are.
+    fn keyword_pairs<'call>(
+        &mut self,
+        shape: &Parameters<'_>,
+        keywords: &'call [Keyword],
+        pairs: &mut Vec<(Type, Type)>,
+        lambdas: &mut Vec<(Type, Vec<Type>, &'call Expr)>,
+    ) {
         for keyword in keywords {
             let Some(name) = &keyword.name else {
                 let ty = self.expression(&keyword.value).ty;
@@ -252,17 +290,75 @@ impl BodyChecker<'_> {
             let Some(expected) = shape.of_keyword(&name.name).and_then(Slot::expected) else {
                 continue;
             };
-            if expected.has_parameter() {
+            if let Some((expected, wanted)) = self.deferred(expected, &keyword.value) {
+                lambdas.push((expected, wanted, &keyword.value));
+            } else if expected.has_parameter() {
                 let value = self.expression(&keyword.value);
                 pairs.push((expected.clone(), value.ty));
             }
         }
-        if let (Some(spread), Some(types)) = (spread, spread_types) {
-            pairs.push((spread, Type::Tuple(types)));
+    }
+
+    /// Returns the `Callable` type `value` is given for, with its parameter types, when it is
+    /// a `lambda` or a built-in function and the result names a type parameter: it is read
+    /// after the other arguments solve its parameters' types.
+    fn deferred(&self, expected: &Type, value: &Expr) -> Option<(Type, Vec<Type>)> {
+        let Type::Callable {
+            parameters,
+            returns,
+        } = expected
+        else {
+            return None;
+        };
+        (returns.has_parameter()
+            && (matches!(value, Expr::Lambda { .. }) || self.names_builtin(value)))
+        .then(|| (expected.clone(), parameters.clone()))
+    }
+
+    /// Returns the type of `value`, a `lambda` or a built-in function, given for a `Callable`
+    /// of the parameter types `wanted`, with the types `solved` gives, so its result solves the
+    /// type parameters the other arguments leave open, as a function's does; `None` while the
+    /// types of its parameters are open. The value is read once more when the call is bound,
+    /// so what this read made is undone (ADR-0139).
+    fn value_for_solving(
+        &mut self,
+        wanted: &[Type],
+        value: &Expr,
+        parameters: &[TypeParameter],
+        solved: &[Option<Type>],
+    ) -> Option<Type> {
+        let given: Vec<Type> = parameters
+            .iter()
+            .zip(solved)
+            .map(|(parameter, solution)| {
+                solution
+                    .clone()
+                    .unwrap_or_else(|| Type::parameter(parameter.clone()))
+            })
+            .collect();
+        let wanted: Vec<Type> = wanted
+            .iter()
+            .map(|ty| self.program.substitute_each(ty, parameters, &given))
+            .collect();
+        if wanted.iter().any(|ty| names_any(ty, parameters)) {
+            return None;
         }
-        self.diagnostics.truncate(reported);
-        self.assigned = before;
-        self.solve_with_protocols(parameters, pairs)
+        let snapshot = self.program.snapshot(self.program.module_first_class());
+        let typed = if matches!(value, Expr::Lambda { .. }) {
+            Some(self.lambda(
+                value,
+                super::lambda::Expected {
+                    parameters: Some(&wanted),
+                    returns: None,
+                },
+            ))
+        } else {
+            self.builtin_as_callable(value, &wanted, None)
+        };
+        self.program.undo(snapshot);
+        typed
+            .map(|typed| typed.ty)
+            .filter(|ty| !matches!(ty, Type::Error))
     }
 
     /// Solves `parameters` from `pairs`, then again with the pairs a class given for a
@@ -574,7 +670,10 @@ impl BodyChecker<'_> {
         };
         let name = generic.instance.name.clone();
         let solved = match self.program.method(class, "__init__") {
-            Some(init) => self.solve(init, 1, &generic.parameters, arguments, keywords),
+            Some(init) => {
+                let signature = self.program.signatures[init.0 as usize].clone();
+                self.solve(&signature, 1, &generic.parameters, (arguments, keywords))
+            }
             None => vec![None; generic.parameters.len()],
         };
         let solved = crate::generic::with_defaults(&generic.parameters, solved);
@@ -642,4 +741,13 @@ pub(super) fn solve_each(
         }
     }
     solved
+}
+
+/// Returns true when `ty` names one of `parameters`.
+fn names_any(ty: &Type, parameters: &[TypeParameter]) -> bool {
+    let mut found = false;
+    ty.visit(&mut |each| {
+        found |= matches!(each, Type::Parameter(parameter) if parameters.contains(parameter));
+    });
+    found
 }

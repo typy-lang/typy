@@ -27,8 +27,9 @@ impl Program {
         let mut made_any = false;
         let copies = self.generics.copies.clone();
         for copy in &copies {
-            // A copy for a type parameter is checked, never run.
-            if copy.arguments.iter().any(Type::has_parameter) {
+            // A copy for a type parameter is checked, never run, and one made for an
+            // overload's calls is called directly.
+            if copy.arguments.iter().any(Type::has_parameter) || copy.narrowed.is_some() {
                 continue;
             }
             let Some((holder, name)) = self.method_holder(copy) else {
@@ -151,7 +152,7 @@ impl Program {
             .generics
             .copies
             .iter()
-            .any(|each| each.generic == generic && each.arguments == arguments);
+            .any(|each| each.is_plain(generic, &arguments));
         (self.made_copy(generic, arguments, class), !known)
     }
 

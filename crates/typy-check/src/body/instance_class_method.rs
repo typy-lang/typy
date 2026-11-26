@@ -141,7 +141,7 @@ impl Program {
                     .generics
                     .copies
                     .iter()
-                    .any(|copy| copy.generic == generic && copy.arguments == arguments);
+                    .any(|copy| copy.is_plain(generic, &arguments));
                 let made = self.made_copy(generic, arguments.clone(), None);
                 made_any |= !known;
                 let bridge = self.class_method_bridge(each, &key, made);

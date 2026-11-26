@@ -108,9 +108,12 @@ impl Program {
         let instance = self.instance_type(protocol);
         let info = &self.classes[protocol.0 as usize];
         let receiver = parameter("self", instance);
+        let mut overloads = None;
         let signature = match member {
             Member::Method | Member::Property | Member::PropertySetter => {
                 let method = info.method(name).unwrap_or(FunctionId(0));
+                // A call through a protocol value takes the method's overloads (TYP-35).
+                overloads = self.overloads.get(&method).cloned();
                 self.signatures[method.0 as usize].clone()
             }
             Member::Static | Member::ClassMethod => {
@@ -161,6 +164,9 @@ impl Program {
         };
         self.protocol_values.dispatchers.insert((protocol, key), id);
         self.protocol_values.members.insert(id, member);
+        if let Some(overloads) = overloads {
+            self.overloads.insert(id, overloads);
+        }
     }
 
     /// Writes the body of every dispatcher: a switch over the classes that satisfy its

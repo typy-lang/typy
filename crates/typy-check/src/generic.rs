@@ -539,6 +539,15 @@ fn infer_abstract(
     solved: &mut [Option<Type>],
 ) {
     match (collection.arguments.as_slice(), given) {
+        // The same collection, as an overload's parameter gives its implementation's, solves
+        // by its arguments (TYP-35).
+        (arguments, Type::Abstract(other)) if other.collection == collection.collection => {
+            for (item, given) in arguments.iter().zip(&other.arguments) {
+                infer(item, given, owner, solved);
+            }
+        }
+        // Another collection solves by the built-in collections it holds.
+        (_, Type::Abstract(other)) => infer_abstract(collection, &other.members, owner, solved),
         ([key, value], Type::Dict(given_key, given_value)) => {
             infer(key, given_key, owner, solved);
             infer(value, given_value, owner, solved);

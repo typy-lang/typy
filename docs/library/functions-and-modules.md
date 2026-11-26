@@ -317,9 +317,27 @@ bisect.insort(events, (3, "pause"))
 print(bisect.bisect(grades, 75), bisect.bisect_left(grades, 80), events)
 ```
 
-The `key` parameter, which makes the searched value of another type than
-the items, needs `@overload` with type parameters and is planned for
-0.13 (TYP-35).
+With `key`, the items are ordered by what the key function gives for
+each, and the searched value is a key, not an item; `insort` takes an
+item and applies the key to it. The items need no order of their own:
+
+<!-- typy-expect: accepted -->
+```python
+import bisect
+from dataclasses import dataclass
+
+
+@dataclass
+class Task:
+    name: str
+    due: int
+
+
+tasks = [Task("plan", 1), Task("test", 5)]
+bisect.insort(tasks, Task("write", 3), key=lambda task: task.due)
+print([task.name for task in tasks])
+print(bisect.bisect_left(tasks, 4, key=lambda task: task.due))
+```
 
 ## The heapq module
 
@@ -339,8 +357,20 @@ print(heapq.heappop(tasks), heapq.nlargest(2, [5, 1, 9, 4]))
 print(list(heapq.merge([1, 4, 7], [2, 5, 8])))
 ```
 
-`key` of `merge`, `nlargest` and `nsmallest` is planned for 0.13
-(TYP-35), as is the `heapify_max` family Python 3.14 adds (LIB-32).
+`merge`, `nlargest` and `nsmallest` take `key` too, a function that
+gives the value each item is ordered by, so the items need no order of
+their own:
+
+<!-- typy-expect: accepted -->
+```python
+import heapq
+
+words = ["kiwi", "fig", "banana"]
+print(heapq.nlargest(2, words, key=lambda word: len(word)))
+print(list(heapq.merge(["fig"], ["kiwi", "melon"], key=len)))
+```
+
+The `heapify_max` family Python 3.14 adds is planned for 0.13 (LIB-32).
 
 ## The string module
 

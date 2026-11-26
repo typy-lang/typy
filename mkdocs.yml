@@ -270,6 +270,9 @@ nav:
           - adr/0134-dispatch-every-protocol-member-and-built-in-values-through-any.md
           - adr/0135-narrow-to-a-view-of-every-copy-of-a-generic-class.md
           - adr/0136-make-each-copy-of-a-generic-exception-class-an-exception-class.md
+          - adr/0137-resolve-every-form-of-overload-at-the-call.md
+          - adr/0138-run-a-generic-implementation-as-a-copy-for-each-overload.md
+          - adr/0139-read-a-lambda-argument-after-the-arguments-that-type-it.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

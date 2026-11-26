@@ -63,7 +63,8 @@ pub(crate) struct ImportedNames {
 pub(crate) use annotation::{AliasTable, ClassVarAnnotation, ExportedAlias, final_type};
 pub(crate) use class::{ClassInfo, Frozen, class_alias_name, class_value_variable, class_values};
 pub(crate) use definition::{
-    Definition, FunctionParts, factory_call, function_definition, resolve_type_parameters,
+    Definition, FunctionParts, factory_call, function_definition, function_overload_signatures,
+    resolve_type_parameters,
 };
 pub(crate) use generic_body::combinations;
 
@@ -500,9 +501,8 @@ fn check_module<'tree>(
         (first_function + definitions.len(), copies),
         diagnostics,
     );
-    program
-        .overloads
-        .extend(function_overloads.into_iter().chain(method_overloads));
+    let found = (function_overloads, method_overloads);
+    note_overloads(program, found, gathered.overloads);
     mark_classes(program, &mut class_infos, &classes, gathered);
     let mut variables = imports.variables.clone();
     module_variables(&tree.body, &mut variables);
@@ -899,6 +899,19 @@ fn mark_classes(
     let root_of = |class| copies.copy(class).map(|copy| copy.root);
     let earlier = (program.classes(), &root_of as &dyn Fn(_) -> _);
     abstract_class::mark_abstract(infos, classes, earlier, gathered.abstracts);
+}
+
+/// Gives the program the overloads of a module's functions and methods, and those of the
+/// functions defined inside its functions, which their checks read (TYP-29, TYP-35).
+fn note_overloads(
+    program: &mut Program,
+    (functions, methods): (overloads::Overloaded, overloads::Overloaded),
+    module: &overloads::Overloads,
+) {
+    program
+        .overloads
+        .extend(functions.into_iter().chain(methods));
+    program.nested_overloads.extend(module.nested.clone());
 }
 
 fn mark_dataclasses(

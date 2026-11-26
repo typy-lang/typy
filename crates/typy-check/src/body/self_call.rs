@@ -30,6 +30,11 @@ impl BodyChecker<'_> {
         {
             return Some(call);
         }
+        if let Some(call) =
+            self.protocol_overloaded_call((target, signature), bound.clone(), name, given, span)
+        {
+            return Some(call);
+        }
         let names_self = signature.returns.has_self()
             || signature
                 .parameters

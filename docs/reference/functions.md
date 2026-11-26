@@ -94,7 +94,7 @@ decorators other than `@dataclass` for 1.0 (CLS-38).
 
 ## Overloads
 
-`@overload` of `typing` gives a function, or an instance method, several
+`@overload` of `typing` gives a function, or a method, several
 signatures and one body (TYP-29, ADR-0112). The `@overload` definitions
 come first, with `...` as their bodies, and the implementation, the `def`
 of the same name without `@overload`, follows them. A call takes the
@@ -136,10 +136,53 @@ implementation. The implementation's result holds each overload's, in a
 form a test of the value's class tells apart; `list[int] | list[str]`
 gives no such test.
 
-Overloads of static, class and special methods, inside functions and
-blocks, with decorated or generic implementations, in generic and protocol
-classes, on a method a derived class overrides, and calls of an overloaded
-function that unpack with `*` or `**` are planned for 0.13 (TYP-35).
+Overloads stand on static, class and special methods too, inside a
+function or a block, in a generic class and in a protocol, and on a
+method a derived class overrides (TYP-35, ADR-0137). `@staticmethod` and
+`@classmethod` stay on each overload; any other decorator on an overload
+is E0404. A call that unpacks with `*` or `**` takes the overload its
+values fit. The implementation may be decorated, and it may have type
+parameters, as each overload may. A call solves the overload's type
+parameters from its arguments and runs the implementation's copy for the
+types they give (ADR-0138). In that copy each parameter has the
+overload's type, so a test such as `key is None`, which that type
+decides, leaves out the code for the other overloads:
+
+<!-- typy-expect: accepted -->
+```python
+from collections.abc import Callable
+from typing import overload
+
+
+@overload
+def largest[T](items: list[T], key: None = None) -> T: ...
+@overload
+def largest[T, K](items: list[T], key: Callable[[T], K]) -> T: ...
+def largest[T, K](
+    items: list[T], key: Callable[[T], K] | None = None
+) -> T:
+    if key is None:
+        return max(items)
+    return max(items, key=key)
+
+
+class Box:
+    def __init__(self, size: int) -> None:
+        self.size = size
+
+    @overload
+    def __add__(self, other: int) -> int: ...
+    @overload
+    def __add__(self, other: str) -> str: ...
+    def __add__(self, other: int | str) -> int | str:
+        if isinstance(other, int):
+            return self.size + other
+        return str(self.size) + other
+
+
+print(largest([3, 8]), largest(["bb", "a"], key=len))
+print(Box(2) + 3, (Box(2) + "x").upper())
+```
 
 ## Variable numbers of arguments
 

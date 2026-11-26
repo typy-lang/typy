@@ -59,6 +59,36 @@ fn a_generic_function_passes_its_sequence_on_to_another() {
 }
 
 #[test]
+fn gen_01_a_lambda_or_built_in_result_gives_a_type_parameter() {
+    let source = concat!(
+        "from collections.abc import Callable\n",
+        "def mapped[T, R](items: list[T], change: Callable[[T], R]) -> list[R]:\n",
+        "    return [change(item) for item in items]\n",
+        "def apply[T, R](change: Callable[[T], R], value: T) -> R:\n",
+        "    return change(value)\n",
+        "def scaled(items: list[int], factor: int) -> list[float]:\n",
+        "    return mapped(items, lambda item: item * factor / 2)\n",
+        "a: int = sum(mapped(['a'], lambda word: len(word)))\n",
+        "b: str = apply(lambda number: str(number), 1)\n",
+        "c: list[float] = scaled([1], 3)\n",
+        "d: list[int] = mapped(['a'], len)\n",
+        "e: list[str] = mapped(['a'], str.upper)\n",
+        "def same[U](items: list[U]) -> list[U]:\n",
+        "    return mapped(items, lambda item: item)\n",
+        "f: list[int] = same([1])\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+    let open = concat!(
+        "from collections.abc import Callable\n",
+        "def run[T, R](change: Callable[[T], R]) -> R:\n",
+        "    raise ValueError\n",
+        "run(lambda value: value)\n",
+    );
+    // No argument gives the `lambda`'s parameter type, so it stays open.
+    assert_eq!(app(open), ["E0404"]);
+}
+
+#[test]
 fn type_parameters_are_solved_and_replaced_through_callable_and_generator_types() {
     let source = concat!(
         "from collections.abc import Callable, Generator, Iterator\n",

@@ -329,3 +329,31 @@ fn gen_06_a_tuple_a_type_parameter_stands_for_is_not_spliced() {
         }
     );
 }
+
+#[test]
+fn an_abstract_collection_solves_from_another_by_its_items() {
+    use crate::abstract_type::AbstractCollection;
+    let other = Type::parameter(TypeParameter {
+        owner: Span::empty(FileId(0), TextOffset(9)),
+        index: 0,
+        name: "U".to_owned(),
+        bound: None,
+        constraints: Vec::new(),
+        default: None,
+        kind: super::TypeParameterKind::Type,
+    });
+    let wanted = AbstractCollection::Sequence
+        .of(&[parameter(0, None)])
+        .expect("a sequence of a parameter");
+    for collection in [
+        AbstractCollection::Sequence,
+        AbstractCollection::MutableSequence,
+    ] {
+        let given = collection
+            .of(std::slice::from_ref(&other))
+            .expect("a collection");
+        let mut solved = vec![None];
+        infer(&wanted, &given, owner(), &mut solved);
+        assert_eq!(solved, vec![Some(other.clone())], "{collection:?}");
+    }
+}

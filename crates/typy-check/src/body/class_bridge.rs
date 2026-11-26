@@ -27,6 +27,17 @@ impl Program {
             .collect();
         for (name, copy) in wanted {
             let bridge = self.class_method_bridge(class, &name, copy);
+            // A call through an instance takes the class method's overloads, each with the
+            // bridge's instance in place of the class (TYP-35).
+            if let Some(mut overloads) = self.overloads_of(copy).cloned() {
+                let instance = self.signatures[bridge.0 as usize].parameters[0].clone();
+                for overload in &mut overloads {
+                    if let Some(first) = overload.parameters.first_mut() {
+                        *first = instance.clone();
+                    }
+                }
+                self.overloads.insert(bridge, overloads);
+            }
             self.classes[class.0 as usize].methods.push((name, bridge));
         }
     }

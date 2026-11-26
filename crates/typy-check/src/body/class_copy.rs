@@ -262,6 +262,27 @@ impl Program {
                 renamed.insert(*method, made);
             }
         }
+        // A copy of a method with overloads takes them with the copy's type arguments (TYP-35).
+        for (method, made) in &renamed {
+            let Some(overloads) = self.overloads.get(method).cloned() else {
+                continue;
+            };
+            let replaced = overloads
+                .iter()
+                .map(|overload| crate::typed::FunctionSignature {
+                    parameters: overload
+                        .parameters
+                        .iter()
+                        .map(|parameter| crate::typed::SignatureParameter {
+                            ty: self.substitute(&parameter.ty, owner, &copy.arguments),
+                            ..parameter.clone()
+                        })
+                        .collect(),
+                    returns: self.substitute(&overload.returns, owner, &copy.arguments),
+                })
+                .collect();
+            self.overloads.insert(*made, replaced);
+        }
         let rename = |id: &FunctionId| renamed.get(id).copied().unwrap_or(*id);
         info.methods = root
             .methods

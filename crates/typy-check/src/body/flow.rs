@@ -87,6 +87,12 @@ pub(super) fn test_reach(test: &TypedExpr, literals: bool) -> (bool, bool) {
             narrowing: Some(narrowing),
             ..
         } if literals => (narrowing.holds.reached, narrowing.fails.reached),
+        TypedExprKind::Compare {
+            left,
+            operators,
+            comparators,
+            narrowing: None,
+        } if operators.len() == 1 => none_test_reach(left, operators[0], &comparators[0]),
         TypedExprKind::Constant(TypedConstant::Bool(value)) => (*value, !*value),
         TypedExprKind::IsInstance(isinstance) => {
             let optional = matches!(isinstance.value.ty, Type::Optional(_));
@@ -122,6 +128,34 @@ pub(super) fn test_reach(test: &TypedExpr, literals: bool) -> (bool, bool) {
                 ),
             }
         }
+        _ => (true, true),
+    }
+}
+
+/// Returns whether `left operator right` may hold and may fail, as the types decide it: a
+/// value of type `None` is always `None`, and one of a type that does not hold `None`
+/// never is, as a copy made for an overload's calls shows of a parameter the overload fixes
+/// (TYP-34, ADR-0138). A type that holds a type parameter is decided by each copy instead.
+fn none_test_reach(left: &TypedExpr, operator: CompareOperator, right: &TypedExpr) -> (bool, bool) {
+    let tested = match (is_none(left), is_none(right)) {
+        (false, true) => left,
+        (true, false) => right,
+        _ => return (true, true),
+    };
+    let ty = &tested.ty;
+    let (is, is_not) = if matches!(ty, Type::NoneType) {
+        (true, false)
+    } else if !ty.has_parameter()
+        && !matches!(ty, Type::Error)
+        && !Type::NoneType.is_assignable_to(ty)
+    {
+        (false, true)
+    } else {
+        return (true, true);
+    };
+    match operator {
+        CompareOperator::Is => (is, is_not),
+        CompareOperator::IsNot => (is_not, is),
         _ => (true, true),
     }
 }

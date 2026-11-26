@@ -22,11 +22,18 @@ pub(crate) type Overloaded = Vec<(FunctionId, Vec<crate::typed::FunctionSignatur
 pub(crate) struct Overloads {
     functions: BTreeMap<String, Vec<Stmt>>,
     methods: BTreeMap<(String, String), Vec<Stmt>>,
+    /// The overloads of each function defined inside a function, by the span of its
+    /// implementation's name (TYP-35).
+    pub(crate) nested: BTreeMap<typy_diagnostics::Span, Vec<Stmt>>,
 }
 
 impl Overloads {
     /// Returns the overloads of the module function `name`.
     pub(crate) fn of_function(&self, name: &str) -> &[Stmt] {
+        // A decorated implementation is held under a hidden name, its own and a suffix (TYP-35).
+        let name = name
+            .strip_suffix(super::decorators::UNDECORATED)
+            .unwrap_or(name);
         self.functions.get(name).map_or(&[], Vec::as_slice)
     }
 
@@ -46,7 +53,7 @@ pub(crate) fn gather(body: &mut Vec<Stmt>, diagnostics: &mut Diagnostics) -> Ove
     if names.is_empty() {
         return overloads;
     }
-    for (name, stubs) in gather_block(body, &names, None, diagnostics) {
+    for (name, _, stubs) in gather_block(body, &names, diagnostics) {
         overloads.functions.insert(name, stubs);
     }
     for statement in body.iter_mut() {
@@ -55,24 +62,40 @@ pub(crate) fn gather(body: &mut Vec<Stmt>, diagnostics: &mut Diagnostics) -> Ove
                 name, body: inner, ..
             } => {
                 let class = name.name.clone();
-                for (method, stubs) in gather_block(inner, &names, Some(&class), diagnostics) {
+                for (method, _, stubs) in gather_block(inner, &names, diagnostics) {
                     overloads.methods.insert((class.clone(), method), stubs);
                 }
-                for member in inner.iter() {
+                for member in inner.iter_mut() {
                     if let Stmt::FunctionDef { body: method, .. } = member {
-                        refuse_nested(method, &names, diagnostics);
+                        gather_nested(method, &names, &mut overloads.nested, diagnostics);
                     }
                 }
             }
-            Stmt::FunctionDef { body: inner, .. } => refuse_nested(inner, &names, diagnostics),
-            other => {
-                for block in super::nested_blocks(other) {
-                    refuse_nested(block, &names, diagnostics);
-                }
+            Stmt::FunctionDef { body: inner, .. } => {
+                gather_nested(inner, &names, &mut overloads.nested, diagnostics);
             }
+            _ => {}
         }
     }
     overloads
+}
+
+/// Takes the overloads out of a function's body, and out of the functions it defines, each
+/// kept by the span of its implementation's name (TYP-35).
+fn gather_nested(
+    body: &mut Vec<Stmt>,
+    names: &ImportedName,
+    nested: &mut BTreeMap<typy_diagnostics::Span, Vec<Stmt>>,
+    diagnostics: &mut Diagnostics,
+) {
+    for (_, span, stubs) in gather_block(body, names, diagnostics) {
+        nested.insert(span, stubs);
+    }
+    for statement in body.iter_mut() {
+        if let Stmt::FunctionDef { body: inner, .. } = statement {
+            gather_nested(inner, names, nested, diagnostics);
+        }
+    }
 }
 
 /// Takes the overloads out of one block, a module's or a class's body, and returns them by
@@ -80,30 +103,24 @@ pub(crate) fn gather(body: &mut Vec<Stmt>, diagnostics: &mut Diagnostics) -> Ove
 fn gather_block(
     body: &mut Vec<Stmt>,
     names: &ImportedName,
-    class: Option<&str>,
     diagnostics: &mut Diagnostics,
-) -> Vec<(String, Vec<Stmt>)> {
+) -> Vec<(String, typy_diagnostics::Span, Vec<Stmt>)> {
     let mut gathered = Vec::new();
     let mut waiting: Vec<Stmt> = Vec::new();
     for mut statement in std::mem::take(body) {
         if let Stmt::FunctionDef {
-            name,
-            decorators,
-            type_parameters,
-            ..
+            name, decorators, ..
         } = &mut statement
             && decorators.iter().any(|decorator| names.names(decorator))
         {
+            // `@staticmethod` and `@classmethod` stay, which say how the overload's
+            // signature is read (TYP-35).
+            decorators.retain(|decorator| !names.names(decorator));
             let others = decorators
                 .iter()
-                .filter(|decorator| !names.names(decorator))
+                .filter(|decorator| !is_method_kind(decorator))
                 .count();
-            check_stub(
-                (name, others, type_parameters.is_empty()),
-                class,
-                diagnostics,
-            );
-            decorators.clear();
+            check_stub((name, others), diagnostics);
             let stub = statement;
             if waiting
                 .first()
@@ -119,8 +136,11 @@ fn gather_block(
             if let Some(parts) =
                 FunctionParts::of(&statement).filter(|parts| parts.name.name == name_of(first))
             {
-                check_implementation(&parts, class, diagnostics);
-                gathered.push((name_of(first).to_owned(), std::mem::take(&mut waiting)));
+                gathered.push((
+                    name_of(first).to_owned(),
+                    parts.name.span,
+                    std::mem::take(&mut waiting),
+                ));
             } else {
                 diagnostics.push(no_implementation(first));
                 waiting.clear();
@@ -134,61 +154,31 @@ fn gather_block(
     gathered
 }
 
-/// Reports an overload, by its name, its number of other decorators and whether it has no
-/// type parameters, in a form a later release gives: another decorator, type parameters, or
-/// a special method.
-fn check_stub(
-    (name, others, plain): (&Identifier, usize, bool),
-    class: Option<&str>,
-    diagnostics: &mut Diagnostics,
-) {
-    if others > 0 || !plain {
-        diagnostics.push(planned_form(
-            name.span,
-            "with another decorator or type parameters",
-        ));
-    } else if class.is_some() && is_special(&name.name) {
-        diagnostics.push(planned_form(name.span, "on a special method"));
+/// Reports an overload with a decorator other than `@staticmethod` or `@classmethod`, which
+/// would change the signature it says calls take; an implementation may have any (TYP-35).
+fn check_stub((name, others): (&Identifier, usize), diagnostics: &mut Diagnostics) {
+    if others > 0 {
+        diagnostics.push(
+            Diagnostic::new(
+                DiagnosticCode::error(404),
+                name.span,
+                format!(
+                    "the overload `{}` has a decorator other than `@staticmethod` or \
+                     `@classmethod`, which would change the signature it says calls take",
+                    name.name
+                ),
+            )
+            .with_rule(RuleId::TYP_35)
+            .with_help("decorate the implementation instead, which every call runs"),
+        );
     }
 }
 
-/// Reports an implementation in a form a later release gives: decorated, generic, or a
-/// special method.
-fn check_implementation(
-    parts: &FunctionParts<'_>,
-    class: Option<&str>,
-    diagnostics: &mut Diagnostics,
-) {
-    if !parts.decorators.is_empty() || !parts.type_parameters.is_empty() {
-        diagnostics.push(planned_form(
-            parts.name.span,
-            "with a decorated or generic implementation",
-        ));
-    } else if class.is_some() && is_special(&parts.name.name) {
-        diagnostics.push(planned_form(parts.name.span, "on a special method"));
-    }
-}
-
-/// Reports each overload in a block of a function, a class method's body or a block such as
-/// an `if`, which a later release gives.
-fn refuse_nested(body: &[Stmt], names: &ImportedName, diagnostics: &mut Diagnostics) {
-    for statement in body {
-        if let Stmt::FunctionDef {
-            name, decorators, ..
-        } = statement
-            && decorators.iter().any(|decorator| names.names(decorator))
-        {
-            diagnostics.push(planned_form(name.span, "inside a function or a block"));
-        }
-        if let Stmt::FunctionDef { body: inner, .. } | Stmt::ClassDef { body: inner, .. } =
-            statement
-        {
-            refuse_nested(inner, names, diagnostics);
-        }
-        for block in super::nested_blocks(statement) {
-            refuse_nested(block, names, diagnostics);
-        }
-    }
+/// Returns whether a decorator is `@staticmethod` or `@classmethod`, which an overload and its
+/// implementation share (TYP-35).
+fn is_method_kind(decorator: &typy_source::syntax::Expr) -> bool {
+    matches!(decorator, typy_source::syntax::Expr::Name { id, .. }
+        if id == "staticmethod" || id == "classmethod")
 }
 
 fn name_of(statement: &Stmt) -> &str {
@@ -196,12 +186,6 @@ fn name_of(statement: &Stmt) -> &str {
         Stmt::FunctionDef { name, .. } => &name.name,
         _ => "",
     }
-}
-
-fn is_special(name: &str) -> bool {
-    name.strip_prefix("__")
-        .and_then(|rest| rest.strip_suffix("__"))
-        .is_some_and(|middle| !middle.is_empty())
 }
 
 /// Returns E0432 for overloads that no implementation follows.
@@ -222,19 +206,8 @@ fn no_implementation(first: &Stmt) -> Diagnostic {
     ))
 }
 
-/// Returns E0201 for an overload in a form planned for 0.13 (TYP-35).
-fn planned_form(span: typy_diagnostics::Span, form: &str) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        span,
-        format!("`@overload` {form} is planned for TyPy 0.13 (TYP-35)"),
-    )
-    .with_rule(RuleId::TYP_35)
-}
-
-/// Reports each overload its implementation does not fit, one whose result no test tells
-/// apart from the implementation's others, and an override of a method with overloads,
-/// which a later release gives (TYP-29, TYP-35).
+/// Reports each overload its implementation does not fit, and one whose result no test tells
+/// apart from the implementation's others (TYP-29).
 pub(super) fn check_fits(
     program: &Program,
     definitions: &[Definition<'_>],
@@ -244,13 +217,20 @@ pub(super) fn check_fits(
     for (index, definition) in definitions.iter().enumerate() {
         let id = FunctionId(u32::try_from(first_function + index).unwrap_or(u32::MAX));
         for (position, overload) in program.overloads.get(&id).into_iter().flatten().enumerate() {
-            let reason = match super::overload_fit::fit(overload, &definition.signature) {
+            let fitted = super::overload_fit::fit_generic(
+                overload,
+                &definition.signature,
+                &definition.type_parameters,
+            );
+            let reason = match fitted {
                 Err(reason) => reason,
+                // A generic overload's result is tested as the copy a call makes gives it.
                 Ok(_)
-                    if !crate::body::can_test(
-                        &definition.signature.returns.value_type(),
-                        &overload.returns.value_type(),
-                    ) =>
+                    if !overload.returns.has_parameter()
+                        && !crate::body::can_test(
+                            &definition.signature.returns.value_type(),
+                            &overload.returns.value_type(),
+                        ) =>
                 {
                     format!(
                         "no test tells its result, {}, from the implementation's others when \
@@ -265,16 +245,6 @@ pub(super) fn check_fits(
                 position,
                 &reason,
                 definition.span,
-            ));
-        }
-        if let Some(class) = definition.class
-            && program
-                .overloaded_base_method(class, &definition.name)
-                .is_some()
-        {
-            diagnostics.push(planned_form(
-                definition.span,
-                "on a method a derived class overrides",
             ));
         }
     }

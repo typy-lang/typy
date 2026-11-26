@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.71 |
+| Version | 1.72 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -364,8 +364,8 @@ that the specification does not define.
 | TYP-31 | 0.12 | UT, IT | `crates/typy-check/src/guard_type/tests.rs` for the guard's text and value; `crates/typy-check/tests/integration/guards.rs` for narrowing after a `TypeGuard` and a `TypeIs` call, `TypeIs`'s narrowing in the `else` branch, and guards written elsewhere, E0408; `crates/typy-runtime/src/not_implemented/tests.rs` for the `TypeError`; `tests/conformance/typ/TYP-31_*.py` |
 | TYP-32 | 0.13 | UT, IT | `typy-check` tests of each key kind and of a missing or unknown key; `tests/conformance/typ/TYP-32_*.py` |
 | TYP-33 | 0.13 | IT | `crates/typy-check/tests/integration/result_inference.rs` for a nested function's result inferred from its `return` statements, and E0204 while it is planned; `tests/conformance/typ/TYP-33_*.py` |
-| TYP-34 | 0.12 | IT | `crates/typy-check/tests/integration/unreachable_code.rs` for statements after `return`, `raise`, `break` and `continue`, branches `isinstance`, `assert` and `True` rule out, patterns that never match, W0402, and code that can run still checked; `tests/conformance/typ/TYP-34_*.py` |
-| TYP-35 | 0.13 | IT | `crates/typy-check/tests/integration/overloads.rs` for each form E0201 while it is planned |
+| TYP-34 | 0.12 | IT | `crates/typy-check/tests/integration/unreachable_code.rs` for statements after `return`, `raise`, `break` and `continue`, branches `isinstance`, `assert`, `True` and an `is None` test the types decide rule out, patterns that never match, W0402, and code that can run still checked, also under `is None` of an optional value or a type parameter; `tests/conformance/typ/TYP-34_*.py` |
+| TYP-35 | 0.13 | IT | `crates/typy-check/tests/integration/overloads.rs` for each form accepted, a generic implementation run as a copy with each overload's parameter types, and an overload with another decorator refused; `tests/conformance/typ/TYP-35_*.py` comparing each form with CPython |
 | TYP-36 | 0.13 | IT | `crates/typy-check/tests/integration/self_type.rs` for each form E0201 while it is planned |
 | TYP-37 | 0.13 | IT | `crates/typy-check/tests/integration/guards.rs` for each form E0201 while it is planned |
 | TYP-38 | 0.13 | IT | `crates/typy-check/tests/integration/attribute_narrowing.rs` for each narrowing of an attribute, each assignment that ends one, and `or`; `tests/conformance/typ/TYP-38_*.py` comparing narrowed reads, reads a call reset and `or` with CPython; the corpus run |

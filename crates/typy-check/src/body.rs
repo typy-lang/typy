@@ -112,6 +112,7 @@ mod open_options;
 mod operator;
 mod operator_method;
 mod os_error;
+mod overload_adapter;
 mod overload_call;
 mod pattern_class;
 mod pattern_coverage;
@@ -216,6 +217,9 @@ pub(crate) struct BodyChecker<'program> {
     /// How the signature of the function being checked spells out a variadic type parameter,
     /// which a call that passes on `*args, **kwargs` reads (GEN-06).
     spread: Option<crate::callable_signature::Spread>,
+    /// Each parameter of a copy whose annotation names a protocol, with the protocol, whose
+    /// overloads a call of the parameter's methods reads (TYP-35).
+    protocol_parameters: BTreeMap<String, crate::typed::ClassId>,
     program: &'program mut Program,
     diagnostics: &'program mut Diagnostics,
     locals: BTreeMap<String, SymbolId>,
@@ -315,6 +319,7 @@ impl<'program> BodyChecker<'program> {
     ) -> Self {
         Self {
             spread: None,
+            protocol_parameters: BTreeMap::new(),
             program,
             diagnostics,
             locals: BTreeMap::new(),
@@ -454,6 +459,7 @@ impl<'program> BodyChecker<'program> {
             .is_some_and(|class| checker.program.is_protocol(class))
             && crate::check::is_trivial_body(definition.body);
         checker.spread = program_spread(&checker, function);
+        checker.protocol_parameters = checker.program.protocol_parameters(function);
         let spread_body = spread_prologue(checker.spread.clone(), definition);
         let checked_body: &[Stmt] = if protocol {
             &[]

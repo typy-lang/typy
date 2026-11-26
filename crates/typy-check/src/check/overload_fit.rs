@@ -5,6 +5,7 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::ParameterKind;
 
 use crate::typed::{FunctionSignature, SignatureParameter};
+use crate::types::Type;
 
 /// How a call of an implementation reads one of its overloads: the overload's parameters,
 /// each passed as the implementation's of the same name and with its default, and the
@@ -12,6 +13,52 @@ use crate::typed::{FunctionSignature, SignatureParameter};
 pub(crate) struct OverloadView {
     pub(crate) signature: FunctionSignature,
     pub(crate) positions: Vec<usize>,
+}
+
+/// Returns how calls read `overload` as a call of the generic `implementation`, whose own
+/// type parameters are `parameters`, as `fit` does: each type parameter stands for the type
+/// the overload gives it, or itself for one the overload gives none (TYP-35).
+pub(crate) fn fit_generic(
+    overload: &FunctionSignature,
+    implementation: &FunctionSignature,
+    parameters: &[crate::generic::TypeParameter],
+) -> Result<OverloadView, String> {
+    let Some(owner) = parameters.first().map(|parameter| parameter.owner) else {
+        return fit(overload, implementation);
+    };
+    let mut solved = vec![None; parameters.len()];
+    for own in &implementation.parameters {
+        if let Some(given) = overload
+            .parameters
+            .iter()
+            .find(|each| each.name == own.name)
+        {
+            crate::generic::infer(&own.ty, &given.ty, owner, &mut solved);
+        }
+    }
+    crate::generic::infer(
+        &implementation.returns,
+        &overload.returns,
+        owner,
+        &mut solved,
+    );
+    let arguments: Vec<Type> = solved
+        .into_iter()
+        .zip(parameters)
+        .map(|(solution, parameter)| solution.unwrap_or_else(|| Type::parameter(parameter.clone())))
+        .collect();
+    let held = FunctionSignature {
+        parameters: implementation
+            .parameters
+            .iter()
+            .map(|parameter| crate::typed::SignatureParameter {
+                ty: parameter.ty.substituted(owner, &arguments),
+                ..parameter.clone()
+            })
+            .collect(),
+        returns: implementation.returns.substituted(owner, &arguments),
+    };
+    fit(overload, &held)
 }
 
 /// Returns how calls read `overload` as a call of `implementation`, or why the

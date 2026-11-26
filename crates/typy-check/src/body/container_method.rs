@@ -71,7 +71,7 @@ impl BodyChecker<'_> {
                 value: Self::converted(value, Some(&parameter.ty)),
             });
         }
-        Self::typed(
+        let call = Self::typed(
             TypedExprKind::Call {
                 function: method,
                 arguments,
@@ -79,7 +79,12 @@ impl BodyChecker<'_> {
             },
             signature.returns,
             span,
-        )
+        );
+        // A special method with overloads gives the result of the one the values fit (TYP-35).
+        match self.special_overload_result(method, &operands) {
+            Some(result) => Self::overload_result(call, &result),
+            None => call,
+        }
     }
 
     /// Returns `len(value)` through `__len__`, its result checked to be a length, as CPython

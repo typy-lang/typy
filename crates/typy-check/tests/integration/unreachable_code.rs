@@ -27,6 +27,13 @@ fn typ_34_code_that_cannot_run_is_not_checked() {
         // A variable assigned only where the code runs.
         "def f(x: int) -> int:\n    if isinstance(x, str):\n        y = len(x)\n    else:\n        \
          y = x\n    return y\n\n\nprint(f(2))\n",
+        // A test of `is None` that the type decides, either way and from either side.
+        "def f(x: int) -> int:\n    if x is None:\n        return x.upper()\n    return x\n\n\n\
+         print(f(1))\n",
+        "def f(x: None) -> int:\n    if x is not None:\n        return x.upper()\n    return 1\n\n\n\
+         print(f(None))\n",
+        "def f(x: int) -> int:\n    if None is not x:\n        return x\n    return x.upper()\n\n\n\
+         print(f(1))\n",
     ];
     for source in accepted {
         assert_eq!(app(source), Vec::<String>::new(), "{source}");
@@ -41,6 +48,10 @@ fn typ_34_code_that_can_run_is_still_checked() {
         "def f(x: int, flag: bool) -> int:\n    if flag:\n        return x\n    return x.upper()\n",
         "def f(x: int | None) -> int:\n    if isinstance(x, int):\n        return x\n    \
          return x.upper()\n",
+        // An optional value, and one of a type parameter, may be `None`.
+        "def f(x: int | None) -> int:\n    if x is not None:\n        return x.upper()\n    \
+         return 0\n",
+        "def f[T](x: T) -> T:\n    if x is None:\n        return x.upper()\n    return x\n",
     ];
     for source in cases {
         let found = messages(source);

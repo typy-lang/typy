@@ -124,9 +124,16 @@ impl BodyChecker<'_> {
             other => other.clone(),
         };
         let decided = members_decide(&inner, target);
+        // The classes of the union's members decide it, so the test is of the target's
+        // classes, such as `list` for `list[str]` out of `str | list[str]`.
         let checks = match checks {
             Some(checks) => checks,
-            None if decided => Vec::new(),
+            None if decided => target
+                .members()
+                .iter()
+                .filter_map(crate::body::member_class)
+                .map(MemberTest::Class)
+                .collect(),
             None => return None,
         };
         Some(Self::tested(value, target.clone(), checks, span))

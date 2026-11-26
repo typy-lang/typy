@@ -151,6 +151,9 @@ impl FunctionLowerer<'_> {
         self.call_runtime(failed, vec![name, found.value], span);
         self.builder.terminate(typy_tyir::Terminator::Unreachable);
         self.builder.switch_to(passes);
+        // The class the message would name is a reference of its own, which the value that
+        // passed no longer needs.
+        self.release(found, span);
         self.cast_narrowed(value, &cast.test.value.ty, target, ty, span)
     }
 

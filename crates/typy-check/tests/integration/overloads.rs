@@ -172,7 +172,7 @@ fn typ_29_overloads_without_an_implementation_are_e0432() {
 }
 
 #[test]
-fn typ_29_forms_a_later_release_gives_are_planned() {
+fn typ_35_overloads_of_each_form_are_accepted() {
     let cases = [
         "from typing import overload\n\n\nclass C:\n    @overload\n    @staticmethod\n    \
          def f(a: int) -> int: ...\n    @staticmethod\n    def f(a: int) -> int:\n        \
@@ -183,7 +183,7 @@ fn typ_29_forms_a_later_release_gives_are_planned() {
         "from typing import overload\n\n\ndef outer() -> None:\n    @overload\n    \
          def f(a: int) -> int: ...\n    def f(a: int) -> int:\n        return a\n",
         "from typing import overload\n\n\n@overload\ndef f[T](a: T) -> T: ...\n\
-         def f[T](a: T) -> T:\n    return a\n",
+         def f[T](a: T) -> T:\n    return a\n\n\nprint(f(1))\n",
         "from typing import overload\n\n\nclass Box[T]:\n    def __init__(self, item: T) -> None:\n        \
          self.item = item\n\n    @overload\n    def get(self, a: int) -> T: ...\n    \
          def get(self, a: int) -> T:\n        return self.item\n",
@@ -191,17 +191,81 @@ fn typ_29_forms_a_later_release_gives_are_planned() {
          def get(self, a: int) -> int: ...\n    def get(self, a: int) -> int:\n        \
          return a\n\n\nclass B(A):\n    def get(self, a: int) -> int:\n        return a\n",
         "from typing import overload\n\n\n@overload\ndef f(a: int) -> int: ...\n\
-         def f(a: int) -> int:\n    return a\n\n\nargs = (1,)\nprint(f(*args))\n",
+         def f(a: int) -> int:\n    return a\n\n\nargs = (1,)\nprint(f(*args), f(*args))\n",
+        "from typing import overload\n\n\ndef outer() -> int:\n    @overload\n    \
+         def f[T](a: list[T], b: None = None) -> T: ...\n    @overload\n    \
+         def f[T](a: list[T], b: int) -> T: ...\n    \
+         def f[T](a: list[T], b: int | None = None) -> T:\n        return a[0]\n    \
+         return f([1]) + f([2], 0)\n",
     ];
     for source in cases {
         let found = messages(source);
-        assert!(
-            found
-                .iter()
-                .any(|(code, _, rule)| code == "E0201" && rule == "TYP-35"),
-            "{source}\n{found:?}"
-        );
+        assert!(found.is_empty(), "{source}\n{found:?}");
     }
+}
+
+#[test]
+fn typ_35_each_overload_runs_a_copy_with_its_own_parameter_types() {
+    let source = concat!(
+        "from collections.abc import Callable, Sequence\n",
+        "from typing import overload\n",
+        "@overload\n",
+        "def big[T](a: Sequence[T], *, key: None = None) -> T: ...\n",
+        "@overload\n",
+        "def big[T, K](a: Sequence[T], *, key: Callable[[T], K]) -> T: ...\n",
+        "def big[T, K](a: Sequence[T], *, key: Callable[[T], K] | None = None) -> T:\n",
+        "    if key is None:\n",
+        "        return max(a)\n",
+        "    return max(a, key=key)\n",
+        "def bigger[T](a: list[T]) -> T:\n",
+        "    return big(a)\n",
+        "class Point:\n",
+        "    def __init__(self, x: int) -> None:\n",
+        "        self.x = x\n",
+        "print(big([1, 2]), big((3, 4), key=None), bigger([5]))\n",
+        "print(big([Point(1)], key=lambda point: point.x).x)\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_35_a_nested_overload_its_implementation_does_not_take_is_refused() {
+    let source = concat!(
+        "from typing import overload\n",
+        "def outer() -> None:\n",
+        "    @overload\n",
+        "    def f(a: str) -> str: ...\n",
+        "    def f(a: int) -> int:\n",
+        "        return a\n",
+    );
+    let found = messages(source);
+    assert!(
+        found
+            .iter()
+            .any(|(code, text, _)| code == "E0432" && text.starts_with("overload 1 of `f`")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn typ_35_an_overload_with_another_decorator_is_refused() {
+    let source = concat!(
+        "from typing import overload\n",
+        "def logged(f: object) -> object:\n",
+        "    return f\n",
+        "@overload\n",
+        "@logged\n",
+        "def f(a: int) -> int: ...\n",
+        "def f(a: int) -> int:\n",
+        "    return a\n",
+    );
+    let found = messages(source);
+    assert!(
+        found
+            .iter()
+            .any(|(code, _, rule)| code == "E0404" && rule == "TYP-35"),
+        "{found:?}"
+    );
 }
 
 #[test]

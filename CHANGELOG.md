@@ -8,6 +8,25 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `@overload` in every form (TYP-35, ADR-0137): on static, class and
+  special methods, inside functions and blocks, with a decorated
+  implementation, with type parameters on the overloads and the
+  implementation, in generic classes and protocols, on a method a derived
+  class overrides, and in calls that unpack with `*` or `**`. A generic
+  implementation runs as a copy for each overload with that overload's
+  parameter types, so a test such as `key is None` leaves out the code
+  for the other overloads (ADR-0138).
+
+- `key` for `bisect_left`, `bisect_right`, `bisect`, `insort_left`,
+  `insort_right` and `insort` of `bisect`, and for `merge`, `nlargest`
+  and `nsmallest` of `heapq`, as CPython gives it; the items need no
+  order of their own (LIB-27).
+
+- A `lambda`, or a built-in function such as `len`, passed for a
+  `Callable` whose result is a type parameter gives that parameter its
+  type, as in `mapped(words, len)` or `nlargest(2, words, key=lambda
+  word: len(word))` (GEN-01, ADR-0139).
+
 - Generic exception classes, `class Failure[T](Exception):`, raised and
   caught as in CPython; `except Failure as error:` binds some copy of the
   class (GEN-12, ADR-0136).
@@ -140,6 +159,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- A branch under `if x is None:` where `x` has a type without `None`,
+  or under `if x is not None:` where `x` is of type `None`, is neither
+  checked nor compiled, as a branch an `isinstance` test rules out; a
+  mistake there is no longer reported (TYP-34, ADR-0138).
 - A library's export may no longer be named `time`, `mktime`,
   `strftime`, `tzset`, `nanosleep`, `clock_gettime`, `gmtime_r`,
   `localtime_r`, `getrandom` or `getentropy`, which the runtime now calls
@@ -159,6 +182,13 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- The result of an overload that is a container, such as `list[str]`,
+  and a cast to one, such as `cast(list[str], value)`, are tested by the
+  value's class, where they raised `TypeError: cast to list[str] found
+  list` (TYP-24, TYP-29).
+- A cast of the result of a call through a function value, such as
+  `cast(int, handler(2))`, compiles, where it stopped the compiler with
+  an internal error (TYP-24).
 - A union whose members are objects of one class, such as
   `list[float] | list[int]` or the `Sequence[float] | Sequence[int]` a
   parameter declares, holds a tag that names its member, so an item of a

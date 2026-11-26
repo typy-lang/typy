@@ -400,6 +400,28 @@ impl BodyChecker<'_> {
             Ok(found) => found,
             Err(error) => return error,
         };
+        // A static method with overloads takes the arguments the first that fits takes
+        // (TYP-35).
+        if let Some(overloaded) =
+            self.overloaded_call(target, 0, &qualified, (arguments, keywords), span)
+        {
+            return match overloaded {
+                Ok((runs, bound, result)) => {
+                    let returns = self.program.signatures[runs.0 as usize].returns.clone();
+                    let call = Self::typed(
+                        TypedExprKind::Call {
+                            function: runs,
+                            arguments: bound,
+                            dispatch: false,
+                        },
+                        returns,
+                        span,
+                    );
+                    Self::overload_result(call, &result)
+                }
+                Err(error) => error,
+            };
+        }
         let bound = match self.bind_to(&signature, 0, &qualified, arguments, keywords, span) {
             Ok(bound) => bound,
             Err(error) => return error,
@@ -662,25 +684,36 @@ impl BodyChecker<'_> {
                 Ok(found) => found,
                 Err(error) => return Some(error),
             };
-        let bound = match self.bind_to(&signature, 1, &qualified, arguments, keywords, span) {
-            Ok(bound) => bound,
-            Err(error) => return Some(error),
-        };
+        // A class method with overloads takes the arguments the first that fits takes
+        // (TYP-35).
+        let (runs, bound, result) =
+            match self.overloaded_call(target, 1, &qualified, (arguments, keywords), span) {
+                Some(Ok(found)) => (found.0, found.1, Some(found.2)),
+                Some(Err(error)) => return Some(error),
+                None => match self.bind_to(&signature, 1, &qualified, arguments, keywords, span) {
+                    Ok(bound) => (target, bound, None),
+                    Err(error) => return Some(error),
+                },
+            };
         let mut all = vec![Argument {
             passed: crate::typed::Passed::Position,
             parameter: 0,
             value: class_object,
         }];
         all.extend(bound);
-        Some(Self::typed(
+        let call = Self::typed(
             TypedExprKind::Call {
-                function: target,
+                function: runs,
                 arguments: all,
                 dispatch: false,
             },
-            signature.returns,
+            self.program.signatures[runs.0 as usize].returns.clone(),
             span,
-        ))
+        );
+        Some(match result {
+            Some(result) => Self::overload_result(call, &result),
+            None => call,
+        })
     }
 
     /// Returns the type arguments of the copy of a generic class `class`, when `function` is

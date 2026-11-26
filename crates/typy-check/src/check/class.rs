@@ -531,7 +531,8 @@ pub(super) fn collect_members<'tree>(
                         diagnostics,
                     );
                     check_special_method(&method, parts.name, diagnostics);
-                    overloads.extend(method_overloads(id, read, parts.name, diagnostics));
+                    let made = (id, kind == MethodKind::Static);
+                    overloads.extend(method_overloads(made, read, parts.name, diagnostics));
                     methods.push(method);
                 }
                 _ => {}
@@ -543,8 +544,8 @@ pub(super) fn collect_members<'tree>(
             first_function,
             first_method,
         );
-        let at = (known, &scope, class.name.span);
-        finish_class(&mut info, at, copies, made, diagnostics);
+        let at = (known, &scope, class.name.span, stubs);
+        finish_class(&mut info, at, &mut overloads, copies, made, diagnostics);
         infos.push(info);
     }
     copies.end_module(known.ids, names);
@@ -555,7 +556,13 @@ pub(super) fn collect_members<'tree>(
 /// members give twice, and finishes a generic class's methods.
 fn finish_class<'tree>(
     info: &mut ClassInfo,
-    (known, scope, name): (&KnownClasses<'_>, &AnnotationScope<'_>, Span),
+    (known, scope, name, stubs): (
+        &KnownClasses<'_>,
+        &AnnotationScope<'_>,
+        Span,
+        &super::overloads::Overloads,
+    ),
+    overloads: &mut super::overloads::Overloaded,
     copies: &mut ClassMethodCopies<'tree>,
     (own_class_methods, methods, first_function, first_method): (
         &[&'tree Stmt],
@@ -568,6 +575,7 @@ fn finish_class<'tree>(
     let mut collected = Collected {
         methods: &mut *methods,
         first_function,
+        overloads: (stubs, overloads),
     };
     copies.make(
         own_class_methods,
@@ -624,11 +632,11 @@ type MethodScope<'scope> = (
     &'scope str,
 );
 
-/// Returns the signatures of a method's overloads by its ID, or nothing after reporting
-/// overloads in a generic or a protocol class, which TyPy gives in 0.13 (TYP-29, TYP-35).
+/// Returns the signatures of a method's overloads by its ID; in a generic class they name
+/// its type parameters, which each copy replaces (TYP-29, TYP-35).
 fn method_overloads(
-    id: FunctionId,
-    (owner, scope, generic, overloads, class): MethodScope<'_>,
+    (id, is_static): (FunctionId, bool),
+    (owner, scope, _, overloads, class): MethodScope<'_>,
     name: &Identifier,
     diagnostics: &mut Diagnostics,
 ) -> Option<(FunctionId, Vec<FunctionSignature>)> {
@@ -636,28 +644,20 @@ fn method_overloads(
     if stubs.is_empty() {
         return None;
     }
-    if generic {
-        diagnostics.push(overload_in_generic_class(name));
-        return None;
-    }
-    let signatures = super::definition::overload_signatures(stubs, Some(owner), scope, diagnostics);
+    // A static method's overloads take no instance (TYP-35).
+    let owner = Owner {
+        id: owner.id,
+        instance: owner.instance.clone(),
+        takes_instance: !is_static,
+    };
+    let signatures =
+        super::definition::overload_signatures(stubs, Some(&owner), scope, diagnostics);
     Some((id, signatures))
 }
 
 /// Returns whether the instances of a class are a protocol's.
 fn is_protocol_class(instance: &Type) -> bool {
     super::protocol::is_protocol(instance)
-}
-
-/// Returns E0201 for the overloads of a method of a generic or a protocol class, which TyPy
-/// gives in 0.13 (TYP-35).
-fn overload_in_generic_class(name: &Identifier) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        name.span,
-        "`@overload` in a generic or a protocol class is planned for TyPy 0.13 (TYP-35)",
-    )
-    .with_rule(RuleId::TYP_35)
 }
 
 /// Returns the type of a class's instances, as the class types gave it.
@@ -859,6 +859,12 @@ fn note_init(
 struct Collected<'methods, 'tree> {
     methods: &'methods mut Vec<Definition<'tree>>,
     first_function: usize,
+    /// The module's overloads, and the signatures read for the class methods that have them
+    /// (TYP-35).
+    overloads: (
+        &'methods super::overloads::Overloads,
+        &'methods mut super::overloads::Overloaded,
+    ),
 }
 
 /// A class method a class has: its `def`, the copy of the class that defines it, that class's
@@ -978,6 +984,17 @@ impl<'tree> ClassMethodCopies<'tree> {
                 ..read_in
             };
             let mut method = class_method_definition(&parts, &owner, &read_in, sink);
+            // A class's own class method with overloads takes them; a copy in a derived class
+            // reads them through the class method it is made from (TYP-35).
+            let written = collected
+                .overloads
+                .0
+                .of_method(&info.name, &parts.name.name);
+            if origin.is_none() && !written.is_empty() {
+                let signatures =
+                    super::definition::overload_signatures(written, Some(&owner), &read_in, sink);
+                collected.overloads.1.push((id, signatures));
+            }
             method.type_arguments.clone_from(&arguments);
             if !method.type_parameters.is_empty() {
                 info.generic_methods.push(parts.name.name.clone());

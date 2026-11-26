@@ -142,3 +142,6 @@ supersedes it.
 | [ADR-0134](0134-dispatch-every-protocol-member-and-built-in-values-through-any.md) | Dispatch every protocol member, and built-in values through Any | Accepted | 2026-11-26 |
 | [ADR-0135](0135-narrow-to-a-view-of-every-copy-of-a-generic-class.md) | Narrow to a view of every copy of a generic class | Accepted | 2026-11-26 |
 | [ADR-0136](0136-make-each-copy-of-a-generic-exception-class-an-exception-class.md) | Make each copy of a generic exception class an exception class | Accepted | 2026-11-26 |
+| [ADR-0137](0137-resolve-every-form-of-overload-at-the-call.md) | Resolve every form of overload at the call | Accepted | 2026-11-26 |
+| [ADR-0138](0138-run-a-generic-implementation-as-a-copy-for-each-overload.md) | Run a generic implementation as a copy for each overload | Accepted | 2026-11-26 |
+| [ADR-0139](0139-read-a-lambda-argument-after-the-arguments-that-type-it.md) | Read a lambda argument after the arguments that type it | Accepted | 2026-11-26 |

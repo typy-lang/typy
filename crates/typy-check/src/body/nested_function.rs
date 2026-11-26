@@ -149,6 +149,7 @@ impl BodyChecker<'_> {
         }
         self.program.signatures.push(found.signature.clone());
         self.program.functions.push(None);
+        self.nested_overloads(&parts, function, (&found.signature, &found.type_parameters));
         // A nested function inside a generic function is checked, and compiled, in each copy
         // (ADR-0081); one with type parameters of its own is checked with them opaque, and
         // its copies once the body around it is (FUN-18).
@@ -198,6 +199,41 @@ impl BodyChecker<'_> {
             captures,
             span: parts.span,
         })
+    }
+
+    /// Gives the nested function `function` its overloads, read where it is, after reporting
+    /// each its implementation, of `signature` with type parameters `parameters`, does not
+    /// fit (TYP-35).
+    fn nested_overloads(
+        &mut self,
+        parts: &FunctionParts<'_>,
+        function: FunctionId,
+        (signature, parameters): (&FunctionSignature, &[crate::generic::TypeParameter]),
+    ) {
+        let Some(stubs) = self.program.nested_overloads.get(&parts.name.span).cloned() else {
+            return;
+        };
+        let scope = super::locals::annotation_scope(self.program);
+        let in_scope = self.program.type_arguments.clone();
+        let scope = crate::check::AnnotationScope {
+            parameters: &in_scope,
+            ..scope
+        };
+        let signatures =
+            crate::check::function_overload_signatures(&stubs, &scope, self.diagnostics);
+        for (position, overload) in signatures.iter().enumerate() {
+            if let Err(reason) =
+                crate::check::overload_fit::fit_generic(overload, signature, parameters)
+            {
+                self.diagnostics.push(crate::check::overload_fit::unfit(
+                    &parts.name.name,
+                    position,
+                    &reason,
+                    parts.span,
+                ));
+            }
+        }
+        self.program.overloads.insert(function, signatures);
     }
 
     /// Returns the definition of a nested `def`, its annotations read where it is.
@@ -419,6 +455,32 @@ impl BodyChecker<'_> {
         } else {
             self.closure_read(name, name_span)?
         };
+        // A nested function with overloads takes the arguments the first that fits takes,
+        // passed with the closure to its own code, or to the copy the overload's types give
+        // for one with type parameters (TYP-35).
+        if super::call_expression::unpacking(arguments, keywords).is_none()
+            && let Some(overloaded) =
+                self.overloaded_call(function, 0, name, (arguments, keywords), span)
+        {
+            return Some(match overloaded {
+                Ok((runs, bound, result)) => {
+                    let returns = self.program.signatures[runs.0 as usize].returns.clone();
+                    Self::overload_result(
+                        Self::typed(
+                            TypedExprKind::CallNested {
+                                function: runs,
+                                closure: Box::new(closure),
+                                arguments: bound,
+                            },
+                            returns,
+                            span,
+                        ),
+                        &result,
+                    )
+                }
+                Err(error) => error,
+            });
+        }
         // A nested function with type parameters of its own runs the copy for the types the
         // arguments give, with its one function object (FUN-18).
         let (target, signature) =

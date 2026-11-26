@@ -84,6 +84,24 @@ def first_over[T](items: list[T], limit: T) -> int:
 print(first_over([1, 5, 9], 4), first_over([(1, "a"), (2, "b")], (1, "z")))
 ```
 
+A `lambda`, or a built-in function such as `len`, given for a `Callable`
+whose result is a type parameter is read after the other arguments,
+with the parameter types they give, and its result gives the rest
+(ADR-0139):
+
+<!-- typy-expect: accepted -->
+```python
+from collections.abc import Callable
+
+
+def mapped[T, R](items: list[T], change: Callable[[T], R]) -> list[R]:
+    return [change(item) for item in items]
+
+
+sizes = mapped(["a", "bb"], len)
+print(sum(sizes), mapped([1, 2], lambda number: str(number * 2)))
+```
+
 A parameter that no argument gives, such as the `T` of
 `def empty[T]() -> list[T]`, is E0404.
 

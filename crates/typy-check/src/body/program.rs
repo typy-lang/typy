@@ -25,6 +25,9 @@ pub(crate) struct Program {
     /// The signatures of the `@overload` definitions of each function and method that has
     /// them, in source order, which calls are checked against (TYP-29).
     pub(crate) overloads: BTreeMap<FunctionId, Vec<FunctionSignature>>,
+    /// The overloads of each function defined inside a function, by the span of its
+    /// implementation's name, read when the function around it is checked (TYP-35).
+    pub(crate) nested_overloads: BTreeMap<Span, Vec<typy_source::syntax::Stmt>>,
     /// Whether a body is being checked against one of its function's overloads, where a
     /// test of literal types decides which code runs (TYP-29).
     pub(crate) overload_look: bool,
@@ -118,6 +121,9 @@ pub(crate) struct Program {
     pub(crate) override_refusals: Vec<typy_diagnostics::Diagnostic>,
     /// The dispatchers of views of every copy of a generic class (GEN-14, ADR-0135).
     pub(crate) copy_views: super::copy_view::CopyViews,
+    /// The adapter of each overload a call that unpacks goes through, by the overloaded
+    /// function and the overload's position (TYP-35).
+    pub(crate) overload_adapters: BTreeMap<(FunctionId, usize), FunctionId>,
     /// The classes that satisfy each protocol, and the dispatchers of protocol values
     /// (GEN-10, ADR-0041).
     pub(crate) protocol_values: super::protocol_value::ProtocolValues,
@@ -269,6 +275,7 @@ impl Program {
             final_variables: BTreeMap::new(),
             provisional: false,
             inferring: None,
+            nested_overloads: BTreeMap::new(),
             overloads: BTreeMap::new(),
             overload_look: false,
             inferred_results: BTreeSet::new(),
@@ -299,6 +306,7 @@ impl Program {
             instance_class_methods: Vec::new(),
             override_refusals: Vec::new(),
             copy_views: std::collections::BTreeMap::new(),
+            overload_adapters: BTreeMap::new(),
             protocol_values: super::protocol_value::ProtocolValues::default(),
             class_copies: std::cell::RefCell::default(),
             annotation_names: BTreeMap::new(),
@@ -839,14 +847,6 @@ impl Program {
         matches!(self.instances.get(&class), Some(Type::Instance(instance)) if instance.protocol)
     }
 
-    /// Returns the method `name` of a class, its own or the nearest base's.
-    /// Returns the method `name` a base of `class` defines, when it has overloads (TYP-29).
-    pub(crate) fn overloaded_base_method(&self, class: ClassId, name: &str) -> Option<FunctionId> {
-        let base = self.classes.get(class.0 as usize)?.base?;
-        self.method(base, name)
-            .filter(|method| self.overloads.contains_key(method))
-    }
-
     /// Holds, for each generic method of `class` that overrides a method without type
     /// parameters, the copy for the types the base method gives them where a call through
     /// the base reaches it; a call by the class itself still finds the generic method, which
@@ -873,6 +873,55 @@ impl Program {
         }
     }
 
+    /// Returns each parameter of the copy `function` whose annotation names a protocol, by
+    /// its name, with the protocol: the copy's generic function gives it a type parameter
+    /// bounded by the protocol (GEN-04, TYP-35).
+    pub(crate) fn protocol_parameters(&self, function: FunctionId) -> BTreeMap<String, ClassId> {
+        let Some(copy) = self
+            .generics
+            .copies
+            .iter()
+            .find(|copy| copy.copy == function)
+        else {
+            return BTreeMap::new();
+        };
+        self.signatures[copy.generic.0 as usize]
+            .parameters
+            .iter()
+            .filter_map(|parameter| {
+                let Type::Parameter(made) = &parameter.ty else {
+                    return None;
+                };
+                let protocol = made.bound.as_ref()?.class_id()?;
+                self.is_protocol(protocol)
+                    .then(|| (parameter.name.clone(), protocol))
+            })
+            .collect()
+    }
+
+    /// Returns the overloads of `function`: its own, or for the copy of a class method a
+    /// class derived from the one that defines it has, that one's (TYP-35).
+    pub(crate) fn overloads_of(
+        &self,
+        function: FunctionId,
+    ) -> Option<&Vec<crate::typed::FunctionSignature>> {
+        if let Some(found) = self.overloads.get(&function) {
+            return Some(found);
+        }
+        self.classes.iter().find_map(|info| {
+            let (name, _) = info
+                .class_methods
+                .iter()
+                .find(|(_, each)| *each == function)?;
+            let (_, origin) = info
+                .class_method_origins
+                .iter()
+                .find(|(each, _)| each == name)?;
+            self.overloads.get(origin)
+        })
+    }
+
+    /// Returns the method `name` of a class, its own or the nearest base's.
     pub(super) fn method(&self, class: ClassId, name: &str) -> Option<FunctionId> {
         // A method of a protocol, a class method too, is reached through its dispatcher
         // (ADR-0041, GEN-17).
@@ -1119,7 +1168,16 @@ impl Program {
             .retain(|_, function| function.is_none_or(|function| function < first_new));
         self.valued.retain(|function| *function < first_new);
         self.boxed.retain(|function, _| *function < first_new);
+        // An ID given back is taken again by another function, which is no closure of the
+        // look's (TYP-35).
+        self.closures.retain(|function, _| *function < first_new);
+        self.cells.retain(|function, _| *function < first_new);
+        self.spreads.retain(|function, _| *function < first_new);
+        self.inferred_results
+            .retain(|function| *function < first_new);
         self.copy_views.retain(|_, function| *function < first_new);
+        self.overload_adapters
+            .retain(|_, function| *function < first_new);
         if self
             .call_dispatcher
             .is_some_and(|(function, _)| function >= first_new)
