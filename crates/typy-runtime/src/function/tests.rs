@@ -373,3 +373,57 @@ fn fun_05_a_function_object_writes_its_qualified_name_and_address() {
         }
     }
 }
+
+#[test]
+fn fun_08_a_builtin_function_and_a_bound_builtin_method_share_their_type_slots() {
+    let (name, qualified_name) = (from_str("append"), from_str("list.append"));
+    let descriptor = super::FunctionDescriptor {
+        name,
+        qualified_name,
+        code: core::ptr::null(),
+        captures: core::ptr::null(),
+        identity: core::ptr::null(),
+        boxed: core::ptr::null(),
+    };
+    let function = super::FunctionObject {
+        header: crate::header::ObjectHeader {
+            reference_count: crate::header::IMMORTAL,
+            type_id: crate::header::BUILTIN_FUNCTION_TYPE_ID,
+        },
+        descriptor: &raw const descriptor,
+    };
+    let items = crate::list::typy_rt_list_new(
+        crate::word::inline(crate::list::ItemKind::Int as i64).unwrap(),
+        crate::word::inline(0).unwrap(),
+        0,
+    );
+    // SAFETY: the objects, the descriptor and the strings are live for the whole test.
+    unsafe {
+        let free = core::ptr::from_ref(&function).cast_mut().cast();
+        let address = core::ptr::from_ref(&descriptor).expose_provenance() as u64;
+        let bound = crate::method::typy_rt_builtin_method_new(
+            address,
+            items
+                .cast::<crate::header::ObjectHeader>()
+                .expose_provenance() as u64,
+        )
+        .cast::<crate::header::ObjectHeader>();
+        assert!(super::builtin_equal(free, free));
+        assert!(super::builtin_equal(bound, bound));
+        assert!(!super::builtin_equal(bound, free));
+        assert_eq!(super::builtin_hash(free), super::builtin_hash(free));
+        assert_eq!(super::builtin_hash(bound), super::builtin_hash(bound));
+        let plain = super::builtin_repr(free).value;
+        assert_eq!(text(plain), "<built-in function append>");
+        let held = super::builtin_repr(bound).value;
+        assert!(text(held).starts_with("<built-in method append of list object at 0x"));
+        for each in [plain, held] {
+            crate::refcount::typy_rt_decrement(each.cast());
+        }
+        crate::refcount::typy_rt_decrement(bound);
+        crate::refcount::typy_rt_decrement(items.cast());
+        for each in [name, qualified_name] {
+            crate::refcount::typy_rt_decrement(each.cast());
+        }
+    }
+}

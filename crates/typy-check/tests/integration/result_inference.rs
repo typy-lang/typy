@@ -110,3 +110,44 @@ fn typ_26_an_error_in_the_body_is_reported_once() {
     let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
     assert_eq!(codes, ["E0205"], "{found:?}");
 }
+
+#[test]
+fn typ_26_an_override_two_classes_apart_keeps_its_annotation() {
+    let deeper = concat!(
+        "class Shape:\n",
+        "    def area(self) -> int:\n",
+        "        return 0\n",
+        "class Middle(Shape):\n",
+        "    pass\n",
+        "class Square(Middle):\n",
+        "    def area(self):\n",
+        "        return 4\n",
+        "print(Square().area())\n",
+    );
+    let found = messages(deeper);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0].1,
+        "function `area` has no return annotation, and it overrides `Shape.area`"
+    );
+    let below = concat!(
+        "class Shape:\n",
+        "    def area(self):\n",
+        "        return 0\n",
+        "class Middle(Shape):\n",
+        "    pass\n",
+        "class Other:\n",
+        "    def area(self) -> int:\n",
+        "        return 2\n",
+        "class Square(Middle):\n",
+        "    def area(self) -> int:\n",
+        "        return 4\n",
+        "print(Square().area(), Other().area())\n",
+    );
+    let found = messages(below);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0].1,
+        "function `area` has no return annotation, and `Square.area` overrides it"
+    );
+}

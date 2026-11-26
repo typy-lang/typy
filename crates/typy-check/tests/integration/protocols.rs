@@ -228,3 +228,24 @@ fn gen_13_a_generic_protocol_takes_its_arguments_from_the_class_given() {
     let wrong = format!("{source}wrong: Pair[str, int] = Entry('b', 1.5)\n");
     assert_eq!(app(&wrong), vec!["E0402".to_owned()]);
 }
+
+#[test]
+fn gen_13_a_copy_of_a_generic_protocol_bounds_a_parameter_as_it_is() {
+    let source = concat!(
+        "from typing import Protocol\n",
+        "class Getter[T](Protocol):\n",
+        "    def get(self) -> T: ...\n",
+        "class Box:\n",
+        "    def get(self) -> int:\n",
+        "        return 1\n",
+        "class Holder[T]:\n",
+        "    def __init__(self, item: T) -> None:\n",
+        "        self.item = item\n",
+        "def twice(source: Getter[int]) -> int:\n",
+        "    return source.get() * 2\n",
+        "def held[H: Holder[int]](holder: H) -> int:\n",
+        "    return holder.item\n",
+        "print(twice(Box()), held(Holder(3)))\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}

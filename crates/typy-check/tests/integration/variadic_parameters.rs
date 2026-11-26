@@ -263,3 +263,30 @@ print(held.second)
         Vec::new()
     );
 }
+
+#[test]
+fn gen_06_other_unpacking_in_a_parameter_specification_body_is_as_written() {
+    // A `Callable[P, R]` called with other values unpacked is no call that passes `P` on.
+    let other = "\
+from collections.abc import Callable
+
+
+def run[**P](function: Callable[P, int], *args: P.args, **kwargs: P.kwargs) -> int:
+    values = [1]
+    options: dict[str, int] = {}
+    return function(*values, **options)
+";
+    assert_ne!(first(other).0, "");
+    // In a copy, a call that unpacks other values keeps them.
+    let printed = format!(
+        "{LOGGED}\n\
+         def shout[**P, R](function: Callable[P, R]) -> Callable[P, R]:\n\
+        \x20   def inner(*args: P.args, **kwargs: P.kwargs) -> R:\n\
+        \x20       extra: dict[str, str] = {{'sep': '-'}}\n\
+        \x20       print(*['a', 'b'], **extra)\n\
+        \x20       return function(*args, **kwargs)\n\
+        \x20   return inner\n\
+         print(shout(greet)('x'))\n"
+    );
+    assert_eq!(app(&printed), Vec::<String>::new());
+}
