@@ -212,9 +212,6 @@ fn slot_writer<'ctx>(
     builder.position_at_end(shared.context.append_basic_block(function, ""));
     let parameters: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
         function.get_param_iter().map(Into::into).collect();
-    if parameters.is_empty() {
-        return Err(CodegenError("the writer takes the instance".to_owned()));
-    }
     let callee = shared.functions[method.0 as usize];
     let result = builder
         .build_call(callee, &parameters, "")?

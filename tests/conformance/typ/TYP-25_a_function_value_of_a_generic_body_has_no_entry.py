@@ -14,10 +14,14 @@ class Ranked[T]:
     def best(self) -> list[tuple[T, int]]:
         return sorted(self.items, key=lambda pair: pair[1], reverse=True)
 
+    def first(self) -> tuple[T, int]:
+        made: Callable[[], tuple[T, int]] = lambda: self.items[0]
+        return made()
+
 
 number: Any = 3
 step: Callable[[int], int] = number
-print(Ranked([("a", 1), ("b", 2)]).best())
+print(Ranked([("a", 1), ("b", 2)]).best(), Ranked([("c", 3)]).first())
 try:
     step(1)
 except TypeError as error:

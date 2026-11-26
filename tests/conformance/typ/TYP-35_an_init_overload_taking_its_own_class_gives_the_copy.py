@@ -6,9 +6,17 @@
 from typing import Any, overload
 
 
+class Pair:
+    def __init__(self, key: str, value: float) -> None:
+        self.key = key
+        self.value = value
+
+
 def pairs_of(given: Any) -> list[tuple[Any, Any]]:
     if isinstance(given, list):
         return [(pair[0], pair[1]) for pair in given]
+    if isinstance(given, Pair):
+        return [(given.key, given.value)]
     return [(pair[0], pair[1]) for pair in given.pairs]
 
 
@@ -19,6 +27,8 @@ class Bag[K, V]:
     def __init__(self: "Bag[str, V]", /, **values: V) -> None: ...
     @overload
     def __init__(self, pairs: list[tuple[K, V]], /) -> None: ...
+    @overload
+    def __init__(self: "Bag[str, float]", pair: "Pair", /) -> None: ...
     def __init__(self, given: Any = None, /, **values: Any) -> None:
         self.pairs: list[tuple[K, V]] = []
         if given is not None:
@@ -36,4 +46,5 @@ class Bag[K, V]:
 first = Bag([(1, "a")])
 again = Bag(first)
 named = Bag(x=1.5, y=2.5)
-print(again.pairs, named.pairs, type(again) is type(first))
+single = Bag(Pair("k", 2.5))
+print(again.pairs, named.pairs, type(again) is type(first), single.pairs)

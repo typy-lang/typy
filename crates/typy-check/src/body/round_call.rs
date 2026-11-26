@@ -88,9 +88,8 @@ impl BodyChecker<'_> {
                     DiagnosticCode::error(404),
                     span,
                     format!(
-                        "`round` takes 1 or 2 arguments, and {} {} given",
-                        values.len(),
-                        if values.len() == 1 { "is" } else { "are" }
+                        "`round` takes 1 or 2 arguments, and {} are given",
+                        values.len()
                     ),
                 )
                 .with_rule(RuleId::LIB_02),

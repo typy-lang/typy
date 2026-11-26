@@ -391,7 +391,6 @@ impl BodyChecker<'_> {
         if class.builtin.is_none()
             || !held
             || matches!(expected, Type::Instance(_) | Type::Object | Type::Any)
-            || value.ty == *expected
         {
             return Err(value);
         }

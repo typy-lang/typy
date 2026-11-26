@@ -538,7 +538,7 @@ impl BodyChecker<'_> {
         // A built-in type called with no arguments, such as `list` where a `Callable[[],
         // list[int]]` is expected, makes the empty value of the result expected (GEN-19).
         let made = match (called, parameters, returns) {
-            (Called::Type(_), [], Some(wanted)) if !wanted.has_error() => Some(wanted),
+            (Called::Type(_), [], Some(wanted)) => Some(wanted),
             _ => None,
         };
         let key = match made {

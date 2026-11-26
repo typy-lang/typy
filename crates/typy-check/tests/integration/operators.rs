@@ -185,6 +185,8 @@ fn cls_50_a_numeric_conversion_or_format_with_another_signature_is_refused() {
         "class A:\n    def __format__(self, spec: int) -> str:\n        return ''\n",
         "class A:\n    def __format__(self, spec: str) -> int:\n        return 1\n",
         "class A:\n    def __divmod__(self) -> int:\n        return 1\n",
+        "class A:\n    def __float__(self, places: int) -> float:\n        return 1.0\n",
+        "class A:\n    def __int__(self, places: int) -> int:\n        return 1\n",
     ];
     for source in cases {
         let found = messages(source);
@@ -206,4 +208,14 @@ fn cls_50_a_numeric_conversion_or_format_with_another_signature_is_refused() {
         "print(f'{A():x}', format(A(), 'y'))\n",
     );
     assert_eq!(app(accepted), Vec::<String>::new());
+    // `math.trunc` has no fallback to `__float__`, as CPython has none.
+    let found = messages(concat!(
+        "import math\n",
+        "class A:\n    def __float__(self) -> float:\n        return 1.5\n",
+        "print(math.trunc(A()))\n",
+    ));
+    assert!(
+        found.iter().any(|(code, _, _)| code == "E0404"),
+        "{found:?}"
+    );
 }
