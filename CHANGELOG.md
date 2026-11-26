@@ -8,6 +8,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `fractions` gives `Fraction`, written in typed Python that CPython
+  also runs and typed as typeshed types it, with CPython 3.15's parsing,
+  arithmetic, hashing and formatting (LIB-35).
+
 - A class may define `__float__`, `__int__`, `__round__`, `__floor__`,
   `__ceil__`, `__trunc__`, `__divmod__`, `__rdivmod__` and `__format__`,
   which `float()`, `int()`, `round()`, `math.floor`, `math.ceil`,
@@ -239,6 +243,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- An exception held in a variable of the function it leaves, as in
+  `error = ValueError(...)` then `raise error`, is freed once handled,
+  where the traceback kept it alive (FUN-11).
 - A comparison method whose other operand is a union of values held
   otherwise than as objects, such as `int | float | Grade`, compiles, and
   `sorted` and `min` call it, where it stopped the compiler with an

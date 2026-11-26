@@ -454,6 +454,36 @@ collections of `collections.abc` they need (CLS-37). Until then a
 `deque` is no `Sequence`: `isinstance(d, Sequence)` is false, where
 CPython registers `deque` as a `MutableSequence`.
 
+## The fractions module
+
+`from fractions import Fraction` gives CPython's `Fraction`, a rational
+number of any size, written in typed Python that CPython also runs and
+typed as typeshed types it (LIB-35). A fraction is made from two `int`s
+or fractions, an `int`, a `float`, exactly, or a string such as
+`"3/4"`, `"-1.5e3"` or `"1_000/3"`. It adds, subtracts, multiplies,
+divides and raises to a power with an `int` or a fraction exactly, and
+with a `float` as a `float`; it compares and hashes as the equal `int`
+or `float` does, and `float()`, `int()`, `round()`, `math.floor` and
+formatting with the float presentation types work as in CPython
+(CLS-50):
+
+<!-- typy-expect: accepted -->
+```python
+from fractions import Fraction
+
+share = Fraction(1, 3) + Fraction("1/6")
+print(share, share * 4, float(share), round(Fraction(7, 2)))
+print(f"{Fraction(2, 3):.4f}", Fraction(3.25), share == 0.5)
+print(Fraction("3.14159").limit_denominator(100))
+```
+
+TyPy has no `complex` type, so a fraction raised to a fractional power
+with a negative base raises `ValueError` where CPython gives a `complex`.
+`divmod` takes an `int` or a fraction, not a `float`, whose pair of
+floats TyPy cannot tell from the pair of an `int` and a fraction when
+the program runs. `Fraction.from_decimal` comes with `decimal`, which
+TyPy does not provide.
+
 ## The string module
 
 `import string` gives CPython's `string` module in typed Python

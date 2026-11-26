@@ -485,6 +485,14 @@ pub unsafe extern "C" fn typy_rt_exception_keep(exception: *mut ExceptionObject,
     }
     let object =
         core::ptr::with_exposed_provenance_mut::<ObjectHeader>(usize::try_from(value).unwrap_or(0));
+    // A variable that holds the exception itself, as `raise error` of a local does, is not
+    // kept: the traceback is the exception's own, so it would hold the exception forever,
+    // where CPython's collector frees the cycle. The raise holds the exception meanwhile.
+    if object == exception.cast() {
+        // SAFETY: the caller gave up a reference to the live exception.
+        unsafe { crate::refcount::typy_rt_decrement(object) };
+        return;
+    }
     // SAFETY: the caller's guarantee.
     unsafe { (*exception).traceback.keep(object) };
 }

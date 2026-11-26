@@ -5,12 +5,13 @@
 #![forbid(unsafe_code)]
 
 /// Each module TyPy gives, by its name, with its source.
-const MODULES: [(&str, &str); 12] = [
+const MODULES: [(&str, &str); 13] = [
     ("_frozendict", include_str!("../lib/_frozendict.py")),
     ("base64", include_str!("../lib/base64.py")),
     ("binascii", include_str!("../lib/binascii.py")),
     ("bisect", include_str!("../lib/bisect.py")),
     ("collections", include_str!("../lib/collections.py")),
+    ("fractions", include_str!("../lib/fractions.py")),
     ("heapq", include_str!("../lib/heapq.py")),
     ("itertools", include_str!("../lib/itertools.py")),
     ("random", include_str!("../lib/random.py")),

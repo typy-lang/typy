@@ -26,6 +26,7 @@ TyPy 0.12 provides these modules of the standard library:
 | `heapq` | The heap functions, `merge`, `nlargest` and `nsmallest` | [Built-in functions and modules](functions-and-modules.md#the-heapq-module) |
 | `itertools` | `count`, `cycle`, `repeat`, the iterators that end with their shortest input, `groupby` and the combinatoric iterators | [Built-in functions and modules](functions-and-modules.md#the-itertools-module) |
 | `collections` | `deque`, `defaultdict`, `Counter` and `OrderedDict` | [Built-in functions and modules](functions-and-modules.md#the-collections-module) |
+| `fractions` | `Fraction`, rational numbers of any size | [Built-in functions and modules](functions-and-modules.md#the-fractions-module) |
 | `string` | Its constants, `capwords` and `Template` | [Built-in functions and modules](functions-and-modules.md#the-string-module) |
 | `base64` | The Base64, Base32, Base16, Ascii85 and Base85 encoders and decoders | [Built-in functions and modules](functions-and-modules.md#the-base64-module) |
 | `textwrap` | `TextWrapper`, `wrap`, `fill`, `shorten`, `dedent` and `indent` | [Built-in functions and modules](functions-and-modules.md#the-textwrap-module) |
@@ -38,7 +39,7 @@ TyPy 0.12 provides these modules of the standard library:
 
 A module or name planned for a later release is refused with E0201,
 naming the release: `copy` (LIB-33), `datetime`, `pathlib`,
-`os.path`, `fractions` and `re` (LIB-35), and
+`os.path` and `re` (LIB-35), and
 `warnings` (LIB-38) in 0.13; `json`, `functools`, `argparse`, `logging`
 and `csv` (LIB-36) in 0.14; the rest of `os` (LIB-07) in 1.0; and
 `doctest` in a release after 1.0. Each other module is E0206. From the Python floor

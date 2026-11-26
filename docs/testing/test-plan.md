@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.82 |
+| Version | 1.83 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -589,7 +589,7 @@ that the specification does not define.
 | LIB-32 | 0.13 | UT, IT | `typy-check` tests that a name or parameter is refused under an earlier floor; `tests/conformance/lib/LIB-32_*.py` with the floor of each Python version |
 | LIB-33 | 0.13 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-33_*.py` comparing copies of each kind of value with CPython's once given |
 | LIB-34 | 0.12 | UT, IT | `typy-runtime` tests of the class hash slot; `tests/conformance/lib/LIB-34_*.py` comparing hashes CPython defines, and the refusal of a value without a hash |
-| LIB-35 | 0.13 | UT, IT | `typy-check` test of the refusal of each module while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-35_*.py` comparing each module with CPython's once given, `itertools` first: its endless, terminating, grouping and combinatoric iterators, and a call no overload takes; `collections`: `deque` at both ends and bounded, `Counter`'s counts and operators, `defaultdict` and `OrderedDict` |
+| LIB-35 | 0.13 | UT, IT | `typy-check` test of the refusal of each module while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-35_*.py` comparing each module with CPython's once given, `itertools` first: its endless, terminating, grouping and combinatoric iterators, and a call no overload takes; `collections`: `deque` at both ends and bounded, `Counter`'s counts and operators, `defaultdict` and `OrderedDict`; `fractions`: arithmetic with ints and floats, conversions, hashing, parsing and formatting, and `divmod` of a float refused |
 | LIB-36 | 0.14 | UT, IT | `typy-check` test of the refusal while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-36_*.py` comparing each module with CPython's once given |
 | LIB-37 | 0.13 | UT, IT | `typy-check` tests of each method's signature; `tests/conformance/lib/LIB-37_*.py` comparing results and errors with CPython's |
 | LIB-38 | 0.13 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-38_*.py` comparing standard error with CPython's once given |

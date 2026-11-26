@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.157 |
+| Version | 2.158 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -582,7 +582,10 @@ several types held as `Any` (ADR-0142), and `collections` (LIB-35),
 whose `defaultdict`, `Counter` and `OrderedDict` derive from `dict` and
 define its methods again (CLS-49, ADR-0145), each implementation of an
 overloaded method taking `Any` and converting each value to the copy's
-type parameter as it stores it. A module
+type parameter as it stores it, and `fractions` (LIB-35), whose `Fraction`
+defines the numeric conversions and `__format__` (CLS-50) and raises an `int` to
+a power through `_power`, as `int ** int` takes only a literal exponent
+(EXP-04). A module
 gives the results and messages of CPython 3.15, as ADR-0029 says, with
 the parameters Python 3.12 has; what later versions add is planned for
 0.13 (LIB-32). After a module of the Python floor 3.15 is parsed,
