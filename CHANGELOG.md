@@ -8,6 +8,13 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- Type variable tuples, `def pack[*Ts](*args: *Ts) -> tuple[*Ts]`,
+  parameter specifications, `def call[**P, R](f: Callable[P, R], *args:
+  P.args, **kwargs: P.kwargs) -> R`, with `Concatenate`, and from the
+  Python floor 3.13 defaults of type parameters, `def first[T = int]`
+  (GEN-06, ADR-0131). A decorator that returns `Callable[P, R]` keeps the
+  names, keywords and defaults of the function it wraps.
+
 - `time`, `random` and `statistics`, written in typed Python that CPython
   also runs, which reach the system's clocks, calendar and randomness
   through the private module `_typy` (LIB-30, ADR-0130). `random` is

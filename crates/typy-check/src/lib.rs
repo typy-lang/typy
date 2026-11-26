@@ -4,6 +4,7 @@
 mod abstract_type;
 mod body;
 mod builtin;
+mod callable_signature;
 mod callable_type;
 mod check;
 mod class_bases;
@@ -37,6 +38,7 @@ pub use body::{
     COMPARISON_BRIDGES, EQUAL_BRIDGE, TRUTH_BRIDGE, is_built_in_module, member_class, member_test,
 };
 pub use builtin::Builtin;
+pub use callable_signature::{CallableParameter, DefaultValue};
 pub use check::TypeChecker;
 pub use check::builtin_iterators::built_in_class;
 pub use check::decorators::python_name;

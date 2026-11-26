@@ -21,6 +21,8 @@ those types costs (GEN-01 to GEN-03, ADR-0023, ADR-0028).
 | `[T: Bound]`, a bound, and `[T: (A, B)]`, constraints | GEN-02 |
 | One compiled copy for each set of type arguments, with no type at run time | GEN-03 |
 | A generic function or class of another module, by name or through the module | GEN-07 |
+| `[*Ts]`, a type variable tuple, and `[**P]`, a parameter specification | GEN-06 |
+| `[T = int]`, a default of a type parameter, from the Python floor 3.13 | GEN-06 |
 
 ## Generic functions
 
@@ -488,6 +490,85 @@ meets reach the object's class. A value of a class that lacks a member
 of the protocol, or has it with another type, is refused where it would
 be held, and the message names the member.
 
+## Type variable tuples
+
+`*Ts` stands for any number of types (GEN-06, ADR-0131): those of the
+arguments `*args: *Ts` takes, the items of a tuple around other items,
+as in `tuple[int, *Ts]`, and the parameters of a `Callable`. Each set of
+types makes one copy, in which `args` is a tuple of exactly those types:
+
+<!-- typy-expect: accepted -->
+```python
+from collections.abc import Callable
+
+
+def apply[*Ts, R](function: Callable[[*Ts], R], *args: *Ts) -> R:
+    return function(*args)
+
+
+def rest[T, *Ts](values: tuple[T, *Ts]) -> tuple[*Ts]:
+    return values[1:]
+
+
+def describe(number: int, text: str) -> str:
+    return f"{number}:{text}"
+
+
+print(apply(describe, 3, "x"), rest((1, "b", 2.5)))
+```
+
+A class over `*Ts` is named with the types, as `Record[int, str]`, with
+`Record[()]` for none, or with `*Ts` of the function around it, as
+`Record[int, *Ts]`. `Ts` written alone, where one type is meant, is
+E0408.
+
+## Parameter specifications
+
+`**P` stands for the parameters of a function, with their names, how a
+call passes each and their defaults (GEN-06, ADR-0131). A function that
+passes on `*args: P.args, **kwargs: P.kwargs`, and a decorator that
+returns `Callable[P, R]`, keep the signature of the function they are
+given, so a call still names its keywords and leaves out its defaults.
+`Concatenate[A, P]` puts parameters before those of `P`:
+
+<!-- typy-expect: accepted -->
+```python
+from collections.abc import Callable
+
+
+def logged[**P, R](function: Callable[P, R]) -> Callable[P, R]:
+    def inner(*args: P.args, **kwargs: P.kwargs) -> R:
+        print("calling")
+        return function(*args, **kwargs)
+
+    return inner
+
+
+@logged
+def greet(name: str, punctuation: str = "!") -> str:
+    return f"hello {name}{punctuation}"
+
+
+print(greet("ada"), greet(name="bob", punctuation="?"))
+```
+
+Each signature makes one copy, which takes the parameters of `P` as its
+own. A generic body reads `args` and `kwargs` only to pass them on
+together, as PEP 612 allows. A function that takes `*args` or `**kwargs`
+given for `P` is planned for 1.0 (EXP-21), and so is `P` written alone,
+which is E0408.
+
+## Defaults of type parameters
+
+From the Python floor 3.13, a type parameter may have a default, as PEP
+696 writes it (GEN-06): in `def first[T = int](values: list[T] | None =
+None) -> T | None`, the call `first()` gives `T` the type `int`. A
+default may name a type parameter before it, as in `[A, B = A]`. A
+generic class whose type parameters all have defaults may be named
+without type arguments, so after `class Box[T = str]:` the annotation
+`box: Box` means `Box[str]`. Below the floor 3.13 the syntax is E0103, as
+CPython's parser reports it.
+
 ## Refused and planned
 
 `TypeVar` and `Generic` from `typing` are E0202: a type parameter list
@@ -503,6 +584,6 @@ assigning an attribute through a protocol value, and a value of a
 built-in type held as a protocol are planned for 0.13 (GEN-17). A class
 variable or a default whose
 annotation names a type parameter of its class (GEN-11), a generic
-exception class (GEN-12), a generic protocol (GEN-13), class methods and
-dataclass fields inherited through a copy (GEN-15), and `*Ts`, `**P` and
-defaults of type parameters (GEN-06) are planned for 0.13.
+exception class (GEN-12), a generic protocol (GEN-13), and class methods
+and dataclass fields inherited through a copy (GEN-15) are planned for
+0.13.

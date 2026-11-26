@@ -107,6 +107,9 @@ pub(crate) struct Program {
     pub(crate) generic_pass: Option<FunctionId>,
     /// The generic functions of the program and the copies made of them (GEN-03).
     pub(crate) generics: super::generic_copy::Generics,
+    /// How the signature of each copy, or nested function in one, spells out `*args: *Ts`
+    /// or `*args: P.args, **kwargs: P.kwargs` (GEN-06, ADR-0131).
+    pub(crate) spreads: BTreeMap<FunctionId, crate::callable_signature::Spread>,
     /// The classes that satisfy each protocol, and the dispatchers of protocol values
     /// (GEN-10, ADR-0041).
     pub(crate) protocol_values: super::protocol_value::ProtocolValues,
@@ -284,6 +287,7 @@ impl Program {
             type_arguments: BTreeMap::new(),
             generic_pass: None,
             generics: super::generic_copy::Generics::default(),
+            spreads: BTreeMap::new(),
             protocol_values: super::protocol_value::ProtocolValues::default(),
             class_copies: std::cell::RefCell::default(),
             annotation_names: BTreeMap::new(),

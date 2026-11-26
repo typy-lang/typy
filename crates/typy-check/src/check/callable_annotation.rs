@@ -24,11 +24,14 @@ pub(super) fn callable_annotation(
         diagnostics.push(callable_form(span));
         return Type::Error;
     };
+    let spread = super::spread_annotation::callable_parameters(parameters, scope, diagnostics);
     let parameters = match parameters {
-        Expr::List { elements, .. } => elements
-            .iter()
-            .map(|parameter| annotation_type(parameter, scope, diagnostics))
-            .collect::<Vec<Type>>(),
+        _ if let Some(spread) = spread => spread,
+        Expr::List { elements, .. } => super::spread_annotation::items(
+            &elements.iter().collect::<Vec<&Expr>>(),
+            scope,
+            diagnostics,
+        ),
         Expr::Constant {
             value: Constant::Ellipsis,
             span,
@@ -52,6 +55,21 @@ pub(super) fn callable_annotation(
     let returns = annotation_type(returns, scope, diagnostics);
     if parameters.iter().any(Type::has_error) || returns.has_error() {
         return Type::Error;
+    }
+    // In a copy, the parameters `P` stands for keep their names, kinds and defaults (GEN-06).
+    if let Some((Type::Parameters(named), before)) = parameters.split_last() {
+        let mut all: Vec<crate::callable_signature::CallableParameter> = before
+            .iter()
+            .enumerate()
+            .map(|(position, ty)| {
+                crate::callable_signature::CallableParameter::positional(position, ty.clone())
+            })
+            .collect();
+        all.extend(named.iter().cloned());
+        return Type::SignedCallable {
+            parameters: all.into(),
+            returns: Box::new(returns),
+        };
     }
     Type::Callable {
         parameters,

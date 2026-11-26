@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use typy_diagnostics::Span;
 
+use crate::callable_signature::CallableParameter;
 use crate::types::Type;
 
 /// A type parameter of a generic function: `T`, `T: Bound` or `T: (A, B)`.
@@ -21,7 +22,15 @@ pub struct TypeParameter {
     pub bound: Option<Type>,
     /// The types an argument is solved to, when it has constraints (GEN-02).
     pub constraints: Vec<Type>,
+    /// The type it stands for when no argument solves it, which may name a parameter before
+    /// it, as in `[A, B = A]` (GEN-06).
+    pub default: Option<Type>,
+    /// What it stands for: one type, `*Ts` any number of types, `**P` the parameters of a
+    /// callable (GEN-06).
+    pub kind: TypeParameterKind,
 }
+
+pub(crate) use typy_source::syntax::TypeParameterKind;
 
 impl Type {
     /// Returns the opaque type of a type parameter, which offers what its bound offers.
@@ -72,6 +81,20 @@ impl Type {
                     parameter.visit(each);
                 }
                 returns.visit(each);
+            }
+            Self::SignedCallable {
+                parameters,
+                returns,
+            } => {
+                for parameter in parameters {
+                    parameter.ty.visit(each);
+                }
+                returns.visit(each);
+            }
+            Self::Parameters(parameters) => {
+                for parameter in parameters {
+                    parameter.ty.visit(each);
+                }
             }
             Self::Generator {
                 yields,
@@ -130,7 +153,8 @@ impl Type {
                 let key = inner(key);
                 Self::DictView(*view, key, inner(value))
             }
-            Self::Tuple(items) => Self::Tuple(items.iter().map(|item| *inner(item)).collect()),
+            // A `*Ts` among the items stands for the items of its argument (GEN-06).
+            Self::Tuple(items) => Self::Tuple(spliced(items, &mut |item| *inner(item))),
             Self::Union(items) => Self::union(items.iter().map(|item| *inner(item)).collect()),
             // The members follow from the arguments: `Sequence[T]` of `str` holds a `str` too
             // (LIB-20).
@@ -151,10 +175,51 @@ impl Type {
             Self::Callable {
                 parameters,
                 returns,
-            } => Self::Callable {
-                parameters: parameters.iter().map(|item| *inner(item)).collect(),
+            } => {
+                let returns = inner(returns);
+                let mut positional = Vec::new();
+                for item in parameters {
+                    match *inner(item) {
+                        // `Callable[P, R]` keeps the parameters `P` stands for (GEN-06).
+                        Self::Parameters(named) => {
+                            let mut named_all: Vec<CallableParameter> = positional
+                                .iter()
+                                .enumerate()
+                                .map(|(position, ty): (usize, &Self)| {
+                                    CallableParameter::positional(position, ty.clone())
+                                })
+                                .collect();
+                            named_all.extend(named);
+                            return Self::SignedCallable {
+                                parameters: named_all.into(),
+                                returns,
+                            };
+                        }
+                        Self::Tuple(items) if is_unpacked(item) => positional.extend(items),
+                        other => positional.push(other),
+                    }
+                }
+                Self::Callable {
+                    parameters: positional,
+                    returns,
+                }
+            }
+            Self::SignedCallable {
+                parameters,
+                returns,
+            } => Self::SignedCallable {
+                parameters: parameters
+                    .iter()
+                    .map(|parameter| parameter.mapped(&mut |ty| *inner(ty)))
+                    .collect(),
                 returns: inner(returns),
             },
+            Self::Parameters(parameters) => Self::Parameters(
+                parameters
+                    .iter()
+                    .map(|parameter| parameter.mapped(&mut |ty| *inner(ty)))
+                    .collect(),
+            ),
             Self::Generator {
                 yields,
                 sends,
@@ -169,10 +234,180 @@ impl Type {
     }
 }
 
+/// Returns true when a type among items is a `*Ts`, which stands for several (GEN-06).
+pub(crate) fn is_unpacked(ty: &Type) -> bool {
+    matches!(ty, Type::Parameter(parameter) if parameter.kind == TypeParameterKind::TypeTuple)
+}
+
+/// Returns `items` each rewritten by `each`, a `*Ts` whose argument is a tuple spliced in as
+/// the types it holds (GEN-06).
+fn spliced(items: &[Type], each: &mut dyn FnMut(&Type) -> Type) -> Vec<Type> {
+    let mut made = Vec::new();
+    for item in items {
+        match each(item) {
+            Type::Tuple(inner) if is_unpacked(item) => made.extend(inner),
+            other => made.push(other),
+        }
+    }
+    made
+}
+
+/// Returns true when a type holds a parameter specification, `P` (GEN-06).
+pub(crate) fn holds_specification(ty: &Type) -> bool {
+    let mut found = false;
+    ty.visit(&mut |each| {
+        found |= matches!(each, Type::Parameter(parameter)
+            if parameter.kind == TypeParameterKind::Parameters);
+    });
+    found
+}
+
+/// Solves a tuple with a `*Ts` among its items, or a `Callable` whose parameters hold a
+/// `*Ts` or end with a `P`, and returns true; false for any other type (GEN-06).
+fn infer_variadic(
+    parameter: &Type,
+    argument: &Type,
+    owner: Span,
+    solved: &mut [Option<Type>],
+) -> bool {
+    match (parameter, argument) {
+        // A `*Ts` is solved by a tuple of types, and a `P` by parameters, only.
+        (Type::Parameter(each), _) => {
+            (each.kind == TypeParameterKind::TypeTuple && !matches!(argument, Type::Tuple(_)))
+                || (each.kind == TypeParameterKind::Parameters
+                    && !matches!(argument, Type::Parameters(_)))
+        }
+        // A `*Ts` among the items takes those the items around it leave.
+        (Type::Tuple(items), Type::Tuple(given))
+            if let Some(at) = items.iter().position(is_unpacked) =>
+        {
+            infer_spread((items, at), given, owner, solved);
+            true
+        }
+        (
+            Type::Callable {
+                parameters,
+                returns,
+            },
+            given,
+        ) if parameters.iter().any(is_spread) => {
+            infer_callable(parameters, given, owner, solved);
+            if let Some((_, given_returns)) = given.callable_signature() {
+                infer(returns, given_returns, owner, solved);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Returns true when a type among a `Callable`'s parameters is a `*Ts` or a `P`, which
+/// stand for several (GEN-06).
+fn is_spread(ty: &Type) -> bool {
+    matches!(ty, Type::Parameter(parameter) if parameter.kind != TypeParameterKind::Type)
+}
+
+/// Solves `items`, with one `*Ts` among them, from the items `given`: those before and after
+/// it one for one, and the `*Ts` from the tuple of those between (GEN-06).
+fn infer_spread(
+    (items, at): (&[Type], usize),
+    given: &[Type],
+    owner: Span,
+    solved: &mut [Option<Type>],
+) {
+    let after = items.len() - at - 1;
+    if given.len() + 1 < items.len() {
+        return;
+    }
+    for (item, given) in items[..at].iter().zip(given) {
+        infer(item, given, owner, solved);
+    }
+    let end = given.len() - after;
+    for (item, given) in items[at + 1..].iter().zip(&given[end..]) {
+        infer(item, given, owner, solved);
+    }
+    infer(
+        &items[at],
+        &Type::Tuple(given[at..end].to_vec()),
+        owner,
+        solved,
+    );
+}
+
+/// Solves the parameters of a `Callable` that hold a `*Ts` or end with a `P` from the
+/// function value given: a `*Ts` from the types of its positional parameters, and a `P` from
+/// the parameters after those before it, with their names, kinds and defaults (GEN-06).
+fn infer_callable(parameters: &[Type], given: &Type, owner: Span, solved: &mut [Option<Type>]) {
+    let Some((named, _)) = given.callable_signature() else {
+        return;
+    };
+    match parameters.split_last() {
+        Some((Type::Parameter(spec), before)) if spec.kind == TypeParameterKind::Parameters => {
+            if named.len() < before.len() {
+                return;
+            }
+            for (item, given) in before.iter().zip(&named) {
+                infer(item, &given.ty, owner, solved);
+            }
+            infer(
+                &parameters[before.len()],
+                &Type::Parameters(named[before.len()..].to_vec()),
+                owner,
+                solved,
+            );
+        }
+        _ => {
+            let positional: Vec<Type> = named
+                .iter()
+                .filter(|parameter| {
+                    matches!(
+                        parameter.kind,
+                        typy_source::syntax::ParameterKind::PositionalOnly
+                            | typy_source::syntax::ParameterKind::Normal
+                    )
+                })
+                .map(|parameter| parameter.ty.clone())
+                .collect();
+            if let Some(at) = parameters.iter().position(is_unpacked) {
+                infer_spread((parameters, at), &positional, owner, solved);
+            }
+        }
+    }
+}
+
+/// Gives each parameter no argument solved its default, a parameter of the same definition
+/// before it that the default names replaced by its solution (GEN-06).
+pub(crate) fn with_defaults(
+    parameters: &[TypeParameter],
+    mut solved: Vec<Option<Type>>,
+) -> Vec<Option<Type>> {
+    for position in 0..parameters.len().min(solved.len()) {
+        let parameter = &parameters[position];
+        let Some(default) = parameter
+            .default
+            .as_ref()
+            .filter(|_| solved[position].is_none())
+        else {
+            continue;
+        };
+        let earlier: Vec<Type> = parameters[..position]
+            .iter()
+            .zip(&solved)
+            .filter(|(each, _)| each.owner == parameter.owner)
+            .map(|(_, solution)| solution.clone().unwrap_or(Type::Error))
+            .collect();
+        solved[position] = Some(default.substituted(parameter.owner, &earlier));
+    }
+    solved
+}
+
 /// Solves the parameters of `owner` that `parameter`, a parameter's type, holds, from
 /// `argument`, the type of the value given for it. Two values that solve one parameter to
 /// different types solve it to their union, as type checkers do.
 pub(crate) fn infer(parameter: &Type, argument: &Type, owner: Span, solved: &mut [Option<Type>]) {
+    if infer_variadic(parameter, argument, owner, solved) {
+        return;
+    }
     match (parameter, argument) {
         (Type::Parameter(each), _) => {
             // A parameter of another definition is not solved here.

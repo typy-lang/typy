@@ -34,12 +34,14 @@ impl BodyChecker<'_> {
             );
             return Self::converted(value, expected);
         }
-        let context =
-            if open_expected && matches!(expression, Expr::Name { .. } | Expr::Attribute { .. }) {
-                super::ValueContext::Open
-            } else {
-                super::ValueContext::Declared
-            };
+        let named = matches!(expression, Expr::Name { .. } | Expr::Attribute { .. });
+        let context = if open_expected && named {
+            super::ValueContext::Open
+        } else if named && matches!(expected, Some(Type::SignedCallable { .. })) {
+            super::ValueContext::Signed
+        } else {
+            super::ValueContext::Declared
+        };
         let before = std::mem::replace(&mut self.value_context, context);
         let value = self.expression_expecting_inner(expression, expected);
         self.value_context = before;

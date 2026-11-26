@@ -184,11 +184,11 @@ pub enum LoopSource {
     /// order, and a zero step raises `ValueError`, as `range()` does.
     Range {
         /// The first value, 0 when `range` is given only a stop.
-        start: TypedExpr,
+        start: Box<TypedExpr>,
         /// The value the range stops before.
-        stop: TypedExpr,
+        stop: Box<TypedExpr>,
         /// The step, 1 when it is not given.
-        step: TypedExpr,
+        step: Box<TypedExpr>,
         /// True for `reversed(range(...))`.
         reversed: bool,
     },
@@ -232,7 +232,7 @@ impl LoopSource {
             Self::Protocol { iterable, .. } => vec![iterable],
             Self::Range {
                 start, stop, step, ..
-            } => vec![start, stop, step],
+            } => vec![start.as_ref(), stop.as_ref(), step.as_ref()],
             Self::Enumerate { source, start } => {
                 let mut expressions = source.expressions();
                 expressions.push(start);

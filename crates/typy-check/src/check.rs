@@ -29,6 +29,7 @@ pub(crate) mod overload_fit;
 mod overloads;
 mod overriding;
 mod protocol;
+mod spread_annotation;
 pub(crate) mod subclass_variables;
 pub(crate) mod type_alias;
 mod visit;

@@ -50,6 +50,8 @@ pub(super) fn protocol_parameters(
                 ),
                 bound: Some(Type::instance(protocol.clone())),
                 constraints: Vec::new(),
+                default: None,
+                kind: crate::generic::TypeParameterKind::Type,
             };
             let opaque = Type::parameter(parameter.clone());
             let held = &mut definition.signature.parameters[position].ty;

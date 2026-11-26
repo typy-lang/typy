@@ -37,6 +37,18 @@ impl BodyChecker<'_> {
             );
         }
         let signature = &self.program.signatures[function.0 as usize];
+        // Where its signature is wanted, the value keeps its parameters' names, kinds and
+        // defaults (GEN-06).
+        if self.value_context == super::ValueContext::Signed
+            && !signature
+                .parameters
+                .iter()
+                .any(|parameter| parameter.kind.is_variadic())
+        {
+            let ty = super::nested_function::signed_callable(signature);
+            self.program.valued.insert(function);
+            return Self::typed(TypedExprKind::FunctionValue(function), ty, span);
+        }
         let ty = Type::Callable {
             parameters: signature
                 .parameters
@@ -84,10 +96,14 @@ impl BodyChecker<'_> {
         name: &str,
         span: Span,
     ) -> Option<TypedExpr> {
+        // `*args: P.args, **kwargs: P.kwargs` make the value a `Callable[P, R]`; only `P`
+        // makes the type of a variadic parameter a type parameter (GEN-06).
         let parameter = self.program.signatures[function.0 as usize]
             .parameters
             .iter()
-            .find(|parameter| parameter.kind.is_variadic())?;
+            .find(|parameter| {
+                parameter.kind.is_variadic() && !matches!(&parameter.ty, Type::Parameter(_))
+            })?;
         let stars = if parameter.kind == ParameterKind::VarPositional {
             "*"
         } else {
@@ -126,7 +142,7 @@ impl BodyChecker<'_> {
             }
             return self.type_not_known_yet(class, name, span);
         };
-        if let Type::Callable { .. } = ty {
+        if let Type::Callable { .. } | Type::SignedCallable { .. } = ty {
             let callee = Self::typed(
                 TypedExprKind::Attribute {
                     object: Box::new(receiver),
@@ -171,6 +187,12 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        // A value that keeps its signature, and one of `Callable[P, R]`, bind otherwise
+        // (GEN-06).
+        let callee = match self.value_with_signature(callee, (arguments, keywords), span) {
+            Ok(call) => return call,
+            Err(callee) => callee,
+        };
         // Each caller calls only a value of a `Callable` type.
         let (parameters, returns) = callee.ty.callable_parts().map_or_else(
             || (Vec::new(), Type::Error),

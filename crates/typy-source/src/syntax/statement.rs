@@ -8,7 +8,7 @@ use super::operator::BinaryOperator;
 use super::tree::Identifier;
 
 /// How a parameter may be passed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ParameterKind {
     /// Before `/`.
     PositionalOnly,
@@ -62,7 +62,7 @@ pub struct TypeParameter {
 }
 
 /// What a type parameter stands for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TypeParameterKind {
     /// `T`: one type.
     Type,

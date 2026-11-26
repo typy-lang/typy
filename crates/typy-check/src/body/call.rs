@@ -67,7 +67,7 @@ impl BodyChecker<'_> {
         }
         // A captured variable that holds a function value is called through it.
         if let Some(callee) = self.closure_read(name, name_span) {
-            if let Type::Callable { .. } = callee.ty {
+            if let Type::Callable { .. } | Type::SignedCallable { .. } = callee.ty {
                 return self.call_value(callee, arguments, keywords, span);
             }
             if callee.ty == Type::Any {
@@ -140,7 +140,7 @@ impl BodyChecker<'_> {
             if let Some(made) = self.call_class_value(held, arguments, keywords, span) {
                 return made;
             }
-            if let Type::Callable { .. } = read.ty {
+            if let Type::Callable { .. } | Type::SignedCallable { .. } = read.ty {
                 return self.call_value(read, arguments, keywords, span);
             }
             if read.ty == Type::Any {
@@ -189,10 +189,13 @@ impl BodyChecker<'_> {
         }
         if matches!(
             ty,
-            Type::Callable { .. } | Type::Optional(_) | Type::Union(_)
+            Type::Callable { .. }
+                | Type::SignedCallable { .. }
+                | Type::Optional(_)
+                | Type::Union(_)
         ) {
             let callee = self.name(name, name_span);
-            if let Type::Callable { .. } = callee.ty {
+            if let Type::Callable { .. } | Type::SignedCallable { .. } = callee.ty {
                 return self.call_value(callee, arguments, keywords, span);
             }
         }

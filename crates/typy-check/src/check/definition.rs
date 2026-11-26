@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use typy_diagnostics::{Diagnostic, DiagnosticCode, Diagnostics, RuleId, Span};
-use typy_source::syntax::{Constant, Expr, Identifier, Parameter, ParameterKind, Stmt};
+use typy_source::syntax::{Constant, Expr, Identifier, Parameter, Stmt};
 
 use super::annotation::{AnnotationScope, annotation_type};
 use crate::typed::ClassId;
@@ -248,30 +248,43 @@ pub(crate) fn resolve_type_parameters(
     scope: &AnnotationScope<'_>,
     diagnostics: &mut Diagnostics,
 ) -> Vec<crate::generic::TypeParameter> {
-    parameters
-        .iter()
-        .enumerate()
-        .map(|(index, parameter)| {
-            let (bound, constraints) = match &parameter.bound {
-                Some(Expr::Tuple { elements, .. }) => (
-                    None,
-                    elements
-                        .iter()
-                        .map(|each| annotation_type(each, scope, diagnostics))
-                        .collect(),
-                ),
-                Some(bound) => (Some(annotation_type(bound, scope, diagnostics)), Vec::new()),
-                None => (None, Vec::new()),
-            };
-            crate::generic::TypeParameter {
-                owner,
-                index,
-                name: parameter.name.name.clone(),
-                bound,
-                constraints,
-            }
-        })
-        .collect()
+    let mut made: Vec<crate::generic::TypeParameter> = Vec::new();
+    for (index, parameter) in parameters.iter().enumerate() {
+        // A default may name a parameter before it, as in `[A, B = A]` (GEN-06).
+        let earlier: BTreeMap<String, Type> = made
+            .iter()
+            .map(|each| (each.name.clone(), Type::parameter(each.clone())))
+            .collect();
+        let with_earlier = AnnotationScope {
+            parameters: &earlier,
+            ..*scope
+        };
+        let default = parameter
+            .default
+            .as_ref()
+            .map(|default| annotation_type(default, &with_earlier, diagnostics));
+        let (bound, constraints) = match &parameter.bound {
+            Some(Expr::Tuple { elements, .. }) => (
+                None,
+                elements
+                    .iter()
+                    .map(|each| annotation_type(each, scope, diagnostics))
+                    .collect(),
+            ),
+            Some(bound) => (Some(annotation_type(bound, scope, diagnostics)), Vec::new()),
+            None => (None, Vec::new()),
+        };
+        made.push(crate::generic::TypeParameter {
+            owner,
+            index,
+            name: parameter.name.name.clone(),
+            bound,
+            constraints,
+            default,
+            kind: parameter.kind,
+        });
+    }
+    made
 }
 
 /// The class a method belongs to, which types its first parameter.
@@ -346,7 +359,13 @@ pub(super) fn definition<'tree>(
             (Some(owner), annotation) if index == 0 && owner.takes_instance => {
                 instance_parameter(owner, annotation.as_ref(), scope, diagnostics)
             }
-            (_, Some(annotation)) => annotation_type(annotation, scope, diagnostics),
+            // `*args: *Ts`, `*args: P.args` and `**kwargs: P.kwargs` name the whole (GEN-06).
+            (_, Some(annotation)) => super::spread_annotation::variadic_parameter(
+                (annotation, parameter.kind),
+                scope,
+                diagnostics,
+            )
+            .unwrap_or_else(|| annotation_type(annotation, scope, diagnostics)),
             // The parameters of `__exit__` have the types CPython gives them (CST-10).
             (Some(owner), None)
                 if owner.takes_instance && name == "__exit__" && (1..=3).contains(&index) =>
@@ -369,12 +388,10 @@ pub(super) fn definition<'tree>(
                 Type::Error
             }
         };
-        // `*args: T` holds a `tuple[T, ...]` and `**kwargs: T` a `dict[str, T]` (EXP-17).
-        let ty = match parameter.kind {
-            ParameterKind::VarPositional => Type::TupleOf(Box::new(ty)),
-            ParameterKind::VarKeyword => Type::Dict(Box::new(Type::Str), Box::new(ty)),
-            _ => ty,
-        };
+        // `*args: T` holds a `tuple[T, ...]` and `**kwargs: T` a `dict[str, T]` (EXP-17);
+        // `*Ts` and `P` already name what the parameter holds (GEN-06).
+        let ty =
+            super::spread_annotation::packed(ty, parameter.kind, parameter.annotation.as_ref());
         let default_call = parameter.default.as_ref().and_then(factory_call);
         let default = parameter
             .default

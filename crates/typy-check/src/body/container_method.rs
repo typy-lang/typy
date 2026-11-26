@@ -384,10 +384,12 @@ impl BodyChecker<'_> {
     /// checking it, so a statement can choose how to check it.
     pub(super) fn peek_type(&self, expression: &Expr) -> Option<Type> {
         match expression {
-            Expr::Name { id, .. } => {
-                let symbol = self.locals.get(id)?;
-                self.types.get(symbol).cloned()
-            }
+            Expr::Name { id, .. } => match self.locals.get(id) {
+                Some(symbol) => self.types.get(symbol).cloned(),
+                // A nested function reads a variable it captures as the function around it
+                // holds it.
+                None => self.closure.as_ref()?.captured_type(id),
+            },
             Expr::Attribute {
                 value, attribute, ..
             } => {

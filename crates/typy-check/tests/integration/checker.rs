@@ -1809,7 +1809,7 @@ else:
 fn statements_and_expressions_outside_the_subset_give_their_codes() {
     let cases: &[(&str, &[&str])] = &[
         ("@d\ndef f() -> None:\n    pass\n", &["E0205"]),
-        ("def f[*Ts](a: int) -> None:\n    pass\n", &["E0201"]),
+        ("def f[*Ts](a: Ts) -> None:\n    pass\n", &["E0408"]),
         ("return 1\n", &["E0103"]),
         ("break\n", &["E0103"]),
         ("continue\n", &["E0103"]),

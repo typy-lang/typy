@@ -45,7 +45,19 @@ pub enum Type {
     Union(Vec<Type>),
     /// A type parameter of a generic function, as its body is checked: an opaque type that
     /// offers what its bound offers, and which no copy of the body holds (GEN-01, ADR-0023).
+    /// A `*Ts` stands for the items it is among, as in `tuple[int, *Ts]`, and a `**P` for the
+    /// parameters of a `Callable[P, R]` or of `*args: P.args, **kwargs: P.kwargs` (GEN-06).
     Parameter(Arc<crate::generic::TypeParameter>),
+    /// The parameters a `**P` stands for in a copy: its type argument (GEN-06, ADR-0131).
+    Parameters(Vec<crate::callable_signature::CallableParameter>),
+    /// A function value whose parameters keep their names, kinds and defaults, as a
+    /// `Callable[P, R]` does for the parameters `P` stands for (GEN-06, ADR-0131).
+    SignedCallable {
+        /// The parameters, in order, boxed so a `Type` stays as small as a `Callable`.
+        parameters: Box<[crate::callable_signature::CallableParameter]>,
+        /// The result type.
+        returns: Box<Type>,
+    },
     /// An instance of a class of the program, or of a class derived from it (CLS-01, CLS-04).
     Instance(Arc<InstanceClass>),
     /// An exception of a class (ADR-0013).
@@ -275,6 +287,8 @@ impl TypeObjectOf {
             // A `Callable` holds a function or a bound method, which differ in their class.
             Type::Exception(_)
             | Type::Callable { .. }
+            | Type::SignedCallable { .. }
+            | Type::Parameters(_)
             | Type::Iterator(_)
             | Type::Generator { .. }
             | Type::Iterable(_)
@@ -598,7 +612,10 @@ impl Type {
             }
             (Self::Optional(_), _) => self.matches(target) || self.is_upcast_to(target),
             (_, Self::Optional(inner)) => self.is_assignable_to(inner),
-            (Self::Callable { .. }, Self::Callable { .. }) => self.fits_callable(target),
+            (
+                Self::Callable { .. } | Self::SignedCallable { .. },
+                Self::Callable { .. } | Self::SignedCallable { .. },
+            ) => self.fits_callable(target),
             // A generator is an iterator of what it yields, held as the same object.
             (Self::Generator { yields, .. }, Self::Iterator(item)) => yields.matches(item),
             // So is an instance of an iterator class, whose item passes as it is (TYP-20).
@@ -1241,6 +1258,9 @@ impl fmt::Display for Type {
                     "Callable[[{}], {returns}]",
                     parameters.join(", ")
                 )
+            }
+            Self::SignedCallable { .. } | Self::Parameters(_) => {
+                crate::callable_signature::write(self, formatter)
             }
             Self::Module(name) => write!(formatter, "module `{name}`"),
             Self::ForeignLibrary(_) => formatter.write_str("CDLL"),

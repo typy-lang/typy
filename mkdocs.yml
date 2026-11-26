@@ -264,6 +264,7 @@ nav:
           - adr/0128-call-an-any-value-through-a-boxed-entry-of-its-function.md
           - adr/0129-write-hidden-python-functions-for-what-any-values-need.md
           - adr/0130-reach-the-operating-system-through-a-private-builtin-module.md
+          - adr/0131-expand-variadic-and-signature-type-parameters-into-each-copy.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

@@ -133,6 +133,7 @@ impl BodyChecker<'_> {
             .map(|generic| generic.parameters.clone())
             .unwrap_or_default();
         let solved = self.solve(function, skip, &parameters, arguments, keywords);
+        let solved = crate::generic::with_defaults(&parameters, solved);
         let mut types: Vec<Type> = known.to_vec();
         for (parameter, solution) in parameters.iter().zip(solved).skip(known.len()) {
             match self.type_argument(parameter, solution, name, span) {
@@ -162,6 +163,17 @@ impl BodyChecker<'_> {
         // each item of `*args` or `**kwargs`; a value `*` or `**` unpacks, with each type it
         // may have to fit (EXP-17, ADR-0073).
         let shape = Parameters::of(&signature.parameters[skip.min(signature.parameters.len())..]);
+        // `*args: *Ts` takes the tuple of the types of the arguments it is given, a tuple of
+        // a fixed length unpacked giving its items' (GEN-06); only `*Ts` makes the type of
+        // `*args` a tuple of a fixed length.
+        let spread = signature.parameters[skip.min(signature.parameters.len())..]
+            .iter()
+            .find(|parameter| {
+                parameter.kind == typy_source::syntax::ParameterKind::VarPositional
+                    && matches!(&parameter.ty, Type::Tuple(_))
+            })
+            .map(|parameter| parameter.ty.clone());
+        let mut spread_types: Option<Vec<Type>> = spread.as_ref().map(|_| Vec::new());
         let mut position = 0;
         let mut tail = false;
         for argument in arguments {
@@ -169,6 +181,11 @@ impl BodyChecker<'_> {
                 Expr::Starred { value, .. } => (value.as_ref(), true),
                 other => (other, false),
             };
+            if spread_types.is_some() && position >= shape.positional() {
+                spread_types = self.spread_argument(value, unpacked, spread_types);
+                position += 1;
+                continue;
+            }
             let reached: Vec<Type> = if tail || unpacked {
                 shape.reached_from(position).into_iter().cloned().collect()
             } else {
@@ -183,7 +200,16 @@ impl BodyChecker<'_> {
                 position += 1;
                 continue;
             }
+            // A function given for a `Callable[P, R]` is read with its signature (GEN-06).
+            let signed = reached.iter().any(crate::generic::holds_specification);
+            let context = if signed {
+                super::ValueContext::Signed
+            } else {
+                self.value_context
+            };
+            let before_context = std::mem::replace(&mut self.value_context, context);
             let ty = self.tuple_expression(value).ty;
+            self.value_context = before_context;
             match (&ty, unpacked) {
                 (Type::Tuple(items), true) if !tail => {
                     for item in items {
@@ -226,9 +252,30 @@ impl BodyChecker<'_> {
                 pairs.push((expected.clone(), value.ty));
             }
         }
+        if let (Some(spread), Some(types)) = (spread, spread_types) {
+            pairs.push((spread, Type::Tuple(types)));
+        }
         self.diagnostics.truncate(reported);
         self.assigned = before;
         solve_each(parameters, &pairs)
+    }
+
+    /// Returns the types `*args: *Ts` takes with the argument `value` added: its type, or the
+    /// items of a tuple of a fixed length it unpacks; `None` once an iterable of no fixed
+    /// length is unpacked, which gives no number of types (GEN-06).
+    fn spread_argument(
+        &mut self,
+        value: &Expr,
+        unpacked: bool,
+        types: Option<Vec<Type>>,
+    ) -> Option<Vec<Type>> {
+        let mut types = types?;
+        match (self.tuple_expression(value).ty, unpacked) {
+            (Type::Tuple(items), true) => types.extend(items),
+            (_, true) => return None,
+            (ty, false) => types.push(ty),
+        }
+        Some(types)
     }
 
     /// Returns the type argument of `parameter`: its solution, made one of its constraints,
@@ -241,6 +288,11 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Option<Type> {
         let Some(solution) = solution else {
+            // An iterable of no fixed length unpacked into `*args: *Ts` gives no types, which
+            // this error says rather than the unpacking (GEN-06).
+            if parameter.kind == crate::generic::TypeParameterKind::TypeTuple {
+                self.unpacking_calls.push(span);
+            }
             // A parameter of a generic class may also be given with the class.
             let of_class = self
                 .program
@@ -250,6 +302,14 @@ impl BodyChecker<'_> {
                 .values()
                 .any(|generic| generic.parameters.contains(parameter));
             let help = match name.split_once('.') {
+                _ if parameter.kind == crate::generic::TypeParameterKind::Parameters => {
+                    "pass a function by its name; one that takes `*args` or `**kwargs` is \
+                     planned for TyPy 1.0 (EXP-21)"
+                        .to_owned()
+                }
+                _ if parameter.kind == crate::generic::TypeParameterKind::TypeTuple => {
+                    "pass the values one by one, or a tuple of a fixed length unpacked".to_owned()
+                }
                 Some((class, method)) if of_class => {
                     format!("give the class its type arguments, as in `{class}[int].{method}(...)`")
                 }
@@ -264,7 +324,13 @@ impl BodyChecker<'_> {
                         parameter.name
                     ),
                 )
-                .with_rule(RuleId::GEN_01)
+                .with_rule(
+                    if parameter.kind == crate::generic::TypeParameterKind::Type {
+                        RuleId::GEN_01
+                    } else {
+                        RuleId::GEN_06
+                    },
+                )
                 .with_help(help),
             );
             return None;
@@ -393,6 +459,7 @@ impl BodyChecker<'_> {
             Some(init) => self.solve(init, 1, &generic.parameters, arguments, keywords),
             None => vec![None; generic.parameters.len()],
         };
+        let solved = crate::generic::with_defaults(&generic.parameters, solved);
         let mut types = Vec::new();
         for (parameter, solution) in generic.parameters.iter().zip(solved) {
             match self.type_argument(parameter, solution, &name, span) {

@@ -1795,6 +1795,26 @@ empty and their methods are stubs. A copy's `TyirClass::public` names the
 generic class, which codegen writes as the type object's base and as its
 `public` field, which `typy_rt_object_type` returns.
 
+A `generic::TypeParameter` has a `TypeParameterKind` and a `default` (GEN-06,
+ADR-0131). `check::spread_annotation` reads `*Ts` among the items of a tuple or
+a `Callable`'s parameters as the opaque `Type::Parameter` of a type variable
+tuple, `Callable[P, R]` and `Concatenate[A, P]` as that list ending with the
+parameter specification, and `*args: *Ts`, `*args: P.args` and
+`**kwargs: P.kwargs` as the parameter's whole type. In a copy a type variable
+tuple's argument is a `Type::Tuple` that `substituted_with` splices into the
+list it stands in, and a parameter specification's is a `Type::Parameters`,
+each `callable_signature::CallableParameter` with its name, kind and
+`DefaultValue`, which turns a `Callable` into a `Type::SignedCallable`.
+`generic::infer` solves a `*Ts` from the items between those around it and a
+`P` from `Type::callable_signature`, and `generic::with_defaults` gives an
+unsolved parameter its default. `callable_signature::expanded` spells each out
+in a copy's signature, recording a `Spread` in `Program::spreads`: positional
+parameters `<args N>` and a body that first assigns their tuple to `args`, or
+the parameters of `P`, which `BodyChecker::spread_arguments` passes where the
+body calls with `*args, **kwargs`. A function read where a signature is wanted,
+`ValueContext::Signed`, is a `SignedCallable`, and `body::signed_call` binds a
+call through one by its names and fills each default left out.
+
 A method with type parameters of its own (GEN-01) is a generic function owned
 by its class: `check::class::method_definition` resolves its parameters in a
 scope that adds them to the class's, and notes its name in

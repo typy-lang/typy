@@ -461,7 +461,7 @@ impl FunctionLowerer<'_> {
                 stop,
                 step,
                 reversed,
-            } => self.start_range([start, stop, step], *reversed, span),
+            } => self.start_range([start, stop, step].map(AsRef::as_ref), *reversed, span),
             LoopSource::Reversed(sequence) if sequence.ty == typy_check::Type::Range => {
                 self.start_range_value(sequence, true, span)
             }

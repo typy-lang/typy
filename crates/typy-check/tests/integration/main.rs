@@ -65,3 +65,4 @@ mod unions;
 mod unpacking;
 mod unreachable_code;
 mod variadic;
+mod variadic_parameters;

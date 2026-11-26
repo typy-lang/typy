@@ -58,7 +58,12 @@ impl BodyChecker<'_> {
             );
         }
         let value = self.expression(value);
-        let calls = |ty: &Type| matches!(ty, Type::Callable { .. } | Type::TypeObject(_));
+        let calls = |ty: &Type| {
+            matches!(
+                ty,
+                Type::Callable { .. } | Type::SignedCallable { .. } | Type::TypeObject(_)
+            )
+        };
         let (always, members) = match &value.ty {
             Type::Optional(inner) => (calls(inner), Vec::new()),
             Type::Union(members) => (

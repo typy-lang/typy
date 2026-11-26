@@ -23,6 +23,22 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        // A copy passes on `*args, **kwargs` of the `P` it spells out as its parameters
+        // (GEN-06, ADR-0131).
+        if let Some((arguments, keywords)) = self.spread_arguments(arguments, keywords) {
+            return self.checked_call(function, &arguments, &keywords, span);
+        }
+        // A `Callable[P, R]` is called through its value, which passes on `*args` and
+        // `**kwargs` of `P` (GEN-06).
+        if let Some(Type::Callable { parameters, .. }) = self.peek_type(function)
+            && parameters.last().is_some_and(|last| {
+                matches!(last, Type::Parameter(spec)
+                    if spec.kind == crate::generic::TypeParameterKind::Parameters)
+            })
+        {
+            let callee = self.expression(function);
+            return self.call_value(callee, arguments, keywords, span);
+        }
         self.add_to_empty(function, arguments, keywords, span);
         let Some(at) = unpacking(arguments, keywords) else {
             return self.call_expression(function, arguments, keywords, span);
@@ -142,7 +158,9 @@ impl BodyChecker<'_> {
                         }
                         TypedExpr { span, ..class }
                     }
-                    Type::Callable { .. } => self.call_value(class, arguments, keywords, span),
+                    Type::Callable { .. } | Type::SignedCallable { .. } => {
+                        self.call_value(class, arguments, keywords, span)
+                    }
                     Type::Any => self.any_call(class, arguments, keywords, span),
                     _ => {
                         for argument in arguments {
@@ -174,7 +192,7 @@ impl BodyChecker<'_> {
                 false
             }
             Expr::Name { id, .. } => match self.peek_type(function) {
-                Some(Type::Callable { .. }) => false,
+                Some(Type::Callable { .. } | Type::SignedCallable { .. }) => false,
                 Some(_) => true,
                 None => {
                     self.program.function_ids.contains_key(id)

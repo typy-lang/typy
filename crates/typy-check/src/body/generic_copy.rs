@@ -113,7 +113,11 @@ impl Program {
             return known.copy;
         }
         let copy = self.next_function();
-        let signature = self.instantiated(generic, &arguments);
+        let (signature, spread) =
+            crate::callable_signature::expanded(self.substituted_signature(generic, &arguments));
+        if let Some(spread) = spread {
+            self.spreads.insert(copy, spread);
+        }
         self.functions.push(None);
         self.signatures.push(signature);
         self.generics.pending.push(self.generics.copies.len());
@@ -127,12 +131,18 @@ impl Program {
         copy
     }
 
-    /// Returns the signature of `generic` with each type parameter replaced by its argument.
+    /// Returns the signature of `generic` with each type parameter replaced by its argument,
+    /// and `*Ts` and `P` spelled out as parameters (GEN-06).
     pub(crate) fn instantiated(
         &self,
         generic: FunctionId,
         arguments: &[Type],
     ) -> FunctionSignature {
+        crate::callable_signature::expanded(self.substituted_signature(generic, arguments)).0
+    }
+
+    /// Returns the signature of `generic` with each type parameter replaced by its argument.
+    fn substituted_signature(&self, generic: FunctionId, arguments: &[Type]) -> FunctionSignature {
         let signature = &self.signatures[generic.0 as usize];
         let parameters = self
             .generics

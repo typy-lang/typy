@@ -349,9 +349,9 @@ impl BodyChecker<'_> {
             ));
         }
         LoopSource::Range {
-            start: first,
-            stop: end,
-            step: increment,
+            start: Box::new(first),
+            stop: Box::new(end),
+            step: Box::new(increment),
             reversed,
         }
     }

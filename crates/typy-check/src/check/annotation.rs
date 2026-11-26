@@ -117,6 +117,9 @@ pub(crate) enum AnnotationName {
     /// `typing.Any`, a value of any type whose operations bind when the program runs
     /// (TYP-25, ADR-0125).
     Any,
+    /// `typing.Concatenate`, the parameters before a parameter specification in a
+    /// `Callable` (GEN-06).
+    Concatenate,
 }
 
 /// The module a name of both `typing` and `collections.abc` comes from: the class of
@@ -165,6 +168,7 @@ pub(crate) fn annotation_name(module: &str, name: &str) -> Option<AnnotationName
         ("typing", "TypeGuard") => Some(AnnotationName::Guard(GuardKind::TypeGuard)),
         ("typing", "TypeIs") => Some(AnnotationName::Guard(GuardKind::TypeIs)),
         ("typing", "Any") => Some(AnnotationName::Any),
+        ("typing", "Concatenate") => Some(AnnotationName::Concatenate),
         ("typing", "NamedTuple") => Some(AnnotationName::NamedTuple),
         ("typing", "Optional") => Some(AnnotationName::Optional),
         ("typing", "Union") => Some(AnnotationName::Union),
@@ -436,6 +440,12 @@ fn bare_standard(
         AnnotationName::SelfType => self_annotation(annotation, scope, diagnostics),
         AnnotationName::Guard(kind) => guard_form(kind, annotation, diagnostics),
         AnnotationName::Any => Type::Any,
+        AnnotationName::Concatenate => {
+            diagnostics.push(super::spread_annotation::misplaced_concatenate(
+                annotation.span(),
+            ));
+            Type::Error
+        }
     }
 }
 
@@ -837,11 +847,25 @@ pub(crate) fn annotation_type(
     if let Some(ty) = generic_class_annotation(annotation, scope, diagnostics) {
         return ty;
     }
+    if let Some(ty) = super::spread_annotation::misplaced_attribute(annotation, scope, diagnostics)
+    {
+        return ty;
+    }
+    if let Expr::Subscript { value, span, .. } = annotation
+        && standard_name(value, scope) == Some(AnnotationName::Concatenate)
+    {
+        diagnostics.push(super::spread_annotation::misplaced_concatenate(*span));
+        return Type::Error;
+    }
     match annotation {
         Expr::Constant {
             value: Constant::None,
             ..
         } => Type::NoneType,
+        // `*Ts` names several types, which only a list of them takes (GEN-06).
+        Expr::Starred { value, span } => {
+            super::spread_annotation::misplaced_unpacked(value, *span, scope, diagnostics)
+        }
         Expr::Name { id, span } => named_type(id, *span, scope, diagnostics),
         Expr::Attribute {
             value,
@@ -960,6 +984,10 @@ fn named_type(
     diagnostics: &mut Diagnostics,
 ) -> Type {
     if let Some(parameter) = scope.parameters.get(id) {
+        if let Some(misplaced) = super::spread_annotation::bare(id, parameter, span) {
+            diagnostics.push(misplaced);
+            return Type::Error;
+        }
         return parameter.clone();
     }
     if let Some(class) = scope.classes.get(id) {
@@ -1159,12 +1187,7 @@ fn tuple_annotation(
         );
         return Type::Error;
     }
-    Type::Tuple(
-        items
-            .into_iter()
-            .map(|item| annotation_type(item, scope, diagnostics))
-            .collect(),
-    )
+    Type::Tuple(super::spread_annotation::items(&items, scope, diagnostics))
 }
 
 /// Returns the error type after reporting a name of `dataclasses` or `typing.cast` used as a

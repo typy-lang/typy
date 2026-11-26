@@ -1,7 +1,7 @@
 //! Checks statements against the feature table.
 
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId};
-use typy_source::syntax::{Expr, Parameter, Stmt, TypeParameter, TypeParameterKind};
+use typy_source::syntax::{Expr, Parameter, Stmt, TypeParameter};
 
 use super::feature::{Feature, feature, planned};
 use super::{Place, Walker};
@@ -298,21 +298,12 @@ impl Walker {
         }
     }
 
-    /// Checks a list of type parameters: a bound or the constraints are annotations, and
-    /// `*Ts`, `**P` and defaults are planned (GEN-01, GEN-06).
+    /// Checks a list of type parameters: a bound, the constraints and a default are
+    /// annotations (GEN-01, GEN-06).
     pub(super) fn type_parameters(&mut self, parameters: &[TypeParameter]) {
         for parameter in parameters {
-            if parameter.kind != TypeParameterKind::Type {
-                self.report(
-                    parameter.span,
-                    planned("`*Ts` and `**P` type parameters", "0.13", RuleId::GEN_06),
-                );
-            }
-            if parameter.default.is_some() {
-                self.report(
-                    parameter.span,
-                    planned("defaults of type parameters", "0.13", RuleId::GEN_06),
-                );
+            if let Some(default) = &parameter.default {
+                self.annotation(default);
             }
             match &parameter.bound {
                 Some(Expr::Tuple { elements, .. }) => {

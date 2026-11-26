@@ -70,6 +70,11 @@ impl Closure {
         }
     }
 
+    /// Returns the type of the variable `name` the function captures, if it captures it.
+    pub(super) fn captured_type(&self, name: &str) -> Option<Type> {
+        self.captures.get(name).map(|captured| captured.ty.clone())
+    }
+
     /// Returns the position and the value type of the captured cell of the variable `name`.
     pub(super) fn captured_cell(&self, name: &str) -> Option<(u32, Type)> {
         let captured = self.captures.get(name).filter(|captured| captured.cell)?;
@@ -134,6 +139,14 @@ impl BodyChecker<'_> {
         let mut found = self.definition_of(&parts);
         found.qualified_name = format!("{}.<locals>.{name}", self.qualified_name);
         let function = self.program.next_function();
+        // In a copy, `*args: P.args, **kwargs: P.kwargs` are the parameters `P` stands for,
+        // and the function's value keeps them as they are (GEN-06).
+        let (signature, spread) = crate::callable_signature::expanded(found.signature.clone());
+        let signed = spread.is_some();
+        if let Some(spread) = spread {
+            found.signature = signature;
+            self.program.spreads.insert(function, spread);
+        }
         self.program.signatures.push(found.signature.clone());
         self.program.functions.push(None);
         // A nested function inside a generic function is checked, and compiled, in each copy
@@ -150,7 +163,12 @@ impl BodyChecker<'_> {
             );
         }
         self.nested_functions.insert(symbol, function);
-        self.types.insert(symbol, callable_of(&found.signature));
+        let value_type = if signed {
+            signed_callable(&found.signature)
+        } else {
+            callable_of(&found.signature)
+        };
+        self.types.insert(symbol, value_type);
         let (mut closure, captures) = match self.group_captures(name, function, &group, parts.span)
         {
             Some(found) => found,
@@ -479,6 +497,10 @@ impl BodyChecker<'_> {
         if let Some(refused) = self.refused_variadic_value(function, name, span) {
             return Some(refused);
         }
+        // A function that spells `P` out keeps its signature as a value (GEN-06).
+        if self.program.spreads.contains_key(&function) {
+            return None;
+        }
         let parameter = self.program.signatures[function.0 as usize]
             .parameters
             .iter()
@@ -579,13 +601,43 @@ impl BodyChecker<'_> {
     }
 }
 
-/// Returns the `Callable` type of a signature: its parameters by position, and its result.
+/// Returns the `Callable` type of a signature: its parameters by position, and its result. A
+/// function that takes `*args: P.args, **kwargs: P.kwargs` is a `Callable[P, R]`, with the
+/// parameters before them first (GEN-06).
 fn callable_of(signature: &FunctionSignature) -> Type {
+    let spec = signature
+        .parameters
+        .iter()
+        .find_map(|parameter| match &parameter.ty {
+            Type::Parameter(spec)
+                if parameter.kind == ParameterKind::VarPositional
+                    && spec.kind == crate::generic::TypeParameterKind::Parameters =>
+            {
+                Some(parameter.ty.clone())
+            }
+            _ => None,
+        });
+    let mut parameters: Vec<Type> = signature
+        .parameters
+        .iter()
+        .filter(|parameter| spec.is_none() || !parameter.kind.is_variadic())
+        .map(|parameter| parameter.ty.clone())
+        .collect();
+    parameters.extend(spec);
     Type::Callable {
+        parameters,
+        returns: Box::new(signature.returns.clone()),
+    }
+}
+
+/// Returns the type of a function value that keeps its parameters' names, kinds and
+/// defaults, as a function a copy spells `P` out in is (GEN-06, ADR-0131).
+pub(super) fn signed_callable(signature: &FunctionSignature) -> Type {
+    Type::SignedCallable {
         parameters: signature
             .parameters
             .iter()
-            .map(|parameter| parameter.ty.clone())
+            .map(crate::callable_signature::CallableParameter::of)
             .collect(),
         returns: Box::new(signature.returns.clone()),
     }

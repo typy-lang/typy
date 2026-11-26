@@ -119,6 +119,7 @@ mod rebound;
 mod round_call;
 mod self_call;
 mod set;
+mod signed_call;
 mod slice;
 mod slice_object;
 mod spread;
@@ -199,10 +200,16 @@ pub(super) enum ValueContext {
     Declared,
     /// `Any` or `object` is expected, which holds any function as an object (ADR-0128).
     Open,
+    /// A function value whose parameters keep their names, kinds and defaults is expected,
+    /// as where a `P` is solved, so a function is read with its signature (GEN-06).
+    Signed,
 }
 
 /// Checks the statements of one body.
 pub(crate) struct BodyChecker<'program> {
+    /// How the signature of the function being checked spells out a variadic type parameter,
+    /// which a call that passes on `*args, **kwargs` reads (GEN-06).
+    spread: Option<crate::callable_signature::Spread>,
     program: &'program mut Program,
     diagnostics: &'program mut Diagnostics,
     locals: BTreeMap<String, SymbolId>,
@@ -301,6 +308,7 @@ impl<'program> BodyChecker<'program> {
         returns: Option<Type>,
     ) -> Self {
         Self {
+            spread: None,
             program,
             diagnostics,
             locals: BTreeMap::new(),
@@ -437,7 +445,13 @@ impl<'program> BodyChecker<'program> {
         let protocol = definition
             .class
             .is_some_and(|class| checker.program.is_protocol(class));
-        let checked_body: &[Stmt] = if protocol { &[] } else { definition.body };
+        checker.spread = program_spread(&checker, function);
+        let spread_body = spread_prologue(checker.spread.clone(), definition);
+        let checked_body: &[Stmt] = if protocol {
+            &[]
+        } else {
+            spread_body.as_deref().unwrap_or(definition.body)
+        };
         checker.enter_closure(definition, checked_body, closure);
         checker.declare_globals(checked_body);
         let saved = checker.import_names_of(checked_body);
@@ -556,14 +570,19 @@ impl<'program> BodyChecker<'program> {
     /// declared types, and returns them in order.
     fn bind_parameters(&mut self, definition: &Definition<'_>) -> Vec<SymbolId> {
         let mut parameters = Vec::new();
-        for ((name, span), parameter) in definition
-            .parameters
-            .iter()
-            .zip(&definition.signature.parameters)
-        {
+        // A copy spells out `*args: *Ts` and `P.args` as parameters the source does not
+        // name, which take the place of `*args` (GEN-06).
+        for parameter in &definition.signature.parameters {
+            let (name, span) = definition
+                .parameters
+                .iter()
+                .find(|(name, _)| *name == parameter.name)
+                .map_or((&parameter.name, definition.span), |(name, span)| {
+                    (name, *span)
+                });
             let symbol =
                 self.program
-                    .add_symbol(name, SymbolKind::Parameter, parameter.ty.clone(), *span);
+                    .add_symbol(name, SymbolKind::Parameter, parameter.ty.clone(), span);
             self.locals.insert(name.clone(), symbol);
             // A parameter of an abstract collection holds the built-in collection given, and
             // takes another as its declared type says (LIB-20).
@@ -756,4 +775,40 @@ impl<'program> BodyChecker<'program> {
         };
         TypedExpr { kind, ty, span }
     }
+}
+
+/// Returns how the signature of `function` spells out a variadic type parameter, if it does.
+fn program_spread(
+    checker: &BodyChecker<'_>,
+    function: FunctionId,
+) -> Option<crate::callable_signature::Spread> {
+    checker.program.spreads.get(&function).cloned()
+}
+
+/// Returns the body of a copy whose `*args: *Ts` is spelled out as parameters, after an
+/// assignment of the tuple of them to `args`, so the body reads `args` as the source writes
+/// it (GEN-06, ADR-0131); `None` for any other body.
+fn spread_prologue(
+    spread: Option<crate::callable_signature::Spread>,
+    definition: &Definition<'_>,
+) -> Option<Vec<Stmt>> {
+    let Some(crate::callable_signature::Spread::Tuple { name, parameters }) = spread else {
+        return None;
+    };
+    let span = definition.span;
+    let tuple = typy_source::syntax::Expr::Tuple {
+        elements: parameters
+            .into_iter()
+            .map(|id| typy_source::syntax::Expr::Name { id, span })
+            .collect(),
+        span,
+    };
+    let assignment = Stmt::Assign {
+        targets: vec![typy_source::syntax::Expr::Name { id: name, span }],
+        value: tuple,
+        span,
+    };
+    let mut body = vec![assignment];
+    body.extend(definition.body.iter().cloned());
+    Some(body)
 }

@@ -506,7 +506,7 @@ that the specification does not define.
 | GEN-03 | 0.4 | IT | `tests/conformance/gen/GEN-03_*.py` |
 | GEN-04 | 0.4 | IT | `tests/conformance/gen/GEN-04_*.py` |
 | GEN-05 | 0.4 | IT | `tests/conformance/gen/GEN-05_*.py` |
-| GEN-06 | 0.13 | IT | `tests/conformance/gen/GEN-06_*.py` |
+| GEN-06 | 0.13 | UT, IT | `crates/typy-check/src/generic/tests.rs` for solving `*Ts` and `P` and for defaults; `tests/conformance/gen/GEN-06_*.py` comparing type variable tuples, parameter specifications and defaults, from the floor 3.13, with CPython, and refusing `Ts` written alone and a function with `*args` given for `P` |
 | GEN-07 | 0.5 | IT | `tests/conformance/gen/GEN-07_*`; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-08 | 0.5 | IT | `tests/conformance/gen/GEN-08_*`; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-09 | 0.5 | IT | `tests/conformance/gen/GEN-09_*.py`; `crates/typy-check/tests/integration/generics.rs` |

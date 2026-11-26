@@ -45,14 +45,19 @@ fn every_accepted_generic_program_lowers_and_verifies() {
     lowers(programs);
 }
 
-/// Checks, lowers and verifies each program.
+/// Checks, lowers and verifies each program, at the Python floor its header names.
 fn lowers(programs: Vec<(Utf8PathBuf, String)>) {
-    for (path, _) in programs {
-        let project = Project::load(
-            &path,
-            ProjectSettings::new(path.parent().unwrap().to_owned()),
-        )
-        .unwrap_or_else(|failure| panic!("{path}: {:?}", failure.diagnostics));
+    for (path, text) in programs {
+        let mut settings = ProjectSettings::new(path.parent().unwrap().to_owned());
+        if let Some(floor) = text
+            .lines()
+            .find_map(|line| line.strip_prefix("# typy-python: "))
+            .and_then(|floor| typy_source::PythonFloor::parse(floor.trim()))
+        {
+            settings.python_floor = floor;
+        }
+        let project = Project::load(&path, settings)
+            .unwrap_or_else(|failure| panic!("{path}: {:?}", failure.diagnostics));
         let program = TypeChecker::check(&project)
             .unwrap_or_else(|diagnostics| panic!("{path}: rejected: {diagnostics:?}"));
         typy_lower::lower(&program).unwrap_or_else(|diagnostics| panic!("{path}: {diagnostics:?}"));

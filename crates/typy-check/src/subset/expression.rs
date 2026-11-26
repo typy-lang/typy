@@ -196,11 +196,27 @@ impl Walker {
                 if matches!(
                     value.as_ref(),
                     Expr::Name { id, .. } | Expr::Attribute { attribute: typy_source::syntax::Identifier { name: id, .. }, .. }
-                        if matches!(id.as_str(), "Iterator" | "Iterable" | "ClassVar" | "Final")
+                        if matches!(id.as_str(), "Iterator" | "Iterable" | "ClassVar" | "Final" | "Unpack")
                 ) =>
             {
                 self.annotation(index);
             }
+            // `Concatenate[A, P]` of a `Callable`'s parameters (GEN-06).
+            Expr::Subscript { value, index, .. }
+                if matches!(
+                    value.as_ref(),
+                    Expr::Name { id, .. } | Expr::Attribute { attribute: typy_source::syntax::Identifier { name: id, .. }, .. }
+                        if id == "Concatenate"
+                ) =>
+            {
+                if let Expr::Tuple { elements, .. } = index.as_ref() {
+                    for element in elements {
+                        self.annotation(element);
+                    }
+                }
+            }
+            // `*Ts` in `*args: *Ts`, `tuple[*Ts]` and `Callable[[*Ts], R]` (GEN-06).
+            Expr::Starred { value, .. } => self.annotation(value),
             // `Optional`, `Union`, `List`, `Dict`, `Set`, `Tuple` and `Type` of `typing`, by
             // name or through the module, which the checker resolves (LIB-17).
             Expr::Subscript { value, index, .. }

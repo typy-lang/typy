@@ -26,7 +26,7 @@ pub(crate) fn tyir_type(ty: &Type, tuples: &mut TupleTypes) -> TyirType {
             TyirType::Unit
         }
         Type::CData(_) => TyirType::CDATA,
-        Type::Callable { .. } => TyirType::FUNCTION,
+        Type::Callable { .. } | Type::SignedCallable { .. } => TyirType::FUNCTION,
         // A `tuple[T, ...]` is a list object with the tuple type ID, so every list function
         // of the runtime reads it (DAT-14).
         Type::List(_) | Type::TupleOf(_) => TyirType::LIST,
@@ -55,7 +55,9 @@ pub(crate) fn tyir_type(ty: &Type, tuples: &mut TupleTypes) -> TyirType {
         Type::TextFile | Type::BinaryFile(_) | Type::DescriptorFile(_) => TyirType::TEXT_FILE,
         Type::Iterable(_) => TyirType::ITERABLE,
         Type::Union(members) => union_type(ty, members, tuples),
-        Type::Parameter(_) => unreachable!("a copy of a generic body holds no type parameter"),
+        Type::Parameter(_) | Type::Parameters(_) => {
+            unreachable!("a copy of a generic body holds no type parameter")
+        }
         Type::Tuple(items) => {
             let items = items.iter().map(|item| tyir_type(item, tuples)).collect();
             tuples.intern(items)

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use typy_diagnostics::{Diagnostic, DiagnosticCode, Diagnostics, RuleId, Span};
 use typy_source::syntax::{Expr, Stmt};
 
-use super::annotation::{AnnotationScope, annotation_type};
+use super::annotation::AnnotationScope;
 use super::class::ClassStatement;
 use crate::body::{ClassCopies, GenericClass};
 use crate::class_type::InstanceClass;
@@ -59,11 +59,22 @@ pub(super) fn applied_annotation(
         Expr::Tuple { elements, .. } => elements.iter().collect(),
         single => vec![single],
     };
-    let arguments: Vec<Type> = given
-        .iter()
-        .map(|each| annotation_type(each, scope, diagnostics))
-        .collect();
     let parameters = scope.copies.borrow().roots[&class].parameters.clone();
+    // A `*Ts` of the class takes the arguments between those of the parameters around it
+    // (GEN-06).
+    let mut arguments = super::spread_annotation::class_arguments(
+        &super::spread_annotation::items(&given, scope, diagnostics),
+        &parameters,
+    );
+    // A parameter left out takes its default (GEN-06).
+    if arguments.len() < parameters.len() {
+        let mut solved: Vec<Option<Type>> = arguments.iter().cloned().map(Some).collect();
+        solved.resize(parameters.len(), None);
+        let solved = crate::generic::with_defaults(&parameters, solved);
+        if solved.iter().all(Option::is_some) {
+            arguments = solved.into_iter().flatten().collect();
+        }
+    }
     if arguments.len() != parameters.len() {
         diagnostics.push(
             Diagnostic::new(
@@ -133,6 +144,12 @@ pub(super) fn bare_annotation(
     if inside {
         let own = parameters.into_iter().map(Type::parameter).collect();
         return scope.copies.borrow_mut().applied(class, own);
+    }
+    // A class whose every parameter has a default is named by itself (GEN-06).
+    let defaults = crate::generic::with_defaults(&parameters, vec![None; parameters.len()]);
+    if defaults.iter().all(Option::is_some) {
+        let arguments = defaults.into_iter().flatten().collect();
+        return scope.copies.borrow_mut().applied(class, arguments);
     }
     diagnostics.push(
         Diagnostic::new(

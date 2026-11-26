@@ -136,3 +136,4 @@ supersedes it.
 | [ADR-0128](0128-call-an-any-value-through-a-boxed-entry-of-its-function.md) | Call an `Any` value through a boxed entry of its function | Accepted | 2026-11-25 |
 | [ADR-0129](0129-write-hidden-python-functions-for-what-any-values-need.md) | Write hidden Python functions for what `Any` values need | Accepted | 2026-11-25 |
 | [ADR-0130](0130-reach-the-operating-system-through-a-private-builtin-module.md) | Reach the operating system through a private built-in module | Accepted | 2026-11-25 |
+| [ADR-0131](0131-expand-variadic-and-signature-type-parameters-into-each-copy.md) | Expand variadic and signature type parameters into each copy | Accepted | 2026-11-26 |
