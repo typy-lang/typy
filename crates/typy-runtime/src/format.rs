@@ -159,7 +159,8 @@ pub unsafe extern "C" fn typy_rt_format_other(
 
 /// Returns `format(object, spec)` of an object held as `object` or `Any`: an `int`, a `bool`,
 /// a `float` and a `str` by the rules of its own type, as CPython calls the type's
-/// `__format__`, and any other by `object.__format__`'s.
+/// `__format__`, an instance of a class with `__format__` by that method, and any other by
+/// `object.__format__`'s.
 ///
 /// # Safety
 ///
@@ -189,6 +190,10 @@ pub unsafe extern "C" fn typy_rt_format_object(
                 typy_rt_format_float(crate::boxed::typy_rt_unbox_float(object), spec)
             }
             STR_TYPE_ID => typy_rt_format_str(object.cast(), spec),
+            // A class that defines `__format__` formats its instances (CLS-50).
+            _ if let Some(format) = crate::type_object::type_of(object).format => {
+                format(object, spec)
+            }
             _ => {
                 let text = crate::type_object::typy_rt_object_str(object);
                 if text.value.is_null() {

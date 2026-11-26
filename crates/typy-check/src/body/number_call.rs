@@ -86,6 +86,21 @@ impl BodyChecker<'_> {
     /// integers and of `float`s otherwise.
     fn divmod(&mut self, values: Vec<TypedExpr>, span: Span) -> TypedExpr {
         let values: Vec<TypedExpr> = values.into_iter().map(Self::int_of_bool).collect();
+        // `divmod` of an instance calls `__divmod__` of the first operand's class or
+        // `__rdivmod__` of the second's, as an operator calls its methods (CLS-50).
+        if values
+            .iter()
+            .any(|value| matches!(value.ty, Type::Instance(_)))
+            && let Some(call) = self.operator_method_call(
+                ("__divmod__", "__rdivmod__"),
+                &values[0],
+                &values[1],
+                crate::typed::OperatorKind::Arithmetic("divmod()"),
+                span,
+            )
+        {
+            return call;
+        }
         let item = match (&values[0].ty, &values[1].ty) {
             (Type::Int, Type::Int) => Type::Int,
             (Type::Int | Type::Float, Type::Int | Type::Float) => Type::Float,

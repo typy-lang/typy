@@ -184,7 +184,7 @@ impl Operators {
 
 /// The methods and operators of `dict` that a class derived from it may define again, which
 /// typed code that holds an instance as a `dict` would not run (CLS-49, ADR-0145).
-const DICT_METHODS: [&str; 20] = [
+const DICT_METHODS: [&str; 21] = [
     "clear",
     "copy",
     "fromkeys",
@@ -205,11 +205,12 @@ const DICT_METHODS: [&str; 20] = [
     "__repr__",
     "__str__",
     "__hash__",
+    "__format__",
 ];
 
 /// The methods and operators of `list` that a class derived from it may define again, which
 /// typed code that holds an instance as a `list` would not run (CLS-49, ADR-0145).
-const LIST_METHODS: [&str; 26] = [
+const LIST_METHODS: [&str; 27] = [
     "append",
     "clear",
     "copy",
@@ -236,6 +237,7 @@ const LIST_METHODS: [&str; 26] = [
     "__repr__",
     "__str__",
     "__hash__",
+    "__format__",
 ];
 
 impl InstanceClass {

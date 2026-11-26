@@ -427,7 +427,7 @@ pub(super) fn unsupported_base(span: Span) -> Diagnostic {
 /// `__iter__` and `__next__` (CST-08) and `__enter__` and `__exit__` (CST-05). Any other name that starts and ends with two
 /// underscores changes how Python treats the instances, and waits for the operator methods of
 /// 0.4 (CLS-07).
-const SPECIAL_METHODS: [&str; 63] = [
+const SPECIAL_METHODS: [&str; 72] = [
     "__init__",
     "__str__",
     "__repr__",
@@ -491,6 +491,17 @@ const SPECIAL_METHODS: [&str; 63] = [
     "__iand__",
     "__ior__",
     "__ixor__",
+    // The numeric conversions and rounding, which `float()`, `int()`, `round()`, `math` and
+    // `divmod()` call, and `__format__`, which formatting calls (CLS-50).
+    "__float__",
+    "__int__",
+    "__round__",
+    "__floor__",
+    "__ceil__",
+    "__trunc__",
+    "__divmod__",
+    "__rdivmod__",
+    "__format__",
 ];
 
 /// The classes a module's class bodies may name: each by its name, the type of each one's
@@ -2209,6 +2220,8 @@ fn check_special_method(method: &Definition<'_>, name: &Identifier, diagnostics:
                 .with_rule(RuleId::CLS_07),
             );
         }
+        "__float__" | "__int__" | "__floor__" | "__ceil__" | "__trunc__" | "__round__"
+        | "__format__" => check_number_method(method, name, diagnostics),
         "__hash__"
             if method.signature.parameters.len() != 1
                 || !method.signature.returns.matches(&Type::Int) =>
@@ -2236,6 +2249,46 @@ fn check_special_method(method: &Definition<'_>, name: &Identifier, diagnostics:
     }
 }
 
+/// Checks the signature of a numeric conversion, a rounding method or `__format__`: `__float__`
+/// returns a `float` and `__int__` an `int`, `__floor__`, `__ceil__` and `__trunc__` take only
+/// `self`, `__round__` takes `self` and the number of digits `round()` may pass, and
+/// `__format__` takes `self` and the specification and returns a `str` (CLS-50).
+fn check_number_method(method: &Definition<'_>, name: &Identifier, diagnostics: &mut Diagnostics) {
+    let signature = &method.signature;
+    let count = signature.parameters.len();
+    let (fits, written) = match name.name.as_str() {
+        "__float__" => (
+            count == 1 && signature.returns.matches(&Type::Float),
+            "takes only `self` and returns a float",
+        ),
+        "__int__" => (
+            count == 1 && signature.returns.matches(&Type::Int),
+            "takes only `self` and returns an int",
+        ),
+        "__round__" => (
+            (1..=2).contains(&count),
+            "takes `self` and the number of digits `round` may pass",
+        ),
+        "__format__" => (
+            count == 2
+                && signature.parameters[1].ty.matches(&Type::Str)
+                && signature.returns.matches(&Type::Str),
+            "takes `self` and a format specification, a str, and returns a str",
+        ),
+        _ => (count == 1, "takes only `self`"),
+    };
+    if !fits {
+        diagnostics.push(
+            Diagnostic::new(
+                DiagnosticCode::error(404),
+                name.span,
+                format!("`{}` {written}", name.name),
+            )
+            .with_rule(RuleId::CLS_50),
+        );
+    }
+}
+
 /// Returns true for the methods of the binary arithmetic and bitwise operators and their
 /// reflected forms, such as `__add__` and `__radd__` (CLS-07).
 pub(super) fn is_binary_method(name: &str) -> bool {
@@ -2255,9 +2308,9 @@ pub(super) fn is_binary_method(name: &str) -> bool {
 }
 
 /// The binary operators' method names without their underscores.
-const BINARY: [&str; 13] = [
+const BINARY: [&str; 14] = [
     "add", "sub", "mul", "matmul", "truediv", "floordiv", "mod", "pow", "lshift", "rshift", "and",
-    "or", "xor",
+    "or", "xor", "divmod",
 ];
 
 /// Checks a container method's signature: `__len__` returns an `int` and `__bool__` and

@@ -187,6 +187,21 @@ impl BodyChecker<'_> {
         {
             return call;
         }
+        // `float` and `int` of an instance call its class's `__float__` and `__int__`
+        // (CLS-50).
+        if matches!(builtin, Builtin::Float | Builtin::Int)
+            && keywords.is_empty()
+            && let [value] = values.as_slice()
+        {
+            let name = if builtin == Builtin::Float {
+                "__float__"
+            } else {
+                "__int__"
+            };
+            if let Some(call) = self.operator_unary(name, value, span) {
+                return call;
+            }
+        }
         // `abs` of an instance calls its class's `__abs__` (CLS-07).
         if builtin == Builtin::Abs
             && keywords.is_empty()

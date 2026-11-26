@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.156 |
+| Version | 2.157 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -2088,6 +2088,21 @@ test, recursively for a nested container, and otherwise builds a new container
 of the shape's item kinds, converting each item with `ItemType::taken` for a
 value held by value, a test of its type for an object, and this rule again for
 a container; lowering downcasts the result to the target's type.
+
+A class's numeric conversions and `__format__` are special methods too
+(CLS-50, ADR-0146). `check_number_method` checks their signatures. The
+checker writes `float(x)` and `int(x)` of an instance as calls of
+`__float__` and `__int__` through `operator_unary`, `round` as a call of
+`__round__` through `instance_method_call`, `math.floor`, `math.ceil` and
+`math.trunc` through `rounded_instance`, and `divmod` through
+`operator_method_call` with `__divmod__` and `__rdivmod__`.
+`TyirClass::format` names `__format__`, which codegen's `format_function`
+calls from the type object's `format` slot; `typy_rt_format_object`
+calls the slot, and lowering's `format_through_class` sends a field or a
+`format()` of an instance whose class, a base or a derived class defines
+`__format__` to it. A comparison slot calls the comparison bridge when
+the method holds the other operand otherwise than as an object, such as
+an `int | float`.
 
 A call of an `Any` value runs the boxed entry of the function it holds
 (ADR-0128); a function whose signature holds a type parameter, such as a

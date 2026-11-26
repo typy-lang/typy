@@ -678,7 +678,7 @@ impl FunctionLowerer<'_> {
     }
 
     /// Returns true when a class derived from `class`, other than it, defines `name`.
-    fn subclass_defines(&self, class: typy_check::ClassId, name: &str) -> bool {
+    pub(crate) fn subclass_defines(&self, class: typy_check::ClassId, name: &str) -> bool {
         self.program.classes.iter().any(|other| {
             other.id != class
                 && other.methods.iter().any(|(each, _)| each == name)

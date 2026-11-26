@@ -36,13 +36,43 @@ impl BodyChecker<'_> {
                 }
             }
         }
-        let mut values: Vec<TypedExpr> = given
+        // `round` of an instance calls its class's `__round__`, with the digits it is given
+        // (CLS-50).
+        if let Some((number, digits)) = given.split_first()
+            && digits.len() <= 1
+        {
+            let value = self.expression(number);
+            if let Type::Instance(class) = &value.ty
+                && self.program.method(class.id, "__round__").is_some()
+            {
+                let class = class.id;
+                let name = typy_source::syntax::Identifier {
+                    name: "__round__".to_owned(),
+                    span,
+                };
+                let digits: Vec<Expr> = digits.iter().map(|digit| (*digit).clone()).collect();
+                return self.instance_method_call(value, class, &name, &digits, &[], span);
+            }
+            let first = self.enum_value(value);
+            let mut values = vec![first];
+            for digit in digits {
+                let digit = self.expression(digit);
+                values.push(self.enum_value(digit));
+            }
+            return self.round_of(values, span);
+        }
+        let values: Vec<TypedExpr> = given
             .iter()
             .map(|value| {
                 let value = self.expression(value);
                 self.enum_value(value)
             })
             .collect();
+        self.round_of(values, span)
+    }
+
+    /// Checks `round` of the values `values`, the number and the digits it is given.
+    fn round_of(&mut self, mut values: Vec<TypedExpr>, span: Span) -> TypedExpr {
         // `round` of an `Any` value runs as the type it holds (TYP-25).
         if values.iter().any(|value| value.ty == Type::Any) {
             return self.any_builtin(Builtin::Round, values, &[], span);

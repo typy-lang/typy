@@ -8,6 +8,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- A class may define `__float__`, `__int__`, `__round__`, `__floor__`,
+  `__ceil__`, `__trunc__`, `__divmod__`, `__rdivmod__` and `__format__`,
+  which `float()`, `int()`, `round()`, `math.floor`, `math.ceil`,
+  `math.trunc`, `divmod()`, f-strings and `format()` call as CPython
+  does, also through `Any` but in `math` (CLS-50, ADR-0146).
+
 - `collections` gives `deque`, `defaultdict`, `Counter` and
   `OrderedDict`, written in typed Python that CPython also runs and
   typed as typeshed types them; `ChainMap`, `UserDict`, `UserList`,
@@ -233,6 +239,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A comparison method whose other operand is a union of values held
+  otherwise than as objects, such as `int | float | Grade`, compiles, and
+  `sorted` and `min` call it, where it stopped the compiler with an
+  internal error (CLS-07).
 - A program that calls an `Any` value and has a generic class whose
   method makes a `lambda` or another function value compiles, where it
   stopped the compiler with an internal error (TYP-25).

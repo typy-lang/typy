@@ -343,11 +343,23 @@ impl Slots {
         // A method with type parameters runs as the bridge's copy (GEN-16).
         let generic =
             |method: FunctionId| program.function(typy_check::FunctionId(method.0)).generic;
+        // A slot passes the other object as an object; a method that holds it otherwise, such
+        // as an `int | float` passed by value, takes it through the bridge (CLS-07).
+        let held_otherwise = |method: FunctionId| {
+            program
+                .function(typy_check::FunctionId(method.0))
+                .signature
+                .parameters
+                .get(1)
+                .is_some_and(|parameter| !held_as_object(&parameter.ty))
+        };
         let [equal, less, less_equal, greater, greater_equal] =
             typy_check::COMPARISON_BRIDGES.map(|(name, _, _, bridge)| {
                 let own = method(name);
                 match (own, method(bridge)) {
-                    (Some(own), Some(bridge)) if chain || gives_way(own) || generic(own) => {
+                    (Some(own), Some(bridge))
+                        if chain || gives_way(own) || generic(own) || held_otherwise(own) =>
+                    {
                         Some(bridge)
                     }
                     (Some(own), _) if !gives_way(own) => Some(own),
@@ -369,6 +381,18 @@ impl Slots {
             .chain(self.order.iter().flatten().copied())
             .chain(self.hash)
             .chain(self.truth)
+    }
+}
+
+/// Returns true for a type whose value is an object the slot can pass as it is: an instance,
+/// an optional instance, `object` or `Any`.
+fn held_as_object(ty: &typy_check::Type) -> bool {
+    match ty {
+        typy_check::Type::Instance(_) | typy_check::Type::Object | typy_check::Type::Any => true,
+        typy_check::Type::Optional(inner) => {
+            matches!(inner.as_ref(), typy_check::Type::Instance(_))
+        }
+        _ => false,
     }
 }
 
@@ -448,6 +472,7 @@ fn tyir_class(
             }
             _ => None,
         },
+        format: method("__format__"),
         public: class.generic.map(|generic| generic.0),
         constructor: program
             .boxed_classes

@@ -165,6 +165,9 @@ pub struct TyirClass {
     /// The built-in a class derived from `dict` or `list` makes its instances as: a dict or a
     /// list object, the class after it, then the attributes (CLS-48, ADR-0143).
     pub container_base: Option<ContainerBase>,
+    /// `__format__`, which the type object's `format` slot calls, when the class has one
+    /// (CLS-50).
+    pub format: Option<FunctionId>,
     /// For a copy of a generic class, the generic class by its index, which its type object
     /// names as its base and as the class `type()` gives (ADR-0028).
     pub public: Option<u32>,

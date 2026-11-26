@@ -164,7 +164,45 @@ fn method_writer<'ctx>(
     method: typy_tyir::FunctionId,
     slot: &str,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let ty = repr_type(shared);
+    slot_writer(shared, (index, slot), method, repr_type(shared))
+}
+
+/// Returns the function the type object of class `index` names to format an instance, one
+/// that calls the class's `__format__` with the instance and the specification, or null when
+/// the class has none (CLS-50).
+fn format_function<'ctx>(
+    shared: &Shared<'_, 'ctx>,
+    index: u32,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let class = &shared.tyir.classes[index as usize];
+    let Some(method) = class.format else {
+        return Ok(shared
+            .context
+            .ptr_type(AddressSpace::default())
+            .const_null());
+    };
+    let ty = function_type(
+        shared.context,
+        &shared.tyir.tuple_types,
+        &[TyirType::STR, TyirType::STR],
+        TyirType::STR,
+        true,
+        true,
+    );
+    Ok(slot_writer(shared, (index, "format"), method, ty)?
+        .as_global_value()
+        .as_pointer_value())
+}
+
+/// Returns a function of type `ty` that calls `method` of class `index` with its own
+/// parameters and returns the string the method gives, with a null exception added when the
+/// method cannot raise.
+fn slot_writer<'ctx>(
+    shared: &Shared<'_, 'ctx>,
+    (index, slot): (u32, &str),
+    method: typy_tyir::FunctionId,
+    ty: inkwell::types::FunctionType<'ctx>,
+) -> Result<FunctionValue<'ctx>, CodegenError> {
     let function = shared.module.add_function(
         &format!("typy.class{index}.{slot}"),
         ty,
@@ -172,12 +210,14 @@ fn method_writer<'ctx>(
     );
     let builder = shared.context.create_builder();
     builder.position_at_end(shared.context.append_basic_block(function, ""));
-    let instance = function
-        .get_first_param()
-        .ok_or_else(|| CodegenError("the writer takes the instance".to_owned()))?;
+    let parameters: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+        function.get_param_iter().map(Into::into).collect();
+    if parameters.is_empty() {
+        return Err(CodegenError("the writer takes the instance".to_owned()));
+    }
     let callee = shared.functions[method.0 as usize];
     let result = builder
-        .build_call(callee, &[instance.into()], "")?
+        .build_call(callee, &parameters, "")?
         .try_as_basic_value()
         .basic()
         .ok_or_else(|| CodegenError("the method returns a string".to_owned()))?;
@@ -712,6 +752,8 @@ fn type_object_type(context: &inkwell::context::Context) -> StructType<'_> {
             pointer.into(),
             // The descriptor of the boxed constructor (ADR-0128).
             pointer.into(),
+            // `format`, which calls `__format__` (CLS-50).
+            pointer.into(),
         ],
         false,
     )
@@ -847,6 +889,7 @@ pub(crate) fn type_object<'ctx>(
     let str = str_function(shared, index)?;
     let (next, iter, next_kind, next_tuple) = iteration_entries(shared, index, class)?;
     let constructor = constructor_descriptor(shared, class.constructor)?;
+    let format = format_function(shared, index)?;
     let header = context.const_struct(
         &[
             half.const_int(u64::from(IMMORTAL), false).into(),
@@ -874,6 +917,7 @@ pub(crate) fn type_object<'ctx>(
         word.const_int(next_kind, false).into(),
         next_tuple.into(),
         constructor.into(),
+        format.into(),
     ]);
     let methods: Vec<PointerValue<'ctx>> = class
         .methods

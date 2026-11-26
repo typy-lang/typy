@@ -22,6 +22,42 @@ enum Wanted {
 }
 
 impl BodyChecker<'_> {
+    /// Returns `math.floor`, `math.ceil` or `math.trunc` of an instance as a call of its
+    /// class's `__floor__`, `__ceil__` or `__trunc__`; a class without `__floor__` or
+    /// `__ceil__` that has `__float__` is rounded as the float it gives, as CPython does
+    /// (CLS-50). `None` for any other call.
+    fn rounded_instance(
+        &mut self,
+        function: MathFunction,
+        value: &TypedExpr,
+        span: Span,
+    ) -> Option<TypedExpr> {
+        let special = match function {
+            MathFunction::Floor => "__floor__",
+            MathFunction::Ceil => "__ceil__",
+            MathFunction::Trunc => "__trunc__",
+            _ => return None,
+        };
+        if !matches!(value.ty, Type::Instance(_)) {
+            return None;
+        }
+        if let Some(call) = self.operator_unary(special, value, span) {
+            return Some(call);
+        }
+        if function == MathFunction::Trunc {
+            return None;
+        }
+        let float = self.operator_unary("__float__", value, span)?;
+        Some(Self::typed(
+            TypedExprKind::MathCall {
+                function,
+                arguments: vec![float],
+            },
+            Type::Int,
+            span,
+        ))
+    }
+
     /// Checks `math.name(arguments)` for the function `function`.
     pub(super) fn math_call(
         &mut self,
@@ -55,6 +91,9 @@ impl BodyChecker<'_> {
                 continue;
             };
             let value = self.expression(expression);
+            if let Some(rounded) = self.rounded_instance(function, &value, span) {
+                return rounded;
+            }
             if let Err(message) = accepts(*wanted, &value.ty, function) {
                 if !value.ty.has_error() {
                     self.diagnostics.push(

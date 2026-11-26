@@ -17,6 +17,7 @@ class body or assigned in `__init__`, and has one type.
 | `__add__`, `__radd__` and the other arithmetic, bitwise and unary methods | CLS-07 |
 | `NotImplemented`, returned by an operator or comparison method to give way | CLS-21 |
 | `__len__`, `__getitem__`, `__setitem__`, `__delitem__`, `__contains__` and `__bool__` | CLS-07 |
+| `__float__`, `__int__`, `__round__`, `__floor__`, `__ceil__`, `__trunc__`, `__divmod__` and `__format__`; see [Numeric conversions and formatting](#numeric-conversions-and-formatting) | CLS-50 |
 | `@dataclass`, with `eq`, `order`, `frozen`, `match_args` and `field(default=...)` | CLS-05, CST-06 |
 | A class derived from `typing.NamedTuple`, whose instances are tuples of its fields | CLS-27 |
 | A class derived from `dict[K, V]` or `list[T]`, whose instances are dicts or lists; see [Classes derived from dict and list](#classes-derived-from-dict-and-list) | CLS-48 |
@@ -551,6 +552,47 @@ in-place method whatever `y` is, so an in-place method whose parameter
 does not take `y` is refused (E0404), never passed over for `__add__`.
 An in-place method that only a subclass of the target's class defines is
 planned for 0.14 (CLS-32).
+
+## Numeric conversions and formatting
+
+`float(x)` and `int(x)` of an instance call its class's `__float__` and
+`__int__`, `round(x)` and `round(x, n)` call `__round__`, `math.floor`,
+`math.ceil` and `math.trunc` call `__floor__`, `__ceil__` and
+`__trunc__`, and `divmod(x, y)` calls `__divmod__`, or `__rdivmod__` of
+the right operand, as an operator calls its methods (CLS-50). Without
+`__floor__` or `__ceil__`, `math.floor` and `math.ceil` round the float
+`__float__` gives, as CPython does:
+
+<!-- typy-expect: accepted -->
+```python
+import math
+
+
+class Cents:
+    def __init__(self, cents: int) -> None:
+        self.cents = cents
+
+    def __float__(self) -> float:
+        return self.cents / 100
+
+    def __round__(self, ndigits: int | None = None) -> int:
+        return round(self.cents / 100)
+
+    def __format__(self, spec: str) -> str:
+        return f"${self.cents / 100:{spec or '.2f'}}"
+
+
+price = Cents(1999)
+print(float(price), round(price), math.floor(price))
+print(f"{price}", f"{price:.1f}", format(price, ">8.2f"))
+```
+
+`__format__` takes the format specification and returns a `str`. An
+f-string's field and `format()` call it through the object's own class,
+also for a value held as a base class, as `object` or as `Any`, and a
+field without a specification calls `__format__("")`. Through `Any`,
+`float()`, `int()`, `round()` and `divmod()` call the methods of the
+object's class; `math` takes no `Any` value (LIB-05).
 
 ## Giving way with `NotImplemented`
 

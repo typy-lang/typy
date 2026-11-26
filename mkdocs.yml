@@ -279,6 +279,7 @@ nav:
           - adr/0143-make-an-instance-of-a-class-derived-from-dict-or-list-that-built-in.md
           - adr/0144-make-the-copy-of-a-generic-class-that-its-declared-type-names.md
           - adr/0145-hold-a-dict-or-list-class-that-redefines-its-base-only-as-itself.md
+          - adr/0146-call-a-classs-numeric-conversions-and-format-as-cpython-does.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

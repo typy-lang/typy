@@ -33,6 +33,10 @@ pub type Equal = unsafe extern "C" fn(*mut ObjectHeader, *mut ObjectHeader) -> b
 pub type Order = unsafe extern "C" fn(*mut ObjectHeader, *mut ObjectHeader, i64) -> bool;
 /// Returns `repr` of an object, or the exception that writing it raised.
 pub type Repr = unsafe extern "C" fn(*mut ObjectHeader) -> Raising<*mut StrObject>;
+/// Formats an object for a format specification through its class's `__format__`; returns
+/// the string, or the exception the method raised (CLS-50).
+pub type Format =
+    unsafe extern "C" fn(*mut ObjectHeader, *const StrObject) -> Raising<*mut StrObject>;
 /// Calls `__next__` of an instance and writes its item into the slot, with a reference of its
 /// own; returns the exception `__next__` raised, `StopIteration` at the end, or null
 /// (ADR-0065).
@@ -88,6 +92,9 @@ pub struct TypeObject {
     /// The descriptor of the class's boxed constructor, which a call of an `Any` value
     /// holding the class runs, or null (TYP-25, ADR-0128).
     pub call: *const core::ffi::c_void,
+    /// Formats an instance of a class with `__format__`; absent for every other type, which
+    /// formats by its own rules or `object.__format__`'s (CLS-50).
+    pub format: Option<Format>,
 }
 
 // SAFETY: a type object is immortal and never written after it is built, so threads may share it.
@@ -119,6 +126,7 @@ impl TypeObject {
             next_kind: 0,
             next_tuple: core::ptr::null(),
             call: core::ptr::null(),
+            format: None,
         }
     }
 

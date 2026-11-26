@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.81 |
+| Version | 1.82 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -503,6 +503,7 @@ that the specification does not define.
 | CLS-47 | 0.13 | UT, IT | `crates/typy-check/tests/integration/enum_classes.rs` for the refusals while they are planned; `tests/conformance/cls/CLS-47_*.py` |
 | CLS-48 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for a class derived from `dict` and from `list`, a generic one and one derived from it, and a dict narrowed to a class derived from it; `tests/conformance/cls/CLS-48_*.py` comparing dict and list classes with CPython, through a reference of the built-in's type and through `Any` |
 | CLS-49 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for a method of the built-in defined again, an instance of its class refused where the built-in or a mapping is declared and held as an iterable, and the methods that read or write the items refused; `tests/conformance/cls/CLS-49_*.py` comparing dict and list classes that define the built-in's methods and operators again with CPython |
+| CLS-50 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for the signatures refused; `tests/conformance/cls/CLS-50_*.py` comparing `float`, `int`, `round`, `math.floor`, `math.ceil`, `math.trunc`, `divmod` and formatting of instances, typed and through `Any`, with CPython |
 | GEN-01 | 0.4 | IT | `tests/conformance/gen/GEN-01_*.py`; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-02 | 0.4 | IT | `tests/conformance/gen/GEN-02_*.py` |
 | GEN-03 | 0.4 | IT | `tests/conformance/gen/GEN-03_*.py`, among them a generator expression in a copy that is only checked |
