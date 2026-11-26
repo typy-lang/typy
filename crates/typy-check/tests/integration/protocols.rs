@@ -133,11 +133,6 @@ fn a_protocol_is_refused_where_typy_does_not_hold_one() {
             "class P(Protocol):\n    def merge(self, other: Shape) -> None: ...\n",
             "E0201",
         ),
-        // GEN-13: a generic protocol.
-        (
-            "class P[T](Protocol):\n    def get(self) -> T: ...\n",
-            "E0201",
-        ),
     ];
     for (program, code) in cases {
         let found = app(&format!("{SHAPES}{program}"));
@@ -209,4 +204,27 @@ fn a_parameter_with_a_default_in_the_protocol_needs_one_in_the_class() {
     assert_eq!(app(program), Vec::<String>::new());
     let refused = format!("{program}print(measure(Lacking()))\n");
     assert_eq!(app(&refused), ["E0404"]);
+}
+
+#[test]
+fn gen_13_a_generic_protocol_takes_its_arguments_from_the_class_given() {
+    let source = concat!(
+        "from typing import Protocol\n",
+        "class Pair[K, V](Protocol):\n",
+        "    key: K\n",
+        "    def value(self) -> V: ...\n",
+        "class Entry:\n",
+        "    def __init__(self, key: str, amount: float) -> None:\n",
+        "        self.key = key\n",
+        "        self.amount = amount\n",
+        "    def value(self) -> float:\n",
+        "        return self.amount\n",
+        "def describe[K, V](pair: Pair[K, V]) -> tuple[K, V]:\n",
+        "    return (pair.key, pair.value())\n",
+        "held: Pair[str, float] = Entry('a', 1.5)\n",
+        "print(describe(Entry('a', 2.5)), held.value())\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+    let wrong = format!("{source}wrong: Pair[str, int] = Entry('b', 1.5)\n");
+    assert_eq!(app(&wrong), vec!["E0402".to_owned()]);
 }

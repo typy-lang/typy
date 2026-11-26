@@ -235,7 +235,14 @@ impl Program {
             locals: Vec::new(),
             body: vec![statement],
             span,
-            generic: false,
+            // A generic protocol's own dispatcher is checked, never run: each copy of the
+            // protocol has its own (GEN-13).
+            generic: self.class_copies.borrow().roots.contains_key(&protocol)
+                || self
+                    .class_copies
+                    .borrow()
+                    .copy(protocol)
+                    .is_some_and(|copy| copy.arguments.iter().any(Type::has_parameter)),
             named_targets: Vec::new(),
             generator: None,
         }

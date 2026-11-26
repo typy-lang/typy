@@ -229,7 +229,6 @@ fn refuse_generic_kind(class: &ClassStatement<'_>, ty: &Type, diagnostics: &mut 
     let name = &class.name.name;
     let (what, rule) = match ty {
         Type::Exception(_) => ("a generic exception class", RuleId::GEN_12),
-        Type::Instance(instance) if instance.protocol => ("a generic protocol", RuleId::GEN_13),
         _ => return,
     };
     diagnostics.push(

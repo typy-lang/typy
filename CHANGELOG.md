@@ -8,6 +8,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- Generic protocols, `class Getter[T](Protocol):`, satisfied by each class
+  whose members fit a copy such as `Getter[int]`; a call solves their type
+  arguments from the class it is given (GEN-13).
+
 - A default of a generic class's attribute whose annotation names a type
   parameter of the class, such as `last: T | None = None`, shared by
   every copy as CPython shares it (GEN-11, ADR-0132).

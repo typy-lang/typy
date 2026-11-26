@@ -68,6 +68,8 @@ impl ClassCopies {
         let given: Vec<String> = arguments.iter().map(ToString::to_string).collect();
         let name = format!("{}[{}]", generic.instance.name, given.join(", "));
         let operators = generic.instance.operators;
+        // A copy of a generic protocol is a protocol (GEN-13).
+        let protocol = generic.instance.protocol;
         let ancestors = self.copy_ancestors(root, &arguments);
         let instance = Type::instance(InstanceClass {
             id,
@@ -75,7 +77,7 @@ impl ClassCopies {
             ancestors,
             operators,
             generic: Some((root, arguments.clone())),
-            protocol: false,
+            protocol,
         });
         self.copies.push(ClassCopy {
             root,
@@ -183,7 +185,20 @@ impl Program {
                 made.push(copy.id);
             }
         }
-        for class in &made {
+        // A copy of a generic protocol is reached through dispatchers of its own, and every
+        // class is looked at again for it (GEN-13).
+        let protocols: Vec<ClassId> = made
+            .iter()
+            .copied()
+            .filter(|class| self.is_protocol(*class))
+            .collect();
+        for protocol in &protocols {
+            self.make_protocol_dispatchers(*protocol);
+        }
+        if !protocols.is_empty() {
+            self.note_protocol_fits(None);
+        }
+        for class in made.iter().filter(|class| !protocols.contains(class)) {
             self.add_comparison_bridges(*class);
             self.add_truth_bridge(*class);
             self.add_override_adapters(*class);

@@ -271,7 +271,7 @@ fn a_generic_class_derives_from_a_class_of_the_program() {
         ("class Failure[T](Exception):\n    pass\n", &["E0201"]),
         (
             "from typing import Protocol\nclass Getter[T](Protocol):\n    def get(self) -> T: ...\n",
-            &["E0201"],
+            &[],
         ),
         (
             "from dataclasses import dataclass\n@dataclass\nclass P:\n    x: int\n@dataclass\nclass Q[T](P):\n    y: T\n",

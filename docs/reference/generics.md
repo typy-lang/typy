@@ -439,6 +439,42 @@ A protocol has no instances: calling it is E0401, and so is
 `isinstance` with a protocol, which raises `TypeError` in CPython
 (GEN-05).
 
+## Generic protocols
+
+A protocol may take type parameters, as `class Getter[T](Protocol):`,
+and a class satisfies a copy of it, such as `Getter[int]`, when its
+members fit the protocol's with the type arguments in place (GEN-13). A
+call solves a generic protocol's type arguments from the members of the
+class it is given:
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Protocol
+
+
+class Getter[T](Protocol):
+    def get(self) -> T: ...
+
+
+class Box:
+    def __init__(self, value: int) -> None:
+        self.value = value
+
+    def get(self) -> int:
+        return self.value
+
+
+def fetch[T](source: Getter[T]) -> T:
+    return source.get()
+
+
+held: Getter[int] = Box(2)
+print(fetch(Box(3)) + 1, held.get())
+```
+
+A class that lacks a member of the protocol gives none of its type
+arguments, so such a call is E0404.
+
 ## Protocol values
 
 A protocol is also the type of a variable, an attribute, a result or a
@@ -587,6 +623,6 @@ properties, static methods, class methods, class variables and defaults
 of a protocol, a protocol in the signature of its own methods,
 assigning an attribute through a protocol value, and a value of a
 built-in type held as a protocol are planned for 0.13 (GEN-17). A generic
-exception class (GEN-12), a generic protocol (GEN-13), and class methods
+exception class (GEN-12), and class methods
 and dataclass fields inherited through a copy (GEN-15) are planned for
 0.13.
