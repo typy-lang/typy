@@ -233,8 +233,24 @@ impl FunctionLowerer<'_> {
             otherwise: unbound,
         });
         self.builder.switch_to(unbound);
-        let name = self.string(&self.program.symbol(symbol).name.clone(), span);
-        self.call_runtime(RuntimeFunction::NameError, vec![name], span);
+        let written = self.program.symbol(symbol).name.clone();
+        // A class variable's module variable is named `Class.name`; reading it before the
+        // module assigns it raises the `AttributeError` CPython raises (CLS-51).
+        if let Some((class, name)) = written
+            .rsplit_once('.')
+            .filter(|_| !written.starts_with('<'))
+        {
+            let class = self.string(class, span);
+            let name = self.string(name, span);
+            self.call_runtime(
+                RuntimeFunction::ClassAttributeError,
+                vec![class, name],
+                span,
+            );
+        } else {
+            let name = self.string(&written, span);
+            self.call_runtime(RuntimeFunction::NameError, vec![name], span);
+        }
         self.builder.terminate(Terminator::Unreachable);
         self.builder.switch_to(read);
     }

@@ -8,6 +8,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- A class variable declared `ClassVar[T]` without a value is assigned at
+  module level after its class, as `date.min = date(1, 1, 1)`; a read
+  before that raises `AttributeError` as in CPython (CLS-51, ADR-0147).
+
 - `fractions` gives `Fraction`, written in typed Python that CPython
   also runs and typed as typeshed types it, with CPython 3.15's parsing,
   arithmetic, hashing and formatting (LIB-35).

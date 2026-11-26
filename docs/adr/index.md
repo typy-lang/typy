@@ -152,3 +152,4 @@ supersedes it.
 | [ADR-0144](0144-make-the-copy-of-a-generic-class-that-its-declared-type-names.md) | Make the copy of a generic class that its declared type names | Accepted | 2026-11-26 |
 | [ADR-0145](0145-hold-a-dict-or-list-class-that-redefines-its-base-only-as-itself.md) | Hold a dict or list class that redefines its base only as itself | Accepted | 2026-11-26 |
 | [ADR-0146](0146-call-a-classs-numeric-conversions-and-format-as-cpython-does.md) | Call a class's numeric conversions and `__format__` as CPython does | Accepted | 2026-11-27 |
+| [ADR-0147](0147-assign-a-class-variable-declared-without-a-value-after-its-class.md) | Assign a class variable declared without a value after its class | Accepted | 2026-11-27 |

@@ -142,5 +142,28 @@ pub unsafe extern "C" fn typy_rt_name_error(name: *const StrObject) -> *mut Exce
     message.raise(ExceptionKind::NameError)
 }
 
+/// Returns `AttributeError: type object 'C' has no attribute 'x'`, raised by a read of the
+/// class variable `name` of the class `class` before the module assigns it (CLS-51).
+///
+/// # Safety
+///
+/// `class` and `name` point to live `str` objects.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_class_attribute_error(
+    class: *const StrObject,
+    name: *const StrObject,
+) -> *mut ExceptionObject {
+    let mut message = MessageBuffer::new();
+    message.push_str("type object '");
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        message.push_text(class);
+        message.push_str("' has no attribute '");
+        message.push_text(name);
+    }
+    message.push_str("'");
+    message.raise(ExceptionKind::AttributeError)
+}
+
 #[cfg(test)]
 mod tests;

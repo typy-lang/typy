@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.158 |
+| Version | 2.159 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -2091,6 +2091,11 @@ test, recursively for a nested container, and otherwise builds a new container
 of the shape's item kinds, converting each item with `ItemType::taken` for a
 value held by value, a test of its type for an object, and this rule again for
 a container; lowering downcasts the result to the target's type.
+
+A class variable declared `ClassVar[T]` without a value is a class variable
+whose class value is the declaration `Class.name: T` (CLS-51, ADR-0147);
+`class_var_type` reads a quoted annotation too. Lowering's `check_bound` raises
+`class_attribute_error` for an unbound module variable named `Class.name`.
 
 A class's numeric conversions and `__format__` are special methods too
 (CLS-50, ADR-0146). `check_number_method` checks their signatures. The

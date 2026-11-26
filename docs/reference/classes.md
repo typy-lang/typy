@@ -11,6 +11,7 @@ class body or assigned in `__init__`, and has one type.
 | Assigning or calling a name the class does not have is refused | CLS-02 |
 | A class derived from one class of the program, with its attributes and methods, overriding them | CLS-04 |
 | Class variables and attribute defaults given a value in the class body | CLS-11 |
+| A class variable declared without a value, assigned after the class | CLS-51 |
 | `@staticmethod`, `@classmethod`, and `@property` with its setter | CLS-06 |
 | `typing.Self` in an instance or a class method's parameters and result; see [The class a method is called through](#the-class-a-method-is-called-through) | TYP-30 |
 | `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__` and `__hash__` | CLS-07 |
@@ -339,6 +340,32 @@ shares. A class variable is assigned through its class, as
 `Counter.created += 1`; assigning it through an instance, which gives
 that one instance a value of its own in CPython, is E0414, and so is
 assigning a default through the class.
+
+A class variable declared `ClassVar[T]` without a value is assigned
+after the class statement, which a constant that is an instance of the
+class itself needs (CLS-51). Write the annotation as a string where it
+names the class, since CPython 3.12 reads a class body's annotations as
+the body runs:
+
+<!-- typy-expect: accepted -->
+```python
+from typing import ClassVar
+
+
+class Color:
+    black: "ClassVar[Color]"
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+Color.black = Color("black")
+print(Color.black.name, Color("red").black.name)
+```
+
+A function that reads it before the module assigns it raises
+`AttributeError`, as in CPython; a read at module level before the
+assignment is E0306.
 
 ## Static methods and properties
 

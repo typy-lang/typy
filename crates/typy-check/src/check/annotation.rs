@@ -688,6 +688,9 @@ fn qualified<'tree>(
         _ => false,
     };
     match annotation {
+        // A whole annotation written as a string, as `"ClassVar[Day]"` must be where the
+        // class names itself, is read as the annotation it holds (CLS-51).
+        Expr::Quoted { annotation, .. } => qualified(annotation, qualifier, names, standard),
         Expr::Subscript { value, index, .. } if is_qualifier(value) => {
             Some(ClassVarAnnotation::Typed(index))
         }

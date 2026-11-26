@@ -2166,7 +2166,7 @@ fn class_statements_outside_the_subset_give_their_codes() {
         ("class C:\n    if True:\n        pass\n", &["E0202"]),
         ("class C:\n    x, y = 1, 2\n", &["E0202"]),
         (
-            "from typing import ClassVar\nclass C:\n    x: ClassVar[int]\n",
+            "from typing import ClassVar\nclass C:\n    x: ClassVar\n",
             &["E0408"],
         ),
         (

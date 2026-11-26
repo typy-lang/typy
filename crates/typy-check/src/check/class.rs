@@ -2025,6 +2025,16 @@ fn class_body_name(
                 }
                 return;
             }
+            // `ClassVar[T]` without a value is a class variable the module assigns after the
+            // class statement, as CPython's `date.min = date(1, 1, 1)` is (CLS-51).
+            if !protocol
+                && value.is_none()
+                && let Some(super::annotation::ClassVarAnnotation::Typed(_)) =
+                    super::annotation::class_var_type(annotation, &names.names, &names.standard)
+            {
+                info.class_variables.push(id.clone());
+                return;
+            }
             // A protocol's class variable without a value says what a class that satisfies
             // the protocol holds (GEN-17).
             if protocol
@@ -2547,6 +2557,66 @@ pub(crate) fn class_value_variable(class: &str, name: &str) -> String {
     format!("{class}.{name}")
 }
 
+/// Returns the class value of the alias `alias` a `type` statement of `class` defines: the
+/// module variable `Class.alias` that holds the alias object (TYP-18).
+fn alias_class_value(class: &str, alias: &Identifier, span: Span) -> ClassValue {
+    ClassValue {
+        name: alias.name.clone(),
+        assignment: Stmt::Assign {
+            targets: vec![Expr::Name {
+                id: class_value_variable(class, &alias.name),
+                span: alias.span,
+            }],
+            value: Expr::Name {
+                id: class_alias_variable(class, &alias.name),
+                span: alias.span,
+            },
+            span,
+        },
+    }
+}
+
+/// Returns the class value of `statement`, `name: ClassVar[T]` without a value in the body of
+/// `class`: the declaration of the module variable `Class.name` of type `T`, which the module
+/// assigns after the class statement (CLS-51). `None` for any other declaration.
+fn declared_class_value(
+    statement: &Stmt,
+    class: &str,
+    (names, standard): (
+        &BTreeMap<String, super::annotation::AnnotationName>,
+        &BTreeMap<String, String>,
+    ),
+) -> Option<ClassValue> {
+    let Stmt::AnnAssign {
+        target: Expr::Name { id, span },
+        annotation,
+        simple,
+        span: whole,
+        ..
+    } = statement
+    else {
+        return None;
+    };
+    let Some(super::annotation::ClassVarAnnotation::Typed(inner)) =
+        super::annotation::class_var_type(annotation, names, standard)
+    else {
+        return None;
+    };
+    Some(ClassValue {
+        name: id.clone(),
+        assignment: Stmt::AnnAssign {
+            target: Expr::Name {
+                id: class_value_variable(class, id),
+                span: *span,
+            },
+            annotation: inner.clone(),
+            value: None,
+            simple: *simple,
+            span: *whole,
+        },
+    })
+}
+
 /// Returns the hidden name a class value reads the alias its class's `type` statement
 /// defines by, such as `<type alias Holder.Inner>` (TYP-18).
 fn class_alias_variable(class: &str, name: &str) -> String {
@@ -2577,6 +2647,9 @@ pub(crate) fn class_values(
         .collect();
     body.iter()
         .filter_map(|statement| match statement {
+            Stmt::AnnAssign { value: None, .. } => {
+                declared_class_value(statement, class, (names, standard))
+            }
             // A default whose type names a type parameter of the class is one `object` every
             // copy shares, which each copy reads as its own type (GEN-11, ADR-0132).
             Stmt::AnnAssign {
@@ -2642,17 +2715,7 @@ pub(crate) fn class_values(
             // A class's alias is a class value of its own, an alias object (TYP-18).
             Stmt::TypeAlias {
                 name: alias, span, ..
-            } => Some(ClassValue {
-                name: alias.name.clone(),
-                assignment: Stmt::Assign {
-                    targets: vec![renamed(&alias.name, alias.span)],
-                    value: Expr::Name {
-                        id: class_alias_variable(class, &alias.name),
-                        span: alias.span,
-                    },
-                    span: *span,
-                },
-            }),
+            } => Some(alias_class_value(class, alias, *span)),
             Stmt::Assign {
                 targets,
                 value,

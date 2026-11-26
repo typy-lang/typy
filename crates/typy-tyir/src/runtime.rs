@@ -54,6 +54,9 @@ pub enum RuntimeFunction {
     CheckStack,
     RangeCheckStep,
     NameError,
+    /// Raises `AttributeError: type object 'C' has no attribute 'x'` for a class variable
+    /// read before the module assigns it, the class's name and the variable's (CLS-51).
+    ClassAttributeError,
     ModuleAttributeError,
     ModuleImportError,
     ListNew,
@@ -715,7 +718,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 484] = [
+    pub const ALL: [Self; 485] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -755,6 +758,7 @@ impl RuntimeFunction {
         Self::CheckStack,
         Self::RangeCheckStep,
         Self::NameError,
+        Self::ClassAttributeError,
         Self::ModuleAttributeError,
         Self::ModuleImportError,
         Self::ListNew,
@@ -1328,6 +1332,7 @@ impl RuntimeFunction {
             Self::ModuleAttributeError | Self::ModuleImportError => {
                 signature(&[TyirType::MODULE, STR, Int], Unit, true)
             }
+            Self::ClassAttributeError => signature(&[STR, STR], Unit, true),
             Self::ListNew => signature(&[Int, Int, Bits], LIST, false),
             Self::ListDerive => signature(&[LIST, TYPE], LIST, false),
             Self::ListAppend | Self::ListAppendMoved => signature(&[LIST, Bits], Unit, false),
@@ -1814,6 +1819,7 @@ impl RuntimeFunction {
             Self::RangeCheckStep => "range_check_step",
             Self::NameError => "name_error",
             Self::ModuleAttributeError => "module_attribute_error",
+            Self::ClassAttributeError => "class_attribute_error",
             Self::ModuleImportError => "module_import_error",
             Self::ListNew => "list_new",
             Self::ListDerive => "list_derive",
