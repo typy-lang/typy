@@ -234,6 +234,44 @@ when neither gives them, the call is E0404.
 `isinstance(x, Node[int])` is refused, as CPython raises `TypeError` for
 it.
 
+When `__init__` has overloads, a call takes the first that takes its
+arguments, and the class's types come from that overload's parameters
+(TYP-35). An overload whose `self` names a copy of the class makes that
+copy, as typeshed types `itertools.product` and `count()` (ADR-0141):
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any, overload
+
+
+class Pairs[T]:
+    @overload
+    def __init__[A](self: "Pairs[tuple[A]]", first: list[A], /) -> None:
+        ...
+    @overload
+    def __init__[A, B](
+        self: "Pairs[tuple[A, B]]", first: list[A], second: list[B], /
+    ) -> None: ...
+    def __init__(self, *lists: Any) -> None:
+        self.count = len(lists)
+
+
+class Counter[N]:
+    @overload
+    def __init__(self: "Counter[int]") -> None: ...
+    @overload
+    def __init__(self, start: N) -> None: ...
+    def __init__(self, start: Any = 0) -> None:
+        self.start = start
+
+
+two: Pairs[tuple[int, str]] = Pairs([1], ["x"])
+print(two.count, Counter().start + 1, Counter("a").start.upper())
+```
+
+Only an overload of `__init__` names a copy of its class with `self`; in
+another method, `self` is the class, or it is E0404.
+
 ## Generic classes with a base
 
 A generic class may derive from a class of the program, and every copy

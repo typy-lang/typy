@@ -103,7 +103,7 @@ pub(crate) fn fit(
             ));
         }
         let held = if into_args { held_type(own) } else { &own.ty };
-        if !parameter.ty.is_assignable_to(held) {
+        if !(parameter.ty.is_assignable_to(held) || (at == 0 && names_a_copy(parameter, own))) {
             return Err(format!(
                 "its `{}: {}` is not held by the implementation's `{}: {}`",
                 parameter.name, parameter.ty, own.name, held
@@ -175,6 +175,26 @@ fn by_place(parameter: &SignatureParameter) -> bool {
     parameter.kind == ParameterKind::PositionalOnly
 }
 
+/// Returns true when the overload's `parameter`, its `self`, names a copy of the generic
+/// class whose instance the implementation's `own` is, as an overload of `__init__` may to
+/// give the copy its calls make (ADR-0141).
+fn names_a_copy(parameter: &SignatureParameter, own: &SignatureParameter) -> bool {
+    match (&parameter.ty, &own.ty) {
+        (Type::Instance(named), Type::Instance(instance)) => {
+            // The generic class's own instance names no copy; a copy names the class.
+            let root = instance
+                .generic
+                .as_ref()
+                .map_or(instance.id, |(root, _)| *root);
+            named
+                .generic
+                .as_ref()
+                .is_some_and(|(named_root, _)| *named_root == root)
+        }
+        _ => false,
+    }
+}
+
 /// Returns true when the overload's `parameter` is one value of the implementation's
 /// `*args`, `own`.
 fn takes_into_args(own: &SignatureParameter, parameter: &SignatureParameter) -> bool {
@@ -234,6 +254,10 @@ pub(crate) fn body_signature(
     let mut parameters = implementation.parameters.clone();
     let mut values: Vec<(usize, Vec<Type>)> = Vec::new();
     for (parameter, at) in view.signature.parameters.iter().zip(&view.positions) {
+        // The body runs with the instance its class's `__init__` makes.
+        if *at == 0 && names_a_copy(parameter, &parameters[0]) {
+            continue;
+        }
         if !takes_into_args(&parameters[*at], parameter) {
             parameters[*at].ty = parameter.ty.clone();
             continue;

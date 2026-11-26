@@ -80,6 +80,7 @@ mod flow;
 mod fstring;
 mod import;
 mod in_place;
+mod init_overload;
 mod int_call;
 mod isinstance;
 mod iterable_call;

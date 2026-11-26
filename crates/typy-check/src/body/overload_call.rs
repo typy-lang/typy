@@ -135,6 +135,19 @@ impl BodyChecker<'_> {
         skip: usize,
         given: (&[Expr], &[Keyword]),
     ) -> Option<FunctionSignature> {
+        let (owner, types) = self.overload_types(overload, skip, given)?;
+        Some(substituted(overload, owner, &types))
+    }
+
+    /// Returns the types the arguments give the type parameters `overload` names, other than a
+    /// generic class's, with the definition that owns them, which no parameter has for an
+    /// overload without type parameters of its own; `None` when one is left without a type.
+    pub(super) fn overload_types(
+        &mut self,
+        overload: &FunctionSignature,
+        skip: usize,
+        given: (&[Expr], &[Keyword]),
+    ) -> Option<(Span, Vec<Type>)> {
         // An overload of a generic implementation names the implementation's type parameters
         // as its own; those of a generic class are its copy's.
         let own: Vec<crate::generic::TypeParameter> = parameters_of(overload)
@@ -150,13 +163,13 @@ impl BodyChecker<'_> {
             })
             .collect();
         let Some(owner) = own.first().map(|parameter| parameter.owner) else {
-            return Some(overload.clone());
+            return Some((overload_span(), Vec::new()));
         };
         let solved = self.solve(overload, skip, &own, given);
         let types = crate::generic::with_defaults(&own, solved)
             .into_iter()
             .collect::<Option<Vec<Type>>>()?;
-        Some(substituted(overload, owner, &types))
+        Some((owner, types))
     }
 
     /// Returns the types the copy of a generic implementation that `overload`'s calls run
@@ -368,8 +381,17 @@ fn parameters_of(signature: &FunctionSignature) -> Vec<crate::generic::TypeParam
     found
 }
 
+/// Returns a span that owns no type parameter, which a substitution with it leaves alone.
+fn overload_span() -> Span {
+    Span::empty(typy_diagnostics::FileId(0), typy_diagnostics::TextOffset(0))
+}
+
 /// Returns `signature` with each type parameter of `owner` given its argument.
-fn substituted(signature: &FunctionSignature, owner: Span, types: &[Type]) -> FunctionSignature {
+pub(super) fn substituted(
+    signature: &FunctionSignature,
+    owner: Span,
+    types: &[Type],
+) -> FunctionSignature {
     FunctionSignature {
         parameters: signature
             .parameters

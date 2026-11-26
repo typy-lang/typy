@@ -669,10 +669,24 @@ impl BodyChecker<'_> {
             return Ok(class);
         };
         let name = generic.instance.name.clone();
+        let given = (arguments, keywords);
         let solved = match self.program.method(class, "__init__") {
+            // The first overload of `__init__` that takes the arguments gives the copy
+            // (ADR-0141).
+            Some(init)
+                if let Some(types) = self.copy_from_overloads(
+                    (class, &generic.parameters),
+                    init,
+                    &name,
+                    given,
+                    span,
+                ) =>
+            {
+                types
+            }
             Some(init) => {
                 let signature = self.program.signatures[init.0 as usize].clone();
-                self.solve(&signature, 1, &generic.parameters, (arguments, keywords))
+                self.solve(&signature, 1, &generic.parameters, given)
             }
             None => vec![None; generic.parameters.len()],
         };

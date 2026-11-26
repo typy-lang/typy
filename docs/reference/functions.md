@@ -95,7 +95,8 @@ decorators other than `@dataclass` for 1.0 (CLS-38).
 ## Overloads
 
 `@overload` of `typing` gives a function, or a method, several
-signatures and one body (TYP-29, ADR-0112). The `@overload` definitions
+signatures and one body (TYP-29, ADR-0112). A call of a class is a call
+of its `__init__`, so it takes `__init__`'s overloads. The `@overload` definitions
 come first, with `...` as their bodies, and the implementation, the `def`
 of the same name without `@overload`, follows them. A call takes the
 first overload whose parameters take its arguments, which gives the

@@ -263,6 +263,83 @@ fn typ_29_a_positional_only_overload_parameter_is_taken_by_its_place() {
 }
 
 #[test]
+fn typ_35_an_init_overload_names_the_copy_its_calls_make() {
+    let source = concat!(
+        "from typing import Any, overload\n",
+        "class Pairs[T]:\n",
+        "    @overload\n",
+        "    def __init__[A](self: 'Pairs[tuple[A]]', first: list[A], /) -> None: ...\n",
+        "    @overload\n",
+        "    def __init__[A, B](\n",
+        "        self: 'Pairs[tuple[A, B]]', first: list[A], second: list[B], /\n",
+        "    ) -> None: ...\n",
+        "    def __init__(self, *lists: Any) -> None:\n",
+        "        self.count = len(lists)\n",
+        "class Grid[T]:\n",
+        "    @overload\n",
+        "    def __init__[A](self: 'Grid[A]', first: list[A], /) -> None: ...\n",
+        "    @overload\n",
+        "    def __init__(self: 'Grid[int]') -> None: ...\n",
+        "    @overload\n",
+        "    def __init__(self: 'Grid[T]', first: T, second: T, /) -> None: ...\n",
+        "    def __init__(self, *rows: Any) -> None:\n",
+        "        self.rows = len(rows)\n",
+        "one: Pairs[tuple[int]] = Pairs([1])\n",
+        "two: Pairs[tuple[int, str]] = Pairs([1], ['x'])\n",
+        "empty: Grid[int] = Grid()\n",
+        "words: Grid[str] = Grid(['a'])\n",
+        "floats: Grid[float] = Grid(1.5, 2.5)\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_29_a_call_of_a_class_is_checked_against_its_init_overloads() {
+    let cases = [
+        concat!(
+            "from typing import overload\n",
+            "class Plain:\n",
+            "    @overload\n",
+            "    def __init__(self, size: int) -> None: ...\n",
+            "    @overload\n",
+            "    def __init__(self, size: str) -> None: ...\n",
+            "    def __init__(self, size: int | str | float) -> None:\n",
+            "        self.size = size\n",
+            "Plain(2.5)\n",
+        ),
+        concat!(
+            "from typing import overload\n",
+            "class Box[T]:\n",
+            "    @overload\n",
+            "    def __init__(self, item: T) -> None: ...\n",
+            "    @overload\n",
+            "    def __init__(self, item: T, times: int) -> None: ...\n",
+            "    def __init__(self, item: T, times: int | str = 1) -> None:\n",
+            "        self.item = item\n",
+            "Box('a', 'x')\n",
+        ),
+    ];
+    for source in cases {
+        let found = messages(source);
+        assert!(
+            found
+                .iter()
+                .any(|(code, text, _)| code == "E0432" && text.starts_with("no overload of")),
+            "{source}\n{found:?}"
+        );
+    }
+    // Only an overload of `__init__` names a copy of its class with `self`.
+    let found = messages(concat!(
+        "class Box[T]:\n",
+        "    def __init__(self, item: T) -> None:\n",
+        "        self.item = item\n",
+        "    def get(self: 'Box[int]') -> int:\n",
+        "        return 1\n",
+    ));
+    assert!(found.iter().any(|(code, ..)| code == "E0404"), "{found:?}");
+}
+
+#[test]
 fn typ_35_a_nested_overload_its_implementation_does_not_take_is_refused() {
     let source = concat!(
         "from typing import overload\n",

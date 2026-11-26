@@ -230,6 +230,16 @@ pub(super) fn overload_signatures(
                 parameters: &in_scope,
                 ..*scope
             };
+            // An overload of `__init__` may name the copy of its generic class that its calls
+            // make (ADR-0141).
+            let named = owner
+                .and_then(|owner| named_copy(&parts, owner, &scope))
+                .map(|(owner, instance)| Owner {
+                    id: owner.id,
+                    instance,
+                    takes_instance: true,
+                });
+            let owner = named.as_ref().or(owner);
             let mut signature = definition(&parts, (owner, false), &scope, diagnostics).signature;
             // An overload's default, often `...`, only says a call may leave the parameter
             // out; the implementation's default is the value.
@@ -244,6 +254,33 @@ pub(super) fn overload_signatures(
             signature
         })
         .collect()
+}
+
+/// Returns the type of the copy of the generic class `owner` that the `self` of an
+/// overload of `__init__`, `parts`, names, with its owner, or `None` for any other overload.
+fn named_copy<'owner>(
+    parts: &FunctionParts<'_>,
+    owner: &'owner Owner,
+    scope: &AnnotationScope<'_>,
+) -> Option<(&'owner Owner, Type)> {
+    if parts.name.name != "__init__" {
+        return None;
+    }
+    let annotation = parts.parameters.first()?.annotation.as_ref()?;
+    // The annotation is read again with the signature, which reports what is wrong in it.
+    let named = annotation_type(annotation, scope, &mut Diagnostics::new());
+    match &named {
+        Type::Instance(copy)
+            if copy.id != owner.id
+                && copy
+                    .generic
+                    .as_ref()
+                    .is_some_and(|(root, _)| *root == owner.id) =>
+        {
+            Some((owner, named))
+        }
+        _ => None,
+    }
 }
 
 /// Returns the signatures of the overloads of a function, `stubs`, as `overload_signatures`

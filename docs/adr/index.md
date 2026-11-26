@@ -146,3 +146,4 @@ supersedes it.
 | [ADR-0138](0138-run-a-generic-implementation-as-a-copy-for-each-overload.md) | Run a generic implementation as a copy for each overload | Accepted | 2026-11-26 |
 | [ADR-0139](0139-read-a-lambda-argument-after-the-arguments-that-type-it.md) | Read a lambda argument after the arguments that type it | Accepted | 2026-11-26 |
 | [ADR-0140](0140-fit-a-positional-only-overload-parameter-by-its-place.md) | Fit a positional-only overload parameter by its place | Accepted | 2026-11-26 |
+| [ADR-0141](0141-let-an-init-overload-name-the-copy-its-calls-make.md) | Let an `__init__` overload name the copy its calls make | Accepted | 2026-11-26 |

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.148 |
+| Version | 2.149 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -1281,8 +1281,9 @@ cannot tell from the implementation's others. `Program::overloads_of`
 finds the overloads of a copy of a generic class's method, of a class
 method's bridge and of a protocol's dispatcher, which take the overloads
 of what they copy. `overloaded_call`, from `call_function`,
-`instance_method_call`, `static_call`, `nested_call` and
-`call_named_value`, solves each overload's type parameters with
+`instance_method_call`, `static_call`, `nested_call`, `call_named_value`
+and `instance_made`, which so checks a call of a class against the
+overloads of its `__init__`, solves each overload's type parameters with
 `solved_overload`, binds the arguments to the view `fit` gives of it, and
 keeps the first binding with no error. `implementation_types` solves a
 generic implementation's type parameters from the overload, `object` for
@@ -1309,6 +1310,14 @@ result names a type parameter, and `value_for_solving` reads it, under a
 `Program::snapshot` it then undoes, with the parameter types the other
 arguments solve (ADR-0139). `Program::undo` also forgets the closures,
 cells, spreads and inferred results of the function IDs it gives back.
+`definition::named_copy` keeps the `self` of an `__init__` overload that
+names a copy of its generic class as the overload's first parameter type,
+which `overload_fit::names_a_copy` lets fit the implementation's `self`,
+and `class_to_call` takes the copy from `copy_from_overloads`
+(`body/init_overload.rs`): the first overload that `takes` the arguments
+gives the copy its `self` names, with the overload's own type parameters
+solved by `overload_types`, or the copy its parameter types solve the
+class's type parameters to (ADR-0141).
 `check/abstract_class.rs` reads the classes of `abc` before the dataclass
 expansion (CLS-45, ADR-0093, ADR-0115). `read` takes `ABC` out of each
 class's bases and the last `@abstractmethod` out of each function's

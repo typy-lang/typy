@@ -663,12 +663,23 @@ impl BodyChecker<'_> {
                 None => self.exception_with_arguments(exception, arguments, keywords, span),
             };
         }
-        let arguments = match init {
+        let (init, arguments) = match init {
+            // A call of `__init__` with overloads takes the arguments the first that fits
+            // takes (TYP-35).
+            Some(init)
+                if let Some(overloaded) =
+                    self.overloaded_call(init, 1, &name, (arguments, keywords), span) =>
+            {
+                match overloaded {
+                    Ok((runs, bound, _)) => (Some(runs), bound),
+                    Err(error) => return error,
+                }
+            }
             Some(init) => match self.bind_arguments(init, 1, &name, arguments, keywords, span) {
-                Ok(arguments) => arguments,
+                Ok(arguments) => (Some(init), arguments),
                 Err(error) => return error,
             },
-            None if arguments.is_empty() && keywords.is_empty() => Vec::new(),
+            None if arguments.is_empty() && keywords.is_empty() => (None, Vec::new()),
             None => {
                 for argument in arguments {
                     self.expression(argument);

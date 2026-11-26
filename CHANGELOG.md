@@ -8,6 +8,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- An overload of `__init__` whose `self` names a copy of its generic
+  class, such as `self: "Pairs[tuple[A, B]]"` or `self: "Counter[int]"`,
+  makes that copy for the calls it takes (TYP-35, ADR-0141).
+
 - An overload's positional-only parameter is taken by the
   implementation's positional parameter in its place, whatever its name,
   or by `*args`, so overloads per number of values, as typeshed writes
@@ -187,6 +191,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A call of a class whose `__init__` has overloads is checked against
+  them, as a call of any other method is, and takes the first that
+  takes its arguments, where any call the implementation took was
+  accepted (TYP-29).
 - A call that leaves out a parameter declared `object` or `Any` with a
   default other than `None`, such as `def f(x: object = 0)`, passes the
   default as an object, where it stopped the compiler with an internal
