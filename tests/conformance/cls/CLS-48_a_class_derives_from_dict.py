@@ -1,8 +1,8 @@
 # typy-test: CLS-48
 # typy-expect: accepted
 # An instance of a class derived from `dict` is a dict, held where the dict is declared, with
-# the dict's methods, its own `__missing__`, `__repr__` and methods, through a reference of
-# either type and through `Any`.
+# the dict's methods, its own `__missing__` and methods, through a reference of either type and
+# through `Any`; `d[key]` and `d[key] += 1` call `__missing__`, and an empty one is false.
 from collections.abc import Mapping
 from typing import Any
 
@@ -14,9 +14,6 @@ class Tally(dict[str, int]):
 
     def __missing__(self, key: str) -> int:
         return self.start
-
-    def __repr__(self) -> str:
-        return f"Tally({dict(self)!r})"
 
     def total(self) -> int:
         return sum(self.values()) + self.start
@@ -74,4 +71,9 @@ if isinstance(held, Words):
 prefixed = Prefixed("p", {"a": 1})
 print(prefixed, prefixed.prefix, prefixed == {"a": 1})
 dynamic: Any = tally
-print(dynamic["a"], len(dynamic), type(dynamic).__name__, dynamic.total())
+print(dynamic["a"], len(dynamic), type(dynamic).__name__, dynamic.total(), dynamic["none"])
+tally["b"] += 5
+held_tally: dict[str, int] = tally
+held_tally["c"] += 1
+empty = Groups()
+print(tally, "empty" if not empty else "full", bool(tally), "yes" if tally else "no")

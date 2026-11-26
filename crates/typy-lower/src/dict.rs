@@ -271,6 +271,7 @@ impl FunctionLowerer<'_> {
         span: Span,
     ) {
         let (_, value_type) = self.dict_types(&dict.ty);
+        let missing = self.missing_classes(&dict.ty);
         // `compute` evaluates the value, which may free the dict or the key, so both are kept.
         let dict_expression = dict;
         let dict = self.expression(dict_expression);
@@ -278,12 +279,23 @@ impl FunctionLowerer<'_> {
         let key_expression = key;
         let key = self.expression(key_expression);
         let key = self.kept_for_call(key_expression, key, span);
-        let key_bits = self.bits(key, span);
-        let bits = self.call_runtime(RuntimeFunction::DictGet, vec![dict.value, key_bits], span);
-        let current = self.value_of_bits(bits.value, value_type, span);
         // The entry keeps a reference of its own while the value is evaluated, which may change
-        // the dict.
-        let current = self.owned_copy(current, value_type, span);
+        // the dict; a missing key of a dict whose class defines `__missing__` reads the value
+        // that method gives (CLS-48).
+        let current = if missing.is_empty() {
+            let key_bits = self.bits(key, span);
+            let bits =
+                self.call_runtime(RuntimeFunction::DictGet, vec![dict.value, key_bits], span);
+            let current = self.value_of_bits(bits.value, value_type, span);
+            self.owned_copy(current, value_type, span)
+        } else {
+            self.dict_item_or_missing(
+                Self::borrowed(dict.value, dict.ty),
+                Self::borrowed(key.value, key.ty),
+                (value_type, &missing),
+                span,
+            )
+        };
         let result = compute(self, current);
         self.set_entry(dict.value, key, result, span);
         self.release(result, span);

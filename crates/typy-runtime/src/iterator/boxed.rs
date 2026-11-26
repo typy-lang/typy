@@ -177,7 +177,7 @@ unsafe fn pairs(view: *const crate::dict::view::ViewObject) -> *mut ListObject {
         let (key_type, value_type) = (dict.key_type(), dict.value_type());
         let open = ItemType::of(OPEN_ITEMS, core::ptr::null());
         let list = crate::list::new_list(open, dict.used);
-        for position in 0..dict.usable {
+        for position in 0..dict.filled {
             if !dict.is_live(position) {
                 continue;
             }

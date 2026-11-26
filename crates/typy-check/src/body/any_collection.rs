@@ -24,9 +24,17 @@ impl BodyChecker<'_> {
         let key = self.expression(index);
         let places = [container.span, key.span, span];
         let (container, key) = (self.held(container), self.held(key));
-        let written = method_call(&container.name, "__getitem__", vec![key.name.clone()], span);
-        let candidates = self
-            .class_candidates(|this, class| this.program.method(class, "__getitem__").is_some());
+        // The item is read as typed code reads it, so a class derived from `dict` that defines
+        // `__missing__` gives a missing key's value through `Any` too (CLS-48).
+        let written = Expr::Subscript {
+            value: Box::new(container.name.clone()),
+            index: Box::new(key.name.clone()),
+            span,
+        };
+        let candidates = self.class_candidates(|this, class| {
+            this.program.method(class, "__getitem__").is_some()
+                || this.program.method(class, "__missing__").is_some()
+        });
         let operands = Operands {
             reads: vec![container.read(), key.read()],
             split: container.symbol,

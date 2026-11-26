@@ -20,6 +20,7 @@ class body or assigned in `__init__`, and has one type.
 | `@dataclass`, with `eq`, `order`, `frozen`, `match_args` and `field(default=...)` | CLS-05, CST-06 |
 | A class derived from `typing.NamedTuple`, whose instances are tuples of its fields | CLS-27 |
 | A class derived from `dict[K, V]` or `list[T]`, whose instances are dicts or lists; see [Classes derived from dict and list](#classes-derived-from-dict-and-list) | CLS-48 |
+| A method of `dict` or `list` defined again in a class derived from it | CLS-49 |
 | A class derived from `abc.ABC`, with `@abstractmethod`; see [Abstract classes](#abstract-classes) | CLS-45 |
 | A class derived from `enum.Enum`, `IntEnum`, `StrEnum`, `Flag` or `IntFlag`, with its members; see [Enum classes](#enum-classes) | CLS-44 |
 | `__str__` and `__repr__`, used by `print`, `str`, `repr`, f-strings and containers | CLS-08 |
@@ -848,7 +849,7 @@ tuple where a plain tuple is expected also for 1.0 (CLS-42).
 ## Classes derived from dict and list
 
 A class may derive from `dict[K, V]` or `list[T]`, written with its type
-arguments (CLS-48, ADR-0143). Its instances are dicts or lists: they
+arguments (CLS-48, ADR-0145). Its instances are dicts or lists: they
 pass where the built-in is declared as the same object, have its methods
 and operations, and `isinstance(x, dict)` holds. A class without
 `__init__` takes what `dict()` or `list()` takes, and one with
@@ -879,12 +880,44 @@ stack = Stack([1, 2])
 print(tally, count(tally, "zz"), stack.top(), isinstance(stack, list))
 ```
 
-The class may define `__missing__`, which `d[key]` calls for a missing
-key also where the dict is declared as a `dict`, `__repr__`, `__str__`,
-`__eq__`, `__init__` and methods of its own. Typed code that holds an
-instance as the built-in runs the built-in's own methods, so defining
-another method the built-in has, such as `__setitem__` or `append`, is
-E0201, planned for a release after TyPy 1.0.
+The class may define `__missing__`, which `d[key]` and `d[key] += 1`
+call for a missing key also where the dict is declared as a `dict`,
+`__init__` and methods of its own.
+
+It may also define the built-in's methods and operators again, such as
+`update`, `copy`, `__or__`, `__delitem__`, `__repr__` or `__eq__`
+(CLS-49). Typed code that holds a value as the built-in runs the
+built-in's own methods, so an instance of such a class is held only as
+its class, as `Any` or `object`, and as an iterable, which reads its
+items only. Where its base is declared, pass a copy, `dict(bag)`:
+
+<!-- typy-expect: accepted -->
+```python
+class Bag(dict[str, int]):
+    def __repr__(self) -> str:
+        return f"Bag({sorted(self.items())})"
+
+    def copy(self) -> "Bag":
+        made = Bag()
+        for key, value in self.items():
+            made[key] = value
+        return made
+
+
+def total(table: dict[str, int]) -> int:
+    return sum(table.values())
+
+
+bag = Bag(b=2, a=1)
+print(bag, bag.copy(), total(dict(bag)), sorted(bag))
+```
+
+Typed code reads and writes the items of an instance, and iterates over
+it, as the built-in does wherever the instance is held, so defining
+`__getitem__`, `__setitem__`, `__iter__`, `__len__`, `__contains__` or
+`__bool__` again is E0201, planned for a release after TyPy 1.0. So is
+`__eq__` without `__ne__`: CPython's `!=` of such a class compares as
+the built-in does, not through `__eq__`, so define both.
 
 ## Abstract classes
 

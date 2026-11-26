@@ -103,8 +103,10 @@ impl RuleId {
     pub const CLS_46: Self = Self("CLS-46");
     /// An enum class with other bases, keywords, decorators or type parameters, derived from an enum class without members, with a member annotated, assigned with several targets or a tuple of names, named `name`, `value` or a `_sunder_` name, of a value other than an `int`, `str`, `bytes` or `bool` constant or `auto()`, or, for a flag, of other than one bit, or defining `__init__`, `__new__`, `_missing_` or `_generate_next_value_`, shall be accepted as CPython gives it.
     pub const CLS_47: Self = Self("CLS-47");
-    /// A class shall be accepted with `dict[K, V]` or `list[T]` as its base, its instances dicts or lists held where the base is declared, with the base's methods; it shall define `__missing__`, `__repr__`, `__str__`, `__eq__`, `__init__` and methods of its own, and another method of the base shall be refused (ADR-0143).
+    /// A class shall be accepted with `dict[K, V]` or `list[T]` as its base, its instances dicts or lists with the base's methods, held where the base is declared unless the class defines a method of the base again (CLS-49); it shall define `__missing__`, `__init__` and methods of its own (ADR-0145).
     pub const CLS_48: Self = Self("CLS-48");
+    /// A class derived from `dict` or `list` shall define the methods and operators of its base again, but `__getitem__`, `__setitem__`, `__iter__`, `__len__`, `__contains__`, `__bool__`, and `__eq__` without `__ne__`, which shall be refused; an instance of a class that defines one again shall be held as its class, `Any`, `object` and an iterable, a collection, a container or a reversible, and refused where its base or another abstract collection is declared (ADR-0145).
+    pub const CLS_49: Self = Self("CLS-49");
     /// `for` shall iterate over `range`, `str`, `bytes`, `list`, `tuple`, `dict`, `set` and any class with `__iter__` and `__next__`.
     pub const CST_03: Self = Self("CST-03");
     /// `try` with `except`, `else` and `finally` clauses shall be accepted, and `finally` shall run on `return`, `break`, `continue` and exceptions.
@@ -560,6 +562,7 @@ impl RuleId {
         Self::CLS_46,
         Self::CLS_47,
         Self::CLS_48,
+        Self::CLS_49,
         Self::CST_03,
         Self::CST_04,
         Self::CST_05,

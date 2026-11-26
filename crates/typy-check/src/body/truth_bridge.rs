@@ -18,6 +18,10 @@ impl Program {
     /// Adds `<truth>` to `class` when it defines `__len__` and has no `__bool__`, which CPython
     /// would ask first.
     pub(crate) fn add_truth_bridge(&mut self, class: ClassId) {
+        // A copy for another generic definition's type parameters is never run.
+        if self.is_opaque_class(class) {
+            return;
+        }
         let info = &self.classes[class.0 as usize];
         let Some(&(_, length)) = info.methods.iter().find(|(name, _)| name == "__len__") else {
             return;

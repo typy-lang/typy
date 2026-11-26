@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by ADR-0145
 
 ## Date
 

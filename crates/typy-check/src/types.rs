@@ -505,6 +505,23 @@ impl Type {
         matches!(self, Self::Object | Self::Any)
     }
 
+    /// Returns true for a declared type that reads only the items of a value it holds, by
+    /// iterating over it, counting them or testing one: an iterable, a collection, a container
+    /// or a reversible (CLS-49).
+    #[must_use]
+    pub fn reads_only_items(&self) -> bool {
+        match self {
+            Self::Iterable(_) => true,
+            Self::Abstract(declared) => matches!(
+                declared.collection,
+                crate::abstract_type::AbstractCollection::Collection
+                    | crate::abstract_type::AbstractCollection::Container
+                    | crate::abstract_type::AbstractCollection::Reversible
+            ),
+            _ => false,
+        }
+    }
+
     /// Returns true for `dict[Any, Any]`, the dict `Any` pairs are taken into (TYP-25).
     #[must_use]
     pub fn is_open_dict(&self) -> bool {
@@ -598,12 +615,13 @@ impl Type {
             (Self::Exception(class), Self::Exception(base)) => class.derives_from(base),
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
             // An instance of a class derived from `dict` or `list` is held where the built-in
-            // is (CLS-48).
+            // is, but one of a class that defines a method of it again only where its items
+            // alone are read (CLS-48, CLS-49).
             (Self::Instance(class), _)
-                if class
-                    .builtin
-                    .as_deref()
-                    .is_some_and(|built_in| built_in.is_assignable_to(target)) =>
+                if class.builtin.as_deref().is_some_and(|built_in| {
+                    built_in.is_assignable_to(target)
+                        && (class.held_built_in().is_some() || target.reads_only_items())
+                }) =>
             {
                 true
             }

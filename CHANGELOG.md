@@ -15,10 +15,13 @@ All notable changes to TyPy are recorded here. The format follows
   (GEN-19, ADR-0144).
 
 - A class may derive from `dict[K, V]` or `list[T]`: its instances are
-  dicts or lists, held where the built-in is declared, with the
-  built-in's methods and `__missing__`, `__repr__`, `__str__`, `__eq__`,
-  `__init__` and methods of its own; `d[key]` calls `__missing__` also
-  where the dict is declared as a `dict` (CLS-48, ADR-0143).
+  dicts or lists, with the built-in's methods, `__init__`, `__missing__`
+  and methods of its own; `d[key]` and `d[key] += 1` call `__missing__`
+  also where the dict is declared as a `dict` (CLS-48). The class may
+  define the built-in's methods and operators again, such as `update`,
+  `copy`, `__or__` and `__repr__`; an instance of one that does is held
+  only as its class, `Any`, `object` or an iterable, and one of a class
+  that does not where the built-in is declared (CLS-49, ADR-0145).
 
 - `itertools`, written in typed Python that CPython also runs: `count`,
   `cycle`, `repeat`, `accumulate`, `batched`, `chain`, `compress`,
@@ -225,6 +228,18 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A view of a dict's items held as `Any` gives every pair, and `in` of a
+  view of its values tests every value, where they stopped short of the
+  entries a dict that had room for more held (TYP-25).
+- A copy of a generic class with `__eq__` or `__len__`, made for the type
+  parameters of another generic class that names it, is no longer
+  compiled, where it stopped the compiler with an internal error
+  (GEN-03).
+- An overload of `__init__` that takes the class's own type, such as
+  `other: "Bag[K, V]"`, gives the copy of the argument's type arguments,
+  and one whose `self` names a copy, such as `self: "Bag[str, V]"`,
+  takes the type parameters it leaves open from the other arguments
+  (TYP-35).
 - A generator expression in a method of a copy of a generic class whose
   types hold a type parameter, a copy the checker reads and never runs,
   is no longer compiled, where reading an attribute of `self` in it

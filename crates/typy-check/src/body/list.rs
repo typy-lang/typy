@@ -382,7 +382,14 @@ impl BodyChecker<'_> {
     /// as `expected`, where neither a class nor an open type is expected (CLS-48). Gives back
     /// any other value.
     fn converted_derived(value: TypedExpr, expected: &Type) -> Result<TypedExpr, TypedExpr> {
-        if super::built_in_class::built_in_of(&value.ty).is_none()
+        let Type::Instance(class) = &value.ty else {
+            return Err(value);
+        };
+        // A class that defines a method of its base again is held only where its items alone
+        // are read (CLS-49).
+        let held = class.held_built_in().is_some() || expected.reads_only_items();
+        if class.builtin.is_none()
+            || !held
             || matches!(expected, Type::Instance(_) | Type::Object | Type::Any)
             || value.ty == *expected
         {

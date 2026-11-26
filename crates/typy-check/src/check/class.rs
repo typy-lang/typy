@@ -335,6 +335,14 @@ pub(super) fn method_names(body: &[Stmt]) -> impl Iterator<Item = &str> {
     })
 }
 
+/// Returns the operator methods of the class whose instances are `instance`.
+fn instance_operators(instance: &Type) -> Operators {
+    match instance {
+        Type::Instance(class) => class.operators,
+        _ => Operators::default(),
+    }
+}
+
 /// Returns the built-in `dict` or `list` a class whose instances are `instance` derives from.
 fn built_in_base(instance: &Type) -> Option<&Type> {
     match instance {
@@ -343,42 +351,47 @@ fn built_in_base(instance: &Type) -> Option<&Type> {
     }
 }
 
-/// The methods a class derived from `dict` or `list` defines, which typed code that holds an
-/// instance as the built-in does not run but the runtime calls through its type (ADR-0143).
-const BUILT_IN_OVERRIDES: [&str; 5] = ["__init__", "__repr__", "__str__", "__eq__", "__missing__"];
-
-/// The methods of `dict` a class derived from it may not define again (ADR-0143).
-const DICT_METHODS: [&str; 11] = [
-    "clear",
-    "copy",
-    "fromkeys",
-    "get",
-    "items",
-    "keys",
-    "pop",
-    "popitem",
-    "setdefault",
-    "update",
-    "values",
-];
-
-/// The methods of `list` a class derived from it may not define again (ADR-0143).
-const LIST_METHODS: [&str; 11] = [
-    "append", "clear", "copy", "count", "extend", "index", "insert", "pop", "remove", "reverse",
-    "sort",
+/// The methods that read or write the items of a `dict` or a `list`, which typed code runs as
+/// the built-in's wherever an instance of a class derived from it is held (ADR-0145).
+const ITEM_METHODS: [&str; 6] = [
+    "__getitem__",
+    "__setitem__",
+    "__iter__",
+    "__len__",
+    "__contains__",
+    "__bool__",
 ];
 
 /// Returns E0201 for a method of a class derived from `built_in`, `dict` or `list`, that
-/// defines one of the built-in's again: typed code that holds an instance as the built-in runs
-/// the built-in's own, so only the methods the runtime calls through the type are taken
-/// (CLS-48, ADR-0143).
-fn refused_override(name: &Identifier, built_in: &Type, special: bool) -> Option<Diagnostic> {
-    let (container, methods) = match built_in {
-        Type::Dict(..) => ("dict", &DICT_METHODS),
-        _ => ("list", &LIST_METHODS),
+/// defines one of the methods that read or write its items again, or `__eq__` without
+/// `__ne__`, whose `!=` CPython compares as the built-in (CLS-49, ADR-0145).
+fn refused_override(
+    name: &Identifier,
+    built_in: &Type,
+    operators: Operators,
+) -> Option<Diagnostic> {
+    let container = if matches!(built_in, Type::Dict(..)) {
+        "dict"
+    } else {
+        "list"
     };
     let text = name.name.as_str();
-    if BUILT_IN_OVERRIDES.contains(&text) || !(special || methods.contains(&text)) {
+    if text == "__eq__" && !operators.differs() {
+        return Some(
+            Diagnostic::new(
+                DiagnosticCode::error(201),
+                name.span,
+                format!(
+                    "a class derived from `{container}` defining `__eq__` without `__ne__` is                      planned for a release after TyPy 1.0 (CLS-49)"
+                ),
+            )
+            .with_rule(RuleId::CLS_49)
+            .with_help(format!(
+                "define `__ne__` too; CPython's `!=` of such a class compares as the                  `{container}` does, not through `__eq__`"
+            )),
+        );
+    }
+    if !ITEM_METHODS.contains(&text) {
         return None;
     }
     Some(
@@ -387,18 +400,13 @@ fn refused_override(name: &Identifier, built_in: &Type, special: bool) -> Option
             name.span,
             format!(
                 "a class derived from `{container}` defining `{text}` again is planned for a \
-                 release after TyPy 1.0 (CLS-48)"
+                 release after TyPy 1.0 (CLS-49)"
             ),
         )
-        .with_rule(RuleId::CLS_48)
+        .with_rule(RuleId::CLS_49)
         .with_help(format!(
-            "give the method another name; a class derived from `{container}` defines \
-             `__init__`, `__repr__`, `__str__`, `__eq__`{}",
-            if container == "dict" {
-                " and `__missing__`"
-            } else {
-                ""
-            }
+            "typed code reads and writes the items of a `{container}` as the built-in does; \
+             give the method another name"
         )),
     )
 }
@@ -1404,7 +1412,7 @@ fn refused_method(
     }
     let special = name.starts_with("__") && name.ends_with("__");
     if let Some(built_in) = built_in
-        && let Some(refused) = refused_override(parts.name, built_in, special)
+        && let Some(refused) = refused_override(parts.name, built_in, instance_operators(instance))
     {
         return Some(refused);
     }

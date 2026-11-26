@@ -45,6 +45,11 @@ impl Program {
     /// when the method may give way or the class is one of a chain of bases, where the
     /// operands may be of different classes (CLS-21, CLS-22).
     pub(crate) fn add_comparison_bridges(&mut self, class: ClassId) {
+        // A copy for another generic definition's type parameters is never run, so its
+        // methods are not compiled and nothing calls a bridge of it.
+        if self.is_opaque_class(class) {
+            return;
+        }
         for (name, reflected, kind, bridge) in COMPARISON_BRIDGES {
             let own = self.classes[class.0 as usize]
                 .methods

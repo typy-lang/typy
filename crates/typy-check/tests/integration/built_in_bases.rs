@@ -1,6 +1,7 @@
-//! Classes derived from `dict` or `list` (CLS-48, ADR-0143): their instances are the built-in,
-//! held where it is declared, with `__missing__`, `__repr__`, `__str__`, `__eq__`, `__init__`
-//! and methods of their own, and no other method of the built-in defined again.
+//! Classes derived from `dict` or `list` (CLS-48, CLS-49, ADR-0145): their instances are the
+//! built-in, with `__missing__`, `__init__` and methods of their own, held where the built-in is
+//! declared unless the class defines one of the built-in's methods again, which it may but for
+//! those that read or write the items.
 
 use crate::common::{app, messages};
 
@@ -14,8 +15,6 @@ fn cls_48_a_class_derives_from_dict_and_from_list() {
         "        self.start = start\n",
         "    def __missing__(self, key: str) -> int:\n",
         "        return self.start\n",
-        "    def __repr__(self) -> str:\n",
-        "        return f'Tally({dict(self)!r})'\n",
         "    def total(self) -> int:\n",
         "        return sum(self.values()) + self['missing']\n",
         "class Stack(list[int]):\n",
@@ -52,19 +51,21 @@ fn cls_48_a_generic_class_and_a_class_derived_from_one_derive_from_dict() {
 }
 
 #[test]
-fn cls_48_another_method_of_the_built_in_defined_again_is_refused() {
+fn cls_49_a_method_that_reads_or_writes_the_items_defined_again_is_refused() {
     let cases = [
         "class T(dict[str, int]):\n    def __setitem__(self, key: str, value: int) -> None:\n        pass\n",
-        "class T(dict[str, int]):\n    def update(self) -> None:\n        pass\n",
-        "class T(list[int]):\n    def append(self, value: int) -> None:\n        pass\n",
+        "class T(dict[str, int]):\n    def __getitem__(self, key: str) -> int:\n        return 0\n",
+        "class T(dict[str, int]):\n    def __contains__(self, key: object) -> bool:\n        return True\n",
         "class T(list[int]):\n    def __len__(self) -> int:\n        return 0\n",
+        "class T(list[int]):\n    def __bool__(self) -> bool:\n        return True\n",
+        "class T(dict[str, int]):\n    def __eq__(self, other: object) -> bool:\n        return True\n",
     ];
     for source in cases {
         let found = messages(source);
         assert!(
             found
                 .iter()
-                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-48"),
+                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-49"),
             "{source}\n{found:?}"
         );
     }
@@ -73,6 +74,59 @@ fn cls_48_another_method_of_the_built_in_defined_again_is_refused() {
         "class T(list[int]):\n    def __missing__(self, key: int) -> int:\n        return 0\n",
     );
     assert!(found.iter().any(|(code, ..)| code == "E0201"), "{found:?}");
+}
+
+#[test]
+fn cls_49_a_class_that_defines_a_method_of_its_base_again_is_held_only_as_itself() {
+    let source = concat!(
+        "from collections.abc import Iterable\n",
+        "from typing import Any\n",
+        "class Bag(dict[str, int]):\n",
+        "    def update(self, words: list[str]) -> None:\n",
+        "        for word in words:\n",
+        "            self[word] = self.get(word, 0) + 1\n",
+        "    def __repr__(self) -> str:\n",
+        "        return 'Bag'\n",
+        "class Bigger(Bag):\n",
+        "    pass\n",
+        "class Line(list[int]):\n",
+        "    def append(self, value: int) -> None:\n",
+        "        self.extend([value, value])\n",
+        "    def __add__(self, other: 'Line') -> 'Line':\n",
+        "        return self\n",
+        "def keys(words: Iterable[str]) -> list[str]:\n",
+        "    return sorted(words)\n",
+        "bag = Bag()\n",
+        "bag.update(['a', 'b', 'a'])\n",
+        "line = Line()\n",
+        "line.append(1)\n",
+        "dynamic: Any = bag\n",
+        "seen: object = Bigger()\n",
+        "print(bag, keys(bag), dict(bag), line + line, dynamic, seen, len(line))\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+    let refused = concat!(
+        "from collections.abc import Mapping\n",
+        "class Bag(dict[str, int]):\n",
+        "    def copy(self) -> 'Bag':\n",
+        "        return Bag()\n",
+        "class Bigger(Bag):\n",
+        "    pass\n",
+        "class Line(list[int]):\n",
+        "    def __eq__(self, other: object) -> bool:\n",
+        "        return True\n",
+        "    def __ne__(self, other: object) -> bool:\n",
+        "        return False\n",
+        "def main() -> None:\n",
+        "    held: dict[str, int] = Bag()\n",
+        "    view: Mapping[str, int] = Bigger()\n",
+        "    items: list[int] = Line()\n",
+    );
+    let found: Vec<String> = messages(refused)
+        .into_iter()
+        .map(|(code, ..)| code)
+        .collect();
+    assert_eq!(found, ["E0402", "E0402", "E0402"]);
 }
 
 #[test]

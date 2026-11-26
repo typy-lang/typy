@@ -669,13 +669,14 @@ impl BodyChecker<'_> {
             return Ok(class);
         };
         if let Some(copy) = self.expected_copy.take()
-            && self
-                .program
-                .class_copies
-                .borrow()
-                .copy(copy)
-                .map(|made| made.root)
-                == Some(class)
+            && (copy == class
+                || self
+                    .program
+                    .class_copies
+                    .borrow()
+                    .copy(copy)
+                    .map(|made| made.root)
+                    == Some(class))
         {
             self.program.make_class_copies();
             return Ok(copy);
@@ -730,7 +731,15 @@ impl BodyChecker<'_> {
         let Some(Type::Instance(copy)) = expected else {
             return None;
         };
-        let root = self.program.class_copies.borrow().copy(copy.id)?.root;
+        // Inside the generic class's own body its own type is the class itself.
+        let root = {
+            let copies = self.program.class_copies.borrow();
+            match copies.copy(copy.id) {
+                Some(made) => made.root,
+                None if copies.roots.contains_key(&copy.id) => copy.id,
+                None => return None,
+            }
+        };
         if self.class_a_call_makes(function) != Some(root) {
             return None;
         }

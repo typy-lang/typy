@@ -87,17 +87,20 @@ pub(crate) const ENUM_MEMBER: &str = " (member) ";
 /// instances can be ordered and hashed (CLS-07, ADR-0026), and whether it is a named tuple,
 /// whose instances are tuples (CLS-27).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Operators(u8);
+pub struct Operators(u16);
 
 impl Operators {
-    const EQ: u8 = 1;
-    const LT: u8 = 2;
-    const GT: u8 = 4;
-    const LE: u8 = 8;
-    const GE: u8 = 16;
-    const HASH: u8 = 32;
-    const UNHASHABLE: u8 = 64;
-    const NAMED_TUPLE: u8 = 128;
+    const EQ: u16 = 1;
+    const LT: u16 = 2;
+    const GT: u16 = 4;
+    const LE: u16 = 8;
+    const GE: u16 = 16;
+    const HASH: u16 = 32;
+    const UNHASHABLE: u16 = 64;
+    const NAMED_TUPLE: u16 = 128;
+    const REDEFINES_DICT: u16 = 256;
+    const REDEFINES_LIST: u16 = 512;
+    const NE: u16 = 1024;
 
     /// Returns what a class offers whose body defines the methods `names` and whose base
     /// offers `base`. A class that defines `__eq__` and not `__hash__` has no hash, as in
@@ -114,8 +117,15 @@ impl Operators {
                 "__ge__" => Self::GE,
                 "__hash__" => Self::HASH,
                 NAMED_TUPLE_FIELDS => Self::NAMED_TUPLE,
+                "__ne__" => Self::NE,
                 _ => 0,
             };
+            if DICT_METHODS.contains(&name) {
+                own |= Self::REDEFINES_DICT;
+            }
+            if LIST_METHODS.contains(&name) {
+                own |= Self::REDEFINES_LIST;
+            }
         }
         let inherited = base.0 & !(Self::UNHASHABLE | Self::HASH);
         let hash = if own & Self::HASH != 0 {
@@ -152,7 +162,81 @@ impl Operators {
     pub fn named_tuple(self) -> bool {
         self.0 & Self::NAMED_TUPLE != 0
     }
+
+    /// Returns true when the class defines or inherits `__ne__`.
+    #[must_use]
+    pub fn differs(self) -> bool {
+        self.0 & Self::NE != 0
+    }
+
+    /// Returns true when the class defines or inherits a method of `dict` defined again.
+    #[must_use]
+    pub fn redefines_dict(self) -> bool {
+        self.0 & Self::REDEFINES_DICT != 0
+    }
+
+    /// Returns true when the class defines or inherits a method of `list` defined again.
+    #[must_use]
+    pub fn redefines_list(self) -> bool {
+        self.0 & Self::REDEFINES_LIST != 0
+    }
 }
+
+/// The methods and operators of `dict` that a class derived from it may define again, which
+/// typed code that holds an instance as a `dict` would not run (CLS-49, ADR-0145).
+const DICT_METHODS: [&str; 20] = [
+    "clear",
+    "copy",
+    "fromkeys",
+    "get",
+    "items",
+    "keys",
+    "pop",
+    "popitem",
+    "setdefault",
+    "update",
+    "values",
+    "__or__",
+    "__ror__",
+    "__ior__",
+    "__delitem__",
+    "__eq__",
+    "__ne__",
+    "__repr__",
+    "__str__",
+    "__hash__",
+];
+
+/// The methods and operators of `list` that a class derived from it may define again, which
+/// typed code that holds an instance as a `list` would not run (CLS-49, ADR-0145).
+const LIST_METHODS: [&str; 26] = [
+    "append",
+    "clear",
+    "copy",
+    "count",
+    "extend",
+    "index",
+    "insert",
+    "pop",
+    "remove",
+    "reverse",
+    "sort",
+    "__add__",
+    "__iadd__",
+    "__mul__",
+    "__rmul__",
+    "__imul__",
+    "__delitem__",
+    "__eq__",
+    "__ne__",
+    "__lt__",
+    "__le__",
+    "__gt__",
+    "__ge__",
+    "__repr__",
+    "__str__",
+    "__hash__",
+];
 
 impl InstanceClass {
     /// Returns a class that derives from `object` alone.
@@ -167,6 +251,19 @@ impl InstanceClass {
             protocol: false,
             builtin: None,
         }
+    }
+
+    /// Returns the built-in type an instance is held as where that type is declared: the
+    /// base of a class derived from `dict` or `list` that defines none of the base's methods
+    /// again; one that does is held only as itself (CLS-49, ADR-0145).
+    #[must_use]
+    pub fn held_built_in(&self) -> Option<&crate::types::Type> {
+        let built_in = self.builtin.as_deref()?;
+        let redefines = match built_in {
+            crate::types::Type::Dict(..) => self.operators.redefines_dict(),
+            _ => self.operators.redefines_list(),
+        };
+        (!redefines).then_some(built_in)
     }
 
     /// Returns true when an instance of this class is an instance of `base`: the class itself,

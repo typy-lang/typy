@@ -437,7 +437,7 @@ unsafe fn view_contains(
                 key_type.release_sought(key);
                 found
             }
-            1 => (0..(*dict).usable).any(|position| {
+            1 => (0..(*dict).filled).any(|position| {
                 if !(*dict).is_live(position) {
                     return false;
                 }

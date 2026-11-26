@@ -634,6 +634,14 @@ impl FunctionLowerer<'_> {
     fn instance_truth(&mut self, lowered: Lowered, id: typy_tyir::TypeId, span: Span) -> ValueId {
         let class = typy_check::ClassId(id.class_index().unwrap_or(0));
         let instance = Self::borrowed(lowered.value, lowered.ty);
+        // An instance of a class derived from `dict` or `list` is true when it holds an item,
+        // as its type object's truth slot, the built-in's, tests (CLS-48).
+        if self.program.class(class).builtin.is_some() {
+            let object = self.bits(instance, span);
+            return self
+                .call_runtime(RuntimeFunction::ObjectIsTrue, vec![object], span)
+                .value;
+        }
         if let Some(method) = self.program.method(class, "__bool__") {
             return self
                 .call_method(method, vec![(0, instance)], TyirType::Bool, span)

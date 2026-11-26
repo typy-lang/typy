@@ -32,7 +32,7 @@ impl BodyChecker<'_> {
             let own = self.own_parameters(overload);
             let mut all = own.clone();
             all.extend(parameters.iter().cloned());
-            let solved = self.solve(overload, 1, &all, given);
+            let solved = self.solve(&own_copy_named(overload, class, parameters), 1, &all, given);
             let solved = crate::generic::with_defaults(&all, solved);
             let (own_types, class_types) = solved.split_at(own.len());
             let Some(own_types) = own_types.iter().cloned().collect::<Option<Vec<Type>>>() else {
@@ -43,13 +43,30 @@ impl BodyChecker<'_> {
                 .map_or(class_owner(parameters), |first| first.owner);
             let signature = substituted(overload, owner, &own_types);
             let types: Vec<Option<Type>> = match named_copy(overload, class) {
-                Some(items) => items
-                    .iter()
-                    .map(|item| Some(item.substituted(owner, &own_types)))
-                    .collect(),
+                // A type parameter of the class the copy `self` names leaves open takes what
+                // the arguments give it, as `V` does in `self: "OrderedDict[str, V]"`.
+                Some(items) => {
+                    let given: Vec<Type> = parameters
+                        .iter()
+                        .zip(class_types)
+                        .map(|(parameter, ty)| {
+                            ty.clone()
+                                .unwrap_or_else(|| Type::parameter(parameter.clone()))
+                        })
+                        .collect();
+                    items
+                        .iter()
+                        .map(|item| {
+                            let item = item
+                                .substituted(owner, &own_types)
+                                .substituted(class_owner(parameters), &given);
+                            (!item.has_parameter()).then_some(item)
+                        })
+                        .collect()
+                }
                 None => class_types.to_vec(),
             };
-            if self.takes(&signature, (parameters, &types), name, given, span) {
+            if self.takes(&signature, (class, parameters, &types), name, given, span) {
                 return Some(types);
             }
         }
@@ -61,7 +78,7 @@ impl BodyChecker<'_> {
     fn takes(
         &mut self,
         signature: &FunctionSignature,
-        (parameters, types): (&[TypeParameter], &[Option<Type>]),
+        (class, parameters, types): (ClassId, &[TypeParameter], &[Option<Type>]),
         name: &str,
         (arguments, keywords): (&[Expr], &[Keyword]),
         span: Span,
@@ -79,6 +96,19 @@ impl BodyChecker<'_> {
             || signature.clone(),
             |first| substituted(signature, first.owner, &given),
         );
+        // A parameter of the class's own type takes the copy the call makes.
+        let made = self
+            .program
+            .class_copies
+            .borrow()
+            .copies
+            .iter()
+            .find(|copy| copy.root == class && copy.arguments == given)
+            .map(|copy| copy.instance.clone());
+        let signature = match made {
+            Some(made) => own_type_as(&signature, class, &made),
+            None => signature,
+        };
         let mark = self.diagnostics.len();
         let before = self.assigned.clone();
         let bound = self.bind_to(&signature, 1, name, arguments, keywords, span);
@@ -92,6 +122,45 @@ impl BodyChecker<'_> {
         self.assigned = before;
         fits
     }
+}
+
+/// Returns `signature` with each parameter of its class's own type, `class` inside its body,
+/// written as `made`, the copy a call makes.
+fn own_type_as(signature: &FunctionSignature, class: ClassId, made: &Type) -> FunctionSignature {
+    let mut written = signature.clone();
+    for parameter in written.parameters.iter_mut().skip(1) {
+        parameter.ty = parameter
+            .ty
+            .substituted_with(class_owner(&[]), &[], &mut |instance| {
+                (instance.id == class && instance.generic.is_none()).then(|| made.clone())
+            });
+    }
+    written
+}
+
+/// Returns `overload` with each parameter of its class's own type, `class` inside its body,
+/// written as the copy for the class's own type parameters, so an argument of a copy, such as
+/// a `Counter[str]` where `Counter[T]` is declared, gives them their types.
+fn own_copy_named(
+    overload: &FunctionSignature,
+    class: ClassId,
+    parameters: &[TypeParameter],
+) -> FunctionSignature {
+    let own: Vec<Type> = parameters.iter().cloned().map(Type::parameter).collect();
+    let mut named = overload.clone();
+    for parameter in named.parameters.iter_mut().skip(1) {
+        parameter.ty = parameter
+            .ty
+            .substituted_with(class_owner(&[]), &[], &mut |instance| {
+                (instance.id == class && instance.generic.is_none()).then(|| {
+                    Type::instance(crate::class_type::InstanceClass {
+                        generic: Some((class, own.clone())),
+                        ..instance.clone()
+                    })
+                })
+            });
+    }
+    named
 }
 
 /// Returns the type arguments of the copy of `class` an overload's `self` names, or `None`

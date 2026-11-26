@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.154 |
+| Version | 2.155 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -2927,19 +2927,25 @@ A class whose base is `dict[K, V]` or `list[T]` gets
 `generic_base::derive_from_copies`, which reads the base through
 `names_built_in_container`; a class derived from it and each copy of a
 generic one inherit it, a copy with its own type arguments (CLS-48,
-ADR-0143). `body/built_in_class.rs` gives `built_in_view`, an `Upcast` of
+ADR-0145). `body/built_in_class.rs` gives `built_in_view`, an `Upcast` of
 such an instance to its built-in, which the subscript, the item target,
 `sequence_of`, the builtins that do not read the class
 (`reads_its_class`), the comparison operands (`built_in_operands`) and a
 method the class does not define (`built_in_receiver`) take;
 `Type::is_assignable_to` holds the instance where its built-in is, and
 `converted` views it first, but for a class or an open type.
+`Operators::of` marks a class that defines a method of `dict` or of
+`list` again (`DICT_METHODS`, `LIST_METHODS`), inherited as the other
+marks are; `InstanceClass::held_built_in` gives no built-in for one whose
+own base is that built-in, so `is_assignable_to` and `converted` hold it
+only where `Type::reads_only_items` holds: an iterable, a collection, a
+container or a reversible (CLS-49, ADR-0145).
 `built_in_contents` types `dict(...)` or `list(...)` of a constructor's
 arguments, which `New` of a class without `__init__` carries and
 `super().__init__(...)` passes to `update` or `extend` through `filled`.
-`refused_override` refuses with E0201 a method of the built-in defined
-again, but `BUILT_IN_OVERRIDES`; `__missing__` is taken in a class derived
-from `dict`. `isinstance` of the instance against what its built-in always
+`refused_override` refuses with E0201 a method that reads or writes the
+items, `ITEM_METHODS`, defined again; `__missing__` is taken in a class
+derived from `dict`. `isinstance` of the instance against what its built-in always
 is holds, and a dict or a list tested against a class narrows to the
 class, or the copy of a generic one, whose built-in it is. Lowering's
 `made_instance` makes the built-in empty, calls `dict_derive` or
