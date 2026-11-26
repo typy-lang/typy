@@ -398,7 +398,7 @@ impl Program {
             // `os.path` comes with the modules of LIB-35, the rest of `os` later.
             "os" if module.as_str() == "os.path" => Some(("0.13", RuleId::LIB_35)),
             "os" => Some(("1.0", RuleId::LIB_07)),
-            "itertools" | "collections" | "datetime" | "pathlib" | "fractions" | "re" => {
+            "collections" | "datetime" | "pathlib" | "fractions" | "re" => {
                 Some(("0.13", RuleId::LIB_35))
             }
             "warnings" => Some(("0.13", RuleId::LIB_38)),

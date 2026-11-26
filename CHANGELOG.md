@@ -8,6 +8,14 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `itertools`, written in typed Python that CPython also runs: `count`,
+  `cycle`, `repeat`, `accumulate`, `batched`, `chain`, `compress`,
+  `dropwhile`, `filterfalse`, `groupby`, `islice`, `pairwise`,
+  `starmap`, `takewhile`, `tee`, `zip_longest`, `product`,
+  `permutations`, `combinations` and `combinations_with_replacement`, as
+  CPython's classes and typed as typeshed types them, so
+  `product([1], "ab")` gives `tuple[int, str]` rows (LIB-35).
+
 - An `Any` value passes where a type parameter is declared, as in
   `def first[T](rows: list[Any]) -> T`, and each copy of the generic
   function or class converts it to its own type (TYP-25, ADR-0142).

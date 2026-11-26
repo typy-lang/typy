@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.151 |
+| Version | 2.152 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -575,7 +575,10 @@ TyPy gives, in `crates/typy-stdlib/lib`, embedded in the `typy` binary
 with `include_str!` (ADR-0007, ADR-0119). `source(name)` gives a module's
 text and `names()` lists them; 0.12 gives `base64`, `binascii`,
 `bisect`, `heapq`, `string` and `textwrap` (LIB-27), and the private
-`_frozendict`, which writes `frozendict` (DAT-18, ADR-0123). A module
+`_frozendict`, which writes `frozendict` (DAT-18, ADR-0123); 0.13 adds
+`itertools` (LIB-35), whose classes are CPython's, each `__init__`
+overloaded as typeshed types its `__new__` (ADR-0141), with the values of
+several types held as `Any` (ADR-0142). A module
 gives the results and messages of CPython 3.15, as ADR-0029 says, with
 the parameters Python 3.12 has; what later versions add is planned for
 0.13 (LIB-32). After a module of the Python floor 3.15 is parsed,

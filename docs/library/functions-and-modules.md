@@ -372,6 +372,48 @@ print(list(heapq.merge(["fig"], ["kiwi", "melon"], key=len)))
 
 The `heapify_max` family Python 3.14 adds is planned for 0.13 (LIB-32).
 
+## The itertools module
+
+`import itertools` gives CPython's `itertools` module, written in typed
+Python that CPython also runs (LIB-35). Each name is a class, as in
+CPython, typed as typeshed types it:
+
+| Name | Gives |
+| --- | --- |
+| `count`, `cycle`, `repeat` | An endless iterator, or `repeat` with `times` |
+| `accumulate`, `chain`, `compress`, `islice` | The values of their inputs, ended by the shortest |
+| `dropwhile`, `takewhile`, `filterfalse` | The values a predicate keeps |
+| `groupby`, `pairwise`, `batched`, `starmap`, `zip_longest` | Groups, pairs, batches, results and rows |
+| `product`, `permutations`, `combinations`, `combinations_with_replacement` | Tuples in CPython's order |
+| `tee` | Independent iterators over one input |
+
+A call takes the overload that types its result, as typeshed writes
+it: `product([1], "ab")` gives `tuple[int, str]` rows,
+`combinations(items, 2)` gives pairs, and `zip_longest(a, b)` gives
+`tuple[A | None, B | None]` rows, or `A | F` with `fillvalue`. `count`
+holds `int | float` values when its start and step differ, as CPython
+gives `count(1, 0.5)` an `int` first:
+
+<!-- typy-expect: accepted -->
+```python
+import itertools
+
+for number, letter in itertools.product([1, 2], "ab"):
+    print(number + 1, letter.upper(), end=" ")
+print()
+for key, group in itertools.groupby("aabbbc"):
+    print(key, len(list(group)), end=" ")
+print()
+steps = itertools.count(1, 0.5)
+print(next(steps), next(steps), list(itertools.islice("abcdef", 1, 5, 2)))
+```
+
+`chain` and the other iterators of one item type take inputs of that
+one type: `chain([1], ["a"])` is E0404, as a parameter of type
+`Iterable[T]` takes no list of another item type. `chain()`,
+`product()` and `zip_longest()` without an input give no type to their
+items, so they are E0404 too.
+
 ## The string module
 
 `import string` gives CPython's `string` module in typed Python
