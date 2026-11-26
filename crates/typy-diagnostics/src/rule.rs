@@ -398,6 +398,8 @@ impl RuleId {
     pub const LIB_38: Self = Self("LIB-38");
     /// `start`, `stop` and `step` of a range, and its `index` and `count` of an `int`, shall be available with CPython's results and errors.
     pub const LIB_40: Self = Self("LIB-40");
+    /// `collections.ChainMap`, `UserDict`, `UserList`, `UserString` and `namedtuple` shall be available, the first four derived from the abstract collections of `collections.abc` (CLS-37), and `deque` shall be a `MutableSequence`, as CPython registers it.
+    pub const LIB_41: Self = Self("LIB-41");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
     pub const MEM_08: Self = Self("MEM-08");
     /// A program shall be built from several `.py` files, found from the main file's directory and from paths set in `typy.toml`.
@@ -707,6 +709,7 @@ impl RuleId {
         Self::LIB_37,
         Self::LIB_38,
         Self::LIB_40,
+        Self::LIB_41,
         Self::MEM_08,
         Self::MOD_01,
         Self::MOD_02,

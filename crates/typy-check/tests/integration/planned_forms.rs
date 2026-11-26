@@ -54,6 +54,27 @@ fn each_standard_library_module_of_a_later_release_names_it() {
 }
 
 #[test]
+fn each_name_of_collections_of_a_later_release_names_it() {
+    for name in [
+        "ChainMap",
+        "UserDict",
+        "UserList",
+        "UserString",
+        "namedtuple",
+    ] {
+        assert_eq!(
+            messages(&format!("from collections import {name}\n")),
+            [(
+                "E0201".to_owned(),
+                format!("`collections.{name}` is planned for TyPy 0.14 (LIB-41)"),
+                "LIB-41".to_owned(),
+            )],
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn doctest_is_planned_for_after_1_0() {
     assert_eq!(
         messages("import doctest\n"),

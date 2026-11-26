@@ -8,6 +8,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `collections` gives `deque`, `defaultdict`, `Counter` and
+  `OrderedDict`, written in typed Python that CPython also runs and
+  typed as typeshed types them; `ChainMap`, `UserDict`, `UserList`,
+  `UserString` and `namedtuple` are planned for 0.14 (LIB-35, LIB-41).
+
 - A call of a generic class where a copy of it is declared makes that
   copy, so `groups: Table[str, list[int]] = Table(list)` is accepted
   where no argument gives the key type; a built-in type such as `list`
@@ -228,6 +233,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A program that calls an `Any` value and has a generic class whose
+  method makes a `lambda` or another function value compiles, where it
+  stopped the compiler with an internal error (TYP-25).
 - A view of a dict's items held as `Any` gives every pair, and `in` of a
   view of its values tests every value, where they stopped short of the
   entries a dict that had room for more held (TYP-25).

@@ -1,7 +1,7 @@
 //! Tests of checking generic functions through the public API (GEN-01 to GEN-03, GEN-07):
 //! how calls solve type parameters, and what is refused.
 
-use crate::common::{app, codes};
+use crate::common::{app, codes, dump};
 
 #[test]
 fn calls_solve_type_parameters_from_every_kind_of_argument() {
@@ -618,4 +618,27 @@ fn gen_14_a_member_some_copy_reaches_only_through_its_copy_is_refused() {
         let found = app(&format!("{class}{case}"));
         assert_eq!(found.len(), 1, "{case}\n{found:?}");
     }
+}
+
+#[test]
+fn a_call_in_a_generic_body_through_an_overload_makes_no_copy_for_object() {
+    let source = concat!(
+        "from typing import overload\n",
+        "class Window[T]:\n",
+        "    @overload\n",
+        "    def __init__(self, *, size: int = 2) -> None: ...\n",
+        "    @overload\n",
+        "    def __init__(self, items: list[T], size: int = 2) -> None: ...\n",
+        "    def __init__(self, items: list[T] | None = None, size: int = 2) -> None:\n",
+        "        self.items: list[T] = []\n",
+        "        self.size = size\n",
+        "    def cleared(self) -> 'Window[T]':\n",
+        "        made: Window[T] = Window(size=self.size)\n",
+        "        return made\n",
+        "window: Window[int] = Window()\n",
+        "print(window.cleared().items)\n",
+    );
+    let dumped = dump(source);
+    assert!(dumped.contains("Window[int]"), "{dumped}");
+    assert!(!dumped.contains("Window[object]"), "{dumped}");
 }

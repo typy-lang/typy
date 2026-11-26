@@ -170,7 +170,13 @@ impl Collector {
         optional: bool,
     ) {
         let mut chain = vec![name.clone()];
-        while let Some(parent) = chain.last().and_then(ModuleName::parent) {
+        // `collections.abc` is built into the compiler, not a module of the `collections`
+        // that TyPy writes in Python, so importing it runs none of that module (LIB-35).
+        while let Some(parent) = chain
+            .last()
+            .filter(|module| module.as_str() != "collections.abc")
+            .and_then(ModuleName::parent)
+        {
             chain.push(parent);
         }
         for module in chain.into_iter().rev() {

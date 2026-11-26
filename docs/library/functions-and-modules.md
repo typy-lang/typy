@@ -414,6 +414,46 @@ one type: `chain([1], ["a"])` is E0404, as a parameter of type
 `product()` and `zip_longest()` without an input give no type to their
 items, so they are E0404 too.
 
+## The collections module
+
+`from collections import deque` gives CPython's `deque`, `defaultdict`,
+`Counter` and `OrderedDict`, written in typed Python that CPython also
+runs and typed as typeshed types them (LIB-35):
+
+| Name | Gives |
+| --- | --- |
+| `deque[T]` | A sequence that appends and pops at both ends, bounded by `maxlen` |
+| `defaultdict[K, V]` | A dict whose `default_factory` makes a missing key's value |
+| `Counter[T]` | A dict of counts, with `most_common`, `elements` and multiset operators |
+| `OrderedDict[K, V]` | A dict with `move_to_end` and `popitem(last=False)` |
+
+The three dicts are classes derived from `dict` that define its methods
+again, such as `update`, `copy` and `|`, so each is held as itself, and
+`dict(counts)` makes a `dict` where one is declared (CLS-49). Where a
+copy is declared, a call makes it, so `defaultdict(list)` needs no
+argument for the key type (GEN-19):
+
+<!-- typy-expect: accepted -->
+```python
+from collections import Counter, OrderedDict, defaultdict, deque
+
+groups: defaultdict[str, list[int]] = defaultdict(list)
+for index, word in enumerate("a b a c".split()):
+    groups[word].append(index)
+counts = Counter("abracadabra")
+recent: deque[str] = deque(maxlen=2)
+recent.extend("xyz")
+order: OrderedDict[str, int] = OrderedDict(a=1, b=2)
+order.move_to_end("a")
+print(groups, counts.most_common(2), recent, list(order))
+```
+
+`ChainMap`, `UserDict`, `UserList`, `UserString` and `namedtuple` are
+planned for 0.14 (LIB-41), with the classes derived from the abstract
+collections of `collections.abc` they need (CLS-37). Until then a
+`deque` is no `Sequence`: `isinstance(d, Sequence)` is false, where
+CPython registers `deque` as a `MutableSequence`.
+
 ## The string module
 
 `import string` gives CPython's `string` module in typed Python

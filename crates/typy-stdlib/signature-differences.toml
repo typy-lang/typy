@@ -19,6 +19,11 @@ names = ["a2b_uu", "b2a_uu", "a2b_qp", "b2a_qp", "crc_hqx"]
 reason = "The uuencode and quoted-printable codecs and crc_hqx are planned for 0.13 (LIB-31)."
 
 [[difference]]
+module = "collections"
+names = ["ChainMap", "UserDict", "UserList", "UserString", "namedtuple"]
+reason = "ChainMap, UserDict, UserList and UserString derive from the abstract collections of collections.abc, which a class may derive from in 0.14 (CLS-37); namedtuple makes a class when the program runs, which the compiler writes in 0.14 (LIB-41)."
+
+[[difference]]
 module = "time"
 names = ["strptime"]
 reason = "Reading a time from text by a format needs re, planned for 0.13 (LIB-35)."

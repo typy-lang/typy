@@ -130,12 +130,14 @@ fn typing_collections_abc_and_types_need_no_file() {
         "from collections.abc import Iterator\nimport typing\nfrom types import TracebackType\n",
     )])
     .unwrap();
-    for name in ["collections", "collections.abc", "typing", "types"] {
+    for name in ["collections.abc", "typing", "types"] {
         assert!(
             project.imports_standard(&ModuleName::new(name).unwrap()),
             "{name}"
         );
     }
+    // `collections.abc` is built in, so importing it loads none of `collections`.
+    assert!(!project.imports_standard(&ModuleName::new("collections").unwrap()));
     assert_eq!(names(&project), ["__main__"]);
 }
 

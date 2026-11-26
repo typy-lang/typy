@@ -197,10 +197,28 @@ impl BodyChecker<'_> {
         let mut pairs = overload_fit::typed_pairs(overload, &implementation);
         pairs.push((implementation.returns.clone(), overload.returns.clone()));
         let solved = super::generic_call::solve_each(&generic.parameters, &pairs);
+        // A type parameter of a generic class that the overload leaves open stays the class's
+        // own: the call is in the class's body, which is checked and never run, so it makes no
+        // copy of the class for `object` (GEN-19).
+        let copies = self.program.class_copies.borrow();
         let types: Vec<Type> = crate::generic::with_defaults(&generic.parameters, solved)
             .into_iter()
-            .map(|solution| solution.unwrap_or(Type::Object))
+            .zip(&generic.parameters)
+            .map(|(solution, parameter)| {
+                solution.unwrap_or_else(|| {
+                    if copies
+                        .roots
+                        .values()
+                        .any(|root| root.parameters.contains(parameter))
+                    {
+                        Type::parameter(parameter.clone())
+                    } else {
+                        Type::Object
+                    }
+                })
+            })
             .collect();
+        drop(copies);
         let signature = self.program.instantiated(function, &types);
         if types.iter().any(Type::has_parameter) {
             return (None, signature);

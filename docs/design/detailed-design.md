@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.155 |
+| Version | 2.156 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -446,7 +446,7 @@ not an identifier.
 | `main` | `ModuleName` | `__main__` | A key of `modules` |
 | `modules` | `BTreeMap<ModuleName, Module>` | none | The main module and every module its imports reach |
 | `files` | `Vec<SourceFile>` | none | Indexed by `FileId`; a file imported under two names, as the main file by its own name, is read once |
-| `imports` | `BTreeMap<ModuleName, Vec<Import>>` | none | Each module's imports, with the packages above each module they name |
+| `imports` | `BTreeMap<ModuleName, Vec<Import>>` | none | Each module's imports, with the packages above each module they name, but none above `collections.abc`, which the compiler builds in |
 | `order` | `Vec<ModuleName>` | none | Each module after the modules its module-level imports need, in name order otherwise |
 | `standard` | `BTreeSet<ModuleName>` | none | The standard library modules imported, which no file under the root provides |
 
@@ -578,7 +578,11 @@ text and `names()` lists them; 0.12 gives `base64`, `binascii`,
 `_frozendict`, which writes `frozendict` (DAT-18, ADR-0123); 0.13 adds
 `itertools` (LIB-35), whose classes are CPython's, each `__init__`
 overloaded as typeshed types its `__new__` (ADR-0141), with the values of
-several types held as `Any` (ADR-0142). A module
+several types held as `Any` (ADR-0142), and `collections` (LIB-35),
+whose `defaultdict`, `Counter` and `OrderedDict` derive from `dict` and
+define its methods again (CLS-49, ADR-0145), each implementation of an
+overloaded method taking `Any` and converting each value to the copy's
+type parameter as it stores it. A module
 gives the results and messages of CPython 3.15, as ADR-0029 says, with
 the parameters Python 3.12 has; what later versions add is planned for
 0.13 (LIB-32). After a module of the Python floor 3.15 is parsed,
@@ -2086,8 +2090,10 @@ value held by value, a test of its type for an object, and this rule again for
 a container; lowering downcasts the result to the target's type.
 
 A call of an `Any` value runs the boxed entry of the function it holds
-(ADR-0128). A function descriptor's sixth field, after the identity, is the
-descriptor of that entry, null when the program has none; `TyirFunction::boxed`
+(ADR-0128); a function whose signature holds a type parameter, such as a
+`lambda` in a generic class's method, is checked and never run, so
+`write_boxed_entries` gives it none. A function descriptor's sixth field, after
+the identity, is the descriptor of that entry, null when the program has none; `TyirFunction::boxed`
 names the entry and, for one that captures the function object, its capture
 layout, which codegen emits as `closure_descriptor`. `typy_rt_any_call` reads the
 field of a function value's descriptor and calls the entry's code with the
