@@ -1175,6 +1175,7 @@ impl Program {
         self.spreads.retain(|function, _| *function < first_new);
         self.inferred_results
             .retain(|function| *function < first_new);
+        self.overloads.retain(|function, _| *function < first_new);
         self.copy_views.retain(|_, function| *function < first_new);
         self.overload_adapters
             .retain(|_, function| *function < first_new);

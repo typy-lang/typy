@@ -93,7 +93,9 @@ optional of one, and a `Callable`, which calls the value it holds and
 converts the result (ADR-0129). A union with a container member, such as
 `list[int] | str`, is E0402. Where a type parameter is declared, as in
 `def first[T](rows: list[Any]) -> T`, the generic function's body takes
-the value, and each copy converts it to its own type (ADR-0142).
+the value, and each copy converts it to its own type (ADR-0142). `and`
+and `or` with an `Any` operand give an `Any` value, the operand that
+decides, as CPython gives it: `True and value` is `value`.
 
 A list, a set, a dict or a `tuple[T, ...]` held as `Any` passes where a
 container of the same kind is declared, such as `list[int]` or

@@ -87,7 +87,7 @@ pub(crate) fn fit(
         }
         let own = &implementation.parameters[at];
         let into_args = takes_into_args(own, parameter);
-        if own.kind != parameter.kind && !by_place(parameter) {
+        if !passed_alike(own, parameter) {
             return Err(format!(
                 "it passes `{}` otherwise than the implementation does",
                 parameter.name
@@ -102,11 +102,18 @@ pub(crate) fn fit(
                 parameter.name
             ));
         }
-        let held = if into_args { held_type(own) } else { &own.ty };
-        if !(parameter.ty.is_assignable_to(held) || (at == 0 && names_a_copy(parameter, own))) {
+        // `*args` and `**kwargs` hold values each of the other's item type.
+        let (given, held) = if parameter.kind == own.kind && own.kind.is_variadic() {
+            (held_type(parameter), held_type(own))
+        } else if into_args {
+            (&parameter.ty, held_type(own))
+        } else {
+            (&parameter.ty, &own.ty)
+        };
+        if !(given.is_assignable_to(held) || (at == 0 && names_a_copy(parameter, own))) {
             return Err(format!(
                 "its `{}: {}` is not held by the implementation's `{}: {}`",
-                parameter.name, parameter.ty, own.name, held
+                parameter.name, parameter.ty, own.name, own.ty
             ));
         }
         parameters.push(SignatureParameter {
@@ -173,6 +180,15 @@ fn place(
 
 fn by_place(parameter: &SignatureParameter) -> bool {
     parameter.kind == ParameterKind::PositionalOnly
+}
+
+/// Returns true when the implementation's `own` takes the overload's `parameter` as the
+/// overload passes it: alike, by its place for a positional-only one, or by its name for a
+/// keyword-only one that `own` also takes by position.
+fn passed_alike(own: &SignatureParameter, parameter: &SignatureParameter) -> bool {
+    own.kind == parameter.kind
+        || by_place(parameter)
+        || (parameter.kind == ParameterKind::KeywordOnly && own.kind == ParameterKind::Normal)
 }
 
 /// Returns true when the overload's `parameter`, its `self`, names a copy of the generic
@@ -258,12 +274,13 @@ pub(crate) fn body_signature(
         if *at == 0 && names_a_copy(parameter, &parameters[0]) {
             continue;
         }
-        if !takes_into_args(&parameters[*at], parameter) {
-            parameters[*at].ty = parameter.ty.clone();
+        // `*args` or `**kwargs` of `object` or `Any` values holds them as objects, whatever
+        // their types (ADR-0142).
+        if parameters[*at].kind.is_variadic() && held_type(&parameters[*at]).is_open() {
             continue;
         }
-        // `*args` of `object` or `Any` values holds them as objects, whatever their types.
-        if held_type(&parameters[*at]).is_open() {
+        if !takes_into_args(&parameters[*at], parameter) {
+            parameters[*at].ty = parameter.ty.clone();
             continue;
         }
         match values.iter_mut().find(|(place, _)| place == at) {

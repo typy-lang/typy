@@ -27,18 +27,29 @@ impl BodyChecker<'_> {
     ) -> Option<Vec<Option<Type>>> {
         let overloads = self.program.overloads_of(init)?.clone();
         for overload in &overloads {
-            let Some((owner, own)) = self.overload_types(overload, 1, given) else {
+            // The overload's own type parameters and the class's are solved together, so a
+            // `lambda` typed by one reads the arguments that give it (ADR-0139).
+            let own = self.own_parameters(overload);
+            let mut all = own.clone();
+            all.extend(parameters.iter().cloned());
+            let solved = self.solve(overload, 1, &all, given);
+            let solved = crate::generic::with_defaults(&all, solved);
+            let (own_types, class_types) = solved.split_at(own.len());
+            let Some(own_types) = own_types.iter().cloned().collect::<Option<Vec<Type>>>() else {
                 continue;
             };
-            let solved = substituted(overload, owner, &own);
+            let owner = own
+                .first()
+                .map_or(class_owner(parameters), |first| first.owner);
+            let signature = substituted(overload, owner, &own_types);
             let types: Vec<Option<Type>> = match named_copy(overload, class) {
                 Some(items) => items
                     .iter()
-                    .map(|item| Some(item.substituted(owner, &own)))
+                    .map(|item| Some(item.substituted(owner, &own_types)))
                     .collect(),
-                None => self.solve(&solved, 1, parameters, given),
+                None => class_types.to_vec(),
             };
-            if self.takes(&solved, (parameters, &types), name, given, span) {
+            if self.takes(&signature, (parameters, &types), name, given, span) {
                 return Some(types);
             }
         }
@@ -94,4 +105,13 @@ fn named_copy(overload: &FunctionSignature, class: ClassId) -> Option<&[Type]> {
             .map(|(_, items)| items.as_slice()),
         _ => None,
     }
+}
+
+/// Returns the owner of the class's type parameters, which an overload without type
+/// parameters of its own substitutes nothing of its own with.
+fn class_owner(parameters: &[TypeParameter]) -> Span {
+    parameters.first().map_or_else(
+        || Span::empty(typy_diagnostics::FileId(0), typy_diagnostics::TextOffset(0)),
+        |first| first.owner,
+    )
 }

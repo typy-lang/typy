@@ -148,9 +148,24 @@ impl BodyChecker<'_> {
         skip: usize,
         given: (&[Expr], &[Keyword]),
     ) -> Option<(Span, Vec<Type>)> {
-        // An overload of a generic implementation names the implementation's type parameters
-        // as its own; those of a generic class are its copy's.
-        let own: Vec<crate::generic::TypeParameter> = parameters_of(overload)
+        let own = self.own_parameters(overload);
+        let Some(owner) = own.first().map(|parameter| parameter.owner) else {
+            return Some((overload_span(), Vec::new()));
+        };
+        let solved = self.solve(overload, skip, &own, given);
+        let types = crate::generic::with_defaults(&own, solved)
+            .into_iter()
+            .collect::<Option<Vec<Type>>>()?;
+        Some((owner, types))
+    }
+
+    /// Returns the type parameters `overload` names other than a generic class's: those of
+    /// the overload, or of a generic implementation, which an overload names as its own.
+    pub(super) fn own_parameters(
+        &self,
+        overload: &FunctionSignature,
+    ) -> Vec<crate::generic::TypeParameter> {
+        parameters_of(overload)
             .into_iter()
             .filter(|parameter| {
                 !self
@@ -161,15 +176,7 @@ impl BodyChecker<'_> {
                     .values()
                     .any(|generic| generic.parameters.contains(parameter))
             })
-            .collect();
-        let Some(owner) = own.first().map(|parameter| parameter.owner) else {
-            return Some((overload_span(), Vec::new()));
-        };
-        let solved = self.solve(overload, skip, &own, given);
-        let types = crate::generic::with_defaults(&own, solved)
-            .into_iter()
-            .collect::<Option<Vec<Type>>>()?;
-        Some((owner, types))
+            .collect()
     }
 
     /// Returns the types the copy of a generic implementation that `overload`'s calls run

@@ -340,6 +340,44 @@ fn typ_29_a_call_of_a_class_is_checked_against_its_init_overloads() {
 }
 
 #[test]
+fn typ_29_keyword_only_and_variadic_overload_parameters_fit() {
+    let source = concat!(
+        "from typing import Any, overload\n",
+        "@overload\n",
+        "def f(*, step: int) -> int: ...\n",
+        "@overload\n",
+        "def f(start: int, step: int) -> int: ...\n",
+        "def f(start: int = 0, step: int = 1) -> int:\n",
+        "    return start + step\n",
+        "@overload\n",
+        "def g(*values: int) -> int: ...\n",
+        "@overload\n",
+        "def g(*values: str) -> str: ...\n",
+        "def g(*values: Any) -> Any:\n",
+        "    return values[0]\n",
+        "a: int = f(step=2) + f(1, 2) + g(1, 2)\n",
+        "b: str = g('a')\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_35_a_constructor_overload_solves_the_class_with_its_own_parameters() {
+    let source = concat!(
+        "from collections.abc import Callable\n",
+        "from typing import Any, overload\n",
+        "class Keep[T]:\n",
+        "    @overload\n",
+        "    def __init__[R](self, predicate: Callable[[T], R], items: list[T]) -> None: ...\n",
+        "    def __init__(self, predicate: Any, items: list[T]) -> None:\n",
+        "        self.items = [item for item in items if predicate(item)]\n",
+        "kept: Keep[int] = Keep(lambda x: x > 1, [1, 2])\n",
+        "sized: Keep[str] = Keep(len, ['', 'a'])\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
 fn typ_35_a_nested_overload_its_implementation_does_not_take_is_refused() {
     let source = concat!(
         "from typing import overload\n",

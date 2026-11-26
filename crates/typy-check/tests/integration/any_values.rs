@@ -45,6 +45,20 @@ fn typ_25_a_generator_expression_of_any_values_gives_any_items() {
 }
 
 #[test]
+fn typ_25_and_and_or_with_an_any_operand_give_an_any_value() {
+    let source = concat!(
+        "from typing import Any\n",
+        "def f(flag: bool, value: Any) -> Any:\n",
+        "    if flag and value:\n",
+        "        return value or flag\n",
+        "    return flag and value\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+    let tree = dump(&format!("{source}print(f(True, 1))\n"));
+    assert!(tree.contains("BoolOp And : Any"), "{tree}");
+}
+
+#[test]
 fn typ_25_an_any_value_passes_to_a_type_a_test_of_its_class_decides() {
     let source = "from typing import Any\n\n\nclass Node:\n    pass\n\n\n\
                   def f(value: Any) -> None:\n    a: int = value\n    b: str | None = value\n    \

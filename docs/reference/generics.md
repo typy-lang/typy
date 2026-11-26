@@ -235,9 +235,11 @@ when neither gives them, the call is E0404.
 it.
 
 When `__init__` has overloads, a call takes the first that takes its
-arguments, and the class's types come from that overload's parameters
-(TYP-35). An overload whose `self` names a copy of the class makes that
-copy, as typeshed types `itertools.product` and `count()` (ADR-0141):
+arguments, and the class's types come from that overload's parameters,
+solved with the overload's own type parameters, so a `lambda` typed by
+the class's parameter reads the argument that gives it (TYP-35). An
+overload whose `self` names a copy of the class makes that copy, as
+typeshed types `itertools.product` and `count()` (ADR-0141):
 
 <!-- typy-expect: accepted -->
 ```python

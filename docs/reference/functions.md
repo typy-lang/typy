@@ -162,7 +162,10 @@ print(total(1) + 1, total("a", "b").upper())
 ```
 
 A value `*args` takes has no default, so an overload that lets a call
-leave out such a value is E0432.
+leave out such a value is E0432. A keyword-only parameter of an overload
+is the implementation's parameter of its name that takes it by position
+or by keyword, and an overload's `*args` or `**kwargs` is the
+implementation's, each value held by the implementation's item type.
 
 Overloads stand on static, class and special methods too, inside a
 function or a block, in a generic class and in a protocol, and on a

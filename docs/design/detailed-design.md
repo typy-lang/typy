@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.150 |
+| Version | 2.151 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -1276,48 +1276,55 @@ E0432 each overload `overload_fit::fit_generic` refuses; `fit` pairs each
 overload parameter with the implementation's through `place`, by name, or
 for a positional-only one by its place, `*args` taking each later
 positional value, and `typed_pairs` gives the same pairs for solving a
-generic implementation (ADR-0140); and one whose result `body::can_test`
-cannot tell from the implementation's others. `Program::overloads_of`
-finds the overloads of a copy of a generic class's method, of a class
-method's bridge and of a protocol's dispatcher, which take the overloads
-of what they copy. `overloaded_call`, from `call_function`,
-`instance_method_call`, `static_call`, `nested_call`, `call_named_value`
-and `instance_made`, which so checks a call of a class against the
-overloads of its `__init__`, solves each overload's type parameters with
-`solved_overload`, binds the arguments to the view `fit` gives of it, and
-keeps the first binding with no error. `implementation_types` solves a
-generic implementation's type parameters from the overload, `object` for
-one it leaves open, and `implementation_copy` asks for its copy: for a
-function that is not a method, `request_overload_copy` makes one whose
-parameters have the overload's types where they are narrower, kept apart
-from the plain copy by `GenericCopy::narrowed`, which `check_nested_body`
-also reads for a nested function's copy (ADR-0138). A call in a generic
-body gets no copy and is read with the types it gives. The arguments are
-retargeted to the implementation's parameters, or for a call that unpacks
-bound to the overload's adapter, which `Program::overload_adapter` makes
-once per overload and calls the implementation with them.
-`overload_result` reads the call's result through `tested_as`, the checked
-cast of `typing.cast`, and an operator's result through
-`special_overload_result`. `check_against_overloads` checks the body once
-more for each overload as a look with `body_signature`, keeping the errors
-the check of the body did not report, labelled with the overload, while
-`Program::overload_look` lets `test_reach` decide code by a
-`LiteralTest`'s `may_hold` and `may_fail`. `test_reach` decides `x is
-None` by `none_test_reach` everywhere: always for a value of type `None`,
-never for one of a type that does not hold `None`. `generic_call::solve`
-puts aside a `lambda` or a built-in function given for a `Callable` whose
-result names a type parameter, and `value_for_solving` reads it, under a
-`Program::snapshot` it then undoes, with the parameter types the other
-arguments solve (ADR-0139). `Program::undo` also forgets the closures,
-cells, spreads and inferred results of the function IDs it gives back.
+generic implementation (ADR-0140); `passed_alike` also lets a keyword-only
+parameter fit one the implementation takes by position or keyword, and
+`*args` or `**kwargs` fits the implementation's by their item types; and
+one whose result `body::can_test` cannot tell from the implementation's
+others. `Program::overloads_of` finds the overloads of a copy of a generic
+class's method, of a class method's bridge and of a protocol's dispatcher,
+which take the overloads of what they copy. `overloaded_call`, from
+`call_function`, `instance_method_call`, `static_call`, `nested_call`,
+`call_named_value` and `instance_made`, which so checks a call of a class
+against the overloads of its `__init__`, solves each overload's type
+parameters with `solved_overload`, binds the arguments to the view `fit`
+gives of it, and keeps the first binding with no error.
+`implementation_types` solves a generic implementation's type parameters
+from the overload, `object` for one it leaves open, and
+`implementation_copy` asks for its copy: for a function that is not a
+method, `request_overload_copy` makes one whose parameters have the
+overload's types where they are narrower, kept apart from the plain copy
+by `GenericCopy::narrowed`, which `check_nested_body` also reads for a
+nested function's copy (ADR-0138). A call in a generic body gets no copy
+and is read with the types it gives. The arguments are retargeted to the
+implementation's parameters, or for a call that unpacks bound to the
+overload's adapter, which `Program::overload_adapter` makes once per
+overload and calls the implementation with them. `overload_result` reads
+the call's result through `tested_as`, the checked cast of `typing.cast`,
+and an operator's result through `special_overload_result`.
+`check_against_overloads` checks the body once more for each overload as a
+look with `body_signature`, keeping the errors the check of the body did
+not report, labelled with the overload, while `Program::overload_look`
+lets `test_reach` decide code by a `LiteralTest`'s `may_hold` and
+`may_fail`. `test_reach` decides `x is None` by `none_test_reach`
+everywhere: always for a value of type `None`, never for one of a type
+that does not hold `None`. `generic_call::solve` puts aside a `lambda` or
+a built-in function given for a `Callable` whose result names a type
+parameter, and `value_for_solving` reads it, under a `Program::snapshot`
+it then undoes, with the parameter types the other arguments solve
+(ADR-0139). `Program::undo` also forgets the closures, cells, spreads and
+inferred results of the function IDs it gives back.
 `definition::named_copy` keeps the `self` of an `__init__` overload that
 names a copy of its generic class as the overload's first parameter type,
 which `overload_fit::names_a_copy` lets fit the implementation's `self`,
 and `class_to_call` takes the copy from `copy_from_overloads`
 (`body/init_overload.rs`): the first overload that `takes` the arguments
-gives the copy its `self` names, with the overload's own type parameters
-solved by `overload_types`, or the copy its parameter types solve the
-class's type parameters to (ADR-0141).
+gives the copy its `self` names, or the copy its parameter types solve the
+class's type parameters to, the overload's own type parameters, from
+`own_parameters`, solved in the same pass (ADR-0141). `check_body_of` sets
+`Program::generic_pass` while it checks a copy whose types hold a type
+parameter, so a function nested in it, such as a generator expression,
+keeps no body either, and `Program::undo` forgets the overloads of the
+function IDs it gives back.
 `check/abstract_class.rs` reads the classes of `abc` before the dataclass
 expansion (CLS-45, ADR-0093, ADR-0115). `read` takes `ABC` out of each
 class's bases and the last `@abstractmethod` out of each function's
@@ -2122,7 +2129,9 @@ tables of a module that binds no name, so `len` or `isinstance` in a body is the
 built-in whatever the program binds; a body that does not check is replaced by
 one that raises `TypeError`. Where the declared type names a type parameter,
 `converted_from_any` gives the value that type unconverted, since only the
-generic body sees it and each copy converts it again (ADR-0142); `yielded`
+generic body sees it and each copy converts it again (ADR-0142);
+`bool_operation` gives `and` and `or` with an `Any` operand the type `Any`,
+each operand boxed; `yielded`
 reads a generator expression's element without an expected type while its
 item type is still inferred. `Program::any_conversions` keeps each hidden
 function by a key, and `Program::undo` forgets those a first look made:

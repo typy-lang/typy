@@ -384,6 +384,12 @@ impl<'program> BodyChecker<'program> {
         closure: Option<nested_function::Closure>,
         diagnostics: &mut Diagnostics,
     ) {
+        // A copy whose types hold a type parameter is checked and never run, and so is
+        // each function nested in it, such as a generator expression (ADR-0023).
+        let outer = program.generic_pass;
+        if outer.is_none() && program.is_opaque_copy(function) {
+            program.generic_pass = Some(function);
+        }
         let overload_errors =
             Self::check_against_overloads(program, function, definition, closure.as_ref());
         let first_adds = Self::look_for_adds(program, function, definition, closure.as_ref());
@@ -403,6 +409,7 @@ impl<'program> BodyChecker<'program> {
             }
         }
         Self::check_nested(program, pending, diagnostics);
+        program.generic_pass = outer;
     }
 
     /// Checks the body of `function` knowing `first_adds` of its empty collections, and

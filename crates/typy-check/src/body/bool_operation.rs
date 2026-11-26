@@ -98,10 +98,15 @@ fn is_display(value: &Expr) -> bool {
     )
 }
 
-/// Returns the type of an `and` or `or` of `values`: the first operand's type, without
-/// `None` for an `or` whose operands before the last are each optional or never `None` and
-/// whose last operand is never `None` (TYP-38).
+/// Returns the type of an `and` or `or` of `values`: `Any` when one is an `Any` value, else
+/// the first operand's type, without `None` for an `or` whose operands before the last are
+/// each optional or never `None` and whose last operand is never `None` (TYP-38).
 fn result_type(operator: BoolOperator, values: &[TypedExpr]) -> Type {
+    // The operand that decides may be an `Any` value, which the result holds as it is
+    // (TYP-25).
+    if values.iter().any(|value| value.ty == Type::Any) {
+        return Type::Any;
+    }
     let first = values[0].ty.clone();
     // The parser gives `and` and `or` two operands or more.
     let (last, before) = (&values[values.len() - 1], &values[..values.len() - 1]);

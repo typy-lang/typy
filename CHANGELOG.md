@@ -14,7 +14,17 @@ All notable changes to TyPy are recorded here. The format follows
 
 - An overload of `__init__` whose `self` names a copy of its generic
   class, such as `self: "Pairs[tuple[A, B]]"` or `self: "Counter[int]"`,
-  makes that copy for the calls it takes (TYP-35, ADR-0141).
+  makes that copy for the calls it takes (TYP-35, ADR-0141). A
+  constructor overload solves the class's type parameters with its own,
+  so a `lambda` typed by the class's parameter reads the argument that
+  gives it.
+
+- A keyword-only overload parameter fits an implementation parameter
+  that takes it by position or by keyword, and an overload's `*args` or
+  `**kwargs` fits the implementation's by their item types (TYP-29).
+
+- `and` and `or` with an `Any` operand give an `Any` value, the operand
+  that decides, as CPython gives it (TYP-25).
 
 - An overload's positional-only parameter is taken by the
   implementation's positional parameter in its place, whatever its name,
@@ -195,6 +205,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A generator expression in a method of a copy of a generic class whose
+  types hold a type parameter, a copy the checker reads and never runs,
+  is no longer compiled, where reading an attribute of `self` in it
+  stopped the compiler with an internal error (GEN-03).
 - A call of a class whose `__init__` has overloads is checked against
   them, as a call of any other method is, and takes the first that
   takes its arguments, where any call the implementation took was
