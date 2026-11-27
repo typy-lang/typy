@@ -306,6 +306,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A class variable a subclass's body gives again with a value of a type
+  its base's does not take is refused with E0402, as mypy refuses it,
+  where a method of the base read the base's value (CLS-25).
 - A class variable a subclass's body gives again, such as `delimiter = "%"`
   in a subclass of `string.Template`, is read as the subclass's own
   through `self` in a method of the base, where the base's value was read

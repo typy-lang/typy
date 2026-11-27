@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.175 |
+| Version | 2.176 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -2895,7 +2895,8 @@ class in `SubclassVariables::own` and the class whose body gives `name` in
 `shared` (ADR-0037); a base whose variable a subclass's body gives again, but
 for a special name, is in `shared` too, and the getter of each class reads the
 variable of the nearest class whose body gives it with a value of the base's
-type (`nearest_holder`), as the base's type. Each such class holds a module
+type (`nearest_holder`), as the base's type; a value of another type is E0402,
+reported with `Program::override_refusals`. Each such class holds a module
 variable `Class.name` of its
 own; a read through a class is `TypedExprKind::ClassVariable` of the holders
 from that class up, which lowering reads as the first one bound, and a read

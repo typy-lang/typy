@@ -75,9 +75,8 @@ pub unsafe extern "C" fn typy_rt_list_delete_slice(
             if removed(index) {
                 item_type.release((*list).item(index));
             } else {
-                if kept != index {
-                    core::ptr::copy((*list).slot(index), (*list).slot(kept), words);
-                }
+                // The slice's first item is removed, so each item kept after it moves down.
+                core::ptr::copy((*list).slot(index), (*list).slot(kept), words);
                 kept += 1;
             }
         }
