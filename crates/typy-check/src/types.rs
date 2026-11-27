@@ -614,6 +614,20 @@ impl Type {
             // instance (CLS-04).
             (Self::Exception(class), Self::Exception(base)) => class.derives_from(base),
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
+            // A tuple is never changed, so a class is held where `type` is, as the same
+            // object, item by item (CLS-12).
+            (Self::Tuple(items), Self::Tuple(others))
+                if items.len() == others.len()
+                    && items.iter().zip(others).all(|(item, other)| {
+                        item.matches(other)
+                            || matches!(
+                                (item, other),
+                                (Self::TypeObject(_), Self::TypeObject(None))
+                            )
+                    }) =>
+            {
+                true
+            }
             // A tuple is never changed, so one of instances of a class is held where one of
             // a base's instances is, as the same objects (CLS-04).
             (Self::TupleOf(own), Self::TupleOf(base))
@@ -1062,6 +1076,7 @@ impl Type {
         // instance of a derived class, since a tuple's items are only read.
         let fits = |each: &Self| match (each, item) {
             (Self::TypeObject(Some(own)), Self::TypeObject(Some(base))) => own.derives_from(base),
+            (Self::TypeObject(_), Self::TypeObject(None)) => true,
             (Self::Instance(_), Self::Instance(_)) => each.is_upcast_to(item),
             _ => each.matches(item),
         };

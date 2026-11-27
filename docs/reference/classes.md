@@ -537,7 +537,8 @@ are, and returns a `bool`; `__hash__` returns an `int`. As in CPython,
 `a > b` falls back to `b.__lt__(a)`, `a != b` to `not a == b`, the
 right operand's method comes first when its class derives from the
 left's, and a class that defines `__eq__` without `__hash__` has no
-hash, so a set or a dict key of it is E0413. A container compares an
+hash, so a set or a dict key of it is E0413; a named tuple keeps the
+hash of its tuple, as CPython's `NamedTuple` does. A container compares an
 instance with an object its `__eq__` does not take as unequal.
 
 A comparison or hash method may raise, also when a list, a set, a dict,

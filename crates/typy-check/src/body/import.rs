@@ -1091,6 +1091,10 @@ impl BodyChecker<'_> {
         if let Type::CDataClass(class) = &read.ty {
             return self.cdata_new(class, arguments, keywords, span);
         }
+        // A module variable that holds a function value is called through it (FUN-05).
+        if let Type::Callable { .. } | Type::SignedCallable { .. } = read.ty {
+            return self.call_value(read, arguments, keywords, span);
+        }
         for argument in arguments {
             self.expression(argument);
         }

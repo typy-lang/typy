@@ -253,7 +253,7 @@ impl Walker {
             // or a name of another module, which the checker reads (SMT-12).
             Expr::Subscript { value, index, .. }
                 if matches!(value.as_ref(), Expr::Name { id, .. } if self.generic_classes.contains(id) || self.generic_aliases.contains(id) || self.imported.contains(id) || id == "frozendict")
-                    || matches!(value.as_ref(), Expr::Attribute { value: module, .. } if matches!(module.as_ref(), Expr::Name { id, .. } if self.imported_modules.contains(id))) =>
+                    || matches!(value.as_ref(), Expr::Attribute { value: module, .. } if root_name(module).is_some_and(|id| self.imported_modules.contains(id))) =>
             {
                 match index.as_ref() {
                     Expr::Tuple { elements, .. } => {
@@ -546,4 +546,13 @@ fn names_callable(value: &Expr) -> bool {
             | Expr::Attribute { attribute: typy_source::syntax::Identifier { name: id, .. }, .. }
             if id == "Callable"
     )
+}
+
+/// Returns the name a dotted module path starts with, `collections` of `collections.abc`.
+fn root_name(path: &Expr) -> Option<&str> {
+    match path {
+        Expr::Name { id, .. } => Some(id),
+        Expr::Attribute { value, .. } => root_name(value),
+        _ => None,
+    }
 }

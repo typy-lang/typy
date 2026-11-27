@@ -189,7 +189,9 @@ fn members(
             failed = true;
             continue;
         };
-        if id.starts_with("__") && id.ends_with("__") {
+        // A dunder name is no member, and since Python 3.11 neither is a private name,
+        // `__secret`, which the class keeps as a plain class variable.
+        if id.starts_with("__") {
             body.push(statement);
             continue;
         }

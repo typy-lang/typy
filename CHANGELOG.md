@@ -329,6 +329,18 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A private name of an enum class's body, such as `__secret`, is a class
+  variable and no member, as in CPython 3.11 and later, where it was a
+  member (CLS-44).
+- A named tuple that defines `__eq__` keeps the hash of its tuple, as
+  CPython's does, where `hash()` of it was refused (CLS-27).
+- A tuple of classes is a `tuple[type, ...]` or a `tuple[type, type]`, where
+  it was refused (CLS-12).
+- A module variable that holds a function value is called through its
+  module, as `helper.size("ab")`, where the call was refused (FUN-05).
+- An annotation through a dotted module, such as
+  `collections.abc.Sequence[int]` after `import collections.abc`, is
+  accepted, where it was E0202 (TYP-15).
 - `int(text, base=16)` gives the base by keyword, as CPython's `int` takes
   it, where it was refused (LIB-01).
 - `bytes(source=...)` and `bytearray(source=...)` take their source by
