@@ -7,6 +7,7 @@ operating systems.
 
 from collections.abc import Callable, Iterator
 
+import _glob
 import _typy
 import os
 from os import PathLike
@@ -173,6 +174,20 @@ def _format_parsed_parts(drv: str, root: str, tail: list[str]) -> str:
     if len(drv) > 0 or len(root) > 0:
         return drv + root + "/".join(tail)
     return "/".join(tail)
+
+
+def _parse_pattern(pattern: str) -> list[str]:
+    """Returns the parts of a relative pattern, with an empty last part when it ends in a
+    slash; raises for an anchored or an empty one."""
+    drv, root, rel = os.path.splitroot(pattern)
+    if root or drv:
+        raise NotImplementedError("Non-relative patterns are unsupported")
+    parts = [x for x in rel.split("/") if len(x) > 0 and x != "."]
+    if len(parts) == 0:
+        raise ValueError(f"Unacceptable pattern: {pattern!r}")
+    if rel.endswith("/"):
+        parts.append("")
+    return parts
 
 
 def _parse_path(path: str) -> tuple[str, str, list[str]]:
@@ -467,6 +482,32 @@ class PurePath:
                 return True
         return False
 
+    def match(
+        self, path_pattern: str | PathLike[str], *, case_sensitive: bool | None = None
+    ) -> bool:
+        """
+        Return True if this path matches the given pattern. If the pattern is
+        relative, matching is done from the right; otherwise, the entire path
+        is matched. The recursive wildcard '**' is *not* supported by this
+        method.
+        """
+        pattern = PurePath(os.fspath(path_pattern))
+        sensitive = True if case_sensitive is None else case_sensitive
+        path_parts = list(self.parts)
+        path_parts.reverse()
+        pattern_parts = list(pattern.parts)
+        pattern_parts.reverse()
+        if len(pattern_parts) == 0:
+            raise ValueError("empty pattern")
+        if len(path_parts) < len(pattern_parts):
+            return False
+        if len(path_parts) > len(pattern_parts) and pattern.anchor != "":
+            return False
+        for path_part, pattern_part in zip(path_parts, pattern_parts):
+            if _glob.compile_pattern(pattern_part, sensitive, False).match(path_part) is None:
+                return False
+        return True
+
 
 class PurePosixPath(PurePath):
     """PurePath subclass for non-Windows systems.
@@ -623,6 +664,43 @@ class Path(PurePath):
         """Open the file in text mode, write to it, and close the file."""
         self.write_bytes(_bytes_of(data, encoding, errors, newline))
         return len(data)
+
+    def glob(
+        self, pattern: str | PathLike[str], *, case_sensitive: bool | None = None
+    ) -> "Iterator[Path]":
+        """Iterate over this subtree and yield all existing files (of any
+        kind, including directories) matching the given relative pattern.
+        """
+        # The pattern is read when glob is called, so a bad one raises there.
+        parts = _parse_pattern(os.fspath(pattern))
+        pedantic = case_sensitive is not None
+        sensitive = True if case_sensitive is None else case_sensitive
+        reversed_parts = list(parts)
+        reversed_parts.reverse()
+        select = _glob.selector(reversed_parts, sensitive, pedantic, True)
+        return self._globbed(select, parts[-1])
+
+    def _globbed(self, select: _glob.Selector, last: str) -> "Iterator[Path]":
+        """Yields the paths `select` finds, written as CPython's `glob` writes them."""
+        root = str(self)
+        anchor_length = len(self.anchor)
+        for path in select.select(os.path.join(root, ""), False):
+            if root == ".":
+                path = path[2:]
+            if last == "":
+                path = path[:-1]
+            elif last == "**" and len(path) > anchor_length and path[-1] == "/":
+                path = path[:-1]
+            yield self._made([path])
+
+    def rglob(
+        self, pattern: str | PathLike[str], *, case_sensitive: bool | None = None
+    ) -> "Iterator[Path]":
+        """Recursively yield all existing files (of any kind, including
+        directories) matching the given relative pattern, anywhere in
+        this subtree.
+        """
+        return self.glob(os.path.join("**", os.fspath(pattern)), case_sensitive=case_sensitive)
 
     def iterdir(self) -> "Iterator[Path]":
         """Yield path objects of the directory contents.

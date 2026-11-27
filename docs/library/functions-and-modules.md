@@ -599,8 +599,13 @@ root = Path("/")
 print(root / "tmp" / "x", root.is_dir(), Path("/dev/null").exists())
 ```
 
-`glob`, `rglob`, `match` and `full_match` compile a pattern to a regular
-expression and come with `re` in 0.13 (LIB-35). The paths of Windows,
+`Path.glob` and `Path.rglob` walk a tree for a shell pattern, and
+`PurePath.match` matches one from the right, as CPython 3.15 does: `**`
+stands for any number of parts and, as the last part, matches files too,
+a pattern that ends in `/` matches directories, and `case_sensitive=False`
+ignores case. A bad pattern raises when `glob` is called. `full_match`
+and the `recurse_symlinks` parameter, which Python 3.13 adds, come with
+the names of later versions in 0.13 (LIB-32). The paths of Windows,
 `Path.open`, `stat` and `lstat`, `chmod`, `owner` and `group`,
 `symlink_to`, `hardlink_to`, `copy` and `move` are planned for 0.14
 (LIB-43); `read_text` and `write_text` cover what `open` is most often

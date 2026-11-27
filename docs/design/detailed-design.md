@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.173 |
+| Version | 2.174 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -590,7 +590,10 @@ name rather than `Self` (TYP-36), whose class constants are assigned after the
 last class (CLS-51), and whose parsed ISO time keeps the message of the
 `ValueError` it raises later rather than the error, which a function the error
 leaves would keep in turn (ADR-0070), `pathlib` (LIB-35, ADR-0150), whose
-classes make their paths through `_made`, which each defines again, and whose
+classes make their paths through `_made`, which each defines again, whose
+`glob`, `rglob` and `match` call the private `_glob`, the part of CPython's
+`glob` and `fnmatch` they need, its selector functions written as classes
+whose `select` generators walk the tree, and whose
 `read_text` and `write_text` decode and encode `bytes` with the codec and the
 handler named as literals, and `os` with `os.path` (LIB-35,
 LIB-42, ADR-0149), each function of `os.path` generic over `[S: (str,

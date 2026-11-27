@@ -8,6 +8,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `Path.glob`, `Path.rglob` and `PurePath.match` take shell patterns, with
+  `**`, sets and `case_sensitive`, as CPython 3.15 does (LIB-35).
+
 - `time.strptime` and `datetime.strptime` read a time from text by a
   format, as CPython 3.15 does in the C locale, with CPython's errors
   for text that does not match and for a bad directive (LIB-35).
