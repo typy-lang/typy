@@ -17,7 +17,7 @@ order.
 | `is` and `is not` when one side is `None`, both are `bool` or `bool \| None`, or both are instances or type objects | EXP-08 |
 | `and` and `or` with operands of one type | EXP-09 |
 | Truth tests of numbers, strings, containers, optional values and instances | EXP-10 |
-| `x if c else y` with branches of one type | EXP-11 |
+| `x if c else y` with branches of one type, or of two types a declared union holds | EXP-11 |
 | List, set and dict comprehensions, each with its own scope | EXP-12 |
 | `*iterable` and `**mapping` as comprehension elements, from the Python floor 3.15 | EXP-23 |
 | `*iterable` in list, set and tuple displays and `**dict` in dict displays | EXP-17 |
@@ -146,7 +146,19 @@ print({**defaults, "size": "large"})
 
 The values unpacked must have the type of the display's other items, or
 be held alike, such as `int` values in a `list[int | None]`, E0409. A
-tuple display with `*` is a `tuple[T, ...]`. For unpacking in a call, see
+tuple display with `*` is a `tuple[T, ...]`, unless each value it unpacks
+is a tuple of a fixed number of items: then it is such a tuple too, with
+their items in their places, as mypy types it. Each tuple unpacked is
+evaluated once:
+
+<!-- typy-expect: accepted -->
+```python
+pair = (1, "a")
+row = ("x", *pair, 2.5)
+print(row, row[1] + 1, row[3] * 2)
+```
+
+For unpacking in a call, see
 [Unpacking in a call](functions.md#unpacking-in-a-call).
 
 ## Example

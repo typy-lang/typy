@@ -486,6 +486,8 @@ impl BodyChecker<'_> {
         parameters: &[TypeParameter],
         mut pairs: Vec<(Type, Type)>,
     ) -> Vec<Option<Type>> {
+        let values = self.protocol_value_pairs(&pairs);
+        pairs.extend(values);
         let solved = solve_each(parameters, &pairs);
         let members = self.protocol_member_pairs(parameters, &solved);
         if members.is_empty() {
@@ -550,70 +552,6 @@ impl BodyChecker<'_> {
         // A copy a bound names is made, with the classes that satisfy it.
         self.program.make_class_copies();
         made
-    }
-
-    /// Returns, for each parameter bounded by a generic protocol whose type arguments hold
-    /// type parameters and solved to a class, each pair of a member's type in the protocol,
-    /// its arguments in place of its own parameters, and the same member's type in the class
-    /// (GEN-13).
-    fn protocol_member_pairs(
-        &self,
-        parameters: &[TypeParameter],
-        solved: &[Option<Type>],
-    ) -> Vec<(Type, Type)> {
-        let mut pairs = Vec::new();
-        for (parameter, solution) in parameters.iter().zip(solved) {
-            // A value of a parameter bounded by a protocol, such as one declared
-            // `PathLike[str]`, has the members of its bound.
-            let solution = match solution {
-                Some(Type::Parameter(given)) => given.bound.as_ref(),
-                other => other.as_ref(),
-            };
-            let (Some(Type::Instance(protocol)), Some(Type::Instance(class))) =
-                (&parameter.bound, solution)
-            else {
-                continue;
-            };
-            let Some((root, arguments)) = &protocol.generic else {
-                continue;
-            };
-            if !protocol.protocol || !arguments.iter().any(Type::has_parameter) {
-                continue;
-            }
-            let Some(owner) = self.program.class_copies.borrow().roots[root]
-                .parameters
-                .first()
-                .map(|first| first.owner)
-            else {
-                continue;
-            };
-            let info = &self.program.classes[root.0 as usize];
-            for (name, method) in &info.methods {
-                let Some(own) = self.program.method(class.id, name) else {
-                    continue;
-                };
-                let wanted = &self.program.signatures[method.0 as usize];
-                let given = &self.program.signatures[own.0 as usize];
-                let substitute = |ty: &Type| ty.substituted(owner, arguments);
-                pairs.push((substitute(&wanted.returns), given.returns.clone()));
-                for (wanted, given) in wanted.parameters.iter().zip(&given.parameters).skip(1) {
-                    pairs.push((substitute(&wanted.ty), given.ty.clone()));
-                }
-            }
-            for attribute in &info.attributes {
-                let given = self.program.classes[class.id.0 as usize]
-                    .attribute(&attribute.name)
-                    .and_then(|index| {
-                        self.program.classes[class.id.0 as usize].attributes[index]
-                            .ty
-                            .clone()
-                    });
-                if let (Some(wanted), Some(given)) = (&attribute.ty, given) {
-                    pairs.push((wanted.substituted(owner, arguments), given));
-                }
-            }
-        }
-        pairs
     }
 
     /// Returns the type argument of `parameter`: its solution, made one of its constraints,

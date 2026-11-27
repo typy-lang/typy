@@ -360,8 +360,10 @@ show([1])
 
 ## E0305: conditional expression with branches of different types
 
-`x if c else y` gives one of two values, which must have one type
-(EXP-11). Make both branches the same type.
+`x if c else y` gives one of two values, which must have one type, unless
+the place the value goes declares a union that holds both, such as
+`int | str` (EXP-11). Make both branches the same type, or declare the
+union.
 
 This program gives E0305:
 
@@ -377,6 +379,15 @@ This one is correct:
 ```python
 count = 2
 print("many" if count > 1 else str(count))
+```
+
+So is this one, whose variable declares the union:
+
+<!-- typy-expect: accepted -->
+```python
+count = 2
+shown: str | int = "many" if count > 1 else count
+print(shown)
 ```
 
 ## E0306: variable read before it is assigned on every path

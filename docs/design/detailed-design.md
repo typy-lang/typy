@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.179 |
+| Version | 2.180 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -1538,7 +1538,14 @@ be in a list or tuple`. `body/spread.rs` checks a display with `*` as
 `Spread { kind, parts }`, each part an item or the `LoopSource` of an
 iterable; the items have the type the context expects or the first
 item's, and an iterable's values must be held alike, the same type, the
-optional of a type other than a tuple, or a base class, E0409. A dict
+optional of a type other than a tuple, or a base class, E0409. A tuple
+display whose every `*` unpacks a tuple of a fixed number of items, one or
+more, is that kind of tuple instead, unless its context expects a
+`tuple[T, ...]`, an iterable, an abstract collection or `Any`:
+`body/fixed_spread.rs` stores each unpacked tuple in a hidden
+`<unpacked N>` variable through `TypedExprKind::Named` and reads its
+items with `TupleItem`, so the result is a `TypedExprKind::Tuple` of the
+items in their places (EXP-17). A dict
 display with `**` is `DictSpread`, whose dicts must have its key and
 value types. `body/unpacking.rs` checks a target of several elements
 over anything but a tuple of as many items: a starred target over a
@@ -1912,10 +1919,15 @@ keeps the flag, and `Program::make_class_copies` gives each protocol copy its
 dispatchers and notes every class against it. `BodyChecker::solve` solves a
 generic protocol's arguments from the members of the class a protocol parameter
 is given, or of the protocol that bounds a parameter given, through
-`protocol_member_pairs`, and `solved_bounds` checks the class against the copy
-those arguments make. `generic::infer` solves a union of several open members,
-such as `S | PathLike[S]`, from the members `may_take` keeps: a constrained
-parameter a constraint of which takes the value, a protocol parameter given
+`protocol_member_pairs`. A parameter that takes values of a generic protocol,
+as a special method's does, solves through `protocol_value_pairs`: the class
+given is paired member by member with the one protocol of the parameter's
+type, such as `Getter[T]` of `Getter[T] | str`, that no other member takes
+the class for (both in `body/protocol_pairs.rs`). `solved_bounds` checks the
+class against the copy those arguments make. `generic::infer` solves a union
+of several open members, such as `S | PathLike[S]`, from the members
+`may_take` keeps: a constrained parameter a constraint of which takes the
+value, a protocol parameter given
 an instance or a parameter, and a copy of a generic class, such as the
 `Pattern[S]` of `S | Pattern[S]`, given an instance or a parameter; a union
 given is solved member by member. A protocol
@@ -2510,7 +2522,11 @@ member class whose truth comes from `__len__`, is E0201, planned for 0.5.
 comparison other than `is`, or a builtin call other than `print`, `str`, `repr`,
 `type`, `isinstance` and `bool`, whose operand is a variable that holds a union
 of members with no shared class, once for each member with `Fact::Narrowed` set
-to it, and joins the results with `Type::union`. `TypedExprKind::EachMember`
+to it, and joins the results with `Type::union`. `body::union_chain` checks a
+chain of two comparisons or more, one of whose operands holds such a union, as
+its comparisons joined by `and`, each through `each_member`, when every middle
+operand is a name or a constant, which gives the same value read twice.
+`TypedExprKind::EachMember`
 keeps the variable's read and, for each member, a `MemberTest` with its checked
 expression. The test is the member's class, or for an iterator, a traceback, a
 module, a file, a type alias, `sys.version_info` and `NotImplemented` the
@@ -2567,7 +2583,10 @@ conditional expression, and converts a tuple display item by item. An instance,
 or an optional one, that meets the type of a class it derives from becomes
 `TypedExprKind::Upcast(value)`, and so does the receiver of an inherited method
 (CLS-04). A display, and a conditional expression with a `None` branch, join
-their items' types, so `[1, None]` is `list[int | None]`. An optional value is
+their items' types, so `[1, None]` is `list[int | None]`. A conditional expression
+where a union is expected checks each branch for the union, so branches of two
+of its members, as in `value: int | str = 1 if flag else "a"`, both become the
+union (EXP-11). An optional value is
 compared with `None` by `is`, tested for truth and written as text. `==` and
 `!=` take it with `None`, with another optional value or with a value of its
 base: `None` equals only `None`, and two values compare as their base does,

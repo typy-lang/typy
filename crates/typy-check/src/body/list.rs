@@ -74,7 +74,7 @@ impl BodyChecker<'_> {
         if let Expr::Tuple { elements, span } = expression
             && super::expression::has_starred(elements)
         {
-            let made = self.spread_display(SpreadKind::Tuple, elements, expected, *span);
+            let made = self.spread_tuple_expecting(elements, expected, *span);
             return Self::converted(made, expected);
         }
         // A display or a collection call where `T | None` is expected is built as a `T`,
@@ -154,7 +154,8 @@ impl BodyChecker<'_> {
                 },
             ),
             // Each branch of a conditional gets the `Callable` expected, as a `lambda` needs,
-            // and an open type, which holds either branch (TYP-25).
+            // an open type, which holds either branch (TYP-25), and a union, which holds a
+            // branch of each of two of its members, such as `int | str` (EXP-11).
             (
                 Expr::IfExp {
                     test,
@@ -162,7 +163,7 @@ impl BodyChecker<'_> {
                     orelse,
                     span,
                 },
-                Some(given @ (Type::Callable { .. } | Type::Object | Type::Any)),
+                Some(given @ (Type::Callable { .. } | Type::Object | Type::Any | Type::Union(_))),
             ) => self.conditional((test, body, orelse), Some(given), *span),
             _ => self.expression_for(expression, target),
         };

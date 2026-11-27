@@ -927,6 +927,10 @@ def total(values: list[int] | set[int]) -> int:
 print(describe("abc"), describe(b"xy"), total([1, 2]), total({3}))
 ```
 
+A chain of comparisons, such as `0 < value <= limit`, is checked as its
+comparisons joined by `and`, as CPython runs it, each one member by member,
+when every operand between two comparisons is a name or a constant.
+
 The results join into one type: `value.upper()` above is a
 `str | bytes`, and `value[0]` a `str | int`. A union computed in place,
 such as `value * 2`, is used member by member once it is assigned to a

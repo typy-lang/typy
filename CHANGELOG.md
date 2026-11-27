@@ -329,6 +329,21 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A generic function passes its `*args: *Ts` on to another, as
+  `pair(*values)`, where the call was refused with E0404 (GEN-06).
+- A tuple display that unpacks only tuples of a fixed number of items, such
+  as `("x", *pair, 2.5)`, is a tuple of a fixed number of items, here a
+  `tuple[str, int, str, float]`, as mypy types it, where it was refused
+  unless every item had one type (EXP-17).
+- A call of a generic class whose `__init__` takes a generic protocol in a
+  union, such as `source: Getter[T] | str`, solves `T` from the members of
+  the class given, where it was refused with E0404 (GEN-13).
+- A conditional expression whose branches have two types a declared union
+  holds, as in `value: int | str = 1 if flag else "a"`, is accepted, where
+  it was refused with E0305 (EXP-11).
+- A chain of comparisons with an operand that holds a union, such as
+  `0 < 1 == value` of an `int | str` `value`, is checked as its comparisons
+  joined by `and`, where it was refused with E0407 (TYP-14, EXP-06).
 - A range of 2**62 values or more, such as `range(2**64)`, is measured,
   indexed, sliced and reversed as CPython does it: `len()` gives its
   length up to `sys.maxsize` and raises `OverflowError` past it, and a

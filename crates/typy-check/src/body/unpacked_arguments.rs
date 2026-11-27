@@ -66,6 +66,18 @@ impl BodyChecker<'_> {
         let Type::Tuple(items) = &tuple.ty else {
             unreachable!("a tuple of a fixed number of items")
         };
+        // A generic body passes on its own `*args: *Ts` whole to a `*args: *Ts` it solves for
+        // them; each copy spells both out as the same types (GEN-06).
+        if let Some(Slot::Packed(index, expected)) = shape.of_position(position)
+            && items.iter().any(crate::generic::is_unpacked)
+            && held_alike(&tuple.ty, expected)
+        {
+            return Ok(Argument {
+                parameter: position + skip,
+                passed: Passed::Items(vec![index + skip]),
+                value: tuple,
+            });
+        }
         let mut targets = Vec::new();
         for (offset, item) in items.iter().enumerate() {
             let Some(slot) = shape.of_position(position + offset) else {

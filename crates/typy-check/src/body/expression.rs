@@ -27,6 +27,9 @@ impl BodyChecker<'_> {
         if let Some(each) = self.each_member(expression) {
             return each;
         }
+        if let Some(chain) = self.union_chain(expression) {
+            return chain;
+        }
         if let Some(folded) = self.version_info_use(expression) {
             return folded;
         }
@@ -335,9 +338,9 @@ impl BodyChecker<'_> {
                 generators,
                 ..
             } => self.generator_expression(element, generators, None, span),
-            Expr::Tuple { elements, .. } if has_starred(elements) => {
-                self.spread_display(SpreadKind::Tuple, elements, None, span)
-            }
+            Expr::Tuple { elements, .. } if has_starred(elements) => self
+                .fixed_spread_tuple(elements, span)
+                .unwrap_or_else(|| self.spread_display(SpreadKind::Tuple, elements, None, span)),
             Expr::Tuple { elements, .. } => {
                 let elements: Vec<TypedExpr> = elements
                     .iter()
