@@ -33,14 +33,33 @@ pub(super) fn literal(expression: &Expr) -> Option<&str> {
 }
 
 impl BodyChecker<'_> {
-    /// Returns the file `open` takes: a path or a file descriptor, and an `Any` value read
-    /// as the path it holds (TYP-25).
+    /// Returns the file `open` takes: a path or a file descriptor, an `Any` value read as the
+    /// path it holds (TYP-25), and the path a path object names (CLS-53).
     fn open_file(&mut self, file: &Expr) -> TypedExpr {
         let path = self.expression(file);
         if path.ty == Type::Any {
             return self.expected(path, &Type::Str, "the file of `open`");
         }
-        path
+        self.path_text(path)
+    }
+
+    /// Returns a path as the `str` `open` takes: what `__fspath__` gives for a path object,
+    /// and a `bytes` decoded as `os.fsdecode` decodes it (CLS-53).
+    fn path_text(&mut self, path: TypedExpr) -> TypedExpr {
+        let write = super::hidden_syntax::Write { span: path.span };
+        let span = path.span;
+        let path = if self.instance_method(&path.ty, "__fspath__").is_some() {
+            // A parameter a protocol bounds offers the protocol's `__fspath__`.
+            let receiver = self.through_union_base(path);
+            self.typed_method_call(receiver, &write.identifier("__fspath__"), &[], &[], span)
+        } else {
+            path
+        };
+        if path.ty != Type::Bytes {
+            return path;
+        }
+        let codec = [write.text("utf-8"), write.text("surrogateescape")];
+        self.typed_method_call(path, &write.identifier("decode"), &codec, &[], span)
     }
 
     /// Checks `open(file, mode, encoding=encoding)`, which gives a `TextIOWrapper`.

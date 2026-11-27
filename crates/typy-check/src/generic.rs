@@ -510,23 +510,65 @@ pub(crate) fn infer(parameter: &Type, argument: &Type, owner: Span, solved: &mut
         // An abstract collection is solved by the items of the collection given, or by the
         // keys and values of a mapping (LIB-20).
         (Type::Abstract(collection), given) => infer_abstract(collection, given, owner, solved),
-        // A union with one member that holds parameters is solved by what the other members
-        // do not take.
-        (Type::Union(members), given) => {
-            let open: Vec<&Type> = members
-                .iter()
-                .filter(|member| member.has_parameter())
-                .collect();
-            if let [open] = open.as_slice()
-                && !members
-                    .iter()
-                    .filter(|member| !member.has_parameter())
-                    .any(|member| given.is_assignable_to(member))
-            {
-                infer(open, given, owner, solved);
-            }
-        }
+        (Type::Union(members), given) => infer_union(parameter, members, given, owner, solved),
         _ => {}
+    }
+}
+
+/// Solves the parameters a union holds from `given`: a union given for one of several open
+/// members, such as `str | P` for `S | PathLike[S]`, member by member, and otherwise the one
+/// open member, or the one that may take the value, from what the other members do not take.
+fn infer_union(
+    parameter: &Type,
+    members: &[Type],
+    given: &Type,
+    owner: Span,
+    solved: &mut [Option<Type>],
+) {
+    if let Type::Union(given_members) = given
+        && members
+            .iter()
+            .filter(|member| member.has_parameter())
+            .count()
+            > 1
+    {
+        for each in given_members {
+            infer(parameter, each, owner, solved);
+        }
+        return;
+    }
+    let open: Vec<&Type> = members
+        .iter()
+        .filter(|member| member.has_parameter() && may_take(member, given))
+        .collect();
+    if let [open] = open.as_slice()
+        && !members
+            .iter()
+            .filter(|member| !member.has_parameter())
+            .any(|member| given.is_assignable_to(member))
+    {
+        infer(open, given, owner, solved);
+    }
+}
+
+/// Returns false for a member of a union that cannot take a value of `given`: a constrained
+/// parameter none of whose constraints takes it, and a parameter bounded by a protocol, as
+/// `S | PathLike[S]` makes one, given a built-in value, which has no `__fspath__` (GEN-17).
+fn may_take(member: &Type, given: &Type) -> bool {
+    let Type::Parameter(parameter) = member else {
+        return true;
+    };
+    if !parameter.constraints.is_empty() {
+        return parameter
+            .constraints
+            .iter()
+            .any(|constraint| given.is_assignable_to(constraint));
+    }
+    match &parameter.bound {
+        Some(Type::Instance(bound)) if bound.protocol => {
+            matches!(given, Type::Instance(_) | Type::Parameter(_))
+        }
+        _ => true,
     }
 }
 

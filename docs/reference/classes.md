@@ -20,6 +20,7 @@ class body or assigned in `__init__`, and has one type.
 | `NotImplemented`, returned by an operator or comparison method to give way | CLS-21 |
 | `__len__`, `__getitem__`, `__setitem__`, `__delitem__`, `__contains__` and `__bool__` | CLS-07 |
 | `__float__`, `__int__`, `__round__`, `__floor__`, `__ceil__`, `__trunc__`, `__divmod__` and `__format__`; see [Numeric conversions and formatting](#numeric-conversions-and-formatting) | CLS-50 |
+| `__fspath__`, which `os.fspath`, `os.path` and `open` call; see [The os and os.path modules](../library/functions-and-modules.md#the-os-and-ospath-modules) | CLS-53 |
 | `@dataclass`, with `eq`, `order`, `frozen`, `match_args` and `field(default=...)` | CLS-05, CST-06 |
 | A class derived from `typing.NamedTuple`, whose instances are tuples of its fields | CLS-27 |
 | A class derived from `dict[K, V]` or `list[T]`, whose instances are dicts or lists; see [Classes derived from dict and list](#classes-derived-from-dict-and-list) | CLS-48 |

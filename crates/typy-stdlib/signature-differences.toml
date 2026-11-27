@@ -24,6 +24,16 @@ names = ["ChainMap", "UserDict", "UserList", "UserString", "namedtuple"]
 reason = "ChainMap, UserDict, UserList and UserString derive from the abstract collections of collections.abc, which a class may derive from in 0.14 (CLS-37); namedtuple makes a class when the program runs, which the compiler writes in 0.14 (LIB-41)."
 
 [[difference]]
+module = "os"
+names = ["*"]
+reason = "os gives path, fspath, PathLike and the separators; its other names, which a program is told come in 1.0, are the rest of os (LIB-07, LIB-42)."
+
+[[difference]]
+module = "os.path"
+names = ["samestat"]
+reason = "samestat compares two os.stat_result values, which os.stat gives with the rest of os in 1.0 (LIB-07)."
+
+[[difference]]
 module = "datetime"
 names = ["datetime_CAPI"]
 reason = "A capsule of C function pointers for extension modules written in C, which a TyPy program does not load."

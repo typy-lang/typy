@@ -60,6 +60,7 @@ mod instance_class_method;
 mod override_adapter;
 mod override_copy;
 mod path_narrowing;
+mod planned_os;
 mod protocol_dispatcher;
 mod protocol_members;
 mod protocol_method_value;

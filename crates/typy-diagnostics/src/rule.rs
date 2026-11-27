@@ -109,6 +109,8 @@ impl RuleId {
     pub const CLS_49: Self = Self("CLS-49");
     /// A class shall define `__float__`, `__int__`, `__round__`, `__floor__`, `__ceil__`, `__trunc__`, `__divmod__`, `__rdivmod__` and `__format__`, which `float()`, `int()`, `round()`, `math.floor`, `math.ceil`, `math.trunc`, `divmod()` and formatting call as CPython calls them, also for a value held as `Any` but in `math`, which takes no `Any` value (ADR-0146).
     pub const CLS_50: Self = Self("CLS-50");
+    /// A class shall define `__fspath__`, returning a `str` or a `bytes`, which `os.fspath`, the functions of `os.path` and `open` call as CPython does, and an instance of it shall be held where `os.PathLike` is declared; `open` shall take a `bytes` path too, read as `os.fsdecode` reads it (ADR-0149).
+    pub const CLS_53: Self = Self("CLS-53");
     /// `for` shall iterate over `range`, `str`, `bytes`, `list`, `tuple`, `dict`, `set` and any class with `__iter__` and `__next__`.
     pub const CST_03: Self = Self("CST-03");
     /// `try` with `except`, `else` and `finally` clauses shall be accepted, and `finally` shall run on `return`, `break`, `continue` and exceptions.
@@ -342,7 +344,7 @@ impl RuleId {
     pub const LIB_05: Self = Self("LIB-05");
     /// The `dataclasses` names in CLS-05 and the `typing` names in TYP and GEN shall be available.
     pub const LIB_06: Self = Self("LIB-06");
-    /// `os.environ` shall be available; `os.path` comes with LIB-35.
+    /// `os.environ` and the names of `os` that LIB-42 does not give shall be available; `os.path` comes with LIB-35.
     pub const LIB_07: Self = Self("LIB-07");
     /// Importing a standard library module that TyPy does not provide shall be rejected with the list of modules it provides.
     pub const LIB_08: Self = Self("LIB-08");
@@ -402,6 +404,8 @@ impl RuleId {
     pub const LIB_40: Self = Self("LIB-40");
     /// `collections.ChainMap`, `UserDict`, `UserList`, `UserString` and `namedtuple` shall be available, the first four derived from the abstract collections of `collections.abc` (CLS-37), and `deque` shall be a `MutableSequence`, as CPython registers it.
     pub const LIB_41: Self = Self("LIB-41");
+    /// `import os` shall give `os.path`, `os.fspath`, `os.PathLike` and the constants `sep`, `altsep`, `extsep`, `pathsep`, `curdir`, `pardir`, `defpath`, `devnull` and `linesep`, and refuse every other name of `os` with E0201 as planned for 1.0 (LIB-07) (ADR-0149).
+    pub const LIB_42: Self = Self("LIB-42");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
     pub const MEM_08: Self = Self("MEM-08");
     /// A program shall be built from several `.py` files, found from the main file's directory and from paths set in `typy.toml`.
@@ -568,6 +572,7 @@ impl RuleId {
         Self::CLS_48,
         Self::CLS_49,
         Self::CLS_50,
+        Self::CLS_53,
         Self::CST_03,
         Self::CST_04,
         Self::CST_05,
@@ -713,6 +718,7 @@ impl RuleId {
         Self::LIB_38,
         Self::LIB_40,
         Self::LIB_41,
+        Self::LIB_42,
         Self::MEM_08,
         Self::MOD_01,
         Self::MOD_02,

@@ -146,15 +146,24 @@ fn standard_library_modules_are_left_to_the_checker() {
     let project = load(&[(
         "app.py",
         "import math
-from os.path import join
+from sys import argv
 ",
     )])
     .unwrap();
-    for name in ["math", "os", "os.path"] {
+    for name in ["math", "sys"] {
         assert!(
             project.imports_standard(&ModuleName::new(name).unwrap()),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn a_package_typy_writes_in_python_loads_with_the_module_inside_it() {
+    let project = load(&[("app.py", "from os.path import join\n")]).unwrap();
+    let loaded = names(&project);
+    for name in ["os", "os.path", "_fspath"] {
+        assert!(loaded.contains(&name), "{name} in {loaded:?}");
     }
 }
 

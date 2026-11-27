@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.162 |
+| Version | 2.163 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -589,7 +589,11 @@ a power through `_power`, as `int ** int` takes only a literal exponent
 name rather than `Self` (TYP-36), whose class constants are assigned after the
 last class (CLS-51), and whose parsed ISO time keeps the message of the
 `ValueError` it raises later rather than the error, which a function the error
-leaves would keep in turn (ADR-0070). A module
+leaves would keep in turn (ADR-0070), and `os` with `os.path` (LIB-35,
+LIB-42, ADR-0149), each function of `os.path` generic over `[S: (str,
+bytes)]` and taking `S | PathLike[S]`, with `os.fspath` and `os.PathLike`
+in the private `_fspath`, since `os` and `os.path` may not import each
+other (MOD-05). A module
 gives the results and messages of CPython 3.15, as ADR-0029 says, with
 the parameters Python 3.12 has; what later versions add is planned for
 0.13 (LIB-32). After a module of the Python floor 3.15 is parsed,
@@ -600,18 +604,22 @@ such name; the checker's `body/frozendict.rs` reads a `frozendict` as its
 looks for an imported module in the program's directories first, as
 CPython looks in the script's directory first, then asks `embedded`,
 which returns a `Location` holding the text under the path
-`<typy-stdlib>/name.py`; `ProjectLoader::read` reads it as any module
+`<typy-stdlib>/name.py`, or `<typy-stdlib>/name/__init__.py` for a
+package, one inside which `typy_stdlib::is_package` finds a module, as
+`os.path` is inside `os`; `ProjectLoader::read` reads it as any module
 of the program, so the checker, lowering and the build treat it alike. A
 module is typed Python that CPython also runs.
-`scripts/check-stdlib-signatures.py` compares each public module with
-typeshed's stub of it at the revision `typeshed-revision` pins: the
-public names,
-following `from X import *`, `sys.version_info` blocks at the floor 3.12
-and plain aliases, and each function's parameters across the stub's
-overloads, by name, how each is passed and whether it may be left out,
-and its result where the stub writes a plain type; a difference kept on
-purpose is listed in `signature-differences.toml` with its reason
-(ADR-0097).
+`scripts/check-stdlib-signatures.py` compares each public module, and
+each module of a package, such as `os.path`, with typeshed's stub of it
+at the revision `typeshed-revision` pins: the public names, following
+`from X import *`, a name imported as itself, which a stub exports, a
+relative import inside a package, each stub once, `sys.version_info`
+blocks at the floor 3.12, `sys.platform` blocks for a system other than
+Windows, and plain aliases, and each function's parameters across the
+stub's overloads, by name, how each is passed and whether it may be left
+out, and its result where the stub writes a plain type; a difference
+kept on purpose is listed in `signature-differences.toml` with its
+reason (ADR-0097).
 
 `statistics`, `time` and `random` reach the operating system through the
 private module `_typy` (ADR-0130, LIB-30). The checker gives it as it
@@ -622,7 +630,23 @@ runtime function for each, `typy_rt_system_*` in
 `crates/typy-runtime/src/system/`. The loader reads `_typy` as a
 standard library module, and a module that is not one of the standard
 library and imports it gets E0206, as for any module TyPy does not
-give.
+give. For `os.path`, `stat`, `fstat`, `getcwd`, `readlink`, `strerror`,
+`getenv` and `home` (ADR-0149) call the C library through
+`crates/typy-runtime/src/libc.rs`, which reads `struct stat` and
+`struct passwd` through `status_fields` and `home_of` of `libc/linux.rs`
+and `libc/macos.rs`; a status is a list of thirteen `int`s, or the error
+number alone, from which `os.path` raises the `OSError` naming the path
+as it was given. An `int` argument arrives as an `int` word, which
+`slice::clamped` reads.
+
+`body/planned_os.rs` lists the names of `os` LIB-42 does not give, and
+`import::planned_name` refuses each as E0201 planned for 1.0 (LIB-07),
+from `from os import name` and from `os.name`, as it does the names
+`collections` gives in 0.14 (LIB-41). `__fspath__` is a special method
+that takes only `self` and returns a `str`, a `bytes` or a type
+parameter (CLS-53); `open_call::path_text` calls it on a path object,
+through `typed_method_call` with the receiver already checked, and
+decodes a `bytes` path with `surrogateescape`, as `os.fsdecode` does.
 
 `math` is not written in Python either (ADR-0018): its functions take an
 `int` or a `float` and some any number of arguments, which the 0.3
@@ -1856,8 +1880,19 @@ A copy of a generic protocol is a protocol (GEN-13): `ClassCopies::applied`
 keeps the flag, and `Program::make_class_copies` gives each protocol copy its
 dispatchers and notes every class against it. `BodyChecker::solve` solves a
 generic protocol's arguments from the members of the class a protocol parameter
-is given, through `protocol_member_pairs`, and `solved_bounds` checks the class
-against the copy those arguments make. The generic protocol's own dispatchers
+is given, or of the protocol that bounds a parameter given, through
+`protocol_member_pairs`, and `solved_bounds` checks the class against the copy
+those arguments make. `generic::infer` solves a union of several open members,
+such as `S | PathLike[S]`, from the members `may_take` keeps: a constrained
+parameter a constraint of which takes the value, and a protocol parameter given
+an instance or a parameter; a union given is solved member by member. A
+protocol parameter `protocol_parameters` adds defaults to its protocol, which
+`with_made_defaults` makes the copy of for the solutions before it, and
+`solved_arguments` gives a constrained parameter the result does not name its
+first constraint when no argument solves it, as for `int | S | PathLike[S]`
+given an `int`. `generic_body::bounded_by_choices` bounds each opaque parameter
+of a pass by the copy its bound names for the pass's constraints, so the copy's
+members are read (ADR-0149). The generic protocol's own dispatchers
 are generic functions, checked and never compiled. A base that names a copy,
 `Box[int]` or `Box[T]`, is read after the module's generic classes are noted, by
 `check::generic_base::derive_from_copies`, which goes over the classes in source

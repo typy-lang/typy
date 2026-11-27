@@ -364,17 +364,8 @@ impl Program {
         if let Some(planned) = self.rebound_elsewhere(base.as_str(), name, alias.name.span) {
             return Err(Box::new(planned));
         }
-        // The classes of `collections` derived from abstract collections, and `namedtuple`,
-        // come in 0.14 (LIB-41).
-        if base.as_str() == "collections" && PLANNED_COLLECTIONS.contains(&name) {
-            return Err(Box::new(
-                Diagnostic::new(
-                    DiagnosticCode::error(201),
-                    alias.name.span,
-                    format!("`collections.{name}` is planned for TyPy 0.14 (LIB-41)"),
-                )
-                .with_rule(RuleId::LIB_41),
-            ));
+        if let Some(planned) = planned_name(base.as_str(), name, alias.name.span) {
+            return Err(Box::new(planned));
         }
         Err(Box::new(
             Diagnostic::new(
@@ -407,9 +398,6 @@ impl Program {
         }
         // The modules a later release gives (ADR-0093, ADR-0097).
         let planned = match top {
-            // `os.path` comes with the modules of LIB-35, the rest of `os` later.
-            "os" if module.as_str() == "os.path" => Some(("0.13", RuleId::LIB_35)),
-            "os" => Some(("1.0", RuleId::LIB_07)),
             "pathlib" | "re" => Some(("0.13", RuleId::LIB_35)),
             "warnings" => Some(("0.13", RuleId::LIB_38)),
             "json" | "functools" | "argparse" | "logging" | "csv" => Some(("0.14", RuleId::LIB_36)),
@@ -453,6 +441,25 @@ const PLANNED_COLLECTIONS: [&str; 5] = [
     "UserString",
     "namedtuple",
 ];
+
+/// Returns E0201 for a name of a module TyPy gives in part that comes in a later release:
+/// the classes of `collections` derived from abstract collections and `namedtuple`, in 0.14
+/// (LIB-41), and the names of `os` beyond its path names, in 1.0 (LIB-07, LIB-42).
+fn planned_name(module: &str, name: &str, span: Span) -> Option<Diagnostic> {
+    let (release, rule) = match module {
+        "collections" if PLANNED_COLLECTIONS.contains(&name) => ("0.14", RuleId::LIB_41),
+        "os" if super::planned_os::is_planned_os_name(name) => ("1.0", RuleId::LIB_07),
+        _ => return None,
+    };
+    Some(
+        Diagnostic::new(
+            DiagnosticCode::error(201),
+            span,
+            format!("`{module}.{name}` is planned for TyPy {release} ({rule})"),
+        )
+        .with_rule(rule),
+    )
+}
 
 /// Returns E0206 for a submodule of a built-in module, which has none.
 fn not_a_package(module: &ModuleName, span: Span) -> Diagnostic {
@@ -920,6 +927,9 @@ impl BodyChecker<'_> {
         }
         if let Named::Function(function) = found {
             return self.function_value(function, name, span);
+        }
+        if let Some(planned) = planned_name(module, name, span) {
+            return self.error(planned, span);
         }
         self.error(
             Diagnostic::new(

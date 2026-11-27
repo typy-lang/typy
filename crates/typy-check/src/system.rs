@@ -33,10 +33,29 @@ pub enum SystemFunction {
     Urandom,
     /// `sha512(data: bytes) -> bytes`: the digest of the data.
     Sha512,
+    /// `stat(path: str, follow: bool) -> list[int]`: `st_mode`, `st_ino`, `st_dev`,
+    /// `st_nlink`, `st_uid`, `st_gid`, `st_size` and the seconds and nanoseconds of the
+    /// access, modification and change times, through a last symbolic link when `follow`
+    /// is true; or the error number alone (LIB-35).
+    Stat,
+    /// `fstat(descriptor: int, named: bool) -> list[int]`: the same of an open descriptor;
+    /// with `named` an error raises `OSError` naming the descriptor, as `os.stat` does.
+    Fstat,
+    /// `getcwd() -> bytes`: the working directory, raising `OSError` as `os.getcwd` does.
+    Getcwd,
+    /// `readlink(path: str) -> bytes`: the target of a symbolic link, raising `OSError`.
+    Readlink,
+    /// `strerror(errno: int) -> str`: the text of an error number.
+    Strerror,
+    /// `getenv(name: str) -> list[bytes]`: the value of an environment variable, or nothing.
+    Getenv,
+    /// `home(user: str) -> list[bytes]`: the home directory of a user, of the process's own
+    /// for an empty name, or nothing.
+    Home,
 }
 
 /// Each function of `_typy` by its name.
-const FUNCTIONS: [(&str, SystemFunction); 11] = [
+const FUNCTIONS: [(&str, SystemFunction); 18] = [
     ("clock", SystemFunction::Clock),
     ("clock_ns", SystemFunction::ClockNs),
     ("sleep", SystemFunction::Sleep),
@@ -48,6 +67,13 @@ const FUNCTIONS: [(&str, SystemFunction); 11] = [
     ("zone_names", SystemFunction::ZoneNames),
     ("urandom", SystemFunction::Urandom),
     ("sha512", SystemFunction::Sha512),
+    ("stat", SystemFunction::Stat),
+    ("fstat", SystemFunction::Fstat),
+    ("getcwd", SystemFunction::Getcwd),
+    ("readlink", SystemFunction::Readlink),
+    ("strerror", SystemFunction::Strerror),
+    ("getenv", SystemFunction::Getenv),
+    ("home", SystemFunction::Home),
 ];
 
 impl SystemFunction {
@@ -86,6 +112,12 @@ impl SystemFunction {
             Self::ZoneNames => (Vec::new(), Type::List(Box::new(Type::Str))),
             Self::Urandom => (vec![Type::Int], Type::Bytes),
             Self::Sha512 => (vec![Type::Bytes], Type::Bytes),
+            Self::Stat => (vec![Type::Str, Type::Bool], ints()),
+            Self::Fstat => (vec![Type::Int, Type::Bool], ints()),
+            Self::Getcwd => (Vec::new(), Type::Bytes),
+            Self::Readlink => (vec![Type::Str], Type::Bytes),
+            Self::Strerror => (vec![Type::Int], Type::Str),
+            Self::Getenv | Self::Home => (vec![Type::Str], Type::List(Box::new(Type::Bytes))),
         }
     }
 }

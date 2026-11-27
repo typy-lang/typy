@@ -516,6 +516,60 @@ comes with it in 0.13 (LIB-35). `datetime.utcnow` and
 but is another object, where CPython gives `timezone.utc` itself, so
 `is` tells them apart.
 
+## The os and os.path modules
+
+`import os` gives `os.path`, `os.fspath`, `os.PathLike` and the
+separators `os.sep`, `os.altsep`, `os.extsep`, `os.pathsep`,
+`os.curdir`, `os.pardir`, `os.defpath`, `os.devnull` and `os.linesep`
+(LIB-42). Every other name of `os`, such as `os.listdir`, is refused
+with E0201 as planned for 1.0 (LIB-07).
+
+`os.path` gives CPython's functions of POSIX paths, written in typed
+Python that CPython also runs (LIB-35). Each takes a `str`, a `bytes`
+or a path object and gives a path of the same kind, as CPython 3.15
+does. A path object is an instance of a class with `__fspath__`, which
+returns a `str` or a `bytes` (CLS-53); `os.fspath`, the functions of
+`os.path` and `open` call it, and a parameter declared `os.PathLike[str]`
+takes one:
+
+<!-- typy-expect: accepted -->
+```python
+import os
+from os import path
+
+
+class Upload:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __fspath__(self) -> str:
+        return path.join("/srv/uploads", self.name)
+
+
+report = Upload("2024/report.final.csv")
+print(os.fspath(report), path.basename(report))
+print(path.splitext(report), path.dirname(report))
+print(path.normpath("/srv/./uploads/../logs//app.log"))
+print(path.relpath("/srv/logs/app.log", "/srv/uploads"))
+print(path.isabs(report), path.exists("/"), path.join(b"/tmp", b"x"))
+```
+
+`exists`, `isfile`, `isdir`, `islink`, `getsize`, `getmtime` and the
+other functions that read the file system raise CPython's `OSError`
+subclasses with its messages, and `expanduser` and `expandvars` read
+the environment and the users' home directories as CPython does.
+
+`commonpath` and `commonprefix` take a sequence of `str` or of `bytes`:
+a `list[str]` is not held where a sequence of `str` or path objects is
+declared, so pass `[os.fspath(each) for each in paths]` for path
+objects. `samestat` compares two `os.stat_result` values, which come
+with `os.stat` in 1.0 (LIB-07). `isinstance(value, os.PathLike)` is
+refused as `isinstance` with any protocol is (GEN-05). `open` reads a
+`bytes` path as `os.fsdecode` does, so the file's `name` and an error
+about it show the decoded text, where CPython shows the bytes.
+`os.path.commonprefix` does not warn that it is deprecated, as CPython
+3.15 does; the warning comes with `warnings` in 0.13 (LIB-38).
+
 ## The string module
 
 `import string` gives CPython's `string` module in typed Python

@@ -143,6 +143,19 @@ impl BodyChecker<'_> {
             let receiver = Self::checked_for_attribute(self.expression(receiver), &name.name);
             self.through_union_base(receiver)
         };
+        self.typed_method_call(receiver, name, arguments, keywords, span)
+    }
+
+    /// Checks `receiver.name(arguments)` on a receiver already checked, such as the path
+    /// `open` reads through `__fspath__` (CLS-53).
+    pub(super) fn typed_method_call(
+        &mut self,
+        receiver: TypedExpr,
+        name: &Identifier,
+        arguments: &[Expr],
+        keywords: &[Keyword],
+        span: Span,
+    ) -> TypedExpr {
         // A method of an `Any` value is bound to the value's type (TYP-25, ADR-0125).
         if receiver.ty == Type::Any {
             return self.any_method_call(receiver, name, (arguments, keywords), span);

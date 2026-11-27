@@ -18,6 +18,7 @@ pub(super) fn check(
 ) {
     program.generic_pass = Some(id);
     for arguments in combinations(&definition.type_parameters) {
+        let arguments = bounded_by_choices(program, &arguments);
         program.type_arguments = definition
             .type_parameters
             .iter()
@@ -34,6 +35,33 @@ pub(super) fn check(
     }
     program.type_arguments.clear();
     program.generic_pass = None;
+}
+
+/// Returns the arguments with each opaque parameter's bound naming the arguments, so a
+/// parameter of type `S | PathLike[S]` is bounded by the copy `PathLike[str]` where `S` is
+/// `str`, and reads that copy's members (GEN-17).
+fn bounded_by_choices(program: &mut Program, arguments: &[Type]) -> Vec<Type> {
+    let made: Vec<Type> = arguments
+        .iter()
+        .map(|argument| match argument {
+            Type::Parameter(parameter)
+                if parameter.bound.as_ref().is_some_and(Type::has_parameter) =>
+            {
+                let bound = parameter
+                    .bound
+                    .as_ref()
+                    .map(|bound| program.substitute(bound, parameter.owner, arguments));
+                Type::parameter(crate::generic::TypeParameter {
+                    bound,
+                    ..parameter.as_ref().clone()
+                })
+            }
+            other => other.clone(),
+        })
+        .collect();
+    // A copy a bound names is made, with the classes that satisfy it.
+    program.make_class_copies();
+    made
 }
 
 /// Returns each list of type arguments the body is checked with: each unconstrained

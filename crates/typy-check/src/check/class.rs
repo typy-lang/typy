@@ -432,7 +432,7 @@ pub(super) fn unsupported_base(span: Span) -> Diagnostic {
 /// `__iter__` and `__next__` (CST-08) and `__enter__` and `__exit__` (CST-05). Any other name that starts and ends with two
 /// underscores changes how Python treats the instances, and waits for the operator methods of
 /// 0.4 (CLS-07).
-const SPECIAL_METHODS: [&str; 72] = [
+const SPECIAL_METHODS: [&str; 73] = [
     "__init__",
     "__str__",
     "__repr__",
@@ -507,6 +507,8 @@ const SPECIAL_METHODS: [&str; 72] = [
     "__divmod__",
     "__rdivmod__",
     "__format__",
+    // The path of an object, which `os.fspath`, `os.path` and `open` call (CLS-53).
+    "__fspath__",
 ];
 
 /// The classes a module's class bodies may name: each by its name, the type of each one's
@@ -2253,6 +2255,22 @@ fn check_special_method(method: &Definition<'_>, name: &Identifier, diagnostics:
         }
         "__float__" | "__int__" | "__floor__" | "__ceil__" | "__trunc__" | "__round__"
         | "__format__" => check_number_method(method, name, diagnostics),
+        "__fspath__"
+            if method.signature.parameters.len() != 1
+                || !matches!(
+                    method.signature.returns,
+                    Type::Str | Type::Bytes | Type::Parameter(_)
+                ) =>
+        {
+            diagnostics.push(
+                Diagnostic::new(
+                    DiagnosticCode::error(404),
+                    name.span,
+                    "`__fspath__` takes only `self` and returns a str or a bytes",
+                )
+                .with_rule(RuleId::CLS_53),
+            );
+        }
         "__hash__"
             if method.signature.parameters.len() != 1
                 || !method.signature.returns.matches(&Type::Int) =>

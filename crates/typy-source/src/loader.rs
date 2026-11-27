@@ -211,9 +211,19 @@ pub(crate) const STDLIB_DIRECTORY: &str = "<typy-stdlib>";
 /// Returns the location of the standard library module `name` that TyPy gives in Python,
 /// whose path names it under `<typy-stdlib>`; `None` when TyPy gives no such module.
 pub(crate) fn embedded(name: &ModuleName) -> Option<Location> {
+    let is_package = typy_stdlib::is_package(name.as_str());
+    // A package's source is its `__init__.py`, as for a package of the program.
+    let file = if is_package {
+        format!(
+            "{STDLIB_DIRECTORY}/{}/__init__.py",
+            name.as_str().replace('.', "/")
+        )
+    } else {
+        format!("{STDLIB_DIRECTORY}/{}.py", name.as_str().replace('.', "/"))
+    };
     typy_stdlib::source(name.as_str()).map(|source| Location {
-        path: Utf8PathBuf::from(format!("{STDLIB_DIRECTORY}/{name}.py")),
-        is_package: false,
+        path: Utf8PathBuf::from(file),
+        is_package,
         embedded: Some(source),
     })
 }

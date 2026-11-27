@@ -51,6 +51,40 @@ pub(crate) const fn mode_of(status: &[u64; 18]) -> u32 {
     mode as u32
 }
 
+/// Returns the fields of a `struct stat` that `os.stat` gives: `st_mode`, `st_ino`, `st_dev`,
+/// `st_nlink`, `st_uid`, `st_gid`, `st_size`, and the seconds and nanoseconds of the access,
+/// modification and change times. The first word holds the 32-bit `st_dev`, then the 16-bit
+/// `st_mode` and `st_nlink`; `st_ino` is the second, `st_uid` and `st_gid` share the third,
+/// the times run from word 4 and the size is word 12.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "each field is 16 or 32 bits of its word"
+)]
+pub(crate) fn status_fields(status: &[u64; 18]) -> [i64; 13] {
+    let word = |index: usize| status[index].cast_signed();
+    [
+        i64::from((status[0] >> 32) as u16),
+        word(1),
+        i64::from(status[0] as u32),
+        i64::from((status[0] >> 48) as u16),
+        i64::from(status[2] as u32),
+        i64::from((status[2] >> 32) as u32),
+        word(12),
+        word(4),
+        word(5),
+        word(6),
+        word(7),
+        word(8),
+        word(9),
+    ]
+}
+
+/// Returns `pw_dir` of a `struct passwd`: its seventh word, after `pw_name`, `pw_passwd`,
+/// `pw_uid` with `pw_gid`, `pw_change`, `pw_class` and `pw_gecos`.
+pub(crate) fn home_of(entry: &[u64; 10]) -> *const c_char {
+    core::ptr::with_exposed_provenance(usize::try_from(entry[6]).unwrap_or(0))
+}
+
 /// The error numbers whose `OSError` subclass is not the same number on every system.
 pub(crate) const EAGAIN: i32 = 35;
 pub(crate) const EINPROGRESS: i32 = 36;

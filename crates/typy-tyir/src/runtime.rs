@@ -149,6 +149,20 @@ pub enum RuntimeFunction {
     SystemUrandom,
     /// The SHA-512 digest of bytes (LIB-30).
     SystemSha512,
+    /// The status of a path, or its error number (LIB-35).
+    SystemStat,
+    /// The status of an open descriptor, or its error number (LIB-35).
+    SystemFstat,
+    /// The working directory (LIB-35).
+    SystemGetcwd,
+    /// The target of a symbolic link (LIB-35).
+    SystemReadlink,
+    /// The text of an error number (LIB-35).
+    SystemStrerror,
+    /// The value of an environment variable, if it is set (LIB-35).
+    SystemGetenv,
+    /// The home directory of a user, if there is one (LIB-35).
+    SystemHome,
     BytesFromList,
     BytesRepr,
     BytearrayNew,
@@ -718,7 +732,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 485] = [
+    pub const ALL: [Self; 492] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -836,6 +850,13 @@ impl RuntimeFunction {
         Self::SystemZoneNames,
         Self::SystemUrandom,
         Self::SystemSha512,
+        Self::SystemStat,
+        Self::SystemFstat,
+        Self::SystemGetcwd,
+        Self::SystemReadlink,
+        Self::SystemStrerror,
+        Self::SystemGetenv,
+        Self::SystemHome,
         Self::BytesFromList,
         Self::BytesRepr,
         Self::BytearrayNew,
@@ -1406,6 +1427,12 @@ impl RuntimeFunction {
             Self::SystemStrftime => signature(&[STR, TyirType::LIST, STR, Int], STR, true),
             Self::SystemZoneInfo | Self::SystemZoneNames => signature(&[], TyirType::LIST, false),
             Self::SystemSha512 => signature(&[BYTES], BYTES, false),
+            Self::SystemStat => signature(&[STR, Bool], LIST, true),
+            Self::SystemFstat => signature(&[Int, Bool], LIST, true),
+            Self::SystemGetcwd => signature(&[], BYTES, true),
+            Self::SystemReadlink => signature(&[STR], BYTES, true),
+            Self::SystemStrerror => signature(&[Int], STR, false),
+            Self::SystemGetenv | Self::SystemHome => signature(&[STR], LIST, true),
             Self::BytesFromList => signature(&[LIST], BYTES, true),
             Self::BytesRepr | Self::BytesHex => signature(&[BYTES], STR, false),
             Self::BytearrayNew => signature(&[Int], BYTEARRAY, true),
@@ -1896,6 +1923,13 @@ impl RuntimeFunction {
             Self::SystemZoneNames => "system_zone_names",
             Self::SystemUrandom => "system_urandom",
             Self::SystemSha512 => "system_sha512",
+            Self::SystemStat => "system_stat",
+            Self::SystemFstat => "system_fstat",
+            Self::SystemGetcwd => "system_getcwd",
+            Self::SystemReadlink => "system_readlink",
+            Self::SystemStrerror => "system_strerror",
+            Self::SystemGetenv => "system_getenv",
+            Self::SystemHome => "system_home",
             Self::BytesFromList => "bytes_from_list",
             Self::BytesRepr => "bytes_repr",
             Self::BytearrayNew => "bytearray_new",

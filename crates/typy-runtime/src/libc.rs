@@ -48,7 +48,35 @@ unsafe extern "C" {
     fn lseek(descriptor: i32, offset: i64, whence: i32) -> i64;
     fn ftruncate(descriptor: i32, length: i64) -> i32;
     fn isatty(descriptor: i32) -> i32;
+    #[link_name = "stat"]
+    fn stat_path(path: *const core::ffi::c_char, status: *mut [u64; 18]) -> i32;
+    #[link_name = "lstat"]
+    fn lstat_path(path: *const core::ffi::c_char, status: *mut [u64; 18]) -> i32;
+    #[link_name = "getcwd"]
+    fn working_directory(buffer: *mut u8, size: usize) -> *mut u8;
+    #[link_name = "readlink"]
+    fn read_link(path: *const core::ffi::c_char, buffer: *mut u8, size: usize) -> isize;
+    #[link_name = "getenv"]
+    fn environment_value(name: *const core::ffi::c_char) -> *const core::ffi::c_char;
+    fn getuid() -> u32;
+    fn getpwuid_r(
+        uid: u32,
+        entry: *mut [u64; 10],
+        buffer: *mut u8,
+        size: usize,
+        found: *mut *mut [u64; 10],
+    ) -> i32;
+    fn getpwnam_r(
+        name: *const core::ffi::c_char,
+        entry: *mut [u64; 10],
+        buffer: *mut u8,
+        size: usize,
+        found: *mut *mut [u64; 10],
+    ) -> i32;
 }
+
+/// `ERANGE`: a buffer is too small for the result.
+pub(crate) const ERANGE: i32 = 34;
 
 /// `EINTR`: a signal interrupted the call, which is then made again, as CPython does.
 pub(crate) const EINTR: i32 = 4;
@@ -145,6 +173,152 @@ pub(crate) fn directory_status(descriptor: i32) -> Result<bool, i32> {
         return Err(errno());
     }
     Ok(system::mode_of(&status) & S_IFMT == S_IFDIR)
+}
+
+/// Returns the fields `os.stat` gives of the path, a string ended by a zero byte, following a
+/// last symbolic link when `follow` is true as `os.stat` does and not as `os.lstat`; or the
+/// error number.
+pub(crate) fn status(path: &[u8], follow: bool) -> Result<[i64; 13], i32> {
+    debug_assert_eq!(path.last(), Some(&0));
+    let mut status = [0_u64; 18];
+    // SAFETY: the path ends with a zero byte; `status` is writable and no smaller than
+    // `struct stat` on any system.
+    let failed = unsafe {
+        if follow {
+            stat_path(path.as_ptr().cast(), &raw mut status)
+        } else {
+            lstat_path(path.as_ptr().cast(), &raw mut status)
+        }
+    };
+    if failed != 0 {
+        return Err(errno());
+    }
+    Ok(system::status_fields(&status))
+}
+
+/// Returns the fields `os.fstat` gives of an open descriptor, or the error number.
+pub(crate) fn descriptor_status(descriptor: i32) -> Result<[i64; 13], i32> {
+    let mut status = [0_u64; 18];
+    // SAFETY: `status` is writable and no smaller than `struct stat` on any system.
+    if unsafe { fstat_descriptor(descriptor, &raw mut status) } != 0 {
+        return Err(errno());
+    }
+    Ok(system::status_fields(&status))
+}
+
+/// Calls `fill` with a buffer of 256 bytes, then of twice the size while it reports
+/// `ERANGE`, and returns what it gives, made while the buffer lives.
+fn with_buffer<T>(mut fill: impl FnMut(&mut [u8]) -> Result<T, i32>) -> Result<T, i32> {
+    let mut size = 256;
+    loop {
+        let buffer = crate::allocator::allocate(size);
+        // SAFETY: the allocator gives `size` writable bytes, freed after this use.
+        let result = fill(unsafe { core::slice::from_raw_parts_mut(buffer, size) });
+        crate::allocator::free(buffer);
+        match result {
+            Err(ERANGE) => size *= 2,
+            other => return other,
+        }
+    }
+}
+
+/// Returns the working directory as a new `bytes`, or the error number.
+pub(crate) fn current_directory() -> Result<*mut crate::string::StrObject, i32> {
+    with_buffer(|buffer| {
+        // SAFETY: the buffer is writable for its length.
+        if unsafe { working_directory(buffer.as_mut_ptr(), buffer.len()) }.is_null() {
+            return Err(errno());
+        }
+        let length = buffer
+            .iter()
+            .position(|byte| *byte == 0)
+            .unwrap_or(buffer.len());
+        Ok(crate::bytes::from_slice(&buffer[..length]))
+    })
+}
+
+/// Returns the target of the symbolic link at the path, a string ended by a zero byte, as a
+/// new `bytes`, or the error number.
+pub(crate) fn link_target(path: &[u8]) -> Result<*mut crate::string::StrObject, i32> {
+    debug_assert_eq!(path.last(), Some(&0));
+    with_buffer(|buffer| {
+        // SAFETY: the path ends with a zero byte and the buffer is writable for its length.
+        let count = unsafe { read_link(path.as_ptr().cast(), buffer.as_mut_ptr(), buffer.len()) };
+        match usize::try_from(count) {
+            // A target that fills the buffer may be cut off, so a larger buffer reads it.
+            Ok(count) if count == buffer.len() => Err(ERANGE),
+            Ok(count) => Ok(crate::bytes::from_slice(&buffer[..count])),
+            Err(_) => Err(errno()),
+        }
+    })
+}
+
+/// Returns the bytes of a string the C library gives, ended by a zero byte, as a slice.
+///
+/// # Safety
+///
+/// `text` points to a string ended by a zero byte that lives while the slice is used.
+unsafe fn c_bytes<'text>(text: *const core::ffi::c_char) -> &'text [u8] {
+    let mut length = 0;
+    // SAFETY: the caller's guarantee; the walk stops at the zero byte.
+    unsafe {
+        while *text.add(length) != 0 {
+            length += 1;
+        }
+        core::slice::from_raw_parts(text.cast(), length)
+    }
+}
+
+/// Returns the value of the environment variable named by the string ended by a zero byte,
+/// as a new `bytes`; `None` when it is not set.
+pub(crate) fn environment(name: &[u8]) -> Option<*mut crate::string::StrObject> {
+    debug_assert_eq!(name.last(), Some(&0));
+    // SAFETY: the name ends with a zero byte; the value lives until the environment changes,
+    // which the runtime does not do while it copies it.
+    unsafe {
+        let value = environment_value(name.as_ptr().cast());
+        (!value.is_null()).then(|| crate::bytes::from_slice(c_bytes(value)))
+    }
+}
+
+/// Returns the home directory of the user named by the string ended by a zero byte, or of
+/// the user the process runs as when the name is empty, as a new `bytes`; `None` when there
+/// is no such user or the lookup fails.
+pub(crate) fn home_directory(name: &[u8]) -> Option<*mut crate::string::StrObject> {
+    debug_assert_eq!(name.last(), Some(&0));
+    with_buffer(|buffer| {
+        let mut entry = [0_u64; 10];
+        let mut found: *mut [u64; 10] = core::ptr::null_mut();
+        // SAFETY: the name ends with a zero byte; the entry, the buffer and `found` are
+        // writable, and the entry's strings point into the buffer.
+        let error = unsafe {
+            if name.len() == 1 {
+                getpwuid_r(
+                    getuid(),
+                    &raw mut entry,
+                    buffer.as_mut_ptr(),
+                    buffer.len(),
+                    &raw mut found,
+                )
+            } else {
+                getpwnam_r(
+                    name.as_ptr().cast(),
+                    &raw mut entry,
+                    buffer.as_mut_ptr(),
+                    buffer.len(),
+                    &raw mut found,
+                )
+            }
+        };
+        if error != 0 {
+            return Err(error);
+        }
+        // SAFETY: a found entry's directory points into the buffer, ended by a zero byte.
+        Ok((!found.is_null())
+            .then(|| crate::bytes::from_slice(unsafe { c_bytes(system::home_of(&entry)) })))
+    })
+    .ok()
+    .flatten()
 }
 
 /// Reads into `buffer`, making an interrupted call again; returns how many bytes it read, 0 at

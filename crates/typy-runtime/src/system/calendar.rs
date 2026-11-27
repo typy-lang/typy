@@ -99,7 +99,7 @@ fn broken(seconds: f64, local: bool) -> Result<Tm, *mut crate::ExceptionObject> 
 }
 
 /// Returns a new list of `int` items of `values`.
-fn int_list(values: &[i64]) -> *mut ListObject {
+pub(super) fn int_list(values: &[i64]) -> *mut ListObject {
     let list = crate::list::new_list(
         ItemType::of(ItemKind::Int as u32, core::ptr::null()),
         values.len(),

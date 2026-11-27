@@ -8,6 +8,17 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `import os` gives `os.path`, `os.fspath`, `os.PathLike` and the
+  separators; `os.path` gives CPython's functions of POSIX paths for
+  `str`, `bytes` and path objects, with CPython 3.15's results and
+  errors. Every other name of `os`, such as `os.listdir`, names the
+  release that gives it, 1.0 (LIB-35, LIB-42, ADR-0149).
+
+- A class may define `__fspath__`, which `os.fspath`, `os.path` and
+  `open` call, and its instances are held where `os.PathLike[str]` is
+  declared; `open` also takes a `bytes` path, read as `os.fsdecode`
+  reads it (CLS-53).
+
 - `datetime` gives `date`, `time`, `datetime`, `timedelta`, `tzinfo` and
   `timezone`, written in typed Python that CPython also runs and typed
   as typeshed types them, with CPython 3.15's arithmetic, ISO 8601
@@ -235,6 +246,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- A library's export may no longer be named `stat`, `lstat`, `getcwd`,
+  `readlink`, `getenv`, `getuid`, `getpwnam_r` or `getpwuid_r`, which
+  the runtime now calls for `os.path`; such a build reports E0429. Give
+  the export another name (FFI-05, LIB-35).
 - A branch under `isinstance(x, C)`, where `x` is an instance of a class
   not related to `C`, is neither checked nor compiled, since a class has
   one base; a mistake there is no longer reported (TYP-34).
@@ -261,6 +276,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A generic function whose parameter joins a constrained type parameter
+  with a generic protocol, such as `p: S | PathLike[S]`, takes a value
+  of either and a parameter declared with the protocol, and its body
+  reads the protocol's members for each constraint, where calls were
+  refused with E0404 and the body with E0405 (GEN-17).
 - `min` and `max` of several values of a type that orders other than
   `int`, `float` and `str`, such as `max(date(2024, 1, 2), today)` or
   instances of a class with `__lt__`, compare them as `max([a, b])`

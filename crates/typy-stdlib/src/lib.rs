@@ -5,8 +5,9 @@
 #![forbid(unsafe_code)]
 
 /// Each module TyPy gives, by its name, with its source.
-const MODULES: [(&str, &str); 14] = [
+const MODULES: [(&str, &str); 17] = [
     ("_frozendict", include_str!("../lib/_frozendict.py")),
+    ("_fspath", include_str!("../lib/_fspath.py")),
     ("base64", include_str!("../lib/base64.py")),
     ("binascii", include_str!("../lib/binascii.py")),
     ("bisect", include_str!("../lib/bisect.py")),
@@ -15,6 +16,8 @@ const MODULES: [(&str, &str); 14] = [
     ("fractions", include_str!("../lib/fractions.py")),
     ("heapq", include_str!("../lib/heapq.py")),
     ("itertools", include_str!("../lib/itertools.py")),
+    ("os", include_str!("../lib/os/__init__.py")),
+    ("os.path", include_str!("../lib/os/path.py")),
     ("random", include_str!("../lib/random.py")),
     ("statistics", include_str!("../lib/statistics.py")),
     ("string", include_str!("../lib/string.py")),
@@ -30,6 +33,17 @@ pub fn source(name: &str) -> Option<&'static str> {
         .iter()
         .find(|(module, _)| *module == name)
         .map(|(_, source)| *source)
+}
+
+/// Returns true when the module `name` is a package: TyPy gives a module inside it, as
+/// `os.path` is inside `os`.
+#[must_use]
+pub fn is_package(name: &str) -> bool {
+    MODULES.iter().any(|(module, _)| {
+        module
+            .strip_prefix(name)
+            .is_some_and(|rest| rest.starts_with('.'))
+    })
 }
 
 /// Returns the names of the modules TyPy gives in Python, in order.

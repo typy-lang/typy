@@ -137,8 +137,20 @@ impl BodyChecker<'_> {
             .map(|generic| generic.parameters.clone())
             .unwrap_or_default();
         let signature = self.program.signatures[function.0 as usize].clone();
-        let solved = self.solve(&signature, skip, &parameters, (arguments, keywords));
-        let solved = crate::generic::with_defaults(&parameters, solved);
+        let mut solved = self.solve(&signature, skip, &parameters, (arguments, keywords));
+        // A constrained parameter only a member of a union the arguments did not take names,
+        // such as `S` of `int | S | PathLike[S]` given an `int`, and the result does not name,
+        // takes its first constraint: no value of the call is of its type. The defaults after
+        // it may name it.
+        for (position, parameter) in parameters.iter().enumerate() {
+            if solved.get(position).is_some_and(Option::is_none)
+                && !parameter.constraints.is_empty()
+                && !names_parameter(&signature.returns, parameter)
+            {
+                solved[position] = parameter.constraints.first().cloned();
+            }
+        }
+        let solved = self.with_made_defaults(&parameters, solved);
         let bounded = self.solved_bounds(&parameters, &solved);
         let mut types: Vec<Type> = known.to_vec();
         for (parameter, solution) in bounded.iter().zip(solved).skip(known.len()) {
@@ -361,6 +373,37 @@ impl BodyChecker<'_> {
             .filter(|ty| !matches!(ty, Type::Error))
     }
 
+    /// Returns the solutions with each parameter no argument solves given its default, a
+    /// generic class it names made the copy for the solutions before it, as the default
+    /// `PathLike[str]` of the protocol parameter of `S | PathLike[S]` is where `S` is `str`
+    /// (GEN-17).
+    fn with_made_defaults(
+        &mut self,
+        parameters: &[TypeParameter],
+        solved: Vec<Option<Type>>,
+    ) -> Vec<Option<Type>> {
+        let unsolved: Vec<bool> = solved.iter().map(Option::is_none).collect();
+        let mut solved = crate::generic::with_defaults(parameters, solved);
+        for (position, parameter) in parameters.iter().enumerate() {
+            let Some(default) = parameter
+                .default
+                .as_ref()
+                .filter(|default| unsolved.get(position) == Some(&true) && default.has_parameter())
+            else {
+                continue;
+            };
+            let earlier: Vec<Type> = parameters[..position]
+                .iter()
+                .zip(&solved)
+                .filter(|(each, _)| each.owner == parameter.owner)
+                .map(|(_, solution)| solution.clone().unwrap_or(Type::Error))
+                .collect();
+            solved[position] = Some(self.program.substitute(default, parameter.owner, &earlier));
+        }
+        self.program.make_class_copies();
+        solved
+    }
+
     /// Solves `parameters` from `pairs`, then again with the pairs a class given for a
     /// generic protocol adds from the types of its own members (GEN-13).
     fn solve_with_protocols(
@@ -445,6 +488,12 @@ impl BodyChecker<'_> {
     ) -> Vec<(Type, Type)> {
         let mut pairs = Vec::new();
         for (parameter, solution) in parameters.iter().zip(solved) {
+            // A value of a parameter bounded by a protocol, such as one declared
+            // `PathLike[str]`, has the members of its bound.
+            let solution = match solution {
+                Some(Type::Parameter(given)) => given.bound.as_ref(),
+                other => other.as_ref(),
+            };
             let (Some(Type::Instance(protocol)), Some(Type::Instance(class))) =
                 (&parameter.bound, solution)
             else {
@@ -827,6 +876,20 @@ fn names_any(ty: &Type, parameters: &[TypeParameter]) -> bool {
     let mut found = false;
     ty.visit(&mut |each| {
         found |= matches!(each, Type::Parameter(parameter) if parameters.contains(parameter));
+    });
+    found
+}
+
+/// Returns true when `ty` names the type parameter `parameter`.
+fn names_parameter(ty: &Type, parameter: &TypeParameter) -> bool {
+    let mut found = false;
+    ty.visit(&mut |each| {
+        if let Type::Parameter(named) = each
+            && named.owner == parameter.owner
+            && named.index == parameter.index
+        {
+            found = true;
+        }
     });
     found
 }

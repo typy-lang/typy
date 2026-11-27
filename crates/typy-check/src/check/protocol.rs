@@ -37,7 +37,10 @@ pub(super) fn protocol_parameters(definition: &mut Definition<'_>, as_values: bo
                 ),
                 bound: Some(Type::instance(protocol.clone())),
                 constraints: Vec::new(),
-                default: None,
+                // A call whose argument is another member of a union, such as the `str` of
+                // `str | PathLike[str]`, gives the parameter no type; it stands for the
+                // protocol then (GEN-17).
+                default: Some(Type::instance(protocol.clone())),
                 kind: crate::generic::TypeParameterKind::Type,
             };
             let opaque = Type::parameter(parameter.clone());

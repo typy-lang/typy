@@ -72,7 +72,17 @@ def parameters(function: ast.FunctionDef) -> list[Parameter]:
 
 
 def available(test: ast.expr) -> bool:
-    """Returns whether a `sys.version_info` test holds at TyPy's Python floor, 3.12."""
+    """Returns whether a `sys.version_info` test holds at TyPy's Python floor, 3.12, and a
+    `sys.platform` test on the systems TyPy builds for, none of which is Windows."""
+    if (
+        isinstance(test, ast.Compare)
+        and isinstance(test.left, ast.Attribute)
+        and test.left.attr == "platform"
+        and len(test.ops) == 1
+        and isinstance(test.comparators[0], ast.Constant)
+        and test.comparators[0].value == "win32"
+    ):
+        return isinstance(test.ops[0], ast.NotEq)
     if (
         isinstance(test, ast.Compare)
         and isinstance(test.left, ast.Attribute)
@@ -93,11 +103,48 @@ def available(test: ast.expr) -> bool:
     return True
 
 
-def collect(statements: list[ast.stmt], module: dict[str, Function | str], stub_dir: pathlib.Path | None) -> None:
-    """Adds the public names `statements` define to `module`, following `from X import *`."""
+def imported_stub(
+    statement: ast.ImportFrom, stub_dir: pathlib.Path, package: pathlib.Path | None
+) -> pathlib.Path | None:
+    """Returns the stub an import names: `os.path` as `os/path.pyi`, and `.path` in the
+    package `package`, the directory of the stub that imports it."""
+    base = package if statement.level else stub_dir
+    if base is None or statement.module is None:
+        return None
+    relative = pathlib.Path(*statement.module.split("."))
+    for candidate in (base / relative.with_suffix(".pyi"), base / relative / "__init__.pyi"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+# The names of each stub read so far; a stub being read is empty here, so stubs that import
+# each other, as `os` and `genericpath` do, end.
+STUB_NAMES: dict[pathlib.Path, dict[str, "Function | str"]] = {}
+
+
+def stub_names(stub: pathlib.Path, stub_dir: pathlib.Path) -> dict[str, "Function | str"]:
+    """Returns the names the stub at `stub` defines and exports."""
+    if stub not in STUB_NAMES:
+        STUB_NAMES[stub] = {}
+        found: dict[str, Function | str] = {}
+        collect(ast.parse(stub.read_text()).body, found, stub_dir, stub.parent)
+        STUB_NAMES[stub] = found
+    return STUB_NAMES[stub]
+
+
+def collect(
+    statements: list[ast.stmt],
+    module: dict[str, Function | str],
+    stub_dir: pathlib.Path | None,
+    package: pathlib.Path | None = None,
+) -> None:
+    """Adds the public names `statements` define to `module`, following `from X import *` and
+    the names a stub imports `as` themselves, which it exports."""
     for statement in statements:
         if isinstance(statement, ast.If):
-            collect(statement.body if available(statement.test) else statement.orelse, module, stub_dir)
+            chosen = statement.body if available(statement.test) else statement.orelse
+            collect(chosen, module, stub_dir, package)
         elif isinstance(statement, ast.FunctionDef):
             entry = module.get(statement.name)
             function = entry if isinstance(entry, Function) else Function([], [])
@@ -116,15 +163,19 @@ def collect(statements: list[ast.stmt], module: dict[str, Function | str], stub_
                     module[target.id] = "value"
         elif isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
             module[statement.target.id] = "value"
-        elif (
-            isinstance(statement, ast.ImportFrom)
-            and stub_dir is not None
-            and statement.module is not None
-            and any(alias.name == "*" for alias in statement.names)
-        ):
-            other = stub_dir / f"{statement.module}.pyi"
-            if other.is_file():
-                collect(ast.parse(other.read_text()).body, module, stub_dir)
+        elif isinstance(statement, ast.ImportFrom) and stub_dir is not None:
+            other = imported_stub(statement, stub_dir, package)
+            if other is None:
+                continue
+            found = stub_names(other, stub_dir)
+            if any(alias.name == "*" for alias in statement.names):
+                module.update(found)
+                continue
+            # `from genericpath import exists as exists` re-exports the name, as typeshed
+            # writes it.
+            for alias in statement.names:
+                if alias.asname == alias.name and alias.name in found:
+                    module[alias.name] = found[alias.name]
 
 
 def public(module: dict[str, Function | str]) -> dict[str, Function | str]:
@@ -180,19 +231,23 @@ def main() -> int:
     differences = tomllib.loads((STDLIB / "signature-differences.toml").read_text()).get("difference", [])
     used: set[int] = set()
     problems: list[str] = []
-    for source in sorted((STDLIB / "lib").glob("*.py")):
-        module_name = source.stem
+    for source in sorted((STDLIB / "lib").rglob("*.py")):
+        # A package's `__init__.py` is the package; another file of it is a module inside it.
+        parts = source.relative_to(STDLIB / "lib").with_suffix("").parts
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        module_name = ".".join(parts)
         # A private module writes a built-in, such as `frozendict`, whose stub is a class of
         # `builtins`; classes are compared by name only, so it has nothing to compare.
         if module_name.startswith("_"):
             continue
-        stub_path = STUBS / "stdlib" / f"{module_name}.pyi"
+        stub_path = STUBS / "stdlib" / pathlib.Path(*parts).with_suffix(".pyi")
         if not stub_path.is_file():
-            stub_path = STUBS / "stdlib" / module_name / "__init__.pyi"
+            stub_path = STUBS / "stdlib" / pathlib.Path(*parts) / "__init__.pyi"
         own: dict[str, Function | str] = {}
         collect(ast.parse(source.read_text()).body, own, None)
         stub: dict[str, Function | str] = {}
-        collect(ast.parse(stub_path.read_text()).body, stub, STUBS / "stdlib")
+        collect(ast.parse(stub_path.read_text()).body, stub, STUBS / "stdlib", stub_path.parent)
         own, stub = public(own), public(stub)
         left_out: dict[str, int] = {
             name: index
@@ -200,8 +255,11 @@ def main() -> int:
             if difference["module"] == module_name and "parameter" not in difference
             for name in difference["names"]
         }
+        # `"*"` leaves out every name of the stub the module does not give.
         for name, entry in stub.items():
-            if name not in own and name in left_out:
+            if name not in own and "*" in left_out:
+                used.add(left_out["*"])
+            elif name not in own and name in left_out:
                 used.add(left_out[name])
             elif name not in own:
                 problems.append(f"{module_name}: no name `{name}`")

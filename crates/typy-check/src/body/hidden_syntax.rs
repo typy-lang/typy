@@ -281,7 +281,7 @@ impl Write {
         }
     }
 
-    fn identifier(self, name: &str) -> Identifier {
+    pub(super) fn identifier(self, name: &str) -> Identifier {
         Identifier {
             name: name.to_owned(),
             span: self.span,

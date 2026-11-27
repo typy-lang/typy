@@ -37,8 +37,6 @@ fn each_typing_form_of_a_later_release_names_it() {
 fn each_standard_library_module_of_a_later_release_names_it() {
     let cases = [
         ("copy", "0.13", "LIB-33"),
-        ("os", "1.0", "LIB-07"),
-        ("os.path", "0.13", "LIB-35"),
         ("re", "0.13", "LIB-35"),
         ("warnings", "0.13", "LIB-38"),
         ("json", "0.14", "LIB-36"),
@@ -72,6 +70,23 @@ fn each_name_of_collections_of_a_later_release_names_it() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn each_name_of_os_beyond_its_path_names_is_planned_for_1_0() {
+    for source in [
+        "from os import listdir\n",
+        "import os\nprint(os.listdir('.'))\n",
+    ] {
+        assert_eq!(
+            messages(source),
+            [planned("os.listdir", "1.0", "LIB-07")],
+            "{source}"
+        );
+    }
+    // A name `os` never had is no name of it.
+    let found = messages("import os\nprint(os.nosuchname)\n");
+    assert_eq!(found[0].0, "E0425");
 }
 
 #[test]

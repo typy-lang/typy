@@ -30,6 +30,13 @@ impl FunctionLowerer<'_> {
             SystemFunction::ZoneNames => RuntimeFunction::SystemZoneNames,
             SystemFunction::Urandom => RuntimeFunction::SystemUrandom,
             SystemFunction::Sha512 => RuntimeFunction::SystemSha512,
+            SystemFunction::Stat => RuntimeFunction::SystemStat,
+            SystemFunction::Fstat => RuntimeFunction::SystemFstat,
+            SystemFunction::Getcwd => RuntimeFunction::SystemGetcwd,
+            SystemFunction::Readlink => RuntimeFunction::SystemReadlink,
+            SystemFunction::Strerror => RuntimeFunction::SystemStrerror,
+            SystemFunction::Getenv => RuntimeFunction::SystemGetenv,
+            SystemFunction::Home => RuntimeFunction::SystemHome,
         };
         let result = self.call_runtime(
             runtime,
