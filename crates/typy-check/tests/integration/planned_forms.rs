@@ -88,13 +88,13 @@ fn each_name_of_os_beyond_its_path_names_is_planned_for_1_0() {
 }
 
 #[test]
-fn doctest_is_planned_for_after_1_0() {
+fn doctest_is_planned_for_2_0() {
     assert_eq!(
         messages("import doctest\n"),
         [(
             "E0201".to_owned(),
-            "the module `doctest` is planned for a release after TyPy 1.0".to_owned(),
-            "LIB-08".to_owned(),
+            "the module `doctest` is planned for TyPy 2.0 (LIB-48)".to_owned(),
+            "LIB-48".to_owned(),
         )]
     );
 }

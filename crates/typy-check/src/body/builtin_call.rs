@@ -714,11 +714,11 @@ impl BodyChecker<'_> {
                 span,
                 format!(
                     "`{}` outside a `for` loop, a comprehension or an iterable argument is \
-                     planned for after TyPy 1.0",
+                     planned for TyPy 1.1 (LIB-45)",
                     builtin.name()
                 ),
             )
-            .with_rule(RuleId::CST_09),
+            .with_rule(RuleId::LIB_45),
             span,
         )
     }

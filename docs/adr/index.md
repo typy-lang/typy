@@ -158,3 +158,4 @@ supersedes it.
 | [ADR-0150](0150-give-pathlib-under-cpython-s-class-names.md) | Give pathlib under CPython's class names | Accepted | 2026-11-27 |
 | [ADR-0151](0151-run-re-as-cpython-s-engine-in-typed-python-over-text.md) | Run re as CPython's engine in typed Python over text | Accepted | 2026-11-27 |
 | [ADR-0152](0152-copy-values-by-their-runtime-layout.md) | Copy values by their runtime layout | Accepted | 2026-11-27 |
+| [ADR-0153](0153-plan-every-feature-of-standard-python-for-a-release.md) | Plan every feature of standard Python for a release | Accepted | 2026-11-27 |

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.177 |
+| Version | 2.178 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -1683,7 +1683,7 @@ builtin only when no local or program function of the same name hides it,
 as a call resolves it, so a program's own `range` is called by `for`. Over a
 fixed tuple whose items differ, and over any other value, a `for` is E0411.
 `enumerate`, `zip` and `reversed` outside a `for`, a comprehension or an
-iterable argument are E0201, planned for after 1.0 (CST-09). `x in
+iterable argument are E0201, planned for 1.1 (LIB-45). `x in
 xs` needs an `x` of the item type; on a `str` it is a substring test and
 needs a `str`; on a tuple it compares with each item, which must all compare
 with `x` for equality, or E0407, and two lists compare with `==` when
@@ -2798,7 +2798,7 @@ as objects either way, and two instances of related classes compare with `==`
 and `is`. A base defined after the class, or the
 class itself, is E0306, `UnicodeDecodeError` and `UnicodeEncodeError` are
 E0417, any other base, such as `int` or `list`, is E0201 (CLS-04), and several
-bases are E0201, planned for after 1.0. A class whose base is the program's
+bases are E0201, planned for 1.2 (CLS-59). A class whose base is the program's
 holds its base's attributes first, counted in `ClassInfo::inherited`, and the
 type of an inherited attribute is read from the class that declares it; a
 subclass may declare an inherited attribute again only with the type its base

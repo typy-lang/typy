@@ -521,7 +521,7 @@ fn fun_08_enumerate_zip_and_reversed_are_values_only_where_a_call_of_them_is() {
         assert!(
             found[0].1.ends_with(
                 "outside a `for` loop, a comprehension or an iterable argument is planned for \
-                 after TyPy 1.0"
+                 TyPy 1.1 (LIB-45)"
             ),
             "{statement}: {found:?}"
         );
@@ -851,12 +851,12 @@ fn fun_06_a_decorated_function_inside_a_block_of_a_function_binds_what_its_decor
         let source = format!("{definitions}def outer(flag: bool) -> None:\n{block}");
         assert_eq!(app(&source), Vec::<String>::new(), "{source}");
     }
-    // A function in a block of the module is refused for that, and its decorators are not.
+    // A function in a block of the module is refused as planned, and its decorators are not.
     let module = format!(
         "{definitions}if True:\n    @keep\n    def inner(value: int) -> int:\n        \
          return value\n"
     );
-    assert_eq!(app(&module), ["E0202"]);
+    assert_eq!(app(&module), ["E0201"]);
 }
 
 #[test]

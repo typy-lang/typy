@@ -318,4 +318,4 @@ planned for 1.0 (E0201, EXC-18): a `BlockingIOError` reads it as
 
 The special methods of an exception class, such as `__eq__` and `__lt__`,
 called by operators and built-in functions, are planned for 1.0 (EXC-20).
-Exception groups and `except*` are planned for after 1.0.
+Exception groups and `except*` are planned for 1.1 (EXC-21).

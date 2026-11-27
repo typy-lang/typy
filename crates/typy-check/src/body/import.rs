@@ -413,9 +413,9 @@ impl Program {
             None if top == "doctest" => Diagnostic::new(
                 DiagnosticCode::error(201),
                 span,
-                "the module `doctest` is planned for a release after TyPy 1.0",
+                "the module `doctest` is planned for TyPy 2.0 (LIB-48)",
             )
-            .with_rule(RuleId::LIB_08),
+            .with_rule(RuleId::LIB_48),
             None => Diagnostic::new(
                 DiagnosticCode::error(206),
                 span,

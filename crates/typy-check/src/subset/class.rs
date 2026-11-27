@@ -4,7 +4,7 @@
 use typy_diagnostics::{RuleId, Span};
 use typy_source::syntax::{Constant, Expr, Stmt};
 
-use super::feature::{Feature, planned};
+use super::feature::planned;
 use super::{Place, Walker};
 
 /// The parts of a `class` statement the subset checks.
@@ -22,9 +22,11 @@ impl Walker {
         if place != Place::ModuleTop {
             self.report(
                 class.span,
-                Feature::Excluded {
-                    what: "classes defined inside functions, classes or blocks",
-                },
+                planned(
+                    "classes defined inside functions, classes or blocks",
+                    "1.1",
+                    RuleId::CLS_55,
+                ),
             );
         }
         // `@dataclass` is taken off the class before this walk (CLS-05). Another class
@@ -49,17 +51,13 @@ impl Walker {
             [] | [_] => {}
             [_, second, ..] => self.report(
                 second.span(),
-                Feature::AfterOne {
-                    what: "classes with several bases",
-                },
+                planned("classes with several bases", "1.2", RuleId::CLS_59),
             ),
         }
         if class.keyword_count > 0 {
             self.report(
                 class.span,
-                Feature::Excluded {
-                    what: "class keywords such as `metaclass`",
-                },
+                planned("class keywords such as `metaclass`", "2.0", RuleId::CLS_63),
             );
         }
         for statement in class.body {
@@ -93,9 +91,11 @@ impl Walker {
             Stmt::AnnAssign { span, .. } | Stmt::Assign { span, .. } => {
                 self.report(
                     *span,
-                    Feature::Excluded {
-                        what: "assignments in a class body to anything but one name",
-                    },
+                    planned(
+                        "assignments in a class body to anything but one name",
+                        "1.1",
+                        RuleId::CLS_54,
+                    ),
                 );
             }
             Stmt::Expr {
@@ -109,9 +109,11 @@ impl Walker {
             | Stmt::Pass { .. } => {}
             other => self.report(
                 other.span(),
-                Feature::Excluded {
-                    what: "statements other than attribute annotations and methods in a class body",
-                },
+                planned(
+                    "statements other than attribute annotations and methods in a class body",
+                    "1.1",
+                    RuleId::CLS_54,
+                ),
             ),
         }
     }

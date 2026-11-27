@@ -539,9 +539,8 @@ fn exp_22_a_built_in_function_refuses_what_a_form_of_it_cannot_take() {
         ),
         (
             "values = [1]\nprint(type(*values))\n",
-            "E0202",
-            "making a class with `type(name, bases, namespace)` cannot be compiled by TyPy with \
-             CPython's meaning",
+            "E0201",
+            "making a class with `type(name, bases, namespace)` is planned for TyPy 2.0 (CLS-63)",
         ),
         (
             "rows = [[1, 2]]\nprint(tuple(*rows))\n",

@@ -128,8 +128,8 @@ fn class_bodies_and_methods_out_of_reach_give_their_codes() {
              b: Box[int, str] = Box(1)\n",
             "E0408",
         ),
-        ("class A:\n    a = b = 1\nprint(A.a)\n", "E0202"),
-        ("class A:\n    a, b = 1, 2\nprint(A.a)\n", "E0202"),
+        ("class A:\n    a = b = 1\nprint(A.a)\n", "E0201"),
+        ("class A:\n    a, b = 1, 2\nprint(A.a)\n", "E0201"),
         (
             "class C:\n    def __enter__(self) -> 'C':\n        return self\n\
              \x20   def __exit__(self) -> None:\n        pass\n",
@@ -195,7 +195,7 @@ fn class_bodies_and_methods_out_of_reach_give_their_codes() {
 fn class_statements_typy_cannot_compile_are_refused() {
     refused(&[
         // An assignment to several names in the class body.
-        ("class A:\n    a, b = 1, 2\nprint(A.a)\n", "E0202"),
+        ("class A:\n    a, b = 1, 2\nprint(A.a)\n", "E0201"),
         // An `__init__` without the instance, which CPython defines and cannot call.
         (
             "class A:\n    def __init__() -> None:\n        pass\nprint(1)\n",

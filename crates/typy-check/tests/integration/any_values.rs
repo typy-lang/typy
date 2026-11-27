@@ -309,7 +309,7 @@ fn typ_25_enumerate_of_an_any_value_outside_a_loop_is_refused_as_of_any_value() 
         "from typing import Any\n\n\ndef f(value: Any) -> None:\n    print(enumerate(value))\n",
     );
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].2, "CST-09");
+    assert_eq!(found[0].2, "LIB-45");
 }
 
 #[test]

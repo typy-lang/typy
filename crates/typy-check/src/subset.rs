@@ -131,12 +131,6 @@ impl Walker {
                 format!("{what} are planned for TyPy {release} ({rule})"),
             )
             .with_rule(rule),
-            Feature::AfterOne { what } => Diagnostic::new(
-                DiagnosticCode::error(201),
-                span,
-                format!("{what} are planned for a release after TyPy 1.0"),
-            )
-            .with_rule(RuleId::STD_04),
             Feature::Excluded { what } => Diagnostic::new(
                 DiagnosticCode::error(202),
                 span,

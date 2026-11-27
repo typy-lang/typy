@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.97 |
+| Version | 1.98 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -320,6 +320,7 @@ that the specification does not define.
 | CLI-10 | 0.3 | E2E | `crates/typy-cli/tests/end_to_end/cli.rs`, tests named for CLI-10 |
 | CLI-11 | 0.1 | E2E | `crates/typy-cli/tests/end_to_end/cli.rs`, tests named for CLI-11 |
 | CLI-12 | 0.3 | E2E | `crates/typy-cli/tests/end_to_end/cli.rs`, tests named for CLI-12 |
+| CLI-38 | 1.2 | IT, E2E | `typy-cli` tests of the protocol's messages over standard input and output: diagnostics, hover, completion and definition |
 | LEX-01 | 0.1 | IT | `tests/conformance/lex/LEX-01_*.py` |
 | LEX-02 | 0.1 | IT | `tests/conformance/lex/LEX-02_*.py` |
 | LEX-03 | 0.1 | IT | `tests/conformance/lex/LEX-03_*.py` |
@@ -332,6 +333,7 @@ that the specification does not define.
 | LEX-10 | 0.5 | IT | `tests/conformance/lex/LEX-10_*.py` |
 | LEX-11 | 0.3 | UT, IT, E2E | `crates/typy-source/src/parse/tests.rs` for each limit just inside and just past it; `crates/typy-tyir/src/verify/tests.rs` for a function of 100000 blocks; `crates/typy-cli/tests/end_to_end/nesting.rs` for a program as deep as CPython compiles and each refusal; `tests/conformance/lex/LEX-11_*.py` |
 | LEX-12 | 0.13 | UT, IT | `typy-check` tests of the floor 3.14 and of the refusal below it; runtime tests of a template's parts; `tests/conformance/lex/LEX-12_*.py` for `strings`, `interpolations`, `values`, iteration and `+` |
+| LEX-13 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lex/LEX-13_*.py` comparing complex arithmetic, `repr` and `cmath` with CPython once given |
 | TYP-01 | 0.1 | IT | `tests/conformance/typ/TYP-01_*.py` |
 | TYP-02 | 0.1 | IT | `tests/conformance/typ/TYP-02_*.py` |
 | TYP-03 | 0.1 | IT | `tests/conformance/typ/TYP-03_*.py` |
@@ -370,6 +372,8 @@ that the specification does not define.
 | TYP-36 | 0.13 | IT | `crates/typy-check/tests/integration/self_type.rs` for each form E0201 while it is planned |
 | TYP-37 | 0.13 | IT | `crates/typy-check/tests/integration/guards.rs` for each form E0201 while it is planned |
 | TYP-38 | 0.13 | IT | `crates/typy-check/tests/integration/attribute_narrowing.rs` for each narrowing of an attribute, each assignment that ends one, and `or`; `tests/conformance/typ/TYP-38_*.py` comparing narrowed reads, reads a call reset and `or` with CPython; the corpus run |
+| TYP-39 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/typ/TYP-39_*.py` for a class named by a string inside `list[...]`, `dict[...]` and a union once given |
+| TYP-40 | 2.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/typ/TYP-40_*.py` running modules without annotations alike once given |
 | DAT-01 | 0.1 | IT | `tests/conformance/dat/DAT-01_*.py` |
 | DAT-02 | 0.1 | IT | `tests/conformance/dat/DAT-02_*.py` |
 | DAT-03 | 0.1 | IT | `tests/conformance/dat/DAT-03_*.py` |
@@ -413,6 +417,8 @@ that the specification does not define.
 | EXP-22 | 0.11 | UT, IT | Runtime tests of exceptions made from a list, of `print`'s keyword check and of `zip` of a list; `typy-check` tests of each form a built-in, a method and a module function takes with `*`, of `max(*xs)` by item type and of the refusals; `tests/conformance/exp/EXP-22_*.py` for built-ins, methods, module functions, `print(**options)`, function values, protocol methods and exception classes |
 | EXP-23 | 0.12 | UT, IT | `typy-check` tests of each comprehension kind with unpacking and of the floor 3.15; `tests/conformance/exp/EXP-23_*.py` |
 | EXP-24 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/exp/EXP-24_*.py` |
+| EXP-25 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/exp/EXP-25_*.py` for `@` and `@=` of a class's methods once given |
+| EXP-26 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/exp/EXP-26_*.py` for `...` stored, compared and written once given |
 | SMT-01 | 0.1 | IT | `tests/conformance/smt/SMT-01_*.py` |
 | SMT-02 | 0.2 | IT | `tests/conformance/smt/SMT-02_*.py`, a list, a `str`, a range, a dict and generators unpacked with CPython 3.15's messages |
 | SMT-03 | 0.1 | IT | `tests/conformance/smt/SMT-03_*.py` |
@@ -425,6 +431,8 @@ that the specification does not define.
 | SMT-10 | 0.4 | IT | `tests/conformance/smt/SMT-10_*.py` |
 | SMT-11 | 0.9 | UT, IT | `typy-check` tests of each statement form of `yield` and `yield from`, of the `S \| None` an assigned `yield` receives, of the items, send type and result of `yield from`, and of the forms planned for 1.0; runtime tests of each way the delegation resumes its iterator; `typy-tyir` verifier tests that no value lives across a yield; `tests/conformance/smt/SMT-11_*.py`, also in the sanitizer run |
 | SMT-12 | 0.5 | IT | `tests/conformance/smt/SMT-12_*.py` |
+| SMT-13 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/smt/SMT-13_*.py` once given |
+| SMT-14 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/smt/SMT-14_*.py` for a JSON value alias once given |
 | CST-01 | 0.1 | IT | `tests/conformance/cst/CST-01_*.py` |
 | CST-02 | 0.1 | IT | `tests/conformance/cst/CST-02_*.py` |
 | CST-03 | 0.2 | IT | `tests/conformance/cst/CST-03_*.py` |
@@ -455,6 +463,8 @@ that the specification does not define.
 | FUN-17 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned, including a property read through its class; `tests/conformance/fun/FUN-17_*.py` |
 | FUN-18 | 0.11 | UT, IT | `typy-check` tests of a generic function of a group and of reads as a value, also inside another nested function; `tests/conformance/fun/FUN-18_*.py` for nested generic functions with bounds, constraints, generators, recursion and groups, inside ordinary and generic functions, their copies and the qualified names of what they nest |
 | FUN-19 | 0.11 | UT, IT | `typy-check` tests of each kind of function that fits a `Callable` through an adapter and of each refusal (`callable_adapters.rs`); runtime test that adapters of one nested function are one function to `is`, `==` and `hash`; `tests/conformance/fun/FUN-19_*.py` for closures, bound methods through an instance, a class and a protocol value, class and static methods, overrides and `lambda`s with defaults and `*values`, with the identity and `repr` of the original |
+| FUN-20 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/fun/FUN-20_*.py` for functions bound in each branch of an `if` and in a `try` once given |
+| FUN-21 | 1.2 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/fun/FUN-21_*.py` comparing coroutines, tasks and asynchronous iteration with CPython once given |
 | CLS-01 | 0.2 | IT | `tests/conformance/cls/CLS-01_*.py` |
 | CLS-02 | 0.2 | IT | `tests/conformance/cls/CLS-02_*.py` |
 | CLS-03 | 0.3 | IT | `tests/conformance/cls/CLS-03_*.py` |
@@ -508,6 +518,16 @@ that the specification does not define.
 | CLS-51 | 0.13 | IT | `tests/conformance/cls/CLS-51_*.py` comparing a class variable assigned after its class, read through the class, an instance, a subclass and a function before and after the assignment, with CPython, and a read at module level before it refused |
 | CLS-52 | 0.13 | UT, IT | `check/overriding/tests.rs` for the fit of an override with more parameters; `tests/conformance/cls/CLS-52_*.py` comparing calls through the base, bound methods and direct calls of such an override with CPython, also of a class method called through an instance of the base, and an extra parameter without a default refused |
 | CLS-53 | 0.13 | UT, IT | `typy-check` test of the signature of `__fspath__`; `tests/conformance/cls/CLS-53_*.py` comparing `os.fspath`, `os.path` and `open` given path objects of `str` and of `bytes`, and a parameter declared `os.PathLike[str]`, with CPython |
+| CLS-54 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/cls/CLS-54_*.py` once given |
+| CLS-55 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/cls/CLS-55_*.py` for classes made by each call of a function once given |
+| CLS-56 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/cls/CLS-56_*.py` comparing when `__del__` runs, also in a cycle, once given |
+| CLS-57 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/cls/CLS-57_*.py` for each special method once given |
+| CLS-58 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/cls/CLS-58_*.py` once given |
+| CLS-59 | 1.2 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/cls/CLS-59_*.py` comparing method resolution orders and `super()` with CPython once given |
+| CLS-60 | 1.2 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/cls/CLS-60_*.py` for data and non-data descriptors once given |
+| CLS-61 | 2.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/cls/CLS-61_*.py` once given |
+| CLS-62 | 2.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/cls/CLS-62_*.py` once given |
+| CLS-63 | 2.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/cls/CLS-63_*.py` once given |
 | GEN-01 | 0.4 | IT | `tests/conformance/gen/GEN-01_*.py`; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-02 | 0.4 | IT | `tests/conformance/gen/GEN-02_*.py` |
 | GEN-03 | 0.4 | IT | `tests/conformance/gen/GEN-03_*.py`, among them a generator expression in a copy that is only checked |
@@ -547,6 +567,7 @@ that the specification does not define.
 | EXC-18 | 1.0 | IT | `tests/conformance/exc/EXC-18_*.py` |
 | EXC-19 | 0.7 | UT, IT | `crates/typy-runtime/src/text_file/os_error/tests.rs` for each system's numbers; `tests/conformance/exc/EXC-19_*.py` on Linux and on the `macos-15` job, against CPython on each |
 | EXC-20 | 1.0 | IT | `tests/conformance/exc/EXC-20_*`: `==` of an exception class that defines `__eq__`, refused while it is planned |
+| EXC-21 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/exc/EXC-21_*.py` comparing matching, splitting and the report of a group with CPython once given |
 | MOD-01 | 0.3 | IT, E2E | `tests/conformance/mod/MOD-01_*`; module paths in `crates/typy-cli/tests/end_to_end/cli.rs`, tests named for MOD-01 |
 | MOD-02 | 0.3 | IT | `tests/conformance/mod/MOD-02_*.py` |
 | MOD-03 | 0.3 | IT | `tests/conformance/mod/MOD-03_*.py` |
@@ -563,6 +584,7 @@ that the specification does not define.
 | MOD-14 | 1.0 | IT | `tests/conformance/mod/MOD-14_*` |
 | MOD-15 | 1.0 | IT | `tests/conformance/mod/MOD-15_*` |
 | MOD-16 | 1.0 | E2E | an end-to-end test that builds a TyPy module as a shared library and a program that links it and the shared runtime, and one that links a library the previous 1.x release built |
+| MOD-17 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/mod/MOD-17_*.py` with and without `__all__` once given |
 | LIB-01 | 0.1 | IT | `tests/conformance/lib/LIB-01_*.py` |
 | LIB-02 | 0.2 | IT | `tests/conformance/lib/LIB-02_*.py` |
 | LIB-03 | 0.2 | IT | `tests/conformance/lib/LIB-03_*.py` |
@@ -607,6 +629,11 @@ that the specification does not define.
 | LIB-29 | 0.12 | UT, IT | `crates/typy-source/src/parse/tests.rs` for the features, the placement and the errors; `tests/conformance/lib/LIB-29_*.py` |
 | LIB-13 | 0.4 | IT | `tests/conformance/lib/LIB-13_*.py` |
 | LIB-14 | 0.4 | IT | `tests/conformance/lib/LIB-14_*.py` |
+| LIB-45 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-45_*.py` once given |
+| LIB-46 | 1.2 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-46_*.py` and the thread sanitizer runs of the runtime once given |
+| LIB-47 | 2.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-47_*.py` once given |
+| LIB-48 | 2.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-48_*.py` once given |
+| LIB-49 | 1.2 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-49_*.py` comparing the report of a test run with CPython once given |
 | MEM-01 | 0.1 | UT, IT | `typy-runtime` unit tests; `tests/conformance/mem/MEM-01_*.py` under sanitizers |
 | MEM-02 | 0.2 | UT, IT | `typy-runtime` list unit tests; `tests/conformance/dat/DAT-07_*.py`, which name MEM-02, also under the sanitizers |
 | MEM-03 | 0.5 | UT, IT | `crates/typy-tyir/src/escape/tests.rs` for each way an instance escapes; `crates/typy-runtime/src/instance/tests.rs` for a frame block made, reused and released; `crates/typy-lower/tests/integration/frames.rs` for the instances programs hold in frames; `crates/typy-codegen/tests/codegen.rs` for the block and the release before each return; `tests/conformance/mem/MEM-03_*.py` under sanitizers |
@@ -675,6 +702,9 @@ that the specification does not define.
 | NFR-26 | 0.10 | Release check | the publish job of `release.yml` attests each archive with `actions/attest-build-provenance` and runs `gh attestation verify` on each before it creates the release, and again on the x86-64 archive it downloads back |
 | NFR-27 | 1.0 | Benchmark | The benchmark suite built with biased and with plain counts, compared on one thread against the 2% budget |
 | NFR-28 | 0.13 | Benchmark | A validation run of `make bench-compare` in both modes, comparing each ratio against C |
+| NFR-29 | 1.0 | Corpus | a corpus of untyped modules from widely used pure-Python packages, pinned by commit, built and run against CPython in the release workflow, its share reported |
+| NFR-30 | 1.0 | Release report | the share of the standard library weighted by the imports of the NFR-29 corpus, computed in the release workflow |
+| NFR-31 | 2.0 | Release report | the language tests of CPython's `Lib/test` the test plan lists by 2.0, run in the release workflow |
 | C-01 | 0.1 | CI gate | Workspace builds with the pinned Rust toolchain only |
 | C-02 | 0.1 | CI gate | `scripts/check-pins.sh`: `ruff_python_parser` pinned with `=` in `Cargo.toml` |
 | C-03 | 0.1 | UT | `typy-codegen` test: the linked LLVM major version is 23 |

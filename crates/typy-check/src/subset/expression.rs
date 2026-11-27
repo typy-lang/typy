@@ -290,9 +290,7 @@ impl Walker {
             } => {
                 self.report(
                     *span,
-                    Feature::Excluded {
-                        what: "annotations written as strings",
-                    },
+                    planned("strings inside annotations", "1.0", RuleId::TYP_39),
                 );
             }
             other => self.expression(other),
@@ -319,9 +317,7 @@ impl Walker {
                 if *operator == BinaryOperator::MatMult {
                     self.report(
                         *span,
-                        Feature::Excluded {
-                            what: "the `@` operator",
-                        },
+                        planned("uses of the `@` operator", "1.0", RuleId::EXP_25),
                     );
                 }
                 self.expression(left);
@@ -396,15 +392,13 @@ impl Walker {
                     Diagnostic::new(
                         DiagnosticCode::error(104),
                         *span,
-                        "imaginary literals are not supported",
+                        "imaginary literals are planned for TyPy 1.1 (LEX-13)",
                     )
                     .with_rule(RuleId::LEX_08),
                 ),
                 Constant::Ellipsis => self.report(
                     *span,
-                    Feature::Excluded {
-                        what: "`...` as a value",
-                    },
+                    planned("uses of `...` as a value", "1.0", RuleId::EXP_26),
                 ),
                 Constant::None
                 | Constant::Bool(_)

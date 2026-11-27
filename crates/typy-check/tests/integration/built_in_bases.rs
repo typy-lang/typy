@@ -65,7 +65,7 @@ fn cls_49_a_method_that_reads_or_writes_the_items_defined_again_is_refused() {
         assert!(
             found
                 .iter()
-                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-49"),
+                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-58"),
             "{source}\n{found:?}"
         );
     }

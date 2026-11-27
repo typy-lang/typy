@@ -45,6 +45,6 @@ TyPy 0.12 provides these modules of the standard library:
 A module or name planned for a later release is refused with E0201,
 naming the release: `warnings` (LIB-38) in 0.13; `json`, `functools`,
 `argparse`, `logging` and `csv` (LIB-36) in 0.14; the rest of `os`
-(LIB-07) in 1.0; and `doctest` in a release after 1.0. Each other module
-is E0206. From the Python floor 3.15, `math` also gives `math.integer`
+(LIB-07) in 1.0; and `doctest` (LIB-48) in 2.0. Each other module is
+E0206. From the Python floor 3.15, `math` also gives `math.integer`
 (LIB-26).

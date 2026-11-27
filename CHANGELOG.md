@@ -285,6 +285,19 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- Each feature of standard Python that 1.0 does not give now has a release
+  (ADR-0153). A program that uses one is refused with E0201, whose message
+  names the release and the requirement, such as "uses of the `@`
+  operator are planned for TyPy 1.0 (EXP-25)": the `@` operator, `...` as
+  a value, strings inside annotations and functions defined in a block of
+  a module in 1.0; classes defined inside functions, the statements of a
+  class body, `__del__`, `__call__` and the other special methods,
+  `except*`, `from module import *` and recursive type aliases in 1.1;
+  several bases, descriptors and `async` in 1.2; `__getattr__`,
+  metaclasses, `type()` with three arguments and `doctest` in 2.0. These
+  were E0202, or E0201 planned for a release after 1.0. E0202 remains
+  for what TyPy cannot compile with CPython's meaning, such as `eval`.
+
 - A library's export may no longer be named `stat`, `lstat`, `getcwd`,
   `readlink`, `getenv`, `getuid`, `getpwnam_r`, `getpwuid_r`, `opendir`,
   `readdir`, `closedir`, `mkdir`, `rmdir`, `unlink`, `rename` or `utimes`,

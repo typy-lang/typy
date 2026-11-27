@@ -3,7 +3,7 @@
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId};
 use typy_source::syntax::{Expr, Parameter, Stmt, TypeParameter};
 
-use super::feature::{Feature, feature, planned};
+use super::feature::{feature, planned};
 use super::{Place, Walker};
 
 impl Walker {
@@ -72,9 +72,11 @@ impl Walker {
                     Place::Function | Place::ModuleTop | Place::Class => {}
                     Place::ModuleBlock => self.report(
                         *span,
-                        Feature::Excluded {
-                            what: "functions defined inside `if`, `for` or `while` blocks",
-                        },
+                        planned(
+                            "functions defined inside `if`, `for` or `while` blocks",
+                            "1.0",
+                            RuleId::FUN_20,
+                        ),
                     ),
                 }
                 // A method may carry one of the decorators of CLS-06; the checker reads which.
@@ -253,9 +255,11 @@ impl Walker {
             {
                 self.report(
                     *span,
-                    Feature::AfterOne {
-                        what: "imports of every name with `from module import *`",
-                    },
+                    planned(
+                        "imports of every name with `from module import *`",
+                        "1.1",
+                        RuleId::MOD_17,
+                    ),
                 );
             }
             // `...` alone does nothing, as `pass` does, and is the usual body of a protocol's

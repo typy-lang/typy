@@ -111,6 +111,24 @@ impl RuleId {
     pub const CLS_50: Self = Self("CLS-50");
     /// A class shall define `__fspath__`, returning a `str` or a `bytes`, which `os.fspath`, the functions of `os.path` and `open` call as CPython does, and an instance of it shall be held where `os.PathLike` is declared; `open` shall take a `bytes` path too, read as `os.fsdecode` reads it (ADR-0149).
     pub const CLS_53: Self = Self("CLS-53");
+    /// A class body shall accept the statements CPython runs there: assignments to several names or by unpacking, `if`, `for`, `while`, `try` and expression statements, each name they bind becoming a class variable.
+    pub const CLS_54: Self = Self("CLS-54");
+    /// A class defined inside a function, a class or a block shall be accepted, a new class object made each time its `class` statement runs, as in CPython.
+    pub const CLS_55: Self = Self("CLS-55");
+    /// `__del__` shall be called when an instance's last reference goes, and by the cycle collector for an instance in a cycle, as CPython calls it.
+    pub const CLS_56: Self = Self("CLS-56");
+    /// `__call__`, `__index__`, `__reversed__`, `__bytes__`, `__complex__`, `__length_hint__`, `__init_subclass__`, `__set_name__` and `__class_getitem__` shall be accepted and called where CPython calls them.
+    pub const CLS_57: Self = Self("CLS-57");
+    /// A class derived from `dict` or `list` shall define `__eq__` without `__ne__`, and `__bool__`, `__iter__`, `__len__`, `__contains__`, `__getitem__` and `__setitem__` again, each called where CPython calls it (CLS-49).
+    pub const CLS_58: Self = Self("CLS-58");
+    /// A class with several bases shall be accepted, with CPython's method resolution order, `super()` following it, and instances laid out so the methods of each base read their attributes.
+    pub const CLS_59: Self = Self("CLS-59");
+    /// `__get__`, `__set__` and `__delete__` of the class of a class attribute shall be called when an instance or the class reads, assigns or deletes the attribute, as CPython calls a descriptor's methods.
+    pub const CLS_60: Self = Self("CLS-60");
+    /// `__getattr__`, `__getattribute__`, `__setattr__` and `__delattr__` shall be called where CPython calls them (OI-56).
+    pub const CLS_61: Self = Self("CLS-61");
+    /// A metaclass, the keywords of a class statement, a class decorator that returns another object than the class it is given, and `type()` with three arguments shall be accepted, each class made as CPython makes it (OI-34).
+    pub const CLS_63: Self = Self("CLS-63");
     /// `for` shall iterate over `range`, `str`, `bytes`, `list`, `tuple`, `dict`, `set` and any class with `__iter__` and `__next__`.
     pub const CST_03: Self = Self("CST-03");
     /// `try` with `except`, `else` and `finally` clauses shall be accepted, and `finally` shall run on `return`, `break`, `continue` and exceptions.
@@ -185,6 +203,8 @@ impl RuleId {
     pub const EXC_18: Self = Self("EXC-18");
     /// The special methods an exception class of the program defines, such as `__eq__`, `__lt__`, `__hash__` and `__len__`, shall be called by the operators and the built-in functions as they are for other classes.
     pub const EXC_20: Self = Self("EXC-20");
+    /// `ExceptionGroup`, `BaseExceptionGroup` and `except*` clauses shall be accepted, with CPython's matching, splitting and nesting of groups and its report of an uncaught group.
+    pub const EXC_21: Self = Self("EXC-21");
     /// `+`, `-`, `*`, `/`, `//`, `%` and `**` shall give Python's results for `int` and `float`, including `/` on two `int` values returning `float` and `%` taking the sign of the divisor.
     pub const EXP_02: Self = Self("EXP-02");
     /// `int ** int` shall be accepted only when the exponent is a non-negative integer literal, because CPython returns `float` for a negative exponent.
@@ -227,6 +247,10 @@ impl RuleId {
     pub const EXP_23: Self = Self("EXP-23");
     /// `**` of any `dict[str, V]` shall be accepted in a call of a built-in function or method other than `print` and of a function of a built-in module, each key binding the keyword it names when the program runs, with CPython's error for a value its parameter does not take (ADR-0099).
     pub const EXP_24: Self = Self("EXP-24");
+    /// The `@` and `@=` operators shall call `__matmul__`, `__rmatmul__` and `__imatmul__` of a class that defines them, as the other binary operators call theirs (CLS-07).
+    pub const EXP_25: Self = Self("EXP-25");
+    /// `...` shall be a value, the one `Ellipsis` object, with CPython's type and `repr`.
+    pub const EXP_26: Self = Self("EXP-26");
     /// A module-level `ctypes.CDLL` or `ctypes.cdll.LoadLibrary` call with a string literal shall link the named library.
     pub const FFI_01: Self = Self("FFI-01");
     /// A C function shall be callable when its `argtypes` and `restype` are assigned at module level, with ctypes types, before its first call. A call to a function without both shall be rejected.
@@ -280,6 +304,10 @@ impl RuleId {
     pub const FUN_18: Self = Self("FUN-18");
     /// A nested function, a method or a `lambda` with `*args` or `**kwargs` parameters, or with parameters that have defaults, shall be a value where a `Callable` its parameters fit is expected.
     pub const FUN_19: Self = Self("FUN-19");
+    /// A function defined inside an `if`, `for`, `while`, `try` or `with` block of a module shall be accepted, its name bound when its `def` statement runs.
+    pub const FUN_20: Self = Self("FUN-20");
+    /// `async def`, `await`, `async for`, `async with`, asynchronous generators and asynchronous comprehensions shall be accepted, with an `asyncio` that gives its event loop, tasks, `gather`, `sleep`, queues and locks.
+    pub const FUN_21: Self = Self("FUN-21");
     /// Generic functions and classes shall be written with PEP 695 type parameter lists; `TypeVar` and `Generic` shall be rejected.
     pub const GEN_01: Self = Self("GEN-01");
     /// Type parameters with a bound or with constraints shall be accepted and checked.
@@ -408,6 +436,10 @@ impl RuleId {
     pub const LIB_42: Self = Self("LIB-42");
     /// `pathlib` shall give `PureWindowsPath` and `WindowsPath`, `Path.open`, `stat` and `lstat`, `chmod` and `lchmod`, `owner` and `group`, `symlink_to` and `hardlink_to`, `copy`, `copy_into`, `move` and `move_into`, `info`, `as_uri` and `from_uri`, and `parents` as a sequence of its own, as CPython 3.15 does.
     pub const LIB_43: Self = Self("LIB-43");
+    /// `enumerate`, `zip` and `reversed` objects shall be values a program stores, passes and steps with `next`, of CPython's types, as well as in a loop, a comprehension or an argument.
+    pub const LIB_45: Self = Self("LIB-45");
+    /// `doctest` shall run the examples of a module's docstrings as CPython runs them (OI-43, OI-54).
+    pub const LIB_48: Self = Self("LIB-48");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
     pub const MEM_08: Self = Self("MEM-08");
     /// A program shall be built from several `.py` files, found from the main file's directory and from paths set in `typy.toml`.
@@ -430,6 +462,8 @@ impl RuleId {
     pub const MOD_14: Self = Self("MOD-14");
     /// An `__init__` shall be able to import a module that imports its own module at module level.
     pub const MOD_15: Self = Self("MOD-15");
+    /// `from module import *` shall bind the names the module's `__all__` lists, or else its names that do not start with an underscore, as CPython binds them.
+    pub const MOD_17: Self = Self("MOD-17");
     /// The compiler shall not crash on any input; an internal error shall be reported as `E9xxx` with a hint to report it.
     pub const NFR_09: Self = Self("NFR-09");
     /// Assignment, annotated assignment and augmented assignment shall be accepted.
@@ -454,6 +488,10 @@ impl RuleId {
     pub const SMT_11: Self = Self("SMT-11");
     /// A type alias shall be usable from another module, readable as a value as CPython's `TypeAliasType`, definable inside a function, a class or a block, and given type parameters with a bound or constraints.
     pub const SMT_12: Self = Self("SMT-12");
+    /// An augmented assignment to a slice, such as `a[1:3] += [x]`, shall be accepted with CPython's meaning.
+    pub const SMT_13: Self = Self("SMT-13");
+    /// A `type` alias that names itself, directly or through another alias, such as the type of a JSON value, shall be accepted.
+    pub const SMT_14: Self = Self("SMT-14");
     /// TyPy shall accept only source that every oracle version, from the program's Python floor up, parses without a syntax error.
     pub const STD_01: Self = Self("STD-01");
     /// STD-02 shall cover only behaviour the Language Reference or the library documentation defines.
@@ -520,6 +558,8 @@ impl RuleId {
     pub const TYP_36: Self = Self("TYP-36");
     /// `TypeGuard[T]` and `TypeIs[T]` shall be accepted of a `T` a test of the value's class does not tell apart, such as `list[int]`, and as a method's result (ADR-0114).
     pub const TYP_37: Self = Self("TYP-37");
+    /// A string inside a subscripted annotation, such as `list["Node"]`, shall be read as the annotation it holds, as a string that is a whole annotation is.
+    pub const TYP_39: Self = Self("TYP-39");
 
     /// Every rule a diagnostic can name, in ID order.
     pub const ALL: &'static [Self] = &[
@@ -575,6 +615,15 @@ impl RuleId {
         Self::CLS_49,
         Self::CLS_50,
         Self::CLS_53,
+        Self::CLS_54,
+        Self::CLS_55,
+        Self::CLS_56,
+        Self::CLS_57,
+        Self::CLS_58,
+        Self::CLS_59,
+        Self::CLS_60,
+        Self::CLS_61,
+        Self::CLS_63,
         Self::CST_03,
         Self::CST_04,
         Self::CST_05,
@@ -612,6 +661,7 @@ impl RuleId {
         Self::EXC_17,
         Self::EXC_18,
         Self::EXC_20,
+        Self::EXC_21,
         Self::EXP_02,
         Self::EXP_04,
         Self::EXP_06,
@@ -633,6 +683,8 @@ impl RuleId {
         Self::EXP_22,
         Self::EXP_23,
         Self::EXP_24,
+        Self::EXP_25,
+        Self::EXP_26,
         Self::FFI_01,
         Self::FFI_02,
         Self::FFI_03,
@@ -658,6 +710,8 @@ impl RuleId {
         Self::FUN_17,
         Self::FUN_18,
         Self::FUN_19,
+        Self::FUN_20,
+        Self::FUN_21,
         Self::GEN_01,
         Self::GEN_02,
         Self::GEN_03,
@@ -722,6 +776,8 @@ impl RuleId {
         Self::LIB_41,
         Self::LIB_42,
         Self::LIB_43,
+        Self::LIB_45,
+        Self::LIB_48,
         Self::MEM_08,
         Self::MOD_01,
         Self::MOD_02,
@@ -733,6 +789,7 @@ impl RuleId {
         Self::MOD_13,
         Self::MOD_14,
         Self::MOD_15,
+        Self::MOD_17,
         Self::NFR_09,
         Self::SMT_01,
         Self::SMT_02,
@@ -745,6 +802,8 @@ impl RuleId {
         Self::SMT_10,
         Self::SMT_11,
         Self::SMT_12,
+        Self::SMT_13,
+        Self::SMT_14,
         Self::STD_01,
         Self::STD_03,
         Self::STD_04,
@@ -778,6 +837,7 @@ impl RuleId {
         Self::TYP_35,
         Self::TYP_36,
         Self::TYP_37,
+        Self::TYP_39,
     ];
 
     /// Returns the ID as text, such as `TYP-03`.

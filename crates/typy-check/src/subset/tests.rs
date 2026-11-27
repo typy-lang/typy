@@ -78,7 +78,7 @@ fn later_features_name_their_release_and_rule() {
         ),
         (
             "x = [i async for i in y]\n",
-            "`async` and `await` are planned for a release after TyPy 1.0",
+            "`async` and `await` are planned for TyPy 1.2 (FUN-21)",
         ),
         (
             "class C:\n    @d\n    def m(self) -> None:\n        pass\n",
@@ -103,11 +103,41 @@ fn later_features_name_their_release_and_rule() {
         ),
         (
             "async def f() -> None:\n    pass\n",
-            "`async` and `await` are planned for a release after TyPy 1.0",
+            "`async` and `await` are planned for TyPy 1.2 (FUN-21)",
         ),
         (
             "try:\n    pass\nexcept* E:\n    pass\n",
-            "`except*` clauses are planned for a release after TyPy 1.0",
+            "`except*` clauses are planned for TyPy 1.1 (EXC-21)",
+        ),
+        (
+            "if True:\n    def f() -> None:\n        pass\n",
+            "functions defined inside `if`, `for` or `while` blocks are planned for TyPy 1.0 \
+             (FUN-20)",
+        ),
+        (
+            "x = a @ b\n",
+            "uses of the `@` operator are planned for TyPy 1.0 (EXP-25)",
+        ),
+        (
+            "x = ...\n",
+            "uses of `...` as a value are planned for TyPy 1.0 (EXP-26)",
+        ),
+        (
+            "def f(x: 'int(') -> None:\n    pass\n",
+            "strings inside annotations are planned for TyPy 1.0 (TYP-39)",
+        ),
+        (
+            "def f() -> None:\n    class C:\n        pass\n",
+            "classes defined inside functions, classes or blocks are planned for TyPy 1.1 (CLS-55)",
+        ),
+        (
+            "class C(metaclass=M):\n    pass\n",
+            "class keywords such as `metaclass` are planned for TyPy 2.0 (CLS-63)",
+        ),
+        (
+            "class C:\n    if x:\n        pass\n",
+            "statements other than attribute annotations and methods in a class body are planned \
+             for TyPy 1.1 (CLS-54)",
         ),
     ];
     for (source, expected) in cases {
@@ -172,40 +202,10 @@ fn lazy_imports_cpython_refuses_give_its_messages() {
 
 #[test]
 fn excluded_features_say_they_cannot_be_compiled() {
-    let cases = [
-        (
-            "if True:\n    def f() -> None:\n        pass\n",
-            "functions defined inside `if`, `for` or `while` blocks cannot be compiled by TyPy with CPython's meaning",
-        ),
-        (
-            "x = a @ b\n",
-            "the `@` operator cannot be compiled by TyPy with CPython's meaning",
-        ),
-        (
-            "def f(x: frozenset[int]) -> None:\n    pass\n",
-            "generic annotations other than `list`, `dict`, `set`, `tuple`, `type`, `Iterator`, `Iterable` and their `typing` names, such as `frozenset[int]`, cannot be compiled by TyPy with CPython's meaning",
-        ),
-        (
-            "x = ...\n",
-            "`...` as a value cannot be compiled by TyPy with CPython's meaning",
-        ),
-        (
-            "def f(x: 'int(') -> None:\n    pass\n",
-            "annotations written as strings cannot be compiled by TyPy with CPython's meaning",
-        ),
-        (
-            "def f() -> None:\n    class C:\n        pass\n",
-            "classes defined inside functions, classes or blocks cannot be compiled by TyPy with CPython's meaning",
-        ),
-        (
-            "class C(metaclass=M):\n    pass\n",
-            "class keywords such as `metaclass` cannot be compiled by TyPy with CPython's meaning",
-        ),
-        (
-            "class C:\n    if x:\n        pass\n",
-            "statements other than attribute annotations and methods in a class body cannot be compiled by TyPy with CPython's meaning",
-        ),
-    ];
+    let cases = [(
+        "def f(x: frozenset[int]) -> None:\n    pass\n",
+        "generic annotations other than `list`, `dict`, `set`, `tuple`, `type`, `Iterator`, `Iterable` and their `typing` names, such as `frozenset[int]`, cannot be compiled by TyPy with CPython's meaning",
+    )];
     for (source, expected) in cases {
         let found = diagnostics(source);
         assert!(

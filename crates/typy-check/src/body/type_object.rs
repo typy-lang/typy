@@ -27,11 +27,12 @@ impl BodyChecker<'_> {
             }
             let diagnostic = if arguments.len() == 3 {
                 Diagnostic::new(
-                    DiagnosticCode::error(202),
+                    DiagnosticCode::error(201),
                     span,
-                    "making a class with `type(name, bases, namespace)` cannot be compiled by TyPy with CPython's meaning",
+                    "making a class with `type(name, bases, namespace)` is planned for TyPy 2.0 \
+                     (CLS-63)",
                 )
-                .with_rule(RuleId::STD_04)
+                .with_rule(RuleId::CLS_63)
             } else {
                 Diagnostic::new(
                     DiagnosticCode::error(404),
