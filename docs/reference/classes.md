@@ -525,6 +525,7 @@ class Version:
 versions = [Version(2, 0), Version(1, 5)]
 print(Version(1, 5) in versions, sorted(versions)[0].major)
 print(len({Version(1, 5), Version(1, 5)}), Version(2, 0) > Version(1, 5))
+print(max(Version(2, 0), Version(1, 5)).major, min(versions).minor)
 ```
 
 A comparison method takes `self` and one value its class's instances

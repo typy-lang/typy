@@ -428,6 +428,25 @@ impl BodyChecker<'_> {
                         span,
                     );
                 }
+                // Values of another type that orders, such as instances of a class with `__lt__`,
+                // are compared as `max([a, b])` compares them, which CPython's two forms share.
+                if !matches!(first, Type::Int | Type::Float | Type::Str)
+                    && self.orders(&first, &first)
+                {
+                    return Self::typed(
+                        TypedExprKind::IterableBuiltin {
+                            builtin,
+                            iterable: Box::new(Self::typed(
+                                TypedExprKind::List(values),
+                                Type::List(Box::new(first.clone())),
+                                span,
+                            )),
+                            option: None,
+                        },
+                        first,
+                        span,
+                    );
+                }
                 if !matches!(first, Type::Int | Type::Float | Type::Str) {
                     self.comparison_error(&first, &first, span);
                     return Self::typed(

@@ -261,6 +261,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- `min` and `max` of several values of a type that orders other than
+  `int`, `float` and `str`, such as `max(date(2024, 1, 2), today)` or
+  instances of a class with `__lt__`, compare them as `max([a, b])`
+  does, where they were refused with E0407 (LIB-01, CLS-07).
 - A class method that a derived class defines again is checked against
   its base's: one that takes a parameter its base's does not accept is
   refused with E0404, and one with more parameters, each with a default,
