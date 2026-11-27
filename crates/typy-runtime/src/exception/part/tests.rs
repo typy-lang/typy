@@ -247,6 +247,29 @@ fn an_os_error_with_a_file_name_matches_two_items_unless_raw() {
 }
 
 #[test]
+fn an_os_error_whose_file_name_is_none_keeps_it_in_args() {
+    let two = inline(2).unwrap().cast_unsigned();
+    let reason = crate::string::from_str("No such file or directory");
+    let words = [two, reason.expose_provenance() as u64, 0];
+    let error = built(
+        &FILE_NOT_FOUND_ERROR,
+        &[ItemKind::Int, ItemKind::Object, ItemKind::NoneValue],
+        &words,
+    );
+    // CPython leaves `args` whole when `filename` is `None`.
+    assert_eq!(
+        text(error, args(), true),
+        "(2, 'No such file or directory', None)"
+    );
+    // SAFETY: the exception is live.
+    let count = unsafe { typy_rt_exception_args_length(error) };
+    assert_eq!(inline_value(count), 3);
+    release(error);
+    // SAFETY: the test holds its own reference.
+    unsafe { typy_rt_decrement(reason.cast()) };
+}
+
+#[test]
 fn the_items_of_args_are_the_arguments_the_field_of_the_text_or_none() {
     let three = inline(3).unwrap().cast_unsigned();
     let built = built(&VALUE_ERROR, &[ItemKind::Int], &[three]);

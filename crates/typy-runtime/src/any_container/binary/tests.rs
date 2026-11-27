@@ -167,6 +167,41 @@ fn typ_25_lists_and_tuples_join_and_repeat() {
 }
 
 #[test]
+fn typ_25_a_sequence_with_a_number_that_is_no_int_raises_cpython_s_type_error() {
+    let (numbers, pair, two) = (
+        sequence(&[1, 2], false, false),
+        sequence(&[4], true, false),
+        int(2),
+    );
+    let half = crate::boxed::typy_rt_box_float(0.5);
+    let cases = [
+        (two, "*", numbers, "[1, 2, 1, 2]"),
+        (
+            half,
+            "*",
+            numbers,
+            "can't multiply sequence by non-int of type 'float'",
+        ),
+        (
+            half,
+            "*",
+            pair,
+            "can't multiply sequence by non-int of type 'float'",
+        ),
+        (
+            numbers,
+            "**",
+            two,
+            "unsupported operand type(s) for ** or pow(): 'list' and 'int'",
+        ),
+    ];
+    for (left, symbol, right, expected) in cases {
+        assert_eq!(performs(left, symbol, right), expected, "{symbol}");
+    }
+    release(&[numbers, pair, two, half]);
+}
+
+#[test]
 fn typ_25_sets_and_dicts_combine_as_their_methods_do() {
     let (left, right) = (table(&[1, 2], false), table(&[2, 3], false));
     let (first, second) = (table(&[1], true), table(&[2], true));

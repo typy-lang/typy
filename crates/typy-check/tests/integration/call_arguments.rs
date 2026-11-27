@@ -207,3 +207,13 @@ fn lib_28_numeric_builtins_take_what_cpython_takes() {
         );
     }
 }
+
+#[test]
+fn float_takes_its_value_only_by_position() {
+    let found = messages("print(float(x=\"1.5\"))\n");
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0404"
+            && text == "float() takes no keyword arguments: CPython raises `TypeError`"),
+        "{found:?}"
+    );
+}

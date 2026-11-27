@@ -392,6 +392,34 @@ fn typ_25_a_view_holds_a_key_a_value_or_a_pair() {
 }
 
 #[test]
+fn typ_25_a_view_holds_no_value_its_dict_cannot_hold_and_passes_over_a_removed_entry() {
+    let typed = dict(&[(1, 10), (2, 20)], false);
+    let (named, ten, twenty) = (text("a"), int(10), int(20));
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        let keys = crate::dict::typy_rt_dict_view(typed, word(0));
+        let values = crate::dict::typy_rt_dict_view(typed, word(1));
+        let contains = |view: *mut crate::dict::view::ViewObject, value: *mut ObjectHeader| {
+            let found = super::typy_rt_any_contains(view.cast(), value);
+            assert!(found.exception.is_null());
+            found.value
+        };
+        // A `str` is no key of a dict of `int` keys, as `'a' in {1: 10}.keys()` is false.
+        assert!(!contains(keys, named));
+        let removed = crate::dict::typy_rt_dict_pop(typed, word(1).cast_unsigned());
+        assert_eq!(inline_value(removed.value.cast_signed()), 10);
+        assert!(!contains(values, ten));
+        assert!(contains(values, twenty));
+        for object in [keys.cast(), values.cast(), typed.cast()] {
+            typy_rt_decrement(object);
+        }
+        for object in [named, ten, twenty] {
+            typy_rt_decrement(object);
+        }
+    }
+}
+
+#[test]
 fn typ_25_dicts_and_sets_of_two_item_types_compare_entry_by_entry() {
     let typed = dict(&[(1, 10)], false);
     let open = dict(&[(1, 10)], true);

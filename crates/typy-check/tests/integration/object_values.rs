@@ -169,3 +169,13 @@ fn lib_02_list_sort_takes_only_items_with_an_order_as_sorted_does() {
                    return items\n\n\nprint(ordered([3, 1]), ordered(['b', 'a']))\n";
     assert_eq!(messages(generic), Vec::new());
 }
+
+#[test]
+fn typ_23_an_attribute_assigned_to_an_object_is_refused_until_it_is_narrowed() {
+    let found = messages("def mark(value: object) -> None:\n    value.seen = True\n");
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0412"
+            && text == "an object has no attributes in TyPy"),
+        "{found:?}"
+    );
+}

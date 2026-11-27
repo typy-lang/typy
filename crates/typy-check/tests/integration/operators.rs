@@ -219,3 +219,52 @@ fn cls_50_a_numeric_conversion_or_format_with_another_signature_is_refused() {
         "{found:?}"
     );
 }
+
+#[test]
+fn an_in_place_method_without_the_other_operand_is_refused_where_it_is_defined() {
+    let source = "\
+class Box:
+    def __iadd__(self) -> 'Box':
+        return self
+
+
+box = Box()
+box += 1
+";
+    let found = messages(source);
+    let found: Vec<(&str, &str)> = found
+        .iter()
+        .map(|(code, message, _)| (code.as_str(), message.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("E0404", "`__iadd__` takes `self` and the other operand"),
+            ("E0401", "`+` is not defined for Box and int"),
+        ]
+    );
+}
+
+#[test]
+fn an_undefined_value_given_to_a_generic_in_place_method_is_reported_once() {
+    let source = "\
+class Box:
+    def __init__(self) -> None:
+        self.total = 0
+
+    def __iadd__[T](self, other: list[T]) -> 'Box':
+        self.total += len(other)
+        return self
+
+
+box = Box()
+box += missing
+print(box.total)
+";
+    let found = messages(source);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].0.as_str(), found[0].1.as_str()),
+        ("E0205", "`missing` is not defined")
+    );
+}

@@ -263,6 +263,7 @@ fn typ_25_a_method_given_other_arguments_raises_cpython_s_type_error() {
         ),
         (list, "append", "list.append() takes no keyword arguments"),
         (set, "union", "set.union() takes no keyword arguments"),
+        (dict, "get", "dict.get() takes no keyword arguments"),
     ];
     for (receiver, name, message) in named {
         let arguments = if name == "append" {

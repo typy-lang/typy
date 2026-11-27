@@ -70,6 +70,8 @@ fn typ_30_self_elsewhere_is_planned() {
     let cases = [
         "from typing import Self\n\n\nclass Node:\n    def listed(self) -> list[Self]:\n        \
          return [self]\n",
+        "from typing import Self\n\n\nclass Node:\n    def link(self, others: list[Self]) -> None:\n        \
+         pass\n",
         "from typing import Self\n\n\nclass Node:\n    @staticmethod\n    def make() -> Self:\n        \
          return Node()\n",
         "from typing import Self\n\nvalue: Self = 1\n",
@@ -83,6 +85,50 @@ fn typ_30_self_elsewhere_is_planned() {
                 .iter()
                 .any(|(code, _, rule)| code == "E0201" && rule == "TYP-36"),
             "{source}\n{found:?}"
+        );
+    }
+}
+
+#[test]
+fn typ_30_a_method_naming_self_takes_more_values_by_position_or_from_a_list() {
+    let source = "\
+from typing import Self
+
+
+class Node:
+    def __init__(self, value: int) -> None:
+        self.value = value
+
+    def join(self, other: Self, *extra: int) -> Self:
+        self.value += other.value + sum(extra)
+        return self
+
+
+class Leaf(Node):
+    pass
+
+
+more = [4, 5]
+print(Leaf(1).join(Leaf(2), 3).value, Leaf(1).join(Leaf(2), *more).value)
+";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_30_an_undefined_name_where_self_is_wanted_reports_only_the_name() {
+    let cases = [
+        "from typing import Self\n\n\nclass Node:\n    def again(self) -> Self:\n        \
+         return missing\n",
+        "from typing import Self\n\n\nclass Node:\n    def merge(self, other: Self) -> Self:\n        \
+         return self\n\n\nclass Leaf(Node):\n    pass\n\n\nprint(Leaf().merge(missing))\n",
+    ];
+    for source in cases {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            ("E0205", "`missing` is not defined"),
+            "{source}"
         );
     }
 }

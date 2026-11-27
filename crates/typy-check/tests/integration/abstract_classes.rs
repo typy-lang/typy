@@ -214,3 +214,33 @@ fn other_decorators_beside_abstractmethod_follow_their_own_rules() {
         assert!(!found.contains(&"E0434".to_owned()), "{source}: {found:?}");
     }
 }
+
+#[test]
+fn a_class_named_abc_of_another_module_is_no_abstract_base() {
+    let found = codes(&[
+        (
+            "app.py",
+            "import abc\nimport shapes\n\n\nclass Thing(shapes.ABC):\n    @abc.abstractmethod\n    \
+             def run(self) -> int:\n        return 1\n\n\nprint(Thing().run())\n",
+        ),
+        ("shapes.py", "class ABC:\n    pass\n"),
+    ]);
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[test]
+fn a_generic_abstract_class_expected_as_a_copy_still_has_no_instances() {
+    let source = "from abc import ABC, abstractmethod\n\n\n\
+                  class Shape[T](ABC):\n    def __init__(self, item: T) -> None:\n        \
+                  self.item = item\n\n    @abstractmethod\n    def area(self) -> int: ...\n\n\n\
+                  class Box[T]:\n    def __init__(self, item: T) -> None:\n        \
+                  self.item = item\n\n\nheld: Shape[Box[int]] = Shape(Box(1))\n";
+    let found = messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0404"
+            && text
+                == "`Shape` leaves the abstract method `area` without an override, so it has no \
+                    instances; CPython raises `TypeError`"),
+        "{found:?}"
+    );
+}

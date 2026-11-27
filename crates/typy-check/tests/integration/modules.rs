@@ -428,3 +428,28 @@ else:
         assert_eq!(rejected(&files)[0], "E0201", "{main}");
     }
 }
+
+#[test]
+fn a_name_the_module_of_the_program_hiding_a_standard_module_lacks_is_e0425() {
+    // CPython imports `enum.py` beside the program, which has no `Missing`.
+    let codes = rejected(&[
+        ("app.py", "from enum import Missing\n"),
+        ("enum.py", "Color: int = 1\n"),
+    ]);
+    assert_eq!(codes, ["E0425"]);
+}
+
+#[test]
+fn a_built_in_held_as_a_callable_in_two_modules_is_made_for_each() {
+    accepted(&[
+        (
+            "app.py",
+            "from collections.abc import Callable\n\nfrom helper import size\n\n\
+             measure: Callable[[str], int] = len\nprint(measure('abc'), size('ab'))\n",
+        ),
+        (
+            "helper.py",
+            "from collections.abc import Callable\n\nsize: Callable[[str], int] = len\n",
+        ),
+    ]);
+}

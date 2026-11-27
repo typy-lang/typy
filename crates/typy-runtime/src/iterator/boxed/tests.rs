@@ -76,6 +76,23 @@ fn typ_25_a_dict_gives_its_keys_and_a_view_of_its_items_gives_pairs() {
 }
 
 #[test]
+fn typ_25_a_view_of_items_passes_over_a_removed_entry() {
+    let int = word(ItemKind::Int as i64);
+    let dict = crate::dict::typy_rt_dict_new(int, 0, int, 0, word(0));
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        crate::dict::typy_rt_dict_set(dict, word(1).cast_unsigned(), word(10).cast_unsigned());
+        crate::dict::typy_rt_dict_set(dict, word(2).cast_unsigned(), word(20).cast_unsigned());
+        crate::dict::typy_rt_dict_pop(dict, word(1).cast_unsigned());
+        let pairs = crate::dict::typy_rt_dict_view(dict, word(2));
+        assert_eq!(items(pairs.cast()), ["(2, 20)"]);
+        for object in [pairs.cast(), dict.cast::<ObjectHeader>()] {
+            typy_rt_decrement(object);
+        }
+    }
+}
+
+#[test]
 fn typ_25_an_iterator_wrapped_again_gives_its_objects_and_a_number_is_refused() {
     let open = crate::list::typy_rt_list_new(word(i64::from(OPEN_ITEMS)), word(0), 0);
     let five = crate::boxed::typy_rt_box_float(5.5);

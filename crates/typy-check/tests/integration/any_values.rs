@@ -563,3 +563,47 @@ fn typ_25_an_any_value_where_a_type_in_error_is_declared_gives_no_second_error()
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "E0205");
 }
+
+#[test]
+fn typ_25_an_any_key_finds_its_entry_in_a_dict_of_any_or_of_typed_keys() {
+    for key_type in ["Any", "str"] {
+        let source = format!(
+            "from typing import Any\n\n\n\
+             def find(table: dict[{key_type}, int], key: Any) -> int:\n    return table[key]\n\n\n\
+             print(find({{'a': 1}}, 'a'))\n"
+        );
+        assert_eq!(messages(&source), Vec::new(), "{source}");
+    }
+}
+
+#[test]
+fn typ_25_an_any_value_in_an_instance_is_looked_for_by_its_class_s_contains() {
+    let source = "from typing import Any\n\n\nclass Box:\n    \
+                  def __contains__(self, item: int) -> bool:\n        return item == 1\n\n\n\
+                  def has(value: Any, box: Box) -> bool:\n    return value in box\n\n\n\
+                  print(has(1, Box()))\n";
+    assert_eq!(messages(source), Vec::new());
+}
+
+#[test]
+fn typ_25_text_formatted_with_percent_reads_an_any_value_when_the_program_runs() {
+    let source = "from typing import Any\n\n\n\
+                  def show(text: str, value: Any) -> str:\n    return text % value\n\n\n\
+                  print(show('%s!', 3))\n";
+    assert_eq!(messages(source), Vec::new());
+}
+
+#[test]
+fn a_dict_of_any_keys_merges_into_a_dict_of_any_keys_as_it_is() {
+    let source = "\
+from typing import Any
+
+
+def merge(other: dict[Any, int]) -> dict[Any, int]:
+    return {**other}
+
+
+print(merge({1: 2}))
+";
+    assert_eq!(messages(source), Vec::new());
+}

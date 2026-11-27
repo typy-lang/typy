@@ -117,3 +117,22 @@ fn typ_31_a_guard_call_the_checker_refuses_or_decides_reports_alone() {
     ));
     assert_eq!(found, Vec::new());
 }
+
+#[test]
+fn typ_31_a_guard_called_with_its_default_argument_narrows_no_variable() {
+    let source = "from typing import TypeGuard\n\n\n\
+                  def is_text(value: object = 'a') -> TypeGuard[str]:\n    \
+                  return isinstance(value, str)\n\n\nprint(is_text())\n";
+    assert_eq!(messages(source), Vec::new());
+}
+
+#[test]
+fn typ_31_a_guard_of_a_name_that_is_no_type_reports_only_the_name() {
+    let found = messages(
+        "from typing import TypeGuard\n\n\ndef is_thing(value: object) -> TypeGuard[Thing]:\n    \
+         return True\n",
+    );
+    let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
+    assert_eq!(codes, ["E0205"], "{found:?}");
+    assert!(found[0].1.starts_with("`Thing` names no type"), "{found:?}");
+}

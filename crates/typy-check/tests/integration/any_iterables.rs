@@ -123,3 +123,11 @@ fn typ_25_next_steps_the_iterator_an_any_value_holds() {
         "{tree}"
     );
 }
+
+#[test]
+fn typ_25_a_dict_of_any_pairs_updates_a_dict_of_any_keys_and_typed_values() {
+    let source = "from typing import Any\n\n\n\
+                  def merge(table: dict[Any, int], extra: dict[Any, Any]) -> None:\n    \
+                  table.update(extra)\n    print(table)\n\n\nmerge({1: 2}, {3: 4})\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}

@@ -89,6 +89,23 @@ fn typ_23_a_boxed_large_int_holds_a_reference_of_its_own() {
 }
 
 #[test]
+fn typ_23_a_boxed_large_int_is_true() {
+    for digits in [
+        "123456789012345678901234567890",
+        "-123456789012345678901234567890",
+    ] {
+        let word = large(digits);
+        // SAFETY: the word is a live large integer, and the box takes a reference of its own.
+        unsafe {
+            let boxed = typy_rt_box_int(word);
+            assert!(typy_rt_object_is_true(boxed), "{digits}");
+            typy_rt_decrement(boxed);
+            crate::refcount::typy_rt_int_decrement(word);
+        }
+    }
+}
+
+#[test]
 fn typ_23_a_float_boxed_is_written_typed_and_unboxed_as_the_float() {
     let boxed = typy_rt_box_float(1.5);
     assert_eq!(repr(boxed), "1.5");

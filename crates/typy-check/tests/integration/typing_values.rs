@@ -241,3 +241,71 @@ fn typ_18_forms_that_give_no_typing_value_are_checked_as_they_are() {
                    Id.__type_params__[0])\n";
     assert_eq!(messages(written), Vec::new());
 }
+
+#[test]
+fn typ_18_a_type_argument_that_is_no_type_is_refused() {
+    let cases = [
+        (
+            "class Box:\n    pass\n\n\ntype Alias = int\n\n\ndef show() -> None:\n    \
+             Box = 1\n    Alias = 2\n    print(list[Box], list[Alias])\n\n\nshow()\n",
+            "a type[list] cannot be indexed",
+            2,
+        ),
+        (
+            "print(tuple[(int, str), int])\n",
+            "a type[tuple] cannot be indexed",
+            1,
+        ),
+        (
+            "from typing import Literal, Optional\n\nprint(Literal[1, Optional[int]])\n",
+            "a typing value cannot be indexed",
+            1,
+        ),
+    ];
+    for (source, message, count) in cases {
+        let found = messages(source);
+        assert_eq!(found.len(), count, "{source}: {found:?}");
+        assert!(
+            found
+                .iter()
+                .all(|(code, text, _)| code == "E0401" && text == message),
+            "{source}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn typ_18_a_union_of_one_class_written_twice_is_that_class() {
+    let source = "from typing import Union\n\nprint(Union[int, int], Union[int], int | int)\n";
+    assert_eq!(messages(source), Vec::new());
+}
+
+#[test]
+fn typ_18_a_value_compared_with_a_typing_value_is_compared_as_an_object() {
+    let source = "\
+from typing import Optional
+
+
+def same(value: object) -> bool:
+    return value == Optional[int]
+
+
+print(same(1))
+";
+    assert_eq!(messages(source), Vec::new());
+}
+
+#[test]
+fn isinstance_of_a_subscripted_built_in_type_is_refused_as_cpython_refuses_it() {
+    let found = messages("print(isinstance([1], list[int]))\n");
+    assert_eq!(
+        found,
+        [(
+            "E0401".to_owned(),
+            "isinstance() arg 2 must be a type, a tuple of types, or a union: CPython raises \
+             `TypeError`"
+                .to_owned(),
+            "CLS-09".to_owned()
+        )]
+    );
+}

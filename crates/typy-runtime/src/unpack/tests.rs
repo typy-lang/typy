@@ -82,3 +82,24 @@ fn smt_02_unpacking_gives_the_values_or_cpython_s_value_error() {
     // SAFETY: the test owns the list.
     unsafe { crate::refcount::typy_rt_decrement(source.cast()) };
 }
+
+#[test]
+fn smt_02_too_many_values_of_an_iterable_of_no_known_length_give_no_count() {
+    // SAFETY: the range is new, live while it is unpacked, and released after.
+    unsafe {
+        let source = crate::range::object::typy_rt_range_new(word(0), word(3), word(1)).value;
+        let result = typy_rt_unpack(
+            source.expose_provenance() as u64,
+            word(ItemKind::Int as i64),
+            0,
+            word(2),
+            word(0),
+            false,
+        );
+        assert_eq!(
+            message(result.exception),
+            "too many values to unpack (expected 2)"
+        );
+        crate::refcount::typy_rt_decrement(source.cast());
+    }
+}

@@ -97,6 +97,10 @@ fn what_cpython_refuses_when_the_class_statement_runs_is_reported() {
 fn forms_of_a_later_release_are_planned() {
     let cases = [
         ("class C(Enum):\n    X = 1.5\n", "CLS-47"),
+        (
+            "from enum import auto\nclass C(Enum):\n    X = auto(value=1)\n",
+            "CLS-47",
+        ),
         ("class C(Enum):\n    X: int = 1\n", "CLS-47"),
         ("class C(Enum):\n    _x_ = 1\n", "CLS-47"),
         ("class C(Enum):\n    name = 1\n", "CLS-47"),

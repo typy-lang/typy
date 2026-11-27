@@ -184,3 +184,41 @@ fn fun_19_adapters_of_each_kind_fit_or_report_where_they_do_not() {
         );
     }
 }
+
+#[test]
+fn cls_04_a_method_value_read_through_a_base_reaches_an_override_two_classes_below() {
+    // `Second.put` takes what `First.put` takes, and `Third.put` is held otherwise, so the
+    // value read through `First` is bound to `Third`'s adapter.
+    let cases = [
+        "class First:\n    def put(self, value: int) -> int:\n        return value\n\n\n\
+         class Second(First):\n    def put(self, value: int) -> int:\n        \
+         return value + 1\n\n\n\
+         class Third(Second):\n    def put(self, value: int | None) -> int:\n        \
+         return 0 if value is None else value + 2\n\n\n\
+         def run(item: First) -> None:\n    put = item.put\n    print(put(1))\n\n\n\
+         run(Third())\n",
+        "class First:\n    def put(self, value: int) -> int:\n        return value\n\n\n\
+         class Second(First):\n    def put(self, value: int, extra: int = 0) -> int:\n        \
+         return value + extra + 1\n\n\n\
+         class Third(Second):\n    def put(self, value: int | None, extra: int = 0) -> int:\n        \
+         return 0 if value is None else value + 2\n\n\n\
+         def run(item: First) -> None:\n    put = item.put\n    print(put(1))\n\n\n\
+         run(Third())\n",
+    ];
+    for source in cases {
+        assert_eq!(messages(source), Vec::new(), "{source}");
+    }
+}
+
+#[test]
+fn fun_19_a_method_read_inside_the_object_of_another_is_no_callable_of_its_own() {
+    let source = "from collections.abc import Callable\n\n\n\
+                  class Tool:\n    def apply(self, value: int, extra: int = 0) -> int:\n        \
+                  return value + 1 + extra\n\n\n\
+                  class Holder:\n    def __init__(self, tool: Tool) -> None:\n        \
+                  self.tool = tool\n\n\n\
+                  def wrap(item: object) -> Holder:\n    return Holder(Tool())\n\n\n\
+                  def run(function: Callable[[int], int]) -> int:\n    return function(2)\n\n\n\
+                  tool = Tool()\nprint(run(wrap(tool.apply).tool.apply))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}

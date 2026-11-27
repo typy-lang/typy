@@ -1,4 +1,8 @@
 //! Tests of copies of iterators: each kind at its position, and the type of an exhausted one.
+#![allow(
+    clippy::cast_ptr_alignment,
+    reason = "every object comes from malloc, aligned for every type, and starts with its header"
+)]
 
 use super::super::reversed::typy_rt_iterator_reversed;
 use super::super::{
@@ -198,5 +202,73 @@ fn a_zip_copies_over_the_same_iterators_and_a_deep_one_over_their_copies() {
         release(&[shallow, deeper, zip]);
         typy_rt_decrement(iterables.cast());
         typy_rt_decrement(first.cast());
+    }
+}
+
+#[test]
+fn an_iterator_of_a_file_cannot_be_copied() {
+    let file = Box::leak(Box::new(ObjectHeader {
+        reference_count: crate::header::IMMORTAL,
+        type_id: crate::header::TEXT_FILE_TYPE_ID,
+    }));
+    // SAFETY: the file stands for one and is immortal; the copy reads only the kind.
+    unsafe {
+        let iterator = super::super::made(
+            file,
+            super::super::IteratorKind::TextFile,
+            (0, 0),
+            core::ptr::null(),
+        );
+        let made = crate::copy::typy_rt_system_copy(iterator.cast());
+        assert!(made.value.is_null());
+        let text = crate::exception::typy_rt_exception_str(made.exception.cast()).value;
+        let written: String = (0..crate::string::length(text))
+            .map(|index| char::from_u32(crate::string::code_point(text, index)).unwrap())
+            .collect();
+        assert_eq!(written, "cannot pickle 'TextIOWrapper' instances");
+        typy_rt_decrement(text.cast());
+        typy_rt_decrement(made.exception.cast());
+        release(&[iterator]);
+    }
+}
+
+#[test]
+fn an_iterator_of_an_instance_copies_the_instance() {
+    unsafe extern "C" fn never(_: *mut ObjectHeader, _: *mut u64) -> *mut crate::ExceptionObject {
+        core::ptr::null_mut()
+    }
+    let fields = Box::leak(Box::new([crate::tuple::Field::plain(ItemKind::Object, 0)]));
+    let layout = Box::leak(Box::new(crate::tuple::TupleType {
+        size: 8,
+        length: 1,
+        fields: fields.as_ptr(),
+    }));
+    let mut class =
+        crate::type_object::TypeObject::new("Steps", &raw const crate::type_object::OBJECT);
+    class.fields = layout;
+    class.next = Some(never);
+    let class: &'static crate::type_object::TypeObject = Box::leak(Box::new(class));
+    let held = ints(&[1]);
+    // SAFETY: the class has a descriptor and a `next` entry; the wrapper takes the instance.
+    unsafe {
+        let instance = crate::instance::typy_rt_instance_new(class).cast::<ObjectHeader>();
+        crate::refcount::typy_rt_increment(held.cast());
+        instance
+            .cast::<crate::instance::InstanceObject>()
+            .add(1)
+            .cast::<u64>()
+            .write(held.expose_provenance() as u64);
+        let iterator = super::super::instance::wrap(instance);
+        for deep in [false, true] {
+            let made = copied(iterator, deep);
+            assert!(!core::ptr::eq((*made).source, (*iterator).source));
+            assert!(core::ptr::eq(
+                crate::type_object::type_of((*made).source),
+                class
+            ));
+            release(&[made]);
+        }
+        release(&[iterator]);
+        typy_rt_decrement(held.cast());
     }
 }

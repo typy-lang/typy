@@ -419,3 +419,91 @@ fn gen_17_a_protocol_parameter_outside_a_union_stands_for_its_protocol() {
         );
     }
 }
+
+#[test]
+fn gen_04_a_protocol_a_module_variable_holds_has_no_instances() {
+    let source = "from typing import Protocol\n\n\nclass Shape(Protocol):\n    \
+                  def area(self) -> int: ...\n\n\nMaker = Shape\n\n\n\
+                  def make() -> None:\n    Maker()\n";
+    let found = crate::common::messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0401"
+            && text == "`Shape` is a protocol, which has no instances; CPython raises `TypeError`"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn gen_04_an_attribute_of_another_type_does_not_satisfy_a_read_only_property() {
+    let source = "\
+from typing import Protocol
+
+
+class Named(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+class Dog:
+    def __init__(self) -> None:
+        self.name = 5
+
+
+def show(named: Named) -> None:
+    print(named.name)
+
+
+show(Dog())
+";
+    let found = crate::common::messages(source);
+    assert_eq!(
+        found,
+        [(
+            "E0404".to_owned(),
+            "this call of `show` gives a Dog, which does not satisfy the protocol `Named`: its \
+             `Dog.name` is an int, which the protocol's property of type str does not take"
+                .to_owned(),
+            "GEN-04".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn gen_04_a_method_read_through_a_protocol_value_is_bound_for_each_satisfying_class() {
+    let cases = [
+        // A method with one more parameter, which has a default.
+        "from typing import Protocol\n\n\nclass Shape(Protocol):\n    \
+         def area(self, scale: int) -> float: ...\n\n\nclass Square:\n    \
+         def area(self, scale: int, extra: int = 0) -> float:\n        \
+         return 1.0 * scale + extra\n\n\ndef use(shape: Shape) -> None:\n    \
+         measure = shape.area\n    print(callable(measure))\n\n\nuse(Square())\n",
+        // A method whose result is of a type the protocol's takes.
+        "from typing import Protocol\n\n\nclass Labelled(Protocol):\n    \
+         def label(self) -> object: ...\n\n\nclass Tag:\n    def label(self) -> str:\n        \
+         return 'tag'\n\n\ndef use(item: Labelled) -> None:\n    read = item.label\n    \
+         print(callable(read))\n\n\nuse(Tag())\n",
+        // A static method with one more parameter, which has a default.
+        "from typing import Protocol\n\n\nclass Maker(Protocol):\n    @staticmethod\n    \
+         def make() -> float: ...\n\n\nclass Two:\n    @staticmethod\n    \
+         def make(extra: int = 0) -> float:\n        return 2.0 + extra\n\n\n\
+         def use(maker: Maker) -> None:\n    made = maker.make\n    print(callable(made))\n\n\n\
+         use(Two())\n",
+    ];
+    for source in cases {
+        assert_eq!(app(source), Vec::<String>::new(), "{source}");
+    }
+}
+
+#[test]
+fn gen_17_a_protocol_beside_a_type_parameter_no_argument_solves_stands_for_nothing() {
+    let source = "from typing import Protocol\n\n\nclass Named(Protocol):\n    \
+                  def name(self) -> str: ...\n\n\n\
+                  def pick[T](value: T | Named | None = None) -> int:\n    return 0\n\n\n\
+                  print(pick())\n";
+    let found = crate::common::messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0404"
+            && text == "no argument of this call of `pick` gives its type parameter `T`"),
+        "{found:?}"
+    );
+}

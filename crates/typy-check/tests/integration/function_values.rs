@@ -883,3 +883,63 @@ fn issubclass_takes_no_keyword_arguments() {
         "{found:?}"
     );
 }
+
+#[test]
+fn fun_19_a_function_with_star_args_read_through_its_module_without_a_callable_type_is_refused() {
+    let found = crate::common::codes(&[
+        (
+            "app.py",
+            "import helpers\n\nkeep = helpers.total\nprint(keep(1, 2))\n",
+        ),
+        (
+            "helpers.py",
+            "def total(*values: int) -> int:\n    return sum(values)\n",
+        ),
+    ]);
+    assert_eq!(found, vec!["E0203".to_owned()]);
+}
+
+#[test]
+fn fun_08_a_method_of_a_builtin_type_needs_a_callable_that_passes_its_receiver() {
+    let source = "from collections.abc import Callable\nshout: Callable[[], str] = str.upper\n";
+    let found = messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0404"
+            && text
+                == "`str.upper` takes a str as its first argument, and this `Callable` passes \
+                    no argument"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn fun_05_a_generic_function_where_a_callable_is_expected_has_no_one_value() {
+    let source = "from collections.abc import Callable\n\n\n\
+                  def first[T](value: T, other: T | None = None) -> T:\n    return value\n\n\n\
+                  def apply(function: Callable[[int], int]) -> int:\n    return function(1)\n\n\n\
+                  print(apply(first))\n";
+    let found = messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0202"
+            && text
+                == "the generic function `first` is a copy for each set of types, so it has no \
+                    one value"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn fun_08_a_method_of_a_generator_held_as_an_object_needs_a_callable_type() {
+    let source = "from collections.abc import Generator\n\n\n\
+                  def count() -> Generator[int, None, None]:\n    yield 1\n\n\n\
+                  def keep(value: object) -> None:\n    pass\n\n\n\
+                  numbers = count()\nkeep(numbers.close)\n";
+    let found = messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0203"
+            && text
+                == "`close` of a Generator[int, None, None] as a value needs the `Callable` \
+                    type its context expects"),
+        "{found:?}"
+    );
+}

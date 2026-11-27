@@ -564,3 +564,20 @@ fn a_structure_class_is_called_and_named_through_the_module_that_declares_it() {
         ["E0404 `Point` has 1 field, and 2 positional arguments are given"]
     );
 }
+
+#[test]
+fn structures_of_two_other_modules_are_each_found_in_their_own_module() {
+    let points = "import ctypes\n\n\nclass Point(ctypes.Structure):\n    \
+                  _fields_ = [(\"x\", ctypes.c_int)]\n";
+    let sizes = "import ctypes\n\n\nclass Size(ctypes.Structure):\n    \
+                 _fields_ = [(\"width\", ctypes.c_int), (\"height\", ctypes.c_int)]\n";
+    let app = "import ctypes\nfrom points import Point\nfrom sizes import Size\n\n\n\
+               class Frame(ctypes.Structure):\n    \
+               _fields_ = [(\"corner\", Point), (\"size\", Size)]\n\n\n\
+               frame = Frame(Point(1), Size(2, 3))\n\
+               print(frame.corner.x + frame.size.width * frame.size.height)\n";
+    assert_eq!(
+        crate::common::codes(&[("app.py", app), ("points.py", points), ("sizes.py", sizes)]),
+        Vec::<String>::new()
+    );
+}

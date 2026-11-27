@@ -708,3 +708,105 @@ fn exp_22_a_function_of_a_built_in_module_takes_star_in_each_form_it_has() {
         );
     }
 }
+
+#[test]
+fn exp_22_print_takes_star_star_of_two_dicts_whose_values_have_one_type() {
+    let source =
+        "texts = {\"sep\": \"-\"}\nmore = {\"end\": \"!\\n\"}\nprint(1, 2, **texts, **more)\n";
+    assert_eq!(messages(source), Vec::new());
+}
+
+#[test]
+fn exp_22_print_refuses_star_star_of_a_dict_of_other_keys_first_or_later() {
+    for call in [
+        "numbers = {1: \"-\"}\nprint(1, **numbers)\n",
+        "texts = {\"sep\": \"-\"}\nnumbers = {1: \"-\"}\nprint(1, **texts, **numbers)\n",
+    ] {
+        let found = messages(call);
+        assert!(
+            found.iter().any(|(code, text, _)| code == "E0404"
+                && text
+                    == "`**` in a call of `print` takes a dict of `str` keys, and this is a \
+                        dict[int, str]"),
+            "{call}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn exp_22_a_built_in_function_of_two_arguments_refuses_more_before_star() {
+    let found = messages("places = [1]\nprint(divmod(7, 2, 3, *places))\n");
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0404"
+            && text == "`divmod` takes at most 2 arguments, and more come before `*`"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn exp_22_an_unpacked_value_or_a_star_parameter_of_an_unknown_type_reports_only_its_own_error() {
+    for call in [
+        "error = ValueError(1, *undefined)\n",
+        "class Oops(Exception):\n    def __init__(self, *values: Missing) -> None:\n        \
+         self.values = values\n\n\nnumbers = [2]\nerror = Oops(1, *numbers)\n",
+    ] {
+        let found = messages(call);
+        assert!(
+            !found.is_empty() && found.iter().all(|(code, ..)| code == "E0205"),
+            "{call}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_parameter_of_an_unknown_type_that_star_fills_reports_only_its_own_error() {
+    for call in ["show(*(1, 2))\n", "values = [1, 2]\nshow(*values)\n"] {
+        let source = format!(
+            "def show(first: Missing, second: int) -> None:\n    print(first, second)\n\n\n{call}"
+        );
+        let found = messages(&source);
+        assert_eq!(found.len(), 1, "{call}: {found:?}");
+        assert_eq!(found[0].0, "E0205", "{call}: {found:?}");
+        assert!(
+            found[0].1.starts_with("`Missing` names no type"),
+            "{found:?}"
+        );
+    }
+}
+
+#[test]
+fn star_of_union_items_a_star_parameter_of_another_union_does_not_take_is_refused() {
+    let source = "\
+def show(*args: int | None) -> None:
+    print(args)
+
+
+values: list[str | None] = []
+show(*values)
+";
+    let found = messages(source);
+    assert_eq!(
+        found,
+        [(
+            "E0404".to_owned(),
+            "the parameters `*` may fill take int | None, and this unpacks items of type \
+             str | None"
+                .to_owned(),
+            "EXP-17".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn exp_24_star_star_beside_star_in_a_call_of_a_math_function_is_planned() {
+    let source = "import math\n\nvalues = [2.5]\noptions: dict[str, float] = {}\n\
+                  print(math.floor(*values, **options))\n";
+    let found = messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0201"
+            && text
+                == "`**` of a dict held in a variable in a call of a builtin other than \
+                    `print` is planned for TyPy 1.0 (EXP-24)"),
+        "{found:?}"
+    );
+}

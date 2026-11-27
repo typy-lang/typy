@@ -134,6 +134,35 @@ fn typ_25_instances_of_a_class_and_its_derived_class_order_through_its_function(
     }
 }
 
+#[test]
+fn typ_25_an_instance_of_a_derived_class_orders_through_the_function_it_inherits() {
+    let layout: &'static TupleType = Box::leak(Box::new(TupleType {
+        size: 0,
+        length: 0,
+        fields: core::ptr::null(),
+    }));
+    let mut base = TypeObject::new("Base", &raw const OBJECT);
+    base.fields = layout;
+    base.order = Some(always_less);
+    let base: &'static TypeObject = Box::leak(Box::new(base));
+    // A class that inherits `__lt__` holds its base's function in its own type object.
+    let mut derived = TypeObject::new("Derived", base);
+    derived.fields = layout;
+    derived.order = Some(always_less);
+    let derived: &'static TypeObject = Box::leak(Box::new(derived));
+    let objects = ItemType::from(ItemKind::Object);
+    // SAFETY: each instance is live, and each is released.
+    unsafe {
+        let [first, second] = [derived, base]
+            .map(|class| crate::instance::typy_rt_instance_new(class).cast::<ObjectHeader>());
+        assert!(objects.order(item(first), item(second), less()));
+        assert_eq!(pending_text(), None);
+        for object in [first, second] {
+            typy_rt_decrement(object);
+        }
+    }
+}
+
 /// Returns a list of `kind` holding `items`, taking a reference of its own to each object.
 fn list_of(kind: u32, items: &[u64]) -> *mut super::ListObject {
     let list = super::new_list(ItemType::of(kind, core::ptr::null()), items.len());

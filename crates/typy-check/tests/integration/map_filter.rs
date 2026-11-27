@@ -36,14 +36,25 @@ print(list(map(str, map(double, filter(None, [0, 3])))))
 
 #[test]
 fn lib_23_a_module_that_binds_the_name_calls_its_own() {
-    let source = "\
+    let sources = [
+        "\
 def map(function: int, values: list[int]) -> int:
     return function + len(values)
 
 
 print(map(1, [2]))
-";
-    assert_eq!(app(source), Vec::<String>::new());
+",
+        "\
+def filter(value: int) -> int:
+    return value + 1
+
+
+print(filter(2), list(map(str, [1])))
+",
+    ];
+    for source in sources {
+        assert_eq!(app(source), Vec::<String>::new(), "{source}");
+    }
 }
 
 #[test]
@@ -139,4 +150,61 @@ fn map_reports_its_source_and_takes_strict_from_the_floor_that_gives_it() {
         found[0].1,
         "map() got an unexpected keyword argument 'other', as CPython raises `TypeError`"
     );
+}
+
+#[test]
+fn filter_of_a_function_giving_an_iterable_is_refused_as_its_truth_is_unknown() {
+    let source = "\
+from collections.abc import Iterable
+
+
+def pick(value: list[int]) -> Iterable[int]:
+    return value
+
+
+print(list(filter(pick, [[1], []])))
+";
+    let found = messages(source);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].0.as_str(), found[0].1.as_str()),
+        ("E0304", "an Iterable[int] cannot be used as a condition")
+    );
+}
+
+#[test]
+fn map_refuses_a_function_or_a_value_that_does_not_take_an_item_of_each_iterable() {
+    let cases = [
+        (
+            "def one(value: int) -> int:\n    return value\n\n\nprint(list(map(one, [1], [2])))\n",
+            "the function of `map` is called with an item of each iterable, of type int, int, \
+             and this is a Callable[[int], int]",
+        ),
+        (
+            "print(list(map(5, [1])))\n",
+            "the function of `map` is called with an item of each iterable, of type int, and \
+             this is an int",
+        ),
+    ];
+    for (source, message) in cases {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            ("E0404", message),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn map_of_a_function_alone_gives_cpythons_message_for_a_lambda_and_a_builtin() {
+    for source in ["print(map(lambda value: value))\n", "print(map(len))\n"] {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(
+            found[0].1, "map() must have at least two arguments, as CPython raises `TypeError`",
+            "{source}"
+        );
+    }
 }

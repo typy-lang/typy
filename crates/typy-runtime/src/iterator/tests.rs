@@ -407,6 +407,26 @@ fn lib_20_reversed_reads_a_list_a_tuple_a_range_and_bytes_from_the_last_item() {
 }
 
 #[test]
+fn lib_20_reversed_ends_at_a_list_that_shrank_below_its_position() {
+    let list = int_list(&[1, 2, 3]);
+    // SAFETY: the list is live.
+    let items =
+        unsafe { super::reversed::typy_rt_iterator_reversed(list.cast(), core::ptr::null()) };
+    assert_eq!(next(items), Some(word(3).cast_unsigned()));
+    // SAFETY: the list is live.
+    unsafe { crate::list::typy_rt_list_clear(list) };
+    assert_eq!(next(items), None);
+    // An ended iterator stays ended when the list grows again, as CPython's does.
+    for value in [1, 2, 3] {
+        // SAFETY: the list is live, and the item an inline word.
+        unsafe { typy_rt_list_append(list, word(value).cast_unsigned()) };
+    }
+    assert_eq!(next(items), None);
+    release(items);
+    release(list);
+}
+
+#[test]
 fn lib_20_reversed_reads_a_str_as_strings_of_one_code_point() {
     let text = from_str("ab");
     // SAFETY: the source is a live `str`.

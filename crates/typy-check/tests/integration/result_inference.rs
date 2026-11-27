@@ -151,3 +151,12 @@ fn typ_26_an_override_two_classes_apart_keeps_its_annotation() {
         "function `area` has no return annotation, and `Square.area` overrides it"
     );
 }
+
+#[test]
+fn typ_26_an_error_in_a_method_body_is_reported_once() {
+    let found = messages(
+        "class Box:\n    def size(self):\n        return 1 + 'a'\n\n\nprint(Box().size())\n",
+    );
+    let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
+    assert_eq!(codes, ["E0401"], "{found:?}");
+}

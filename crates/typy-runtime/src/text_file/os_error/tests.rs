@@ -181,6 +181,20 @@ fn an_os_error_of_one_argument_or_of_six_is_written_as_base_exception_writes_it(
 }
 
 #[test]
+fn an_os_error_of_no_arguments_is_written_as_an_empty_str() {
+    // SAFETY: a layout of no items takes no items, and the exception is owned here.
+    unsafe {
+        let error = crate::exception::typy_rt_exception_new(
+            &raw const OS_ERROR,
+            layout(&[]),
+            core::ptr::null(),
+        );
+        assert_eq!(taken(typy_rt_os_error_str(error.cast()).value), "");
+        typy_rt_decrement(error.cast());
+    }
+}
+
+#[test]
 fn an_error_about_a_descriptor_holds_it_as_the_file_name() {
     let error = super::os_error_of_descriptor(21, 3);
     // SAFETY: the exception is live and owned here, with three arguments.

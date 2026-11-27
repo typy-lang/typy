@@ -485,3 +485,52 @@ fn typ_25_an_any_value_more_than_one_overload_takes_runs_the_implementation() {
         );
     }
 }
+
+#[test]
+fn typ_29_an_inferred_implementation_keeps_a_variable_a_nested_function_assigns() {
+    // The implementation's result is inferred first, by a look at its body that also checks
+    // it against each overload; the nested function assigns `calls` in each check.
+    let source = "from typing import overload\n\n\n@overload\ndef twice(value: int) -> int: ...\n\
+                  @overload\ndef twice(value: str) -> str: ...\n\
+                  def twice(value: int | str):\n    calls = 0\n\n    def count() -> None:\n        \
+                  nonlocal calls\n        calls += 1\n\n    count()\n    return value * 2\n\n\n\
+                  print(twice(2), twice('a'))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_35_a_call_only_an_overload_the_generic_implementation_lacks_takes_is_e0432() {
+    let found = messages(
+        "from typing import overload\n\n\n@overload\ndef pick[T](value: T) -> T: ...\n\
+         @overload\ndef pick[T](value: T, other: T) -> T: ...\n\
+         def pick[T](value: T) -> T:\n    return value\n\n\nprint(pick(1, 2))\n",
+    );
+    let messages: Vec<&str> = found.iter().map(|(_, text, _)| text.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "overload 2 of `pick` does not fit its implementation: the implementation has no \
+             parameter `other` in that place",
+            "no overload of `pick` takes these arguments",
+        ]
+    );
+}
+
+#[test]
+fn typ_29_an_overload_result_a_test_cannot_tell_from_a_base_of_its_member_is_e0432() {
+    let source = "from typing import overload\n\n\nclass Base:\n    pass\n\n\n\
+                  class Derived(Base):\n    pass\n\n\n\
+                  @overload\ndef make(flag: int) -> Derived | list[int]: ...\n\
+                  @overload\ndef make(flag: str) -> list[int]: ...\n\
+                  def make(flag: int | str) -> Base | list[int]:\n    return [1]\n\n\n\
+                  print(make(1))\n";
+    let found = messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0432"
+            && text
+                == "overload 1 of `make` does not fit its implementation: no test tells its \
+                    result, Derived | list[int], from the implementation's others when the \
+                    program runs"),
+        "{found:?}"
+    );
+}

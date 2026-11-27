@@ -132,9 +132,11 @@ fn a_negative_exponent_raises_value_error() {
 #[test]
 fn a_power_with_a_modulus_gives_cpythons_results() {
     // Each expected value is CPython 3.15's `pow` of the same arguments.
-    let cases: [(i128, i128, i128, i128); 10] = [
+    let cases: [(i128, i128, i128, i128); 11] = [
         (3, -1, 7, 5),
         (2, 3, -5, -2),
+        // A result of zero takes no sign from a negative modulus.
+        (2, 3, -4, 0),
         (-2, 3, 5, 2),
         (5, 0, 1, 0),
         (5, 0, -1, 0),

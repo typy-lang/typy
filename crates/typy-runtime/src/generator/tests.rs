@@ -986,3 +986,79 @@ fn smt_11_yield_from_reports_what_closing_raised_and_ends_at_a_finished_generato
     }
     release_names(&found);
 }
+
+#[test]
+fn fun_07_an_optional_result_that_holds_a_value_is_kept() {
+    let fields = FLAG_FIELDS;
+    let layout = frame_layout(&fields);
+    let optional_fields = [Field::plain(ItemKind::OptionalInt, 0)];
+    let optional = TupleType {
+        size: 8,
+        length: 1,
+        fields: optional_fields.as_ptr(),
+    };
+    let found = GeneratorDescriptor {
+        result: &raw const optional,
+        ..descriptor(two_items, &layout)
+    };
+    // SAFETY: the descriptor and its layouts live for the whole test.
+    unsafe {
+        let generator = generator_of(&found, 0);
+        typy_rt_generator_set_result(generator, word(5));
+        assert!(typy_rt_generator_has_result(generator.cast()));
+        assert_eq!(typy_rt_generator_result(generator.cast()).value, word(5));
+        crate::refcount::typy_rt_decrement(generator.cast());
+    }
+    release_names(&found);
+}
+
+#[test]
+fn typ_25_an_any_value_that_holds_a_generator_gives_its_items_as_objects() {
+    let fields = FIELDS;
+    let layout = frame_layout(&fields);
+    let found = descriptor(two_items, &layout);
+    // SAFETY: the descriptor and its layout live for the whole test; each item is read before
+    // the next step.
+    unsafe {
+        let generator = typy_rt_generator_new(&raw const found);
+        let iterator = crate::iterator::typy_rt_any_iterator(generator.cast()).value;
+        let mut items = Vec::new();
+        while crate::iterator::typy_rt_iterator_advance(iterator, word(0).cast_signed()).value {
+            let item = crate::iterator::typy_rt_iterator_item(iterator);
+            let object = core::ptr::with_exposed_provenance_mut::<crate::header::ObjectHeader>(
+                usize::try_from(item).unwrap(),
+            );
+            items.push(crate::word::inline_value(crate::boxed::typy_rt_unbox_int(
+                object,
+            )));
+        }
+        assert_eq!(items, [10, 20]);
+        crate::refcount::typy_rt_decrement(iterator.cast());
+        crate::refcount::typy_rt_decrement(generator.cast());
+    }
+    release_names(&found);
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "the stack's limit is the process's, and Miri runs every test in one process"
+)]
+fn fun_02_a_step_past_the_stack_s_limit_raises_recursion_error() {
+    let fields = FIELDS;
+    let layout = frame_layout(&fields);
+    let found = descriptor(two_items, &layout);
+    // SAFETY: the descriptor and its layout live for the whole test.
+    unsafe {
+        let generator = typy_rt_generator_new(&raw const found);
+        let stepped =
+            crate::stack::with_limit(usize::MAX, || advance(generator, word(0).cast_signed()));
+        expect_raised(
+            stepped.exception,
+            ExceptionKind::RecursionError,
+            Some("maximum recursion depth exceeded"),
+        );
+        crate::refcount::typy_rt_decrement(generator.cast());
+    }
+    release_names(&found);
+}

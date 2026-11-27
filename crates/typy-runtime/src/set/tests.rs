@@ -278,6 +278,39 @@ fn a_missing_key_whose_repr_fails_still_raises_key_error() {
 }
 
 #[test]
+fn an_int_that_shares_the_hash_of_another_is_told_apart_by_equality() {
+    // CPython hashes -1 as -2, so -1 and -2 meet in the same slot.
+    let set = ints(&[-1]);
+    // SAFETY: the set is live and each item is a live `int` word.
+    unsafe {
+        assert!(!with_int(-2, |item| typy_rt_set_contains(set, item)));
+        assert!(with_int(-1, |item| typy_rt_set_contains(set, item)));
+    }
+    release(set);
+}
+
+#[test]
+fn nothing_is_added_while_the_exception_of_a_slot_waits() {
+    let set = int_set();
+    // SAFETY: the set is live; the exception passes to the runtime, and back when the program
+    // would raise it.
+    unsafe {
+        // An item whose `__eq__` or `__hash__` raised is not added (CLS-22).
+        crate::slot::typy_rt_slot_failed(crate::exception::raise(
+            crate::exception::ExceptionKind::ValueError,
+            "raised by __hash__",
+        ));
+        typy_rt_set_add(set, word(1).cast_unsigned());
+        assert_eq!(
+            message(crate::slot::typy_rt_slot_raised()),
+            "raised by __hash__"
+        );
+    }
+    assert_eq!(repr(set), "set()");
+    release(set);
+}
+
+#[test]
 fn popping_an_empty_set_raises_key_error() {
     let set = int_set();
     // SAFETY: the set is live.

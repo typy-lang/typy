@@ -46,7 +46,8 @@ fn typ_25_setdefault_and_update_write_entries_the_dict_s_kinds_take() {
     let pairs = objects(&[objects(&[int(6), int(60)]).cast()]);
     let long = objects(&[ints(&[1, 2, 3])]);
     let flat = objects(&[int(5)]);
-    let cases: [(&str, Vec<*mut ObjectHeader>, String); 9] = [
+    let unhashable = objects(&[objects(&[ints(&[1]), int(2)]).cast()]);
+    let cases: [(&str, Vec<*mut ObjectHeader>, String); 10] = [
         ("setdefault", vec![int(1), int(0)], "10".to_owned()),
         ("setdefault", vec![int(3), int(30)], "30".to_owned()),
         ("setdefault", vec![int(4)], refused("NoneType")),
@@ -68,6 +69,11 @@ fn typ_25_setdefault_and_update_write_entries_the_dict_s_kinds_take() {
             "update",
             vec![int(7)],
             "TypeError: 'int' object is not iterable".to_owned(),
+        ),
+        (
+            "update",
+            vec![unhashable.cast()],
+            "TypeError: cannot use 'list' as a dict key (unhashable type: 'list')".to_owned(),
         ),
     ];
     for (name, arguments, expected) in cases {
@@ -93,6 +99,21 @@ fn typ_25_setdefault_and_update_write_entries_the_dict_s_kinds_take() {
     assert_eq!(says(open, "setdefault", &[text("b")]), "None");
     assert_eq!(shown(open), "{'a': 1, 'b': None}");
     release(&[dict, open]);
+}
+
+#[test]
+fn typ_25_a_value_no_item_of_the_set_equals_decides_subset_and_disjoint_as_cpython_does() {
+    let set = int_set(&[1]);
+    let cases = [
+        ("issubset", vec![text("a")], "False"),
+        ("issubset", vec![int(1), text("a")], "True"),
+        ("isdisjoint", vec![text("a")], "True"),
+    ];
+    for (name, items, expected) in cases {
+        let other = objects(&items).cast();
+        assert_eq!(says(set, name, &[other]), expected, "{name}");
+    }
+    release(&[set]);
 }
 
 #[test]

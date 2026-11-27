@@ -304,4 +304,43 @@ fn typ_25_sum_adds_an_instance_through_the_programs_adder() {
         total(&[crate::string::from_str("a").cast()]),
         "TypeError: unsupported operand type(s) for +: 'int' and 'str'"
     );
+    // A start that is an instance takes the first item through the adder too.
+    let iterable = list(&[int(1)]);
+    // SAFETY: each is live, and the iterable is released; the instance is never released.
+    unsafe {
+        assert_eq!(
+            shown(super::typy_rt_any_sum(iterable, instance, adder)),
+            "2"
+        );
+        typy_rt_decrement(iterable);
+    }
+}
+
+/// Returns an iterator over a set that grew after its first step, so its next step raises
+/// CPython's `RuntimeError`.
+fn changed_iterator() -> *mut ObjectHeader {
+    let set = crate::set::typy_rt_set_new(inline(crate::list::ItemKind::Int as i64).unwrap(), 0);
+    // SAFETY: the set is live; the iterator keeps a reference of its own to it.
+    unsafe {
+        crate::set::typy_rt_set_add(set, inline(1).unwrap().cast_unsigned());
+        let iterator =
+            crate::iterator::typy_rt_iterable_iterator(set.cast(), core::ptr::null()).value;
+        assert!(crate::iterator::typy_rt_iterator_advance(iterator, inline(0).unwrap()).value);
+        crate::set::typy_rt_set_add(set, inline(2).unwrap().cast_unsigned());
+        typy_rt_decrement(set.cast());
+        iterator.cast()
+    }
+}
+
+#[test]
+fn typ_25_sum_and_dict_raise_what_going_over_the_iterable_raises() {
+    let changed = "RuntimeError: Set changed size during iteration";
+    assert_eq!(summed(changed_iterator(), int(0)), changed);
+    assert_eq!(summed(changed_iterator(), list(&[])), changed);
+    let iterator = changed_iterator();
+    // SAFETY: the iterator is live and released.
+    unsafe {
+        assert_eq!(shown(super::typy_rt_any_dict(iterator)), changed);
+        typy_rt_decrement(iterator);
+    }
 }

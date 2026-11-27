@@ -145,5 +145,15 @@ pub extern "C" fn typy_rt_check_stack() -> *mut ExceptionObject {
     }
 }
 
+/// Runs `body` with the stack's limit at `limit`, so a test reaches the check's error without
+/// filling the stack, then gives the limit back.
+#[cfg(test)]
+pub(crate) fn with_limit<T>(limit: usize, body: impl FnOnce() -> T) -> T {
+    let before = LIMIT.with(|kept| core::mem::replace(kept, limit));
+    let result = body();
+    LIMIT.with(|kept| *kept = before);
+    result
+}
+
 #[cfg(test)]
 mod tests;

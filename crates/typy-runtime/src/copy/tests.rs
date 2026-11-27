@@ -830,3 +830,206 @@ fn a_tuple_its_items_copied_first_is_the_copy_they_made() {
     assert!(!core::ptr::eq(copied, list.cast()));
     assert_eq!(item(copied, 0), address(deeper));
 }
+
+#[test]
+fn an_exception_a_copy_slot_raises_comes_out_of_the_copy() {
+    unsafe extern "C" fn refusing(_: *mut ObjectHeader) -> crate::Raising<*mut ObjectHeader> {
+        let error = crate::exception::raise(crate::exception::ExceptionKind::ValueError, "no");
+        crate::Raising::error(core::ptr::null_mut(), error)
+    }
+    let mut class = TypeObject::new("Refusing", &raw const OBJECT);
+    class.fields = class_fields();
+    class.copy = Some(refusing);
+    let class: &'static TypeObject = Box::leak(Box::new(class));
+    let held = ints(&[]).cast::<ObjectHeader>();
+    let original = instance(class, held);
+    // SAFETY: the instance is live.
+    let made = unsafe { typy_rt_system_copy(original) };
+    assert_eq!(message(made.exception), "no");
+    release(&[original, held]);
+}
+
+#[test]
+fn a_shallow_copy_of_a_dict_is_a_new_dict_of_the_same_entries() {
+    let open = ItemType::of(OPEN_ITEMS, core::ptr::null());
+    let dict = crate::dict::new_dict(ItemType::from(ItemKind::Int), open, 0);
+    let value = ints(&[4]).cast::<ObjectHeader>();
+    // SAFETY: the dict is live, and an inline key needs no reference.
+    unsafe {
+        let key = word(1);
+        crate::dict::insert(
+            dict,
+            key,
+            crate::hash::int(key.cast_signed()),
+            address(value),
+        );
+        let made = copy(dict.cast()).cast::<DictObject>();
+        assert!(!core::ptr::eq(made, dict));
+        assert_eq!((*made).value(0), address(value));
+        release(&[made.cast(), dict.cast(), value]);
+    }
+}
+
+/// Keeps an exception as a method of a key's class would have raised it inside a slot.
+fn keep_pending(text: &str) {
+    let error = crate::exception::raise(crate::exception::ExceptionKind::ValueError, text);
+    // SAFETY: the exception is live and its reference passes to the slot's keeping.
+    unsafe { crate::slot::typy_rt_slot_failed(error) };
+}
+
+#[test]
+fn an_exception_a_key_s_method_raised_comes_out_of_the_copy() {
+    let open = ItemType::of(OPEN_ITEMS, core::ptr::null());
+    let dict = crate::dict::new_dict(ItemType::from(ItemKind::Int), open, 0);
+    let set = crate::set::new_set(ItemType::from(ItemKind::Int));
+    let value = ints(&[4]).cast::<ObjectHeader>();
+    // SAFETY: the dict and the set are live, and inline items need no reference.
+    unsafe {
+        let key = word(1);
+        let hash = crate::hash::int(key.cast_signed());
+        crate::dict::insert(dict, key, hash, address(value));
+        crate::set::add(set, key, hash);
+        keep_pending("shallow");
+        assert_eq!(
+            message(typy_rt_system_copy(dict.cast()).exception),
+            "shallow"
+        );
+        keep_pending("deep dict");
+        assert_eq!(deep_failure(dict.cast()), "deep dict");
+        keep_pending("deep set");
+        assert_eq!(deep_failure(set.cast()), "deep set");
+    }
+    release(&[dict.cast(), set.cast(), value]);
+}
+
+#[test]
+fn a_deep_copy_past_the_stack_s_limit_raises_recursion_error() {
+    let list = ints(&[1]).cast::<ObjectHeader>();
+    let failure = crate::stack::with_limit(usize::MAX, || deep_failure(list));
+    assert_eq!(failure, "maximum recursion depth exceeded");
+    release(&[list]);
+}
+
+#[test]
+fn an_empty_tuple_is_its_own_deep_copy_and_one_of_an_uncopied_item_raises() {
+    let empty = ints(&[]);
+    let generator = standing_for(crate::header::GENERATOR_TYPE_ID);
+    let holder = objects(&[generator]);
+    // SAFETY: both lists are live and sealed before anything else holds them.
+    unsafe {
+        crate::list::typy_rt_tuple_seal(empty);
+        crate::list::typy_rt_tuple_seal(holder);
+    }
+    let same = deep(empty.cast(), core::ptr::null_mut());
+    assert!(core::ptr::eq(same, empty.cast()));
+    assert_eq!(
+        deep_failure(holder.cast()),
+        "cannot pickle 'generator' object"
+    );
+    release(&[same, empty.cast(), holder.cast()]);
+}
+
+std::thread_local! {
+    /// The dict a slot in `a_dict_that_changes_size_while_it_is_copied_raises` changes.
+    static CHANGED: core::cell::Cell<*mut DictObject> =
+        const { core::cell::Cell::new(core::ptr::null_mut()) };
+}
+
+#[test]
+fn a_dict_that_changes_size_while_it_is_copied_raises() {
+    unsafe extern "C" fn growing(
+        object: *mut ObjectHeader,
+        _: *mut DictObject,
+    ) -> crate::Raising<*mut ObjectHeader> {
+        let dict = CHANGED.with(core::cell::Cell::get);
+        // SAFETY: the test keeps the dict live, and inline items need no reference.
+        unsafe {
+            let key = word(2);
+            let added = standing_for(crate::header::NONE_OBJECT_TYPE_ID);
+            crate::dict::insert(
+                dict,
+                key,
+                crate::hash::int(key.cast_signed()),
+                address(added),
+            );
+            crate::refcount::typy_rt_increment(object);
+        }
+        crate::Raising::ok(object)
+    }
+    let mut class = TypeObject::new("Growing", &raw const OBJECT);
+    class.fields = class_fields();
+    class.deep_copy = Some(growing);
+    let class: &'static TypeObject = Box::leak(Box::new(class));
+    let held = ints(&[]).cast::<ObjectHeader>();
+    let value = instance(class, held);
+    let dict = crate::dict::new_dict(
+        ItemType::from(ItemKind::Int),
+        ItemType::from(ItemKind::Object),
+        0,
+    );
+    CHANGED.with(|changed| changed.set(dict));
+    // SAFETY: the dict is live, and an inline key needs no reference.
+    unsafe {
+        let key = word(1);
+        crate::dict::insert(
+            dict,
+            key,
+            crate::hash::int(key.cast_signed()),
+            address(value),
+        );
+    }
+    assert_eq!(
+        deep_failure(dict.cast()),
+        "dictionary changed size during iteration"
+    );
+    release(&[dict.cast(), value, held]);
+}
+
+#[test]
+fn none_held_by_an_optional_item_is_its_own_copy() {
+    let inner = ints(&[1]).cast::<ObjectHeader>();
+    let list = new_list(ItemKind::OptionalObject, 0);
+    // SAFETY: the list is live; 0 is `None` of an optional object.
+    unsafe {
+        typy_rt_list_append(list, 0);
+        typy_rt_list_append(list, address(inner));
+    }
+    let deeper = deep(list.cast(), core::ptr::null_mut());
+    assert_eq!(item(deeper, 0), 0);
+    assert_ne!(item(deeper, 1), address(inner));
+    release(&[deeper, list.cast(), inner]);
+}
+
+#[test]
+fn an_optional_tuple_copies_the_tuple_it_holds() {
+    let pair = pair_layout();
+    let fields = Box::leak(Box::new([
+        Field::plain(ItemKind::Bool, 0),
+        Field {
+            kind: ItemKind::Tuple as u32,
+            offset: 8,
+            tuple: pair,
+        },
+    ]));
+    let layout: &'static TupleType = Box::leak(Box::new(TupleType {
+        size: 24,
+        length: 2,
+        fields: fields.as_ptr(),
+    }));
+    let inner = ints(&[7]).cast::<ObjectHeader>();
+    let list = new_list(ItemType::of(ItemKind::OptionalTuple as u32, layout), 0);
+    let present = [1, word(1), address(inner)];
+    let absent = [0_u64, 0, 0];
+    // SAFETY: the list is live, and each item is a live optional tuple of its layout.
+    unsafe {
+        typy_rt_list_append(list, address(present.as_ptr()));
+        typy_rt_list_append(list, address(absent.as_ptr()));
+    }
+    let deeper = deep(list.cast(), core::ptr::null_mut());
+    // SAFETY: the copy holds two items of three words each.
+    let copied = unsafe { core::slice::from_raw_parts((*deeper.cast::<ListObject>()).items, 6) };
+    assert_eq!(copied[0] & 0xff, 1);
+    assert_ne!(copied[2], address(inner));
+    assert_eq!(copied[3] & 0xff, 0);
+    release(&[deeper, list.cast(), inner]);
+}

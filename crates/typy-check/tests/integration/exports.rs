@@ -363,3 +363,66 @@ fn an_export_and_a_version_that_are_wrong_are_both_reported() {
     ));
     assert_eq!(found.len(), 2, "{found:?}");
 }
+
+/// Checks a library build whose main module `tools.py` holds `source` and whose module
+/// `helper.py`, which it imports, holds `helper`.
+fn library_with_helper(source: &str, helper: &str) -> Result<TypedProgram, Diagnostics> {
+    let root = fresh_root();
+    std::fs::write(root.join("tools.py"), source).unwrap();
+    std::fs::write(root.join("helper.py"), helper).unwrap();
+    let mut settings = ProjectSettings::new(root.clone());
+    settings.library = true;
+    let project = Project::load(&root.join("tools.py"), settings).unwrap();
+    let checked = TypeChecker::check(&project);
+    let _ = std::fs::remove_dir_all(&root);
+    checked
+}
+
+/// A module of a library that the main module imports, with an `__all__` of its own.
+const HELPER: &str = "def double(n: int):\n    return 2 * n\n\n\n__all__ = ['double']\n";
+
+#[test]
+fn only_the_all_of_the_main_module_lists_exports() {
+    let program = library_with_helper(
+        "from helper import double\n\n\ndef quadruple(n: int) -> int:\n    \
+         return double(double(n))\n\n\n__all__ = ['quadruple']\n",
+        HELPER,
+    )
+    .expect("the library is accepted");
+    let exports = program.exports.clone().expect("a library has exports");
+    let names: Vec<&str> = exports.iter().map(|export| export.name.as_str()).collect();
+    assert_eq!(names, ["quadruple"]);
+    assert_eq!(program.function(exports[0].function).name, "quadruple");
+}
+
+#[test]
+fn a_function_the_main_module_imports_is_no_export() {
+    let found = library_with_helper(
+        "from helper import double\n\n\n__all__ = ['double']\n",
+        HELPER,
+    )
+    .expect_err("the library is refused");
+    let found: Vec<String> = found
+        .iter()
+        .map(|diagnostic| format!("{} {}", diagnostic.code(), diagnostic.message()))
+        .collect();
+    assert_eq!(
+        found,
+        ["E0429 `__all__` lists `double`, which is not a function the module defines"]
+    );
+}
+
+#[test]
+fn an_export_without_a_result_annotation_is_e0204() {
+    let found = refusals(
+        "def area(width: float, height: float):\n    return width * height\n\n\n\
+         __all__ = ['area']\n",
+    );
+    assert_eq!(
+        found,
+        [
+            "E0204 TYP-01 function `area` has no return annotation, and the library exports it, \
+             so its result is part of the library's interface"
+        ]
+    );
+}

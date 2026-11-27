@@ -70,3 +70,16 @@ fn hash_of_a_value_that_is_already_an_error_reports_nothing_more() {
     let found = messages("print(hash(missing))\n");
     assert_eq!(found.len(), 1, "{found:?}");
 }
+
+#[test]
+fn the_hash_of_a_dataclass_with_a_field_of_an_unknown_type_reports_only_the_field() {
+    for decorator in ["@dataclass(unsafe_hash=True)", "@dataclass(frozen=True)"] {
+        let source = format!(
+            "from dataclasses import dataclass\n\n\n{decorator}\nclass Bag:\n    \
+             items: Missing\n\n\nprint(hash(Bag(1)))\n"
+        );
+        let found = messages(&source);
+        assert_eq!(found.len(), 1, "{source}\n{found:?}");
+        assert_eq!(found[0].0, "E0205", "{source}");
+    }
+}

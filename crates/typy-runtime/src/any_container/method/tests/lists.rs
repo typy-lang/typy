@@ -151,6 +151,24 @@ fn typ_25_clear_reverse_copy_and_sort_change_or_copy_the_list() {
 }
 
 #[test]
+fn typ_25_sort_takes_a_key_of_none_and_index_a_start_past_the_front() {
+    let list = ints(&[3, 1, 2]);
+    let none = crate::boxed::typy_rt_box_none();
+    assert_eq!(outcome(call(list, "sort", &[], &[("key", none)])), "None");
+    assert_eq!(shown(list), "[1, 2, 3]");
+    let large = crate::int::value::Integer::from_i128(-(1 << 100)).into_word();
+    // SAFETY: the word is new, and the box takes a reference of its own.
+    let far = unsafe {
+        let boxed = crate::boxed::typy_rt_box_int(large);
+        crate::refcount::typy_rt_int_decrement(large);
+        boxed
+    };
+    // A start far below the front, as `[1, 2, 3].index(1, -10**30)`, starts at the front.
+    assert_eq!(says(list, "index", &[int(1), far]), "0");
+    release(&[list]);
+}
+
+#[test]
 fn typ_25_a_list_is_sorted_by_the_keys_the_program_computed() {
     let list = ints(&[3, 1, 2]);
     let truth = crate::boxed::typy_rt_box_bool(true);

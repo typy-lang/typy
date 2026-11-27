@@ -344,6 +344,34 @@ fn a_table_of_kept_bytes_grows_and_forgets_an_entry_set_to_none() {
 }
 
 #[test]
+fn none_written_where_nothing_was_kept_leaves_the_kept_bytes_alone() {
+    let texts = CDataClass {
+        item: &raw const TEXT,
+        length: 2,
+        ..class("c_char_p_Array_2", ARRAY, 0, 16)
+    };
+    // SAFETY: each object is made, used and dropped here.
+    unsafe {
+        let array = typy_rt_cdata_new(&raw const texts);
+        let first = typy_rt_cdata_item(array, inline(0).unwrap()).value;
+        let bytes = crate::bytes::from_slice(b"kept");
+        typy_rt_cdata_set_bytes(first, bytes);
+        crate::refcount::typy_rt_decrement(bytes.cast());
+        drop_object(first);
+        // `array[1] = None` where the array keeps bytes for `array[0]` only.
+        let second = typy_rt_cdata_item(array, inline(1).unwrap()).value;
+        typy_rt_cdata_set_bytes(second, core::ptr::null_mut());
+        assert!(typy_rt_cdata_get_bytes(second).is_null());
+        drop_object(second);
+        let first = typy_rt_cdata_item(array, inline(0).unwrap()).value;
+        let read = typy_rt_cdata_get_bytes(first);
+        assert_eq!(text(read), "kept");
+        drop_object(first);
+        drop_object(array);
+    }
+}
+
+#[test]
 fn a_structure_reads_its_fields_copies_structures_and_writes_pointers() {
     let classes = classes();
     let point = CDataClass {

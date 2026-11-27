@@ -66,6 +66,7 @@ fn to_bytes_refuses_what_cpython_refuses() {
             (-1, 1, big, false),
             (128, 1, big, true),
             (-129, 1, big, true),
+            (-300, 1, big, true),
             (1, -1, big, false),
             (1, 1, middle, false),
         ] {

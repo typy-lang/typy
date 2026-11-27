@@ -147,3 +147,44 @@ fn cls_48_a_dict_narrows_only_to_a_class_derived_from_dict() {
     );
     assert_eq!(app(source), Vec::<String>::new());
 }
+
+#[test]
+fn cls_48_a_class_the_program_names_list_is_a_base_of_its_own() {
+    let source = concat!(
+        "class list[T]:\n",
+        "    def __init__(self, item: T) -> None:\n",
+        "        self.item = item\n",
+        "class Bag(list[int]):\n",
+        "    pass\n",
+        "print(Bag(3).item)\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn cls_48_a_dict_base_without_its_value_type_is_refused_once() {
+    let found = messages("class Bag(dict[int]):\n    pass\n");
+    assert_eq!(
+        found,
+        [(
+            "E0408".to_owned(),
+            "a `dict` annotation names the types of its keys and values, such as \
+             `dict[str, int]`"
+                .to_owned(),
+            "TYP-06".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_dict_subclass_fills_itself_from_keywords_through_super_init() {
+    let source = "\
+class Settings(dict[str, int]):
+    def __init__(self) -> None:
+        super().__init__(width=1)
+
+
+print(Settings())
+";
+    assert_eq!(app(source), Vec::<String>::new());
+}

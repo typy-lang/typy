@@ -285,3 +285,72 @@ fn typ_25_an_object_is_formatted_by_its_own_type() {
         }
     }
 }
+
+#[test]
+fn a_float_whose_shortest_digits_round_up_to_a_power_of_ten_keeps_its_own_exponent() {
+    // 1e23 is 99999999999999991611392, whose shortest digits are those of 10 ** 23.
+    let value = Value::Float(1e23_f64.to_bits());
+    for spec in [".17g", ".16e"] {
+        assert_eq!(
+            format(value, spec),
+            ("ok".to_owned(), "9.9999999999999992e+22".to_owned()),
+            "{spec}"
+        );
+    }
+}
+
+/// Formats an instance as a `__format__` that returns the specification in angle brackets.
+unsafe extern "C" fn bracketed(
+    _: *mut crate::header::ObjectHeader,
+    spec: *const StrObject,
+) -> Raising<*mut StrObject> {
+    // SAFETY: the runtime passes a live specification, and every index is in bounds.
+    let written: String = (0..unsafe { length(spec) })
+        .map(|index| char::from_u32(unsafe { code_point(spec, index) }).unwrap_or('?'))
+        .collect();
+    Raising::ok(from_str(&format!("<{written}>")))
+}
+
+/// Raises `ValueError`, as a `__str__` that raises does.
+unsafe extern "C" fn failing_str(_: *mut crate::header::ObjectHeader) -> Raising<*mut StrObject> {
+    Raising::error(
+        core::ptr::null_mut(),
+        crate::exception::raise(crate::exception::ExceptionKind::ValueError, "no text"),
+    )
+}
+
+#[test]
+fn cls_50_an_instance_formats_through_its_class_s_format_or_else_its_str() {
+    use crate::type_object::{OBJECT, TypeObject};
+    let layout: &'static crate::tuple::TupleType = Box::leak(Box::new(crate::tuple::TupleType {
+        size: 0,
+        length: 0,
+        fields: core::ptr::null(),
+    }));
+    let mut formatted = TypeObject::new("Formatted", &raw const OBJECT);
+    formatted.fields = layout;
+    formatted.format = Some(bracketed);
+    let mut silent = TypeObject::new("Silent", &raw const OBJECT);
+    silent.fields = layout;
+    silent.str = Some(failing_str);
+    let classes: [&'static TypeObject; 2] =
+        [formatted, silent].map(|class| &*Box::leak(Box::new(class)));
+    let (spec, empty) = (from_str(">5"), from_str(""));
+    let expected = [("ok", "<>5>"), ("ValueError", "no text")];
+    for ((class, given), (kind, text)) in classes.into_iter().zip([spec, empty]).zip(expected) {
+        // SAFETY: the class lays out no attributes; the instance is released.
+        unsafe {
+            let instance = crate::instance::typy_rt_instance_new(class).cast();
+            assert_eq!(
+                outcome(super::typy_rt_format_object(instance, given)),
+                (kind.to_owned(), text.to_owned())
+            );
+            crate::refcount::typy_rt_decrement(instance);
+        }
+    }
+    // SAFETY: the strings are owned here.
+    unsafe {
+        crate::refcount::typy_rt_decrement(spec.cast());
+        crate::refcount::typy_rt_decrement(empty.cast());
+    }
+}

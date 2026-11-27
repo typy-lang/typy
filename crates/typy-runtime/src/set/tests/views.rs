@@ -162,6 +162,24 @@ fn items_views_combine_as_in_cpython_with_their_own_symmetric_difference() {
 }
 
 #[test]
+fn an_items_view_and_a_keys_view_combine_as_sets_of_their_items() {
+    let [squares, threes] = dicts();
+    let empty = dict(0..0, |key| key);
+    let (items, keys) = (view(squares, 2), view(empty, 0));
+    assert_eq!(
+        combined(address(items), address(keys), 3, true),
+        "{(7, 49), (2, 4), (4, 16), (0, 0), (1, 1), (8, 64), (6, 36), (10, 100), (3, 9), \
+         (11, 121), (5, 25), (9, 81)}"
+    );
+    for object in [items, keys] {
+        release_object(object);
+    }
+    for object in [squares, threes, empty] {
+        release_object(object);
+    }
+}
+
+#[test]
 fn views_compare_by_their_sizes_and_items_as_in_cpython() {
     let [squares, threes] = dicts();
     let copy = dict(0..12, |key| key * key);

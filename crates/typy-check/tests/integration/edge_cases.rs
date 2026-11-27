@@ -254,3 +254,80 @@ fn filter_with_a_builtin_of_many_signatures_as_its_result_is_refused() {
     let found = app("print(list(filter(lambda value: print, [1])))\n");
     assert_eq!(found, ["E0203"]);
 }
+
+#[test]
+fn next_with_a_variable_holding_none_as_its_default_gives_the_optional_items() {
+    let source = "\
+values: list[int | None] = [1, None]
+it = iter(values)
+nothing = None
+print(next(it, nothing), next(it, nothing), next(it, nothing))
+";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn bytearray_takes_text_with_its_encoding_by_keyword() {
+    let source = "print(bytearray('abc', encoding='utf-8'), bytes('abc', encoding='utf-8'))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn bytearray_of_an_encoding_alone_or_of_an_undefined_source_is_refused() {
+    let cases = [
+        (
+            "print(bytearray(encoding='utf-8'))\n",
+            "E0404",
+            "`bytes` of a `str` takes the text, its encoding and the errors",
+        ),
+        (
+            "print(bytearray(missing))\n",
+            "E0205",
+            "`missing` is not defined",
+        ),
+    ];
+    for (source, code, message) in cases {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            (code, message),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn bytearray_extend_takes_bytes_or_ints_and_reports_an_undefined_value_once() {
+    let cases = [
+        (
+            "data = bytearray()\ndata.extend(missing)\nprint(data)\n",
+            "E0205",
+            "`missing` is not defined",
+        ),
+        (
+            "data = bytearray()\ndata.extend(['a'])\nprint(data)\n",
+            "E0404",
+            "`iterable_of_ints` of `extend` must be a bytes, and this is a list[str]",
+        ),
+    ];
+    for (source, code, message) in cases {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            (code, message),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_bytearray_slice_is_not_assigned_a_str() {
+    let found = messages("data = bytearray(b'abc')\ndata[0:1] = 'x'\nprint(data)\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].0.as_str(), found[0].1.as_str()),
+        ("E0401", "an item of a bytearray cannot be assigned")
+    );
+}

@@ -69,6 +69,11 @@ fn gen_06_variadic_type_parameters_are_refused_out_of_their_places() {
             "`Concatenate` ends with a parameter specification",
         ),
         (
+            "from collections.abc import Callable\nfrom typing import Concatenate\n\
+             def f(value: Callable[Concatenate[int], int]) -> None:\n    pass\n",
+            "`Concatenate` ends with a parameter specification",
+        ),
+        (
             "from collections.abc import Callable\n\
              def f(value: Callable[list[int], int]) -> None:\n    pass\n",
             "a `Callable` annotation names its parameter types and its result",
@@ -289,4 +294,30 @@ def run[**P](function: Callable[P, int], *args: P.args, **kwargs: P.kwargs) -> i
          print(shout(greet)('x'))\n"
     );
     assert_eq!(app(&printed), Vec::<String>::new());
+}
+
+#[test]
+fn gen_06_forwarding_values_that_do_not_hold_the_function_s_own_specification_is_planned() {
+    let cases = [
+        // `**` of a dict of the function's own.
+        "from collections.abc import Callable\n\n\n\
+         def call[**P](function: Callable[P, int], *args: P.args, **kwargs: P.kwargs) -> int:\n    \
+         other: dict[str, int] = {}\n    return function(*args, **other)\n",
+        // `*args` of another specification.
+        "from collections.abc import Callable\n\n\n\
+         def call[**P, **Q](function: Callable[P, int], other: Callable[Q, int], \
+         *args: Q.args, **kwargs: Q.kwargs) -> int:\n    return function(*args, **kwargs)\n",
+    ];
+    for source in cases {
+        assert_eq!(
+            first(source),
+            (
+                "E0201".to_owned(),
+                "`**` in a call of a function value, which binds by the names of the function \
+                 it holds, is planned for TyPy 1.0 (EXP-21)"
+                    .to_owned()
+            ),
+            "{source}"
+        );
+    }
 }

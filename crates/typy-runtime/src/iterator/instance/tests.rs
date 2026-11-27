@@ -322,3 +322,57 @@ fn typ_25_an_instance_held_as_any_gives_its_items_as_objects_or_raises() {
         }
     }
 }
+
+#[test]
+fn a_zip_and_an_unpacking_raise_what_an_instance_s_iter_or_next_raises() {
+    let refusing = instance(class(Some(count_next), Some(broken), ItemKind::Int), 1);
+    let failing = instance(class(Some(broken), None, ItemKind::Int), 1);
+    let first = crate::list::typy_rt_list_new(word(ItemKind::Int as i64), word(0), 0);
+    let expect_broken = |raised: *mut ExceptionObject| {
+        assert!(!raised.is_null());
+        // SAFETY: the exception is live and owned here.
+        unsafe {
+            assert_eq!((*raised).kind(), ExceptionKind::ValueError);
+            typy_rt_decrement(raised.cast());
+        }
+    };
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        crate::list::typy_rt_list_append(first, word(1).cast_unsigned());
+        // `__iter__` raises as the zip is made, and `__next__` at its first step.
+        for (iterable, made_raises) in [(refusing, true), (failing, false)] {
+            let iterables =
+                crate::list::typy_rt_list_new(word(ItemKind::Object as i64), word(0), 0);
+            for each in [first.cast(), iterable] {
+                crate::list::typy_rt_list_append(iterables, each.expose_provenance() as u64);
+            }
+            let zip = super::super::zip_many::typy_rt_zip_many(
+                iterables,
+                word(ItemKind::Int as i64),
+                0,
+                false,
+            );
+            if made_raises {
+                expect_broken(zip.exception);
+            } else {
+                assert!(zip.exception.is_null());
+                expect_broken(typy_rt_iterator_advance(zip.value, word(0)).exception);
+                typy_rt_decrement(zip.value.cast());
+            }
+            typy_rt_decrement(iterables.cast());
+            // `a, = instance` raises the same.
+            let unpacked = crate::unpack::typy_rt_unpack(
+                iterable.expose_provenance() as u64,
+                word(ItemKind::Int as i64),
+                0,
+                word(1),
+                word(0),
+                false,
+            );
+            expect_broken(unpacked.exception);
+        }
+        for object in [refusing, failing, first.cast()] {
+            typy_rt_decrement(object);
+        }
+    }
+}

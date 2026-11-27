@@ -158,6 +158,22 @@ fn lib_30_a_time_breaks_down_in_utc_and_formats_as_strftime_does() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri cannot call the C library's calendar")]
+fn lib_30_mktime_reads_back_the_local_time_one_second_before_the_epoch() {
+    // `time.mktime(time.localtime(-1))` is -1.0, which the C library also gives for a
+    // failure; the weekday it fills in tells the two apart.
+    let local = items(typy_rt_system_broken_down(-1.0, true).value);
+    let date = fields(&local[..9]);
+    // SAFETY: the list is live, of nine `int` items, and owned here.
+    unsafe {
+        let read = typy_rt_system_mktime(date);
+        assert!(read.exception.is_null());
+        assert_eq!(read.bits, (-1.0_f64).to_bits());
+        crate::refcount::typy_rt_decrement(date.cast());
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Miri cannot call the C library's calendar")]
 fn lib_30_the_time_zone_has_offsets_and_names() {
     let offsets = items(typy_rt_system_zone_info());
     assert_eq!(offsets.len(), 3);

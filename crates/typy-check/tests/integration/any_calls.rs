@@ -104,3 +104,18 @@ fn typ_25_a_property_and_a_static_method_are_read_through_an_any_instance() {
     );
     assert_eq!(app(source), Vec::<String>::new());
 }
+
+#[test]
+fn typ_25_an_enum_of_bytes_or_bool_values_held_as_any_finds_its_member_by_value() {
+    for (members, value) in [
+        ("ON = b'on'\n    OFF = b'off'", "b'on'"),
+        ("YES = True\n    NO = False", "True"),
+    ] {
+        let source = format!(
+            "from enum import Enum\nfrom typing import Any\n\n\n\
+             class Mark(Enum):\n    {members}\n\n\n\
+             def make(kind: Any) -> Any:\n    return kind({value})\n\n\nprint(make(Mark))\n"
+        );
+        assert_eq!(app(&source), Vec::<String>::new(), "{source}");
+    }
+}
