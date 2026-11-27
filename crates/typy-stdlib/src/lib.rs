@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 /// Each module TyPy gives, by its name, with its source.
-const MODULES: [(&str, &str); 24] = [
+const MODULES: [(&str, &str); 25] = [
     ("_frozendict", include_str!("../lib/_frozendict.py")),
     ("_fspath", include_str!("../lib/_fspath.py")),
     ("_re_casefix", include_str!("../lib/_re_casefix.py")),
@@ -13,6 +13,7 @@ const MODULES: [(&str, &str); 24] = [
     ("_re_constants", include_str!("../lib/_re_constants.py")),
     ("_re_engine", include_str!("../lib/_re_engine.py")),
     ("_re_parser", include_str!("../lib/_re_parser.py")),
+    ("_strptime", include_str!("../lib/_strptime.py")),
     ("base64", include_str!("../lib/base64.py")),
     ("binascii", include_str!("../lib/binascii.py")),
     ("bisect", include_str!("../lib/bisect.py")),

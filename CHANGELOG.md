@@ -8,6 +8,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `time.strptime` and `datetime.strptime` read a time from text by a
+  format, as CPython 3.15 does in the C locale, with CPython's errors
+  for text that does not match and for a bad directive (LIB-35).
+
 - `re` gives CPython's regular expressions, written in typed Python that
   CPython also runs: `compile`, `search`, `match`, `fullmatch`,
   `findall`, `finditer`, `split`, `sub`, `subn`, `escape` and `purge`,

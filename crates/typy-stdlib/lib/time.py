@@ -264,6 +264,31 @@ def ctime(seconds: float | int | None = None, /) -> str:
     return asctime(localtime(seconds))
 
 
+def strptime(data_string: str, format: str = "%a %b %d %H:%M:%S %Y", /) -> struct_time:
+    """Returns the time `data_string` gives by `format`, as CPython's `_strptime` reads it;
+    raises `ValueError` for text that does not match the format."""
+    # `_strptime` reads the time zone's names from this module, so it is imported here.
+    import _strptime
+
+    parsed = _strptime.strptime(data_string, format)
+    made = struct_time(
+        (
+            parsed.year,
+            parsed.month,
+            parsed.day,
+            parsed.hour,
+            parsed.minute,
+            parsed.second,
+            parsed.weekday,
+            parsed.julian,
+            parsed.tz,
+        )
+    )
+    made._zone = parsed.tzname
+    made._offset = parsed.gmtoff
+    return made
+
+
 _zone_info = _typy.zone_info()
 _zone_names = _typy.zone_names()
 timezone: int = _zone_info[0]

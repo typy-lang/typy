@@ -1562,6 +1562,30 @@ class datetime(date):
                     d = 1
         return cls._made_fully((y, m, d, fields[0], fields[1], fields[2], fields[3]), zone, 0)
 
+    @classmethod
+    def strptime(cls, date_string: str, format: str, /) -> "datetime":
+        "string, format -> new datetime parsed from a string (like time.strptime())."
+        # `_strptime` computes dates with this module, so it is imported here.
+        import _strptime
+
+        parsed = _strptime.strptime(date_string, format)
+        zone: timezone | None = None
+        offset = parsed.gmtoff
+        if offset is not None:
+            delta = timedelta(seconds=offset, microseconds=parsed.gmtoff_fraction)
+            name = parsed.tzname
+            zone = timezone(delta) if name is None else timezone(delta, name)
+        fields = (
+            parsed.year,
+            parsed.month,
+            parsed.day,
+            parsed.hour,
+            parsed.minute,
+            parsed.second,
+            parsed.fraction,
+        )
+        return cls._made_fully(fields, zone, 0)
+
     def timetuple(self) -> _time.struct_time:
         "Return local time tuple compatible with time.localtime()."
         dst = self.dst()

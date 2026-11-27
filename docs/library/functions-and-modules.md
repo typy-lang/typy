@@ -508,8 +508,10 @@ print(later.astimezone(india), f"{later:%d %b %Y}")
 print(date.fromisoformat("2024-W10-7"), datetime.fromtimestamp(0, UTC))
 ```
 
-`strptime` of `date`, `time` and `datetime` reads text through `re`, and
-comes with it in 0.13 (LIB-35). `datetime.utcnow` and
+`datetime.strptime` reads a datetime from text by a format, as CPython's
+`_strptime` does in the C locale, with a `timezone` for `%z`;
+`date.strptime` and `time.strptime`, which Python 3.14 adds, come with
+the names of later versions in 0.13 (LIB-32). `datetime.utcnow` and
 `datetime.utcfromtimestamp`, deprecated since Python 3.12, come with
 `warnings` in 0.13 (LIB-38), which gives their `DeprecationWarning`.
 `timezone(timedelta(0))` equals `timezone.utc` and is written as it,
@@ -776,8 +778,11 @@ print(time.asctime((2024, 2, 29, 12, 30, 45, 3, 60, 0)))
 print(time.perf_counter() >= start)
 ```
 
-`strptime`, which reads a time from text by a format, is planned for
-0.13 with the `re` module (LIB-35). The clock IDs, the functions that
+`strptime` reads a time from text by a format, as CPython 3.15 does in
+the C locale, the locale a program runs in until it sets another: the
+names of days and months and `%p` are English, `%c`, `%x` and `%X` are
+the C library's formats, and `%Z` takes `UTC`, `GMT` and the names in
+`time.tzname` (LIB-35). The clock IDs, the functions that
 take one, such as `clock_gettime`, and `get_clock_info` are not given:
 the IDs, and which clocks exist, differ from one operating system to
 another, so a program reads the clocks through the functions above.

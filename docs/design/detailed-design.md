@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.172 |
+| Version | 2.173 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -603,7 +603,10 @@ compiler and engine in the private `_re_parser`, `_re_compiler` and
 is `SRE(match)` of CPython's `sre_lib.h` as one loop: each label the C code
 resumes at is a mode of the loop, and each context an `_Context` on the list
 `parents`, so backtracking never deepens the call stack; the group marks and
-`lastmark` are a list and an index of `State`. A module
+`lastmark` are a list and an index of `State`. `time.strptime` and
+`datetime.strptime` call the private `_strptime`, which turns a format into a
+regular expression of the C locale's names and reads the groups of its match;
+each imports it in the function, since `_strptime` imports both. A module
 gives the results and messages of CPython 3.15, as ADR-0029 says, with
 the parameters Python 3.12 has; what later versions add is planned for
 0.13 (LIB-32). After a module of the Python floor 3.15 is parsed,
