@@ -218,6 +218,9 @@ impl BodyChecker<'_> {
         if self.adapted_callable(method, skip, span).is_some() {
             return None;
         }
+        if let Some(refused) = self.refused_placed_value(method, &qualified, name.span) {
+            return Some(refused);
+        }
         if let Some(refused) = self.refused_variadic_value(method, &qualified, name.span) {
             return Some(refused);
         }

@@ -442,6 +442,8 @@ impl RuleId {
     pub const LIB_45: Self = Self("LIB-45");
     /// `doctest` shall run the examples of a module's docstrings as CPython runs them (OI-43, OI-54).
     pub const LIB_48: Self = Self("LIB-48");
+    /// A `stacklevel` of `warnings.warn` of 3 or more, or computed when the program runs, its `skip_file_prefixes`, a call of it with `stacklevel=2` inside a `lambda`, and a function that warns for its caller read as a value shall be accepted, naming the place CPython names.
+    pub const LIB_50: Self = Self("LIB-50");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
     pub const MEM_08: Self = Self("MEM-08");
     /// A program shall be built from several `.py` files, found from the main file's directory and from paths set in `typy.toml`.
@@ -783,6 +785,7 @@ impl RuleId {
         Self::LIB_43,
         Self::LIB_45,
         Self::LIB_48,
+        Self::LIB_50,
         Self::MEM_08,
         Self::MOD_01,
         Self::MOD_02,

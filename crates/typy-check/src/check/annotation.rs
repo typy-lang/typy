@@ -893,7 +893,13 @@ pub(crate) fn annotation_type(
         Expr::Subscript { value, index, .. } if matches!(value.as_ref(), Expr::Name { id, .. } if id == "type") =>
         {
             let of = annotation_type(index, scope, diagnostics);
-            crate::types::TypeObjectOf::type_of(crate::types::TypeObjectOf::of(&of))
+            // `type[E]` of an exception class holds `E` or a class derived from it, as the
+            // name of the class does as a value.
+            let of = match of {
+                Type::Exception(class) => Some(crate::types::TypeObjectOf::Exception(class)),
+                other => crate::types::TypeObjectOf::of(&other),
+            };
+            crate::types::TypeObjectOf::type_of(of)
         }
         Expr::Subscript { value, index, .. } if matches!(value.as_ref(), Expr::Name { id, .. } if id == "list") => {
             Type::List(Box::new(annotation_type(index, scope, diagnostics)))

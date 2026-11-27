@@ -1,5 +1,7 @@
 # Each difference between a standard library module TyPy gives and typeshed's
 # stub of it that TyPy keeps on purpose, with its reason (ADR-0097, ADR-0119).
+# A difference marked `added = true` is a parameter or names the module has and
+# the stub has not; any other is one the module leaves out.
 # scripts/check-stdlib-signatures.py fails on any other difference, and on a
 # difference listed here that no longer exists.
 
@@ -68,3 +70,16 @@ reason = "The clock IDs, and which clocks exist, differ from one operating syste
 module = "time"
 names = ["get_clock_info"]
 reason = "It describes a clock as a types.SimpleNamespace, which TyPy does not give."
+
+[[difference]]
+module = "warnings"
+names = ["warn"]
+parameter = "_place"
+added = true
+reason = "The place of the call, which the compiler gives each call, since a TyPy program has no frames for warn to walk (LIB-38, ADR-0156); no program passes it."
+
+[[difference]]
+module = "warnings"
+names = ["defaultaction", "onceregistry"]
+added = true
+reason = "CPython's warnings module defines them for its implementation in Python, as TyPy's does; typeshed's stub of warnings leaves them out."

@@ -267,6 +267,24 @@ impl BodyChecker<'_> {
         Self::typed(TypedExprKind::Tuple(items), ty, span)
     }
 
+    /// Returns a class derived from the one `expected` declares as a value of the declared
+    /// type, as `DeprecationWarning` is of `type[Warning]`: a class is held alike whatever it
+    /// is. Gives back any other value.
+    fn converted_class(value: TypedExpr, expected: &Type) -> Result<TypedExpr, TypedExpr> {
+        let derived = matches!(
+            (&value.ty, expected),
+            (Type::TypeObject(Some(_)), Type::TypeObject(Some(_)))
+        ) && value.ty != *expected
+            && value.ty.is_assignable_to(expected);
+        if !derived {
+            return Err(value);
+        }
+        Ok(TypedExpr {
+            ty: expected.clone(),
+            ..value
+        })
+    }
+
     /// Returns `value` as a `tuple[T, ...]` when that is the expected type and `value` is a
     /// fixed tuple of items of type `T`, which Python's typing accepts there (DAT-14); returns
     /// any other value as it is.
@@ -285,7 +303,9 @@ impl BodyChecker<'_> {
         let Some(expected) = expected else {
             return value;
         };
-        let value = match Self::converted_open(value, expected) {
+        let value = match Self::converted_open(value, expected)
+            .or_else(|value| Self::converted_class(value, expected))
+        {
             Ok(held) => return held,
             Err(value) => value,
         };

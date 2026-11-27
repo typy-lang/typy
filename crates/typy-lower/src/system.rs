@@ -21,6 +21,9 @@ impl FunctionLowerer<'_> {
     ) -> Lowered {
         let operands: Vec<&TypedExpr> = arguments.iter().collect();
         let values: Vec<Lowered> = self.operands_in_order(&operands, span);
+        if function == SystemFunction::Warning {
+            return self.system_warning(values, span);
+        }
         let runtime = match function {
             SystemFunction::Clock => RuntimeFunction::SystemClock,
             SystemFunction::ClockNs => RuntimeFunction::SystemClockNs,
@@ -48,6 +51,7 @@ impl FunctionLowerer<'_> {
             SystemFunction::Touch => RuntimeFunction::SystemTouch,
             SystemFunction::Copy => RuntimeFunction::SystemCopy,
             SystemFunction::Deepcopy => RuntimeFunction::SystemDeepcopy,
+            SystemFunction::Warning => unreachable!("lowered as a new exception"),
         };
         let result = self.call_runtime(
             runtime,
@@ -62,5 +66,17 @@ impl FunctionLowerer<'_> {
             return self.unboxed(result, ty, target, span);
         }
         result
+    }
+
+    /// Returns `_typy.warning(category, text)`: a new exception of the class `category` holds,
+    /// whose one argument is `text`, as calling a class without an `__init__` of its own makes
+    /// it (LIB-38).
+    fn system_warning(&mut self, values: Vec<Lowered>, span: Span) -> Lowered {
+        let tuple = self.exception_tuple_of(&values[1..], span);
+        let exception = self.exception_of_class_value(values[0].value, tuple, span);
+        for value in values.into_iter().rev() {
+            self.release(value, span);
+        }
+        exception
     }
 }

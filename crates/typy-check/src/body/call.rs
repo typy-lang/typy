@@ -370,6 +370,11 @@ impl BodyChecker<'_> {
     /// time, a dataclass field's `default_factory` (CLS-15). The function is of the module
     /// that defines the dataclass, by a name no other function has.
     pub(super) fn default_call(&mut self, factory: &str, ty: &Type, span: Span) -> TypedExpr {
+        // A parameter that takes the place of its caller is given the place of this call
+        // (LIB-38, ADR-0156).
+        if factory == super::place::CALLER_PLACE {
+            return self.call_place.take().unwrap_or_else(|| self.place(span));
+        }
         let function = self.program.function_ids.get(factory).copied().or_else(|| {
             self.program
                 .scopes
@@ -405,7 +410,12 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Result<Vec<Argument>, TypedExpr> {
         let signature = self.program.signatures[function.0 as usize].clone();
-        self.bind_to(&signature, skip, name, arguments, keywords, span)
+        // A call of `warnings.warn` may name another place than its own (LIB-38).
+        let place = self.warn_place(function, arguments, keywords)?;
+        let outer = std::mem::replace(&mut self.call_place, place);
+        let bound = self.bind_to(&signature, skip, name, arguments, keywords, span);
+        self.call_place = outer;
+        bound
     }
 
     /// Binds the arguments of a call to the parameters of `signature` after the first `skip`:

@@ -556,7 +556,10 @@ impl BodyChecker<'_> {
                 ),
             );
         }
-        if let Some(refused) = self.refused_variadic_value(function, name, span) {
+        if let Some(refused) = self
+            .refused_placed_value(function, name, span)
+            .or_else(|| self.refused_variadic_value(function, name, span))
+        {
             return Some(refused);
         }
         // A function that spells `P` out keeps its signature as a value (GEN-06).

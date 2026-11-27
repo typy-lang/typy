@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.184 |
+| Version | 2.185 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -663,6 +663,32 @@ as it was given. An `int` argument arrives as an `int` word, which
 `rename`, `utimes` and `open` through `libc/entries.rs`, which reads `d_name`
 at the offset `DIRENT_NAME` of each system; a change gives its error number,
 from which `pathlib` raises the `OSError` naming its paths.
+
+`warnings` (LIB-38, ADR-0156) is written in Python over `_typy.warning`,
+which lowering makes as `typy_rt_exception_new` of the class a
+`type[Warning]` value holds, with the message as its one argument. A
+warning's place is one `str` constant of the file, the line, the module and
+the line's text, joined with NUL: `Program::place_text` builds it from the
+source files `Program::set_sources` keeps. A parameter whose default is
+`_typy.caller_place()` gets the marker `CALLER_PLACE` as its
+`default_call`, so `BodyChecker::default_call` gives each call that leaves
+it out the place of the call. Before a module is checked,
+`check::warn_place::expand` gives each function whose body calls
+`warnings.warn`, through a name the module's or the function's own imports
+bind, with the constant `stacklevel=2` the keyword-only parameter
+`<caller place>` with that default. `BodyChecker::bind_arguments` asks
+`warn_place` whether a call of `warn` names another place: with
+`stacklevel=2`, the function's `<caller place>`, or at module level the
+place of `sys` CPython names for the floor; a larger or computed
+`stacklevel`, `skip_file_prefixes` and a `stacklevel=2` call the expansion
+did not see are E0201 (LIB-50), as is reading a function that takes its
+caller's place as a value, `refused_placed_value`.
+`Program::refuse_unmade_warnings` reports, in a program that imports
+`warnings`, each warning category of the program with an `__init__` or
+attributes of its own, which `_typy.warning` would neither run nor give
+(CLS-39). `type[E]` of an exception class, as an annotation and as the type
+of `type(e)`, is `TypeObjectOf::Exception(E)`, and a class value of a
+derived class takes the declared `type[E]` as it is.
 
 `body/planned_os.rs` lists the names of `os` LIB-42 does not give, and
 `import::planned_name` refuses each as E0201 planned for 1.0 (LIB-07),

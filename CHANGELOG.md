@@ -8,6 +8,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `warnings`: `warn`, `warn_explicit`, `filterwarnings`, `simplefilter`,
+  `resetwarnings`, `catch_warnings`, `showwarning`, `formatwarning` and
+  `WarningMessage`, with CPython's default filters, actions and text on
+  standard error. `stacklevel=2` names the line of the caller of the
+  function that warns (LIB-38, ADR-0156); a larger or computed
+  `stacklevel` and `skip_file_prefixes` are planned for 1.0 (LIB-50).
 - The warning categories `Warning`, `UserWarning`, `DeprecationWarning`,
   `PendingDeprecationWarning`, `SyntaxWarning`, `RuntimeWarning`,
   `FutureWarning`, `ImportWarning`, `UnicodeWarning`, `BytesWarning`,
@@ -290,6 +296,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- `type[E]` of an exception class, as an annotation and as the type of
+  `type(e)`, holds `E` or a class derived from it, as in mypy, where it
+  held any class, so `f(int)` of `def f(c: type[ValueError])` is refused
+  with E0404.
 - Reading `args` or `kwargs` of `*args: P.args, **kwargs: P.kwargs` as a
   value, such as `len(args)`, is E0201, planned for 1.1 (GEN-20), where it
   was E0205, "`args` is not defined". Passing them on whole, as

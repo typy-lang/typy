@@ -126,6 +126,7 @@ mod pattern_held_class;
 mod pattern_mapping;
 mod pattern_sequence;
 mod percent;
+mod place;
 mod program;
 mod protocol;
 mod rebound;
@@ -162,6 +163,7 @@ pub(crate) use generic_copy::{Generic, GenericCopy};
 pub(crate) use import::Imported;
 pub(crate) use module_context::ModuleContext;
 pub(crate) use name::frozendict_below_floor;
+pub(crate) use place::CALLER_PLACE;
 pub(crate) use program::Program;
 pub(crate) use rebound::{Binding, Bound, binding_variable, rebound_planned};
 
@@ -239,6 +241,9 @@ pub(crate) struct BodyChecker<'program> {
     /// The `Callable` expected of the attribute read at this span, which a method of a
     /// built-in value takes as its type (FUN-08); set only while that read is checked.
     expected_method: Option<(Span, Vec<Type>, Option<Type>)>,
+    /// The place a call of `warnings.warn` being bound gives its `_place`, when it is not the
+    /// call's own: the place of the call of the function it warns for (LIB-38, ADR-0156).
+    call_place: Option<TypedExpr>,
     declared: BTreeMap<SymbolId, Type>,
     types: BTreeMap<SymbolId, Type>,
     /// In a copy of a generic function, the type each variable without an annotation has in
@@ -340,6 +345,7 @@ impl<'program> BodyChecker<'program> {
             local_order: Vec::new(),
             named_targets: Vec::new(),
             expected_method: None,
+            call_place: None,
             declared: BTreeMap::new(),
             types: BTreeMap::new(),
             copy_types: BTreeMap::new(),

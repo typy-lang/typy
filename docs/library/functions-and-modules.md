@@ -531,6 +531,55 @@ remain:
 `copy.replace`, which Python 3.13 adds, comes with the names of later
 versions in 0.13 (LIB-32).
 
+## The warnings module
+
+`import warnings` gives `warn`, `warn_explicit`, `filterwarnings`,
+`simplefilter`, `resetwarnings`, `catch_warnings`, `showwarning`,
+`formatwarning`, `WarningMessage`, `filters`, `defaultaction` and
+`onceregistry`, with the warning categories, `Warning` and the eleven
+classes derived from it, as built-in exception classes (LIB-38). A
+warning is written to standard error as CPython writes it, with the
+line it names, and the filters, their actions and the record of the
+warnings shown at each place are CPython's:
+
+<!-- typy-expect: accepted -->
+```python
+import warnings
+
+
+def old_name() -> int:
+    warnings.warn("use new_name", DeprecationWarning, stacklevel=2)
+    return 1
+
+
+with warnings.catch_warnings(record=True) as seen:
+    warnings.simplefilter("always")
+    old_name()
+    warnings.warn("plain")
+    for message in seen:
+        print(message.category.__name__, message.message, message.lineno)
+```
+
+A warning names a place: the file, the line, the module and the text of
+the line. A TyPy program has no frames for `warn` to walk, so the
+compiler gives each call of `warn` the place of the call, and a function
+that calls `warn` with `stacklevel=2` takes the place of each call of it
+(ADR-0156). A `stacklevel` of 3 or more, or one computed when the
+program runs, `skip_file_prefixes`, a call with `stacklevel=2` inside a
+`lambda`, and such a function read as a value are planned for 1.0
+(LIB-50). In a program that imports `warnings`, a warning category of
+its own with an `__init__` or attributes of its own is planned for 0.14
+(CLS-39), since `warn` makes a warning from its message without running
+the class's `__init__`.
+
+The file a warning names is the module's path from the main file's
+directory, as a traceback writes it, where CPython writes the path the
+module was read from (OI-20). `showwarning` and `formatwarning` called
+with no `line` write none, where CPython reads the line from the file.
+A function of the module cannot be replaced by assigning another, so
+`catch_warnings(record=True)` is the way to collect warnings, and
+`-W` and `PYTHONWARNINGS` are not read.
+
 ## The fractions module
 
 `from fractions import Fraction` gives CPython's `Fraction`, a rational

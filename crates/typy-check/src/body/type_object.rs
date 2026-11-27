@@ -60,7 +60,13 @@ impl BodyChecker<'_> {
         // An instance of a class some class derives from may be of that class, so its type
         // object is a `type[C]` read when the program runs, whose calls and class members are
         // planned (CLS-39, ADR-0084).
-        let ty = TypeObjectOf::type_of(TypeObjectOf::of(&value.ty));
+        let of = match &value.ty {
+            // An exception's class is read when the program runs, and is its static class or
+            // one derived from it, which `type[E]` holds (LIB-38).
+            Type::Exception(class) => Some(TypeObjectOf::Exception(class.clone())),
+            other => TypeObjectOf::of(other),
+        };
+        let ty = TypeObjectOf::type_of(of);
         Self::typed(TypedExprKind::TypeOf(Box::new(value)), ty, span)
     }
 

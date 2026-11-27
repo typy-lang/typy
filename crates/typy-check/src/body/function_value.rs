@@ -19,6 +19,9 @@ impl BodyChecker<'_> {
         name: &str,
         span: Span,
     ) -> TypedExpr {
+        if let Some(refused) = self.refused_placed_value(function, name, span) {
+            return refused;
+        }
         if self.program.generic(function).is_some() {
             return self.error(
                 Diagnostic::new(

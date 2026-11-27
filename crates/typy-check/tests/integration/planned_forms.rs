@@ -35,11 +35,7 @@ fn each_typing_form_of_a_later_release_names_it() {
 
 #[test]
 fn each_standard_library_module_of_a_later_release_names_it() {
-    let cases = [
-        ("warnings", "0.13", "LIB-38"),
-        ("json", "0.14", "LIB-36"),
-        ("functools", "0.14", "LIB-36"),
-    ];
+    let cases = [("json", "0.14", "LIB-36"), ("functools", "0.14", "LIB-36")];
     for (module, release, rule) in cases {
         assert_eq!(
             messages(&format!("import {module}\n")),

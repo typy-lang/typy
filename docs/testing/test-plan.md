@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.100 |
+| Version | 1.101 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -620,7 +620,7 @@ that the specification does not define.
 | LIB-35 | 0.13 | UT, IT | `typy-check` test of the refusal of each module while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-35_*.py` comparing each module with CPython's once given, `itertools` first: its endless, terminating, grouping and combinatoric iterators, and a call no overload takes; `collections`: `deque` at both ends and bounded, `Counter`'s counts and operators, `defaultdict` and `OrderedDict`; `fractions`: arithmetic with ints and floats, conversions, hashing, parsing and formatting, and `divmod` of a float refused; `datetime`: dates and timedeltas, times and time zones with a `tzinfo` of the program, datetimes parsed, formatted and subtracted, and a number taken from a datetime refused; `os.path`: the functions of paths of `str` and of `bytes`, the file system and the environment, against CPython 3.15, with the `typy-runtime` tests of `_typy`'s `stat`, `fstat`, `getcwd`, `readlink`, `strerror`, `getenv` and `home`, and `scripts/check-stdlib-signatures.py` for `os` and `os.path`; `pathlib`: pure paths split, joined and renamed, and files read, written, listed, walked, renamed and removed in a directory of the run's own, against CPython, with the `typy-runtime` tests of `_typy`'s `listdir`, `mkdir`, `rmdir`, `unlink`, `rename` and `touch`; `re`: searches, matches, groups and their attributes, `sub`, `split`, `findall` and `finditer`, the flags given and inline and how `RegexFlag` and `Pattern` show them, patterns of `bytes`, `re.error` with its position, backtracking, lookaround, backreferences and conditional groups over a text of 200,001 characters, Unicode case folding and classes, and `re.DEBUG`, each under the AddressSanitizer run too, and `re.template`, which Python 3.13 removed, refused; `strptime`: `time.strptime` and `datetime.strptime` with the directives, weeks and ISO weeks, offsets and zones, and CPython's errors; `pathlib`'s `glob`, `rglob` and `match` over a tree of the run's own, with `**`, sets, a trailing slash and `case_sensitive`; `string.Template` subclasses with their own delimiter, identifier patterns, flags and pattern |
 | LIB-36 | 0.14 | UT, IT | `typy-check` test of the refusal while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-36_*.py` comparing each module with CPython's once given |
 | LIB-37 | 0.13 | UT, IT | `typy-check` tests of each method's signature; `tests/conformance/lib/LIB-37_*.py` comparing results and errors with CPython's |
-| LIB-38 | 0.13 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-38_*.py` comparing standard error with CPython's once given |
+| LIB-38 | 0.13 | IT | `tests/conformance/lib/LIB-38_*` for the categories, `warn` with `stacklevel` 1 and 2 in one module and across two, at module level, the filters' actions, `catch_warnings(record=True)` and `formatwarning`, comparing standard output and the last line of standard error with CPython's |
 | LIB-39 | 0.13 | UT, IT | `crates/typy-runtime/src/bytes/tests.rs` for the one byte of an `int`; `tests/conformance/lib/LIB-39_*.py` comparing results and errors with CPython's |
 | LIB-40 | 0.13 | UT, IT | `crates/typy-runtime/src/range/object/tests.rs` for `index` and `count`; `tests/conformance/lib/LIB-40_*.py` comparing results and errors with CPython's |
 | LIB-41 | 0.14 | UT, IT | `typy-check` test of the refusal of each name while it is planned, and the typeshed comparison test, which lists them; `tests/conformance/lib/LIB-41_*.py` comparing each class with CPython's once given |
@@ -636,6 +636,7 @@ that the specification does not define.
 | LIB-47 | 2.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-47_*.py` once given |
 | LIB-48 | 2.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-48_*.py` once given |
 | LIB-49 | 1.2 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-49_*.py` comparing the report of a test run with CPython once given |
+| LIB-50 | 1.0 | IT | `tests/conformance/lib/LIB-50_*` for each refusal while it is planned; the same programs compared with CPython once given |
 | MEM-01 | 0.1 | UT, IT | `typy-runtime` unit tests; `tests/conformance/mem/MEM-01_*.py` under sanitizers |
 | MEM-02 | 0.2 | UT, IT | `typy-runtime` list unit tests; `tests/conformance/dat/DAT-07_*.py`, which name MEM-02, also under the sanitizers |
 | MEM-03 | 0.5 | UT, IT | `crates/typy-tyir/src/escape/tests.rs` for each way an instance escapes; `crates/typy-runtime/src/instance/tests.rs` for a frame block made, reused and released; `crates/typy-lower/tests/integration/frames.rs` for the instances programs hold in frames; `crates/typy-codegen/tests/codegen.rs` for the block and the release before each return; `tests/conformance/mem/MEM-03_*.py` under sanitizers |

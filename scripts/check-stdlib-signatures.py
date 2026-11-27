@@ -7,8 +7,9 @@ pins, which scripts/typeshed.sh fetches, and compares their public names and, fo
 function, its parameters across the stub's overloads: their names, how each is passed and
 whether it may be left out, and its result where the stub writes a plain type. A difference
 TyPy keeps on purpose is listed in crates/typy-stdlib/signature-differences.toml with its
-reason, either a parameter some functions leave out or names the module leaves out; any
-other difference, and a listed one that no longer exists, fails (ADR-0097, ADR-0119).
+reason: a parameter some functions leave out, names the module leaves out, or, marked
+`added = true`, a parameter or names the module has and the stub has not; any other
+difference, and a listed one that no longer exists, fails (ADR-0097, ADR-0119).
 """
 
 from __future__ import annotations
@@ -241,7 +242,7 @@ def compare(name: str, own: Function, stub: Function, allowed: set[str]) -> list
         if parameter.optional != optional[parameter_name]:
             problems.append(f"{name}: `{parameter_name}` may{'' if parameter.optional else ' not'} be left out")
     for parameter_name in mine:
-        if parameter_name not in theirs:
+        if parameter_name not in theirs and parameter_name not in allowed:
             problems.append(f"{name}: a parameter `{parameter_name}` the stub has not")
     results = set(stub.results)
     if len(results) == 1 and plain(next(iter(results))) and own.results[0] not in results:
@@ -276,12 +277,18 @@ def main() -> int:
         stub: dict[str, Function | str] = {}
         collect(ast.parse(stub_path.read_text()).body, stub, STUBS / "stdlib", stub_path.parent)
         own, stub = public(own), public(stub)
-        left_out: dict[str, int] = {
-            name: index
+        listed = [
+            (index, difference)
             for index, difference in enumerate(differences)
             if difference["module"] == module_name and "parameter" not in difference
+        ]
+        left_out = {
+            name: index
+            for index, difference in listed
+            if not difference.get("added")
             for name in difference["names"]
         }
+        added = {name: index for index, difference in listed if difference.get("added") for name in difference["names"]}
         # `"*"` leaves out every name of the stub the module does not give.
         for name, entry in stub.items():
             if name not in own and "*" in left_out:
@@ -300,13 +307,16 @@ def main() -> int:
                         and name in difference["names"]
                     ):
                         allowed.add(difference["parameter"])
-                        # A listed parameter the module now has is a difference no longer kept.
-                        if difference["parameter"] not in own_parameters:
+                        # A listed parameter the module now has, or no longer adds, is a
+                        # difference no longer kept.
+                        if (difference["parameter"] in own_parameters) == bool(difference.get("added")):
                             used.add(index)
                 found = compare(name, own[name], entry, allowed)  # type: ignore[arg-type]
                 problems.extend(f"{module_name}.{problem}" for problem in found)
         for name in own:
-            if name not in stub:
+            if name not in stub and name in added:
+                used.add(added[name])
+            elif name not in stub:
                 problems.append(f"{module_name}: a name `{name}` the stub has not")
     for index, difference in enumerate(differences):
         if index not in used:

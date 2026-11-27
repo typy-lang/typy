@@ -161,3 +161,4 @@ supersedes it.
 | [ADR-0153](0153-plan-every-feature-of-standard-python-for-a-release.md) | Plan every feature of standard Python for a release | Accepted | 2026-11-27 |
 | [ADR-0154](0154-read-a-program-module-with-a-standard-name-where-cpython-does.md) | Read a program module with a standard name where CPython does | Accepted | 2026-11-27 |
 | [ADR-0155](0155-give-the-variables-of-a-copy-the-types-of-its-generic-body.md) | Give the variables of a copy the types of its generic body | Accepted | 2026-11-27 |
+| [ADR-0156](0156-pass-the-place-of-a-call-to-a-function-that-warns-for-its-caller.md) | Pass the place of a call to a function that warns for its caller | Accepted | 2026-11-28 |

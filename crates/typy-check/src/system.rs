@@ -3,7 +3,8 @@
 //! standard library imports it; a program that does is refused as for any module TyPy does
 //! not give (LIB-08).
 
-use crate::types::Type;
+use crate::exception::{BuiltinException, ExceptionClass};
+use crate::types::{Type, TypeObjectOf};
 
 /// A function of `_typy`, which the runtime gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -71,10 +72,14 @@ pub enum SystemFunction {
     /// `deepcopy(value: object, memo: dict[int, Any] | None) -> object`: a deep copy through
     /// the memo, as `copy.deepcopy` makes it (LIB-33).
     Deepcopy,
+    /// `warning(category: type[Warning], text: str) -> Warning`: a warning of the category
+    /// with the one argument `text`, as calling a class without an `__init__` of its own
+    /// makes it (LIB-38).
+    Warning,
 }
 
 /// Each function of `_typy` by its name.
-const FUNCTIONS: [(&str, SystemFunction); 26] = [
+const FUNCTIONS: [(&str, SystemFunction); 27] = [
     ("clock", SystemFunction::Clock),
     ("clock_ns", SystemFunction::ClockNs),
     ("sleep", SystemFunction::Sleep),
@@ -101,6 +106,7 @@ const FUNCTIONS: [(&str, SystemFunction); 26] = [
     ("touch", SystemFunction::Touch),
     ("copy", SystemFunction::Copy),
     ("deepcopy", SystemFunction::Deepcopy),
+    ("warning", SystemFunction::Warning),
 ];
 
 impl SystemFunction {
@@ -158,6 +164,12 @@ impl SystemFunction {
                     vec![Type::Object, Type::Optional(Box::new(memo))],
                     Type::Object,
                 )
+            }
+            Self::Warning => {
+                let warning = ExceptionClass::Builtin(BuiltinException::Warning);
+                let category =
+                    Type::TypeObject(Some(Box::new(TypeObjectOf::Exception(warning.clone()))));
+                (vec![category, Type::Str], Type::Exception(warning))
             }
         }
     }

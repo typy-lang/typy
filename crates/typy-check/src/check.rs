@@ -35,7 +35,9 @@ mod spread_annotation;
 pub(crate) mod subclass_variables;
 pub(crate) mod type_alias;
 mod visit;
+mod warn_place;
 pub(crate) use visit::{nested_blocks, visit_expression, visit_statement};
+pub(crate) use warn_place::{CALLER_PLACE_PARAMETER, constant_int, stacklevel};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -126,10 +128,7 @@ impl TypeChecker {
                 // signatures (TYP-29).
                 let gathered = overloads::gather(&mut module.syntax.body, &mut diagnostics);
                 overloads.insert(module.name.as_str().to_owned(), gathered);
-                // A decorated function binds what its decorators return (FUN-06, ADR-0082).
-                decorators::expand(&mut module.syntax.body);
-                // A module that calls `map` or `filter` gets their classes (LIB-23, ADR-0089).
-                builtin_iterators::expand(&mut module.syntax.body);
+                rewrite(&mut module.syntax.body);
                 let aliases = type_alias::expand(&mut module.syntax.body, &mut diagnostics);
                 let (name, package) = (module.name.as_str().to_owned(), module.package());
                 let reading = ctypes_declarations::ReadModule {
@@ -271,6 +270,7 @@ impl Checked<'_> {
         crate::protocol_fits::reset_builtins(&program.protocol_values.builtin_types);
         crate::iterator_fits::reset(&program.protocol_values.iterations);
         program.set_floor(project.settings().python_floor.minor());
+        program.set_sources(project);
         program.set_platform(project.settings().platform);
         program.set_known_creations(known.cloned());
         let mut assigned = BTreeSet::new();
@@ -348,6 +348,8 @@ impl Checked<'_> {
         // Every copy of a generic class is known now (GEN-14).
         program.write_copy_views();
         program.write_protocol_method_values(diagnostics);
+        // Every class is known now, and whether the program imports `warnings` (LIB-38).
+        program.refuse_unmade_warnings(diagnostics);
         // Every function value is known now, and each one a call of an `Any` value may run
         // gets its boxed entry (ADR-0128).
         program.write_boxed_entries(diagnostics);
@@ -931,4 +933,14 @@ fn mark_dataclasses(
             }
         }
     }
+}
+
+/// Rewrites the statements of a module before it is read: a decorated function binds what its
+/// decorators return (FUN-06, ADR-0082), one that warns for its caller takes the place of its
+/// call (LIB-38, ADR-0156), and a module that calls `map` or `filter` gets their classes
+/// (LIB-23, ADR-0089).
+fn rewrite(body: &mut Vec<Stmt>) {
+    decorators::expand(body);
+    warn_place::expand(body);
+    builtin_iterators::expand(body);
 }

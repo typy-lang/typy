@@ -117,6 +117,9 @@ pub(crate) struct Program {
     /// by the place of its definition and the variable's name, which the variables of its
     /// copies expect (ADR-0155).
     pub(crate) generic_locals: BTreeMap<typy_diagnostics::Span, BTreeMap<String, Type>>,
+    /// The program's source files, which give the place of a call its line's text (LIB-38,
+    /// ADR-0156).
+    pub(crate) sources: super::place::Sources,
     /// Each class method with type parameters called through an instance: the class the call
     /// is typed at, the name and the type arguments (GEN-16).
     pub(crate) instance_class_methods: Vec<(ClassId, String, Vec<Type>)>,
@@ -308,6 +311,7 @@ impl Program {
             generics: super::generic_copy::Generics::default(),
             spreads: BTreeMap::new(),
             generic_locals: BTreeMap::new(),
+            sources: std::sync::Arc::new(BTreeMap::new()),
             instance_class_methods: Vec::new(),
             override_refusals: Vec::new(),
             copy_views: std::collections::BTreeMap::new(),
@@ -366,6 +370,16 @@ impl Program {
         self.loaded = loaded;
         self.standard = standard;
         self.assigned_elsewhere = assigned_elsewhere;
+    }
+
+    /// Keeps the source file of each module of `project`, for the places of calls.
+    pub(crate) fn set_sources(&mut self, project: &typy_source::Project) {
+        let files = project
+            .modules()
+            .filter_map(|module| project.file(module.file))
+            .map(|file| (file.id(), file.clone()))
+            .collect();
+        self.sources = std::sync::Arc::new(files);
     }
 
     /// Returns the name of the module being checked.

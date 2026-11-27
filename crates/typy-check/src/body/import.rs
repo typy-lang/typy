@@ -398,7 +398,6 @@ impl Program {
         }
         // The modules a later release gives (ADR-0093, ADR-0097).
         let planned = match top {
-            "warnings" => Some(("0.13", RuleId::LIB_38)),
             "json" | "functools" | "argparse" | "logging" | "csv" => Some(("0.14", RuleId::LIB_36)),
             _ => None,
         };

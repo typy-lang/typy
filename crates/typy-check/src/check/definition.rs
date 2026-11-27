@@ -534,11 +534,19 @@ pub(crate) fn factory_call(default: &Expr) -> Option<String> {
     else {
         return None;
     };
+    if !arguments.is_empty() || !keywords.is_empty() {
+        return None;
+    }
     match function.as_ref() {
-        Expr::Name { id, .. }
-            if id.starts_with("<default ") && arguments.is_empty() && keywords.is_empty() =>
+        Expr::Name { id, .. } if id.starts_with("<default ") => Some(id.clone()),
+        // `_typy.caller_place()`, which only a standard library module can read, gives each
+        // call the place of the call (LIB-38, ADR-0156).
+        Expr::Attribute {
+            value, attribute, ..
+        } if attribute.name == "caller_place"
+            && matches!(value.as_ref(), Expr::Name { id, .. } if id == "_typy") =>
         {
-            Some(id.clone())
+            Some(crate::body::CALLER_PLACE.to_owned())
         }
         _ => None,
     }
@@ -612,9 +620,11 @@ fn default_value(
 pub(crate) fn exit_parameter(index: usize) -> Type {
     use crate::exception::{BuiltinException, ExceptionClass};
     Type::optional(match index {
-        // The class of an exception is known only when the program runs, so
-        // `type[BaseException]` holds any type object, as it does in an annotation.
-        1 => Type::TypeObject(None),
+        // The class of an exception is known only when the program runs; `type[BaseException]`
+        // holds it, as it does in an annotation.
+        1 => Type::TypeObject(Some(Box::new(crate::types::TypeObjectOf::Exception(
+            ExceptionClass::Builtin(BuiltinException::BaseException),
+        )))),
         2 => Type::Exception(ExceptionClass::Builtin(BuiltinException::BaseException)),
         _ => Type::Traceback,
     })
