@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.170 |
+| Version | 2.171 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -2949,7 +2949,12 @@ may give way is the first step of an `OperatorCall` whose symbol is `+=`.
 `body::in_place::pinned_augmented` first holds the object and the key of an
 item or an attribute of an expression in hidden variables, so the target is
 evaluated once; an in-place method that only a class derived from the
-target's defines is E0201, planned for 0.14 (CLS-32). `body::container_method` calls
+target's defines is E0201, planned for 0.14 (CLS-32).
+`body::in_place::narrowed_augmented` writes `name op= value` for a variable a
+test narrowed, such as a `str | None` known not to be `None`, as the narrowed
+read assigned to a hidden variable, the operator applied to that variable, in
+place for a list, and the hidden variable assigned back, so lowering combines
+values of the narrowed type (TYP-07). `body::container_method` calls
 `__len__` for `len`, wrapped in `TypedExprKind::CheckedLength`, which lowers to
 `int_length` and raises CPython's `ValueError` or `OverflowError`;
 `__getitem__` for a subscript; `__setitem__` for `variable[key] = value`, as a

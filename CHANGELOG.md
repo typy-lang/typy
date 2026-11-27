@@ -286,6 +286,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- `x += y`, and every other augmented assignment, on a variable a test
+  narrowed, such as a `str | None` known not to be `None` or an
+  `int | str` an `isinstance` test made an `int`, works on the narrowed
+  type, where the compiler stopped with E9001; a list is still changed in
+  place (TYP-07).
 - A call of a generic function whose parameter joins a type parameter with
   a copy of a generic class, such as `given: S | Box[S]`, solves the type
   parameter from either value, where it was refused with E0404 (GEN-01).

@@ -294,6 +294,17 @@ impl BodyChecker<'_> {
                     );
                     return self.rebound(target, result, *span);
                 }
+                // A variable a test narrowed is combined as its narrowed type, which lowering
+                // reads from a hidden variable of that type.
+                if let Expr::Name { .. } = target
+                    && matches!(
+                        current.kind,
+                        TypedExprKind::Unwrap(_) | TypedExprKind::Downcast(_)
+                    )
+                    && !matches!(current.ty, Type::Instance(_))
+                {
+                    return self.narrowed_augmented(target, *operator, value, current, *span);
+                }
                 let instance_item = self.is_instance_item(&current);
                 let property = self.is_property_read(target, &current);
                 // A `ctypes` object's value, item or field is read, combined and written back, as an
