@@ -153,18 +153,6 @@ impl BodyChecker<'_> {
                     returns: Some(returns),
                 },
             ),
-            // Each branch of a conditional gets the `Callable` expected, as a `lambda` needs,
-            // an open type, which holds either branch (TYP-25), and a union, which holds a
-            // branch of each of two of its members, such as `int | str` (EXP-11).
-            (
-                Expr::IfExp {
-                    test,
-                    body,
-                    orelse,
-                    span,
-                },
-                Some(given @ (Type::Callable { .. } | Type::Object | Type::Any | Type::Union(_))),
-            ) => self.conditional((test, body, orelse), Some(given), *span),
             _ => self.expression_for(expression, target),
         };
         // A value where a literal type is declared must be one of its values (TYP-28), and
@@ -186,6 +174,17 @@ impl BodyChecker<'_> {
     /// collection call.
     fn expression_for(&mut self, expression: &Expr, target: Option<&Type>) -> TypedExpr {
         match expression {
+            // Each branch of a conditional gets the type its place declares, as a display or a
+            // union of the branches' types needs (EXP-11, TYP-25); not a `float`, which an
+            // `int` branch would become where CPython keeps an `int` (TYP-09).
+            Expr::IfExp {
+                test,
+                body,
+                orelse,
+                span,
+            } if target.is_some_and(|given| *given != Type::Float) => {
+                self.conditional((test, body, orelse), target, *span)
+            }
             Expr::List { elements, span } => self.list_display(elements, target, *span),
             Expr::Set { elements, span } => self.set_display(elements, target, *span),
             Expr::Dict { keys, values, span } => self.dict_display(keys, values, target, *span),

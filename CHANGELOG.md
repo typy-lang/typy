@@ -333,6 +333,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- Each branch of a conditional expression takes the type declared where
+  its value goes, so `items: list[int] = [] if values is None else
+  list(values)` is accepted, where the empty display was refused with
+  E0410 (EXP-11). An `int` branch where `float` is declared is still
+  refused, since CPython keeps the value an `int`.
 - A method read as a value through a protocol parameter, or a parameter of
   a type parameter bounded by a class, such as `measure = shape.area`,
   takes the protocol's or the bound's parameters in every class the

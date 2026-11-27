@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.182 |
+| Version | 2.183 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -2594,9 +2594,11 @@ or an optional one, that meets the type of a class it derives from becomes
 `TypedExprKind::Upcast(value)`, and so does the receiver of an inherited method
 (CLS-04). A display, and a conditional expression with a `None` branch, join
 their items' types, so `[1, None]` is `list[int | None]`. A conditional expression
-where a union is expected checks each branch for the union, so branches of two
-of its members, as in `value: int | str = 1 if flag else "a"`, both become the
-union (EXP-11). An optional value is
+where a type other than `float` is declared checks each branch for it, so an
+empty display in a branch takes it and branches of two members of a union, as
+in `value: int | str = 1 if flag else "a"`, both become the union (EXP-11); an
+`int` branch where `float` is declared stays E0402, as CPython keeps it an
+`int` (TYP-09). An optional value is
 compared with `None` by `is`, tested for truth and written as text. `==` and
 `!=` take it with `None`, with another optional value or with a value of its
 base: `None` equals only `None`, and two values compare as their base does,

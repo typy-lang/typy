@@ -17,7 +17,7 @@ order.
 | `is` and `is not` when one side is `None`, both are `bool` or `bool \| None`, or both are instances or type objects | EXP-08 |
 | `and` and `or` with operands of one type | EXP-09 |
 | Truth tests of numbers, strings, containers, optional values and instances | EXP-10 |
-| `x if c else y` with branches of one type, or of two types a declared union holds | EXP-11 |
+| `x if c else y` with branches of one type, or of the type declared where it goes, such as `[]` for a `list[int]` or two members of a union | EXP-11 |
 | List, set and dict comprehensions, each with its own scope | EXP-12 |
 | `*iterable` and `**mapping` as comprehension elements, from the Python floor 3.15 | EXP-23 |
 | `*iterable` in list, set and tuple displays and `**dict` in dict displays | EXP-17 |
