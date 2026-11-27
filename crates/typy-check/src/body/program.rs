@@ -113,6 +113,10 @@ pub(crate) struct Program {
     /// How the signature of each copy, or nested function in one, spells out `*args: *Ts`
     /// or `*args: P.args, **kwargs: P.kwargs` (GEN-06, ADR-0131).
     pub(crate) spreads: BTreeMap<FunctionId, crate::callable_signature::Spread>,
+    /// The type of each variable without an annotation of each function of a generic body,
+    /// by the place of its definition and the variable's name, which the variables of its
+    /// copies expect (ADR-0155).
+    pub(crate) generic_locals: BTreeMap<typy_diagnostics::Span, BTreeMap<String, Type>>,
     /// Each class method with type parameters called through an instance: the class the call
     /// is typed at, the name and the type arguments (GEN-16).
     pub(crate) instance_class_methods: Vec<(ClassId, String, Vec<Type>)>,
@@ -303,6 +307,7 @@ impl Program {
             generic_pass: None,
             generics: super::generic_copy::Generics::default(),
             spreads: BTreeMap::new(),
+            generic_locals: BTreeMap::new(),
             instance_class_methods: Vec::new(),
             override_refusals: Vec::new(),
             copy_views: std::collections::BTreeMap::new(),

@@ -639,6 +639,13 @@ attribute with the same type. A call with a class that falls short is
 E0404, and the message names the member. A protocol's methods are
 usually written with the body `...`.
 
+A variable keeps the type the function's body gives it in every class the
+function is compiled for. A method read as a value through a protocol
+parameter, as in `measure = shape.area`, takes the protocol's parameters,
+so `measure(2)` calls a class's `area` that also takes a parameter with a
+default, as CPython does. The same holds for a type parameter bounded by
+a class whose subclass overrides the method.
+
 A protocol may also have properties, satisfied by an attribute or a
 property of the class, with a setter when the protocol's property has
 one; static methods, class methods and class variables, satisfied by

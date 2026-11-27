@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.181 |
+| Version | 2.182 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -1846,7 +1846,12 @@ what that look reports dropped, solves the parameters with `generic::infer`,
 joining two solutions into a union, checks bounds and constraints, and asks
 `Program::request_copy` for the copy of the arguments, which
 `check::generic_copies::check` checks at the end of the module as an ordinary
-function with `Program::type_arguments` naming the arguments. A copy whose
+function with `Program::type_arguments` naming the arguments. The body's check
+keeps, through `body::copy_locals`, the type of each variable without an
+annotation in `Program::generic_locals`, by the function's definition span, and
+a copy's first assignment of the variable expects that type with the arguments
+in place, so `measure = shape.area` holds the protocol's or the bound's method
+signature in every copy (ADR-0155). A copy whose
 arguments hold a constrained parameter of an enclosing generic, such as `Box[S]`
 inside a class over `S: (str, bytes)`, is checked once for each combination of
 those constraints, with its class's copy for them, and kept without a body. A

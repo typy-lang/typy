@@ -333,6 +333,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A method read as a value through a protocol parameter, or a parameter of
+  a type parameter bounded by a class, such as `measure = shape.area`,
+  takes the protocol's or the bound's parameters in every class the
+  function is compiled for, where `measure(2)` was refused with E0404 for
+  a class whose method also takes a parameter with a default
+  (GEN-04, ADR-0155).
 - A module of the program named like a standard library module is read
   where CPython reads it (MOD-18, ADR-0154). A program's `sys.py`,
   `os.py` or `time.py` is never imported, where TyPy imported it. One

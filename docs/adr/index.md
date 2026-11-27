@@ -160,3 +160,4 @@ supersedes it.
 | [ADR-0152](0152-copy-values-by-their-runtime-layout.md) | Copy values by their runtime layout | Accepted | 2026-11-27 |
 | [ADR-0153](0153-plan-every-feature-of-standard-python-for-a-release.md) | Plan every feature of standard Python for a release | Accepted | 2026-11-27 |
 | [ADR-0154](0154-read-a-program-module-with-a-standard-name-where-cpython-does.md) | Read a program module with a standard name where CPython does | Accepted | 2026-11-27 |
+| [ADR-0155](0155-give-the-variables-of-a-copy-the-types-of-its-generic-body.md) | Give the variables of a copy the types of its generic body | Accepted | 2026-11-27 |

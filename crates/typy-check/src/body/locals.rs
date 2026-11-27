@@ -336,7 +336,11 @@ impl BodyChecker<'_> {
         {
             return Some(declared.clone());
         }
-        self.types.get(symbol).cloned()
+        // A copy's variable expects the type its generic body gave it (ADR-0155).
+        self.types
+            .get(symbol)
+            .or_else(|| self.copy_types.get(symbol))
+            .cloned()
     }
 
     /// Binds a target, a name or a tuple of targets, to a value of type `ty`; a tuple target

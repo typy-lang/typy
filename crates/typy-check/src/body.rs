@@ -39,6 +39,7 @@ mod comparison_chain;
 mod comprehension;
 mod conditional;
 mod container_method;
+mod copy_locals;
 mod copy_view;
 mod delete;
 mod dict;
@@ -240,6 +241,9 @@ pub(crate) struct BodyChecker<'program> {
     expected_method: Option<(Span, Vec<Type>, Option<Type>)>,
     declared: BTreeMap<SymbolId, Type>,
     types: BTreeMap<SymbolId, Type>,
+    /// In a copy of a generic function, the type each variable without an annotation has in
+    /// the generic body, which its first assignment expects (ADR-0155).
+    copy_types: BTreeMap<SymbolId, Type>,
     assigned: Assigned,
     breaks: Vec<Vec<Assigned>>,
     reported_unassigned: BTreeSet<SymbolId>,
@@ -338,6 +342,7 @@ impl<'program> BodyChecker<'program> {
             expected_method: None,
             declared: BTreeMap::new(),
             types: BTreeMap::new(),
+            copy_types: BTreeMap::new(),
             assigned: Some(BTreeSet::new()),
             breaks: Vec::new(),
             reported_unassigned: BTreeSet::new(),
@@ -488,7 +493,9 @@ impl<'program> BodyChecker<'program> {
         let saved = checker.import_names_of(checked_body);
         let statements: Vec<&Stmt> = checked_body.iter().collect();
         checker.collect_locals(&statements);
+        checker.declare_copy_locals(definition.span);
         let mut body = checker.statements(&statements);
+        checker.note_generic_locals(definition.span);
         checker.finish_first_adds();
         checker.restore_names(saved);
         checker.check_instance_complete(definition.span);
