@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.169 |
+| Version | 2.170 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -1116,7 +1116,8 @@ E0103.
 `outer.<locals>.<lambda>`, or `<lambda>` at module level. `Expected`
 holds what the context gives: the parameter types by position and the
 result type. `expression_expecting` gives the `Callable` it expects, also
-through either branch of a conditional (`body/conditional.rs`), and
+through either branch of a conditional (`body/conditional.rs`) and as the
+one `Callable` member of a union expected (`display_member`), and
 `key_argument` the item type alone. A parameter without a type, where
 nothing or a `Callable` of fewer parameters is expected, is E0203; one
 taken by keyword only is E0202. The body is checked where the `lambda`
@@ -1901,8 +1902,10 @@ is given, or of the protocol that bounds a parameter given, through
 `protocol_member_pairs`, and `solved_bounds` checks the class against the copy
 those arguments make. `generic::infer` solves a union of several open members,
 such as `S | PathLike[S]`, from the members `may_take` keeps: a constrained
-parameter a constraint of which takes the value, and a protocol parameter given
-an instance or a parameter; a union given is solved member by member. A protocol
+parameter a constraint of which takes the value, a protocol parameter given
+an instance or a parameter, and a copy of a generic class, such as the
+`Pattern[S]` of `S | Pattern[S]`, given an instance or a parameter; a union
+given is solved member by member. A protocol
 parameter `protocol_parameters` adds defaults to its protocol, which
 `with_made_defaults` makes the copy of for the solutions before it, and
 `solved_arguments` gives a constrained parameter the result does not name its

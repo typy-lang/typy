@@ -552,9 +552,19 @@ fn infer_union(
 }
 
 /// Returns false for a member of a union that cannot take a value of `given`: a constrained
-/// parameter none of whose constraints takes it, and a parameter bounded by a protocol, as
-/// `S | PathLike[S]` makes one, given a built-in value, which has no `__fspath__` (GEN-17).
+/// parameter none of whose constraints takes it, a parameter bounded by a protocol, as
+/// `S | PathLike[S]` makes one, given a built-in value, which has no `__fspath__` (GEN-17),
+/// and a copy of a generic class given a value that is no instance, as `S | Pattern[S]`
+/// is given a `str` (GEN-01).
 fn may_take(member: &Type, given: &Type) -> bool {
+    if let Type::Instance(class) = member
+        && !class.protocol
+    {
+        return matches!(
+            given,
+            Type::Instance(_) | Type::Exception(_) | Type::Parameter(_)
+        );
+    }
     let Type::Parameter(parameter) = member else {
         return true;
     };

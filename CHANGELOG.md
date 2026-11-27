@@ -286,6 +286,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A call of a generic function whose parameter joins a type parameter with
+  a copy of a generic class, such as `given: S | Box[S]`, solves the type
+  parameter from either value, where it was refused with E0404 (GEN-01).
+- A `lambda` where a union with one `Callable` member is expected, such as
+  `str | Callable[[str], str]`, takes that `Callable`'s types, where it was
+  refused with E0203 (EXP-14).
 - An enum class may define `__repr__` and `__str__`, which replace the
   ones `Enum` gives, where the class was refused with E0202 (CLS-44).
 - A method of a class over a constrained type parameter, such as

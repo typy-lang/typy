@@ -796,13 +796,15 @@ pub(super) fn converted_all(items: Vec<TypedExpr>, item_type: &Type) -> Vec<Type
         .collect()
 }
 
-/// Returns the member of a union a display, a comprehension or a call of `list`, `set` or
-/// `dict` builds: the member of its kind, when there is one.
+/// Returns the member of a union a display, a comprehension, a call of `list`, `set` or
+/// `dict`, or a `lambda` builds: the member of its kind, when there is one, so a `lambda`
+/// where `str | Callable[[Match[str]], str]` is expected takes the `Callable` (EXP-14).
 fn display_member(expression: &Expr, called: Option<Builtin>, members: &[Type]) -> Option<Type> {
     let kind = |member: &Type| match (expression, member) {
         (Expr::List { .. } | Expr::ListComp { .. }, Type::List(_))
         | (Expr::Set { .. } | Expr::SetComp { .. }, Type::Set(_))
-        | (Expr::Dict { .. } | Expr::DictComp { .. }, Type::Dict(..)) => true,
+        | (Expr::Dict { .. } | Expr::DictComp { .. }, Type::Dict(..))
+        | (Expr::Lambda { .. }, Type::Callable { .. }) => true,
         (Expr::Call { .. }, Type::List(_)) => called == Some(Builtin::List),
         (Expr::Call { .. }, Type::Set(_)) => called == Some(Builtin::Set),
         (Expr::Call { .. }, Type::Dict(..)) => called == Some(Builtin::Dict),
