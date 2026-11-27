@@ -10,6 +10,7 @@ class body or assigned in `__init__`, and has one type.
 | Classes with `__init__`, methods and attributes declared in the body or assigned in `__init__` | CLS-01 |
 | Assigning or calling a name the class does not have is refused | CLS-02 |
 | A class derived from one class of the program, with its attributes and methods, overriding them | CLS-04 |
+| An override with more parameters than its base's, each with a default | CLS-52 |
 | Class variables and attribute defaults given a value in the class body | CLS-11 |
 | A class variable declared without a value, assigned after the class | CLS-51 |
 | `@staticmethod`, `@classmethod`, and `@property` with its setter | CLS-06 |
@@ -143,7 +144,10 @@ has one in the override, which may differ: a call that leaves it out
 takes the default of the object's class, as in CPython. An override may
 take or return a type held differently from the base's, such as
 `int | None` where the base has `int`; with a default of its own for
-such a parameter it is planned for 0.14 (CLS-34).
+such a parameter it is planned for 0.14 (CLS-34). An override may also
+take parameters after the base's, each with a default or as `*args` or
+`**kwargs`; a call through the base leaves them to their defaults
+(CLS-52).
 `__init__` is not compared, since it runs only on the class being made.
 
 <!-- typy-expect: rejected E0404 at 7:9 -->

@@ -8,6 +8,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- An override may take parameters after its base method's, each with a
+  default or as `*args` or `**kwargs`, as `datetime.isoformat(sep=...)`
+  overrides `date.isoformat()`; a call through the base leaves them to
+  their defaults (CLS-52, ADR-0148).
+
 - A class variable declared `ClassVar[T]` without a value is assigned at
   module level after its class, as `date.min = date(1, 1, 1)`; a read
   before that raises `AttributeError` as in CPython (CLS-51, ADR-0147).

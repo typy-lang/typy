@@ -30,12 +30,19 @@ pub(crate) enum Fit {
 impl Override<'_> {
     /// Returns how the override fits its base method, or why it does not: it takes the
     /// base's parameters in the same order with the same names, each of a type that accepts
-    /// the base's and with a default where the base has one, and returns a type the base's
-    /// return type accepts. The instance, the first parameter, is not compared.
+    /// the base's and with a default where the base has one, then any more with defaults,
+    /// and returns a type the base's return type accepts. The instance, the first parameter,
+    /// is not compared.
     pub(crate) fn check(&self) -> Result<Fit, Box<Diagnostic>> {
         let (own, base) = (&self.signature.parameters, &self.base.parameters);
         let mut fit = Fit::Exact;
-        if own.len() != base.len() {
+        // Parameters after the base's, each with a default or variadic, take what a call
+        // through the base leaves out, through the adapter (CLS-52).
+        let extra = own.get(base.len()..).unwrap_or_default();
+        let defaulted = extra
+            .iter()
+            .all(|parameter| parameter.default.is_some() || parameter.kind.is_variadic());
+        if own.len() < base.len() || !defaulted {
             return Err(self.mismatch(format!(
                 "`{}` takes {} parameters, but `{}`, which it overrides, takes {}",
                 self.name,
@@ -43,6 +50,9 @@ impl Override<'_> {
                 self.base_name,
                 base.len()
             )));
+        }
+        if !extra.is_empty() {
+            fit = Fit::Adapted;
         }
         for (own, base) in own.iter().zip(base).skip(1) {
             // A call through the base packs the arguments of `*args` and `**kwargs` as the

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.85 |
+| Version | 1.86 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -506,6 +506,7 @@ that the specification does not define.
 | CLS-49 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for a method of the built-in defined again, an instance of its class refused where the built-in or a mapping is declared and held as an iterable, and the methods that read or write the items refused; `tests/conformance/cls/CLS-49_*.py` comparing dict and list classes that define the built-in's methods and operators again with CPython |
 | CLS-50 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for the signatures refused; `tests/conformance/cls/CLS-50_*.py` comparing `float`, `int`, `round`, `math.floor`, `math.ceil`, `math.trunc`, `divmod` and formatting of instances, typed and through `Any`, with CPython |
 | CLS-51 | 0.13 | IT | `tests/conformance/cls/CLS-51_*.py` comparing a class variable assigned after its class, read through the class, an instance, a subclass and a function before and after the assignment, with CPython, and a read at module level before it refused |
+| CLS-52 | 0.13 | UT, IT | `check/overriding/tests.rs` for the fit of an override with more parameters; `tests/conformance/cls/CLS-52_*.py` comparing calls through the base, bound methods and direct calls of such an override with CPython, and an extra parameter without a default refused |
 | GEN-01 | 0.4 | IT | `tests/conformance/gen/GEN-01_*.py`; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-02 | 0.4 | IT | `tests/conformance/gen/GEN-02_*.py` |
 | GEN-03 | 0.4 | IT | `tests/conformance/gen/GEN-03_*.py`, among them a generator expression in a copy that is only checked |

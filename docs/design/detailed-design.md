@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.160 |
+| Version | 2.161 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -2091,6 +2091,11 @@ test, recursively for a nested container, and otherwise builds a new container
 of the shape's item kinds, converting each item with `ItemType::taken` for a
 value held by value, a test of its type for an object, and this rule again for
 a container; lowering downcasts the result to the target's type.
+
+`Override::check` takes an override with parameters after its base's when
+each has a default or is variadic, as an adapted fit, so the class holds an
+adapter of the base's signature whose call leaves the others to their defaults
+(CLS-52, ADR-0148).
 
 A class variable declared `ClassVar[T]` without a value is a class variable
 whose class value is the declaration `Class.name: T` (CLS-51, ADR-0147);

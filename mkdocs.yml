@@ -281,6 +281,7 @@ nav:
           - adr/0145-hold-a-dict-or-list-class-that-redefines-its-base-only-as-itself.md
           - adr/0146-call-a-classs-numeric-conversions-and-format-as-cpython-does.md
           - adr/0147-assign-a-class-variable-declared-without-a-value-after-its-class.md
+          - adr/0148-let-an-override-take-more-parameters-with-defaults.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md
