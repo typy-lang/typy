@@ -303,6 +303,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A class variable a subclass's body gives again, such as `delimiter = "%"`
+  in a subclass of `string.Template`, is read as the subclass's own
+  through `self` in a method of the base, where the base's value was read
+  (CLS-25).
 - A module checked after one whose look at its body made a copy of a
   generic class, such as for the annotation `last: Box[str] | None`,
   keeps its classes in its own module, where a later class variable,

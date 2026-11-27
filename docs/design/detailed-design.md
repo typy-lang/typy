@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.174 |
+| Version | 2.175 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -2892,7 +2892,11 @@ as `cls`, makes an instance of `C`. Before any module is checked,
 `check::subclass_variables` reads every module for `Class.name = value` of a
 class that only inherits `name`, following the bases by name, and notes the
 class in `SubclassVariables::own` and the class whose body gives `name` in
-`shared` (ADR-0037). Each such class holds a module variable `Class.name` of its
+`shared` (ADR-0037); a base whose variable a subclass's body gives again, but
+for a special name, is in `shared` too, and the getter of each class reads the
+variable of the nearest class whose body gives it with a value of the base's
+type (`nearest_holder`), as the base's type. Each such class holds a module
+variable `Class.name` of its
 own; a read through a class is `TypedExprKind::ClassVariable` of the holders
 from that class up, which lowering reads as the first one bound, and a read
 through an instance of a `shared` class's chain calls the getter

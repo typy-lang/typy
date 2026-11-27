@@ -149,7 +149,8 @@ impl Program {
                 let mut current = Some(class);
                 while let Some(each) = current {
                     if self.class_key(each) == (module.clone(), holder_name.clone()) {
-                        let getter = self.class_variable_getter(class, each, name);
+                        let nearest = self.nearest_holder(class, each, name);
+                        let getter = self.class_variable_getter(class, (each, nearest), name);
                         self.classes[class.0 as usize]
                             .methods
                             .push((getter_name(name), getter));
@@ -161,11 +162,49 @@ impl Program {
         }
     }
 
-    /// Returns the getter of the class variable `name` that `holder` gives, for `class`.
-    fn class_variable_getter(&mut self, class: ClassId, holder: ClassId, name: &str) -> FunctionId {
+    /// Returns the class nearest `class`, up to `holder`, whose body gives `name` again with
+    /// a value the type of `holder`'s takes, as a subclass of `string.Template` gives
+    /// `delimiter`; a class that holds one of its own by an assignment through it is read on
+    /// the way, and `holder` ends the search.
+    fn nearest_holder(&self, class: ClassId, holder: ClassId, name: &str) -> ClassId {
+        let Some(base) = self.holder_symbol(holder, name) else {
+            return holder;
+        };
+        let wanted = &self.symbols[base.0 as usize].ty;
+        let mut current = Some(class);
+        while let Some(each) = current.filter(|each| *each != holder) {
+            if !self.holds_own(each, name)
+                && let Some(own) = self.holder_symbol(each, name)
+            {
+                if self.symbols[own.0 as usize].ty.is_assignable_to(wanted) {
+                    return each;
+                }
+                return holder;
+            }
+            current = self.classes[each.0 as usize].base;
+        }
+        holder
+    }
+
+    /// Returns the getter of the class variable `name` that `holder` gives, for `class`,
+    /// reading the variable of `nearest`, the class whose body gives it again, as the type
+    /// of `holder`'s, which every getter of the chain gives.
+    fn class_variable_getter(
+        &mut self,
+        class: ClassId,
+        (holder, nearest): (ClassId, ClassId),
+        name: &str,
+    ) -> FunctionId {
         let span = self.classes[class.0 as usize].span;
-        let chain = self.variable_chain(class, holder, name);
-        let read = self.chain_read(chain, span);
+        let chain = self.variable_chain(class, nearest, name);
+        let mut read = self.chain_read(chain, span);
+        if let Some(base) = self
+            .holder_symbol(holder, name)
+            .filter(|_| nearest != holder)
+        {
+            let wanted = self.symbols[base.0 as usize].ty.clone();
+            read = super::BodyChecker::converted(read, Some(&wanted));
+        }
         let id = FunctionId(u32::try_from(self.functions.len()).unwrap_or(u32::MAX));
         let instance = self.instance_type(class);
         let this = self.add_symbol("self", SymbolKind::Parameter, instance.clone(), span);
