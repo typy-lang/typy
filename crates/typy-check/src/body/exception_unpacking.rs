@@ -173,6 +173,7 @@ impl BodyChecker<'_> {
                     (SpreadPart::Item(Self::converted(value, Some(&first))), fits)
                 }
                 SpreadPart::Each(source) => (SpreadPart::Each(source), held_alike(&ty, &first)),
+                widened @ SpreadPart::Widened { .. } => (widened, true),
             };
             if !fits && !ty.has_error() && !first.has_error() {
                 let unpacked = matches!(part, SpreadPart::Each(_));

@@ -76,6 +76,7 @@ impl BodyChecker<'_> {
                     }
                     SpreadPart::Each(source)
                 }
+                widened @ SpreadPart::Widened { .. } => widened,
             };
             parts.push(part);
         }

@@ -630,6 +630,17 @@ pub enum SpreadPart {
     Item(TypedExpr),
     /// `*source`: each value of the source, as a `for` loop reads it.
     Each(Box<super::statement::LoopSource>),
+    /// `*source` whose values, of type `from`, are held as the items, of type `to`, are held
+    /// otherwise: each is widened to `to` as it is added, as a `str` is to `str | Place`
+    /// (EXP-17).
+    Widened {
+        /// The values `*` unpacks.
+        source: Box<super::statement::LoopSource>,
+        /// The type of each value.
+        from: Type,
+        /// The type of each item, which holds the value's.
+        to: Type,
+    },
 }
 
 /// One part of a dict display with `**`.
@@ -1104,7 +1115,9 @@ impl TypedExpr {
                 .iter()
                 .flat_map(|part| match part {
                     SpreadPart::Item(item) => vec![item],
-                    SpreadPart::Each(source) => source.expressions(),
+                    SpreadPart::Each(source) | SpreadPart::Widened { source, .. } => {
+                        source.expressions()
+                    }
                 })
                 .collect(),
             TypedExprKind::DictSpread(parts) => parts

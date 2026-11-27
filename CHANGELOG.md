@@ -276,6 +276,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A call that unpacks values of one member of the union its `*args`
+  takes, such as `os.path.join("/", *parts)` with `parts` a `list[str]`
+  or `total(*numbers)` for `*values: int | str`, compiles, where it was
+  refused with E0404 (EXP-17, GEN-17).
 - A generic function whose parameter joins a constrained type parameter
   with a generic protocol, such as `p: S | PathLike[S]`, takes a value
   of either and a parameter declared with the protocol, and its body

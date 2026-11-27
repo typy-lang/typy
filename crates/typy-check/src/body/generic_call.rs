@@ -150,16 +150,77 @@ impl BodyChecker<'_> {
                 solved[position] = parameter.constraints.first().cloned();
             }
         }
+        // A protocol parameter no argument solves that stands in a union, as `P` of
+        // `S | P` for `S | PathLike[S]` given `str` values only, is another member of the
+        // union, so the copy takes those values as they are, and `*` may unpack them.
+        let mut stand_ins = vec![false; parameters.len()];
+        for (position, parameter) in parameters.iter().enumerate() {
+            if solved.get(position).is_some_and(Option::is_none)
+                && stands_for_a_protocol(parameter)
+                && let Some(partner) = self.union_partner(&signature, parameter, &solved)
+            {
+                solved[position] = Some(partner);
+                stand_ins[position] = true;
+            }
+        }
         let solved = self.with_made_defaults(&parameters, solved);
         let bounded = self.solved_bounds(&parameters, &solved);
         let mut types: Vec<Type> = known.to_vec();
-        for (parameter, solution) in bounded.iter().zip(solved).skip(known.len()) {
+        for (position, (parameter, solution)) in
+            bounded.iter().zip(solved).enumerate().skip(known.len())
+        {
+            if stand_ins[position]
+                && let Some(partner) = solution
+            {
+                types.push(partner);
+                continue;
+            }
             match self.type_argument(parameter, solution, name, span) {
                 Some(ty) => types.push(ty),
                 None => return Err(Self::invalid_call(span)),
             }
         }
         Ok(types)
+    }
+
+    /// Returns another member of a union a parameter's type holds `parameter` in, with the
+    /// solutions known, or `None` when no union holds it or the other member is not solved.
+    fn union_partner(
+        &mut self,
+        signature: &FunctionSignature,
+        parameter: &TypeParameter,
+        solved: &[Option<Type>],
+    ) -> Option<Type> {
+        let is_it = |ty: &Type| {
+            matches!(ty, Type::Parameter(each)
+                if each.owner == parameter.owner && each.index == parameter.index)
+        };
+        let mut partner = None;
+        for each in &signature.parameters {
+            each.ty.visit(&mut |ty| {
+                // With two protocols in one union, such as `PathLike[str] | PathLike[bytes]`,
+                // no member tells which the values took, so each stands for its protocol.
+                if partner.is_none()
+                    && let Type::Union(members) = ty
+                    && members.iter().any(is_it)
+                    && members
+                        .iter()
+                        .filter(|member| {
+                            matches!(member, Type::Parameter(each) if stands_for_a_protocol(each))
+                        })
+                        .count()
+                        == 1
+                {
+                    partner = members.iter().find(|member| !is_it(member)).cloned();
+                }
+            });
+        }
+        let known: Vec<Type> = solved
+            .iter()
+            .map(|solution| solution.clone().unwrap_or(Type::Error))
+            .collect();
+        let made = self.program.substitute(&partner?, parameter.owner, &known);
+        (!made.has_error() && !made.has_parameter()).then_some(made)
     }
 
     /// Solves the type parameters from the types of the arguments, each typed once without
@@ -892,4 +953,11 @@ fn names_parameter(ty: &Type, parameter: &TypeParameter) -> bool {
         }
     });
     found
+}
+
+/// Returns true for the parameter a protocol in a parameter's type makes, which stands for
+/// the protocol when no other type is given (GEN-17).
+fn stands_for_a_protocol(parameter: &TypeParameter) -> bool {
+    matches!(&parameter.bound, Some(Type::Instance(bound)) if bound.protocol)
+        && parameter.default == parameter.bound
 }

@@ -198,9 +198,24 @@ impl BodyChecker<'_> {
                     (SpreadPart::Item(value), fits)
                 }
                 SpreadPart::Each(source) => {
-                    let fits = ty.has_error() || item.has_error() || held_alike(&ty, &item);
-                    (SpreadPart::Each(source), fits)
+                    if ty.has_error() || item.has_error() || held_alike(&ty, &item) {
+                        (SpreadPart::Each(source), true)
+                    } else if widens(&ty, &item) {
+                        // Values held otherwise than the items, such as `str` values for
+                        // `str | PathLike[str]`, are widened one by one.
+                        (
+                            SpreadPart::Widened {
+                                source,
+                                from: ty.clone(),
+                                to: item.clone(),
+                            },
+                            true,
+                        )
+                    } else {
+                        (SpreadPart::Each(source), false)
+                    }
                 }
+                widened @ SpreadPart::Widened { .. } => (widened, true),
             };
             if !fits {
                 let unpacked = matches!(part, SpreadPart::Each(_));
@@ -420,4 +435,15 @@ fn written(parameter: &SignatureParameter) -> String {
         _ => "",
     };
     format!("{stars}{}", parameter.name)
+}
+
+/// Returns true when a value of `from` widens to `to` as one of its members, as a `str` does
+/// to `str | PathLike[str]` or an `int` to `int | None`, which the lowering tags.
+fn widens(from: &Type, to: &Type) -> bool {
+    matches!(to, Type::Union(_) | Type::Optional(_))
+        && !matches!(
+            from,
+            Type::Union(_) | Type::Optional(_) | Type::Any | Type::Object
+        )
+        && from.is_assignable_to(to)
 }

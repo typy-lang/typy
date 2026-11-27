@@ -46,6 +46,14 @@ impl FunctionLowerer<'_> {
                         lowerer.call_runtime(add, vec![collection.value, bits], span);
                     });
                 }
+                SpreadPart::Widened { source, from, to } => {
+                    self.each_value(source, span, |lowerer, value| {
+                        let widened = lowerer.union_converted(value, from, to, item, true, span);
+                        let bits = lowerer.bits(widened, span);
+                        lowerer.call_runtime(add, vec![collection.value, bits], span);
+                        lowerer.release(widened, span);
+                    });
+                }
             }
         }
         if kind == SpreadKind::Tuple {

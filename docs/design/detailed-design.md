@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.163 |
+| Version | 2.164 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -1835,24 +1835,24 @@ copies. A call of a generic class solves its type arguments from `__init__` in
 expected, `BodyChecker::class_call_expecting` sets `BodyChecker::expected_copy`
 while it checks the call, and `class_to_call` takes that copy in place of
 solving one, before it reads an argument, so a call inside an argument never
-sees it (GEN-19, ADR-0144). The hidden function that a built-in type passed as
-a `Callable` value calls declares the result expected when it takes no
-arguments, so `list` where a `Callable[[], list[int]]` is expected makes an
-empty `list[int]`; `Program::builtin_value` keys it by that result. A static
-method that names no type parameter of its class, in its signature or in its
-body, is left out of
-`finish_generic_class`'s copies, so it is compiled once; any other static or
-class method called through the generic class takes the type arguments its
-arguments give, solved by `BodyChecker::solved_arguments`, and a class method
-then runs the copy's method with the copy as `cls`. `Class[arguments].name(...)`
-calls the method of the copy `BodyChecker::applied_class` names. A class
-variable or a default of a generic class is one module variable, `Class.name`,
-which a copy's `ClassInfo`, cloned from the generic class's, names as the
-generic class does, so every copy shares it as every instance shares it in
-CPython. A default whose annotation names a type parameter of the class is held
-as an `object` (GEN-11, ADR-0132): `class_values` writes its module variable
-with that annotation, and `Program::default_reads` reads it in each copy through
-`BodyChecker::from_any`, the checked conversion to the copy's attribute type.
+sees it (GEN-19, ADR-0144). The hidden function that a built-in type passed as a
+`Callable` value calls declares the result expected when it takes no arguments,
+so `list` where a `Callable[[], list[int]]` is expected makes an empty
+`list[int]`; `Program::builtin_value` keys it by that result. A static method
+that names no type parameter of its class, in its signature or in its body, is
+left out of `finish_generic_class`'s copies, so it is compiled once; any other
+static or class method called through the generic class takes the type arguments
+its arguments give, solved by `BodyChecker::solved_arguments`, and a class
+method then runs the copy's method with the copy as `cls`.
+`Class[arguments].name(...)` calls the method of the copy
+`BodyChecker::applied_class` names. A class variable or a default of a generic
+class is one module variable, `Class.name`, which a copy's `ClassInfo`, cloned
+from the generic class's, names as the generic class does, so every copy shares
+it as every instance shares it in CPython. A default whose annotation names a
+type parameter of the class is held as an `object` (GEN-11, ADR-0132):
+`class_values` writes its module variable with that annotation, and
+`Program::default_reads` reads it in each copy through `BodyChecker::from_any`,
+the checked conversion to the copy's attribute type.
 `check::class::refuse_shared_parameter` refuses a `ClassVar` that names a type
 parameter and a default that is not a constant of the declared type. A generic
 class may derive from a class of the program (GEN-08, ADR-0040): its
@@ -1885,14 +1885,19 @@ is given, or of the protocol that bounds a parameter given, through
 those arguments make. `generic::infer` solves a union of several open members,
 such as `S | PathLike[S]`, from the members `may_take` keeps: a constrained
 parameter a constraint of which takes the value, and a protocol parameter given
-an instance or a parameter; a union given is solved member by member. A
-protocol parameter `protocol_parameters` adds defaults to its protocol, which
+an instance or a parameter; a union given is solved member by member. A protocol
+parameter `protocol_parameters` adds defaults to its protocol, which
 `with_made_defaults` makes the copy of for the solutions before it, and
 `solved_arguments` gives a constrained parameter the result does not name its
 first constraint when no argument solves it, as for `int | S | PathLike[S]`
-given an `int`. `generic_body::bounded_by_choices` bounds each opaque parameter
-of a pass by the copy its bound names for the pass's constraints, so the copy's
-members are read (ADR-0149). The generic protocol's own dispatchers
+given an `int`, and a protocol parameter no argument solves, alone among the
+protocols of its union, the other member of that union, so `S | PathLike[S]`
+given only `str` values is `str`. A value `*` unpacks into a tail whose item
+type is a union of its type, such as `int` for `*values: int | str`, is
+`SpreadPart::Widened`, which lowering's `spread` converts one value at a time
+through `union_converted`. `generic_body::bounded_by_choices` bounds each opaque
+parameter of a pass by the copy its bound names for the pass's constraints, so
+the copy's members are read (ADR-0149). The generic protocol's own dispatchers
 are generic functions, checked and never compiled. A base that names a copy,
 `Box[int]` or `Box[T]`, is read after the module's generic classes are noted, by
 `check::generic_base::derive_from_copies`, which goes over the classes in source

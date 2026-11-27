@@ -328,7 +328,10 @@ read to its end, before its keyword arguments, as CPython does.
 From the first `*iterable` of unknown length on, the positional values
 have one type: the one the parameters they may reach share, which each
 value must fit, E0404, or else the first value's, which the others must
-have, E0409, and which must fit each of those parameters. The values of
+have, E0409, and which must fit each of those parameters. An unpacked
+value of one member of a union those parameters take, such as an `int`
+for `*values: int | str` or a `str` for `os.path.join(*parts)`, is held
+as the union, one value at a time. The values of
 the `**` dicts
 have one type too, which must fit each parameter a keyword may still
 fill and the values of `**kwargs`.

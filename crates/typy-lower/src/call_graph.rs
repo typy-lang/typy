@@ -462,7 +462,10 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             for part in parts {
                 match part {
                     typy_check::SpreadPart::Item(item) => expression(item, callees),
-                    typy_check::SpreadPart::Each(source) => loop_source(source, callees),
+                    typy_check::SpreadPart::Each(source)
+                    | typy_check::SpreadPart::Widened { source, .. } => {
+                        loop_source(source, callees);
+                    }
                 }
             }
         }

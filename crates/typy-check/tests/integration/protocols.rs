@@ -382,3 +382,15 @@ fn gen_02_a_union_member_a_value_takes_leaves_the_other_members_unsolved() {
                   print(kind(Leaf()))\n";
     assert_eq!(app(source), Vec::<String>::new());
 }
+
+#[test]
+fn exp_17_unpacked_values_widen_to_a_union_of_star_args() {
+    let accepted = [
+        "def total(*values: int | str) -> int:\n    return len(values)\n\n\n\
+         numbers = [1, 2]\nprint(total(*numbers), total('a', *numbers))\n",
+        "import os\n\nparts = ['a', 'b']\nprint(os.path.join('/', *parts), os.path.join(*parts))\n",
+    ];
+    for source in accepted {
+        assert_eq!(app(source), Vec::<String>::new(), "{source}");
+    }
+}
