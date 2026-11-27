@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.167 |
+| Version | 2.168 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -1818,7 +1818,12 @@ what that look reports dropped, solves the parameters with `generic::infer`,
 joining two solutions into a union, checks bounds and constraints, and asks
 `Program::request_copy` for the copy of the arguments, which
 `check::generic_copies::check` checks at the end of the module as an ordinary
-function with `Program::type_arguments` naming the arguments. A copy made inside
+function with `Program::type_arguments` naming the arguments. A copy whose
+arguments hold a constrained parameter of an enclosing generic, such as `Box[S]`
+inside a class over `S: (str, bytes)`, is checked once for each combination of
+those constraints, with its class's copy for them, and kept without a body. A
+method's `self` is its class's copy for a constraint, which
+`Program::make_class_copies` makes before the body is read. A copy made inside
 64 others is E0428. `generic::infer` and `Type::substituted_with` reach every
 type that can hold a parameter, the parameters and result of a `Callable` and
 the three types of a `Generator` included, so `apply(1, increment)` with

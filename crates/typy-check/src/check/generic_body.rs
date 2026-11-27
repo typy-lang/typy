@@ -25,8 +25,13 @@ pub(super) fn check(
             .zip(&arguments)
             .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
             .collect();
+        let signature = program.instantiated(id, &arguments);
+        // The copies the bounds and the signature name are made before the body reads them:
+        // a method's `self` is its class's copy for a constraint, whose attributes hold the
+        // constraint's type (GEN-02).
+        program.make_class_copies();
         let checked = Definition {
-            signature: program.instantiated(id, &arguments),
+            signature,
             type_parameters: Vec::new(),
             type_arguments: Vec::new(),
             ..definition.clone()
@@ -59,8 +64,6 @@ fn bounded_by_choices(program: &mut Program, arguments: &[Type]) -> Vec<Type> {
             other => other.clone(),
         })
         .collect();
-    // A copy a bound names is made, with the classes that satisfy it.
-    program.make_class_copies();
     made
 }
 

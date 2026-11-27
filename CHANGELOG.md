@@ -286,6 +286,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A method of a class over a constrained type parameter, such as
+  `class Text[S: (str, bytes)]`, reads an attribute typed `S` as each
+  constraint, so `self.value[:count]` and `self.value.find(other)`
+  compile, where the compiler stopped with E9001 or refused the body
+  with E0401 or E0412; a copy such as `Text[S]` named inside another
+  class over `S` is checked for each constraint too (GEN-02).
 - A call of an overloaded function with an `Any` value that more than one
   overload takes runs the implementation and gives `Any`, where it took
   the first overload and raised `TypeError` for a value of another's

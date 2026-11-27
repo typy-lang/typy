@@ -828,7 +828,7 @@ impl Program {
     }
 
     /// Returns the type of the instances of a class: an exception for an exception class.
-    pub(super) fn instance_type(&self, class: ClassId) -> Type {
+    pub(crate) fn instance_type(&self, class: ClassId) -> Type {
         if let Some(instance) = self.instances.get(&class) {
             return instance.clone();
         }
