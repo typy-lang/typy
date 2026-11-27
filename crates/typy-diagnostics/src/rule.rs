@@ -344,6 +344,8 @@ impl RuleId {
     pub const GEN_17: Self = Self("GEN-17");
     /// A comparison of values whose type holds a type parameter without a bound shall be accepted in a generic function and checked in each copy the program makes of it (ADR-0120).
     pub const GEN_18: Self = Self("GEN-18");
+    /// `args` and `kwargs` of `*args: P.args, **kwargs: P.kwargs` shall be values as well as passed on: a tuple of the arguments the caller gave by position and a dict of those it gave by name, as CPython makes them.
+    pub const GEN_20: Self = Self("GEN-20");
     /// Source files shall be UTF-8 with the `.py` extension.
     pub const LEX_01: Self = Self("LEX-01");
     /// Bytes literals shall be accepted.
@@ -730,6 +732,7 @@ impl RuleId {
         Self::GEN_16,
         Self::GEN_17,
         Self::GEN_18,
+        Self::GEN_20,
         Self::LEX_01,
         Self::LEX_06,
         Self::LEX_07,

@@ -128,3 +128,41 @@ fn the_paths_of_windows_are_planned_for_0_14() {
         );
     }
 }
+
+#[test]
+fn args_and_kwargs_of_a_parameter_specification_read_as_values_are_planned_for_1_1() {
+    let source = "from collections.abc import Callable\n\n\n\
+                  def wrap[**P](function: Callable[P, int]) -> Callable[P, int]:\n    \
+                  def inner(*args: P.args, **kwargs: P.kwargs) -> int:\n        \
+                  print(len(args), kwargs)\n        \
+                  return function(*args, **kwargs)\n\n    \
+                  return inner\n";
+    let found = messages(source);
+    let expected: Vec<(String, String, String)> = ["args", "kwargs"]
+        .iter()
+        .map(|name| {
+            (
+                "E0201".to_owned(),
+                format!(
+                    "`{name}` of `*args: P.args, **kwargs: P.kwargs` read as a value is \
+                     planned for TyPy 1.1 (GEN-20)"
+                ),
+                "GEN-20".to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn args_and_kwargs_of_a_parameter_specification_passed_on_whole_are_accepted() {
+    let source = "from collections.abc import Callable\n\n\n\
+                  def wrap[**P](function: Callable[P, int]) -> Callable[P, int]:\n    \
+                  def inner(*args: P.args, **kwargs: P.kwargs) -> int:\n        \
+                  return function(*args, **kwargs)\n\n    \
+                  return inner\n\n\n\
+                  def add(first: int, second: int) -> int:\n    \
+                  return first + second\n\n\n\
+                  print(wrap(add)(1, second=2))\n";
+    assert_eq!(messages(source), []);
+}

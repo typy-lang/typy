@@ -21,11 +21,59 @@ const MODULE_DUNDERS: &[&str] = &[
 ];
 
 impl BodyChecker<'_> {
+    /// Returns the class a structure class statement binds to the hidden name `id`
+    /// (ADR-0049), or E0201 for `*args: P.args` or `**kwargs: P.kwargs` read as a value,
+    /// which is planned (GEN-20); passing them on whole reads neither name.
+    fn structure_or_specification_part(&mut self, id: &str, span: Span) -> Option<TypedExpr> {
+        if let Some(class) = self.program.foreign.structure_named(id) {
+            return Some(Self::cdata_class(class, span));
+        }
+        if !self.names_specification_part(id) {
+            return None;
+        }
+        Some(
+            self.error(
+                Diagnostic::new(
+                    DiagnosticCode::error(201),
+                    span,
+                    format!(
+                        "`{id}` of `*args: P.args, **kwargs: P.kwargs` read as a value is \
+                         planned for TyPy 1.1 (GEN-20)"
+                    ),
+                )
+                .with_rule(RuleId::GEN_20)
+                .with_help("pass the arguments on whole, as `function(*args, **kwargs)`"),
+                span,
+            ),
+        )
+    }
+
+    /// Returns true when `id` names `*args: P.args` or `**kwargs: P.kwargs`: a parameter of
+    /// the opaque `P` while a generic body is checked, or one a copy spells out as the
+    /// parameters `P` stands for (GEN-06).
+    pub(super) fn names_specification_part(&self, id: &str) -> bool {
+        if let Some(crate::callable_signature::Spread::Signature { args, kwargs, .. }) =
+            self.spread.as_ref()
+            && (id == args || id == kwargs)
+        {
+            return true;
+        }
+        // The hidden parameters of a function the compiler writes have names no program
+        // writes, such as `<value0>`, and pass `P` on themselves.
+        let Some(symbol) = self.locals.get(id).filter(|_| !id.starts_with('<')) else {
+            return false;
+        };
+        self.program.symbols[symbol.0 as usize].kind == SymbolKind::Parameter
+            && self.types.get(symbol).is_some_and(|ty| {
+                matches!(ty, Type::Parameter(parameter)
+                    if parameter.kind == crate::generic::TypeParameterKind::Parameters)
+            })
+    }
+
     /// Resolves a name that is read as a value (LR 4.2.2).
     pub(super) fn name(&mut self, id: &str, span: Span) -> TypedExpr {
-        // A structure class statement binds its name to this hidden name (ADR-0049).
-        if let Some(class) = self.program.foreign.structure_named(id) {
-            return Self::cdata_class(class, span);
+        if let Some(read) = self.structure_or_specification_part(id, span) {
+            return read;
         }
         // A nested function reads its own name and its captures from its function object
         // (FUN-04); one that holds a nested function is refused as a value as the variable

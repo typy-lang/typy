@@ -876,7 +876,10 @@ print(greet("ada"), greet(name="bob", punctuation="?"))
 
 Each signature makes one copy, which takes the parameters of `P` as its
 own. A generic body reads `args` and `kwargs` only to pass them on
-together, as PEP 612 allows. A function that takes `*args` or `**kwargs`
+together, as PEP 612 allows. Read as values, such as `len(args)`, they
+are E0201, planned for 1.1 (GEN-20): a copy takes each argument as a
+parameter of its own and does not keep how the caller passed it, which
+CPython's tuple and dict show. A function that takes `*args` or `**kwargs`
 given for `P` is planned for 1.0 (EXP-21), and so is `P` written alone,
 which is E0408.
 

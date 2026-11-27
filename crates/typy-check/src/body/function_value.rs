@@ -199,10 +199,22 @@ impl BodyChecker<'_> {
             |(parameters, returns)| (parameters.to_vec(), returns.clone()),
         );
         if let Some(keyword) = keywords.first() {
-            for argument in arguments
+            // `**kwargs: P.kwargs` passed on is no value to check here (GEN-06).
+            let passed_on = |each: &&Keyword| {
+                each.name.is_none()
+                    && matches!(&each.value, Expr::Name { id, .. }
+                        if self.names_specification_part(id))
+            };
+            let values: Vec<&Expr> = arguments
                 .iter()
-                .chain(keywords.iter().map(|each| &each.value))
-            {
+                .chain(
+                    keywords
+                        .iter()
+                        .filter(|each| !passed_on(each))
+                        .map(|each| &each.value),
+                )
+                .collect();
+            for argument in values {
                 self.expression(argument);
             }
             // `**` binds by the names of the function the value holds, which its `Callable`

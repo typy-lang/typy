@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.98 |
+| Version | 1.99 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -547,6 +547,7 @@ that the specification does not define.
 | GEN-17 | 0.13 | IT | `tests/conformance/gen/GEN-17_*.py` comparing protocols that name themselves, assignments through protocol values, properties, static and class methods and class variables of a protocol, classes derived from a protocol and built-in values held as protocols with CPython, and refusing a derived class that leaves an empty member out and a built-in value without a member; `crates/typy-check/tests/integration/protocols.rs`; a generic function of `S \| PathLike[S]` called with a `str`, a path object and a parameter declared `os.PathLike[str]` |
 | GEN-18 | 0.12 | UT, IT | `crates/typy-check/tests/integration/generics.rs` for comparisons of a type parameter accepted and a copy of types that do not compare refused; `tests/conformance/gen/GEN-18_*.py` |
 | GEN-19 | 0.13 | IT | `tests/conformance/gen/GEN-19_*` for a call that makes the declared copy, also of another module's class and inside a display, a built-in type such as `list` as the factory the copy takes, and an argument the declared copy does not take refused |
+| GEN-20 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/gen/GEN-20_*.py` for `len(args)` and `kwargs` read in a wrapper once given |
 | EXC-01 | 0.3 | IT | `tests/conformance/exc/EXC-01_*.py` |
 | EXC-02 | 0.3 | IT | `tests/conformance/exc/EXC-02_*.py` |
 | EXC-03 | 0.3 | Golden | `tests/golden/llvm-ir/`, where each call that may raise is followed by one compare of the exception against null and a branch |

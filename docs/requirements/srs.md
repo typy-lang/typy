@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.160 |
+| Version | 1.161 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -453,6 +453,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | GEN-17 | A protocol shall be usable as the base of a class, with properties, static methods, class methods, class variables and defaults, and in the signatures of its own methods; an attribute shall be assignable through a protocol value, and a value of a built-in type shall be held as a protocol. | C | 0.13 | 8.10 |
 | GEN-18 | A comparison of values whose type holds a type parameter without a bound shall be accepted in a generic function and checked in each copy the program makes of it (ADR-0120). | S | 0.12 | |
 | GEN-19 | A call of a generic class where a copy of that class is declared shall make that copy, its arguments checked against the copy's types, so a call whose arguments give no type parameter, such as `defaultdict(list)` where `defaultdict[str, list[int]]` is declared, is accepted (ADR-0144). | S | 0.13 | 8.10 |
+| GEN-20 | `args` and `kwargs` of `*args: P.args, **kwargs: P.kwargs` shall be values as well as passed on: a tuple of the arguments the caller gave by position and a dict of those it gave by name, as CPython makes them. | S | 1.1 | 8.10 |
 
 ### 3.12 Exceptions (EXC)
 
@@ -688,7 +689,7 @@ cache, unless a row says otherwise.
 | 0.14 | The rest of the class rules (CLS-28 to CLS-37) and of named tuples (CLS-43); method decorators; classes and `type[C]` values as callables; positional class patterns through a variable; structural abstract collections for classes of the program; optimisation remarks (CLI-36); `json`, `functools`, `argparse`, `logging` and `csv` (LIB-36); the rest of `collections` (LIB-41) and of `pathlib` (LIB-43); Unicode character names in patterns and `unicodedata` (LIB-44) | |
 | 0.15 | | The benchmark suite within 3 times C |
 | 1.0 | The remaining requirements of section 3 marked 1.0; the `@` operator (EXP-25), `...` as a value (EXP-26), strings inside annotations (TYP-39) and functions defined in a block of a module (FUN-20); profile-guided optimisation (CLI-37) | Cycle collection, `weakref`; the object header of biased reference counts (MEM-12); Windows; performance budgets; the corpus of untyped Python and the share of the standard library reported (NFR-29, NFR-30) |
-| 1.1 | Complex numbers (LEX-13); augmented assignment to a slice and recursive type aliases (SMT-13, SMT-14); classes defined inside functions and blocks, the statements of a class body, `__del__`, the remaining special methods and the rest of classes derived from `dict` and `list` (CLS-54 to CLS-58); exception groups and `except*` (EXC-21); `from module import *` (MOD-17); `enumerate`, `zip` and `reversed` objects as values (LIB-45) | |
+| 1.1 | Complex numbers (LEX-13); augmented assignment to a slice and recursive type aliases (SMT-13, SMT-14); classes defined inside functions and blocks, the statements of a class body, `__del__`, the remaining special methods and the rest of classes derived from `dict` and `list` (CLS-54 to CLS-58); exception groups and `except*` (EXC-21); `from module import *` (MOD-17); `enumerate`, `zip` and `reversed` objects as values (LIB-45); `args` and `kwargs` of a parameter specification read as values (GEN-20) | |
 | 1.2 | Multiple inheritance and descriptors (CLS-59, CLS-60); `async` and `await` with `asyncio` (FUN-21); threads in parallel (LIB-46) | `unittest` (LIB-49); a language server (CLI-38) |
 | 2.0 | The dynamic object model: `__getattr__` and its relatives, attributes added when the program runs, metaclasses and `type()` with three arguments (CLS-61 to CLS-63); `globals()`, `locals()` and `vars()` (LIB-47); untyped values held as `Any` (TYP-40) | `doctest` (LIB-48); the share of CPython's regression suite reported (NFR-31); `eval` and `exec`, and CPython extension modules, as OI-54 and OI-55 settle them |
 

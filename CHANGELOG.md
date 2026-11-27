@@ -285,6 +285,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- Reading `args` or `kwargs` of `*args: P.args, **kwargs: P.kwargs` as a
+  value, such as `len(args)`, is E0201, planned for 1.1 (GEN-20), where it
+  was E0205, "`args` is not defined". Passing them on whole, as
+  `function(*args, **kwargs)`, works as before.
 - Each feature of standard Python that 1.0 does not give now has a release
   (ADR-0153). A program that uses one is refused with E0201, whose message
   names the release and the requirement, such as "uses of the `@`
