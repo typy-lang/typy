@@ -756,7 +756,7 @@ pub(crate) unsafe fn values_equal(
     clippy::float_cmp,
     reason = "below 2**63 a float converts to an i64 and back unchanged exactly when it is whole"
 )]
-pub(super) fn is_whole(float: f64) -> bool {
+pub(crate) fn is_whole(float: f64) -> bool {
     float.abs() >= 9_223_372_036_854_775_808.0 || (float as i64) as f64 == float
 }
 

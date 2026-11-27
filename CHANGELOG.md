@@ -329,6 +329,17 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A range of 2**62 values or more, such as `range(2**64)`, is measured,
+  indexed, sliced and reversed as CPython does it: `len()` gives its
+  length up to `sys.maxsize` and raises `OverflowError` past it, and a
+  slice or `reversed()` works for any length. Before, `len()` and a slice
+  raised `OverflowError` from 2**62 values on, and `reversed()` gave no
+  values or wrong ones (DAT-17).
+- `in` on a range takes a `float`, found as the whole number it holds, and
+  a `bool`, found as the `int` it is, as in CPython: `4.0 in range(10)` is
+  `True` and `4.5 in range(10)` is `False`. Both were refused with E0407,
+  and a `float` held as `Any` was compared with each value of the range in
+  turn (DAT-17, EXP-07).
 - A private name of an enum class's body, such as `__secret`, is a class
   variable and no member, as in CPython 3.11 and later, where it was a
   member (CLS-44).

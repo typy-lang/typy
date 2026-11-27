@@ -418,6 +418,8 @@ pub enum RuntimeFunction {
     RangeGet,
     RangeSlice,
     RangeContains,
+    /// Whether a `float` is a value of a range, as a whole number it holds (DAT-17).
+    RangeContainsFloat,
     RangeEqual,
     FormatInt,
     FormatBool,
@@ -748,7 +750,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 500] = [
+    pub const ALL: [Self; 501] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -1063,6 +1065,7 @@ impl RuntimeFunction {
         Self::RangeGet,
         Self::RangeSlice,
         Self::RangeContains,
+        Self::RangeContainsFloat,
         Self::RangeEqual,
         Self::FormatInt,
         Self::FormatBool,
@@ -1645,6 +1648,7 @@ impl RuntimeFunction {
                 true,
             ),
             Self::RangeContains => signature(&[TyirType::RANGE, Int], Bool, false),
+            Self::RangeContainsFloat => signature(&[TyirType::RANGE, Float], Bool, false),
             Self::RangeEqual => signature(&[TyirType::RANGE, TyirType::RANGE], Bool, false),
             Self::FormatInt | Self::FormatBool => signature(&[Int, STR], STR, true),
             Self::PercentChar => signature(&[Int, STR, STR], STR, true),
@@ -2159,6 +2163,7 @@ impl RuntimeFunction {
             Self::RangeGet => "range_get",
             Self::RangeSlice => "range_slice",
             Self::RangeContains => "range_contains",
+            Self::RangeContainsFloat => "range_contains_float",
             Self::RangeEqual => "range_equal",
             Self::FormatInt => "format_int",
             Self::FormatBool => "format_bool",

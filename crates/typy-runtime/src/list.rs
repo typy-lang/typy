@@ -30,7 +30,9 @@ mod tests;
 #[cfg(test)]
 pub(crate) use aggregate::{typy_rt_list_any, typy_rt_list_extreme};
 pub(crate) use aggregate::{typy_rt_list_sort, typy_rt_list_sort_keyed};
-pub(crate) use item::{ItemKind, ItemType, OPEN_ITEMS, objects_equal, values_equal, values_order};
+pub(crate) use item::{
+    ItemKind, ItemType, OPEN_ITEMS, is_whole, objects_equal, values_equal, values_order,
+};
 pub(crate) use methods::typy_rt_list_reverse;
 pub(crate) use methods::{
     typy_rt_list_clear, typy_rt_list_copy, typy_rt_list_extend, typy_rt_list_pop,

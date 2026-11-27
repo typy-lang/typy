@@ -76,12 +76,20 @@ impl FunctionLowerer<'_> {
             TyirType::LIST => self.list_contains(item, container, span),
             TyirType::DICT | TyirType::VIEW => self.dict_contains(item, container, span),
             TyirType::RANGE => {
-                self.call_runtime(
-                    RuntimeFunction::RangeContains,
-                    vec![container.value, item.value],
-                    span,
-                )
-                .value
+                // A `float` is a value of a range as the whole number it holds, and a `bool`
+                // as the `int` it is (DAT-17).
+                let (function, value) = match item.ty {
+                    TyirType::Float => (RuntimeFunction::RangeContainsFloat, item.value),
+                    TyirType::Bool => {
+                        let one = self.constant(Constant::Int("1".to_owned()), span);
+                        let zero = self.constant(Constant::Int("0".to_owned()), span);
+                        let number = self.select(item.value, one, zero, TyirType::Int);
+                        (RuntimeFunction::RangeContains, number)
+                    }
+                    _ => (RuntimeFunction::RangeContains, item.value),
+                };
+                self.call_runtime(function, vec![container.value, value], span)
+                    .value
             }
             TyirType::SET => {
                 let bits = self.bits(item, span);

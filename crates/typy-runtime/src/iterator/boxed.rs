@@ -275,8 +275,7 @@ unsafe fn item_type(iterator: *const IteratorObject) -> ItemType {
             | IteratorKind::ReversedBytes
             | IteratorKind::Bytearray
             | IteratorKind::Range
-            | IteratorKind::LongRange
-            | IteratorKind::ReversedRange => ItemType::from(ItemKind::Int),
+            | IteratorKind::LongRange => ItemType::from(ItemKind::Int),
             IteratorKind::Instance => instance::item_type(instance::class(&*iterator)),
             IteratorKind::Str
             | IteratorKind::StrAscii

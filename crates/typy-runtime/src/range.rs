@@ -10,8 +10,8 @@
 pub(crate) mod object;
 
 pub(crate) use object::{
-    RANGE, RangeObject, count, destroy, fits_long, item, typy_rt_range_contains, typy_rt_range_get,
-    typy_rt_range_length,
+    RANGE, RangeObject, destroy, fits_long, item, reversed, typy_rt_range_contains,
+    typy_rt_range_contains_float, typy_rt_range_get, typy_rt_range_length,
 };
 
 use crate::exception::{ExceptionKind, ExceptionObject, raise};

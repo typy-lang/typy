@@ -62,8 +62,6 @@ pub(crate) enum IteratorKind {
     ReversedStr = 15,
     /// `reversed()` of a `bytes`.
     ReversedBytes = 16,
-    /// `reversed()` of a range.
-    ReversedRange = 17,
     /// `reversed()` of a dict, or of a view of its keys.
     ReversedDictKeys = 18,
     /// `reversed()` of a view of a dict's values.
@@ -198,7 +196,7 @@ pub(crate) unsafe fn type_of(iterator: *const IteratorObject) -> &'static TypeOb
         IteratorKind::DictKeys => &DICT_KEY_ITERATOR,
         IteratorKind::DictValues => &DICT_VALUE_ITERATOR,
         IteratorKind::DictItems => &DICT_ITEM_ITERATOR,
-        IteratorKind::Range | IteratorKind::ReversedRange => &RANGE_ITERATOR,
+        IteratorKind::Range => &RANGE_ITERATOR,
         IteratorKind::LongRange => &LONG_RANGE_ITERATOR,
         IteratorKind::TextFile => &TEXT_FILE_ITERATOR,
         IteratorKind::Instance => &INSTANCE_ITERATOR,

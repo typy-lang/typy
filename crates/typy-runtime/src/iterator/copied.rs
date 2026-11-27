@@ -112,7 +112,7 @@ fn exhausted(kind: IteratorKind) -> Copied {
     let kind = match kind {
         IteratorKind::Tuple | IteratorKind::Bytes | IteratorKind::Bytearray => IteratorKind::Tuple,
         IteratorKind::Str | IteratorKind::StrAscii => IteratorKind::StrAscii,
-        IteratorKind::Range | IteratorKind::ReversedRange => IteratorKind::Range,
+        IteratorKind::Range => IteratorKind::Range,
         // CPython's `reversed` gives itself again with no sequence, which `reversed()` refuses.
         IteratorKind::ReversedTuple | IteratorKind::ReversedStr | IteratorKind::ReversedBytes => {
             return Err(raise(

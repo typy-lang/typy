@@ -226,8 +226,9 @@ impl BodyChecker<'_> {
                 Type::DictView(view, key, value) if l.is_assignable_to(&view.item(key, value)) => {}
                 // A substring test: `in` on a `str` needs a `str` on its left.
                 Type::Str if l == Type::Str => {}
-                // `in` on a range tests an `int` without stepping (DAT-17).
-                Type::Range if l == Type::Int => {}
+                // `in` on a range tests a number without stepping: an `int`, a `bool` as the
+                // `int` it is, and a `float` as the whole number it holds (DAT-17).
+                Type::Range if matches!(l, Type::Int | Type::Bool | Type::Float) => {}
                 // `in` on `bytes` or a bytearray looks for a byte, an `int`, or for bytes-like
                 // values within them.
                 Type::Bytes | Type::Bytearray if l == Type::Int || l.is_bytes_like() => {}

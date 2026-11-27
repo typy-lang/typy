@@ -363,26 +363,13 @@ unsafe fn range_contains(range: *const RangeObject, value: *mut ObjectHeader) ->
         if let Some(word) = crate::boxed::int_word(value) {
             return crate::range::typy_rt_range_contains(range, word);
         }
-        if !crate::boxed::holds_number(value) {
-            return false;
-        }
-        let length = crate::range::typy_rt_range_length(range);
-        if !length.exception.is_null() {
-            typy_rt_decrement(length.exception.cast());
-            return false;
-        }
-        let count = crate::word::inline_value(length.value);
-        (0..count).any(|index| {
-            let Some(word) = crate::word::inline(index) else {
-                return false;
-            };
-            let number = crate::range::typy_rt_range_get(range, word);
-            let object = crate::boxed::typy_rt_box_int(number.value);
-            crate::refcount::typy_rt_int_decrement(number.value);
-            let equal = objects_equal(value, object);
-            typy_rt_decrement(object);
-            equal
-        })
+        // A `float` equals a value of the range only as the whole number it is, and any other
+        // object equals none, as CPython's comparisons find.
+        (*value).type_id == crate::header::BOXED_FLOAT_TYPE_ID
+            && crate::range::typy_rt_range_contains_float(
+                range,
+                crate::boxed::typy_rt_unbox_float(value),
+            )
     }
 }
 
