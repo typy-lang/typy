@@ -8,6 +8,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- A `string.Template` subclass may give its own `idpattern`,
+  `braceidpattern`, `flags` or `pattern`, as in CPython (LIB-35).
+
 - `Path.glob`, `Path.rglob` and `PurePath.match` take shell patterns, with
   `**`, sets and `case_sensitive`, as CPython 3.15 does (LIB-35).
 

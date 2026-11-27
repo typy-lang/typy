@@ -682,9 +682,12 @@ print(capwords(" hello  world "), Template("$who: ${n} $$").substitute(who="a", 
 print(Template("$a $b").safe_substitute({"a": "x"}), Template("$a").get_identifiers())
 ```
 
-A `Template` subclass's own `idpattern`, `braceidpattern`, `flags` or
-`pattern`, which CPython compiles into a regular expression, is planned
-for 0.13 with the `re` module (LIB-35). `Formatter`, which reads the
+A `Template` subclass may give its own `delimiter`, `idpattern`,
+`braceidpattern`, `flags` or `pattern`, which its templates read their
+placeholders by, as CPython 3.15 compiles them into a regular expression
+when a template is first used (LIB-35). `Template.pattern` is a class's
+own pattern, or `None` when the class makes it from the others, where
+CPython gives the compiled pattern. `Formatter`, which reads the
 fields of its arguments by their names when the program runs, is not
 part of TyPy.
 

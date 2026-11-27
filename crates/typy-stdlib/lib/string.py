@@ -14,6 +14,7 @@ printable -- a string containing all ASCII characters considered printable
 
 """
 
+import re
 from collections.abc import Mapping
 from typing import ClassVar
 
@@ -58,112 +59,134 @@ def capwords(s: str, sep: str | None = None) -> str:
     return joiner.join([word.capitalize() for word in words])
 
 
-def _identifier_end(text: str, start: int) -> int:
-    """Returns where the ASCII identifier at `start` ends, or `start` when none starts there."""
-    if start >= len(text) or not (text[start] == "_" or text[start] in ascii_letters):
-        return start
-    end = start + 1
-    while end < len(text) and (text[end] == "_" or text[end] in ascii_letters or text[end] in digits):
-        end += 1
-    return end
+def _value[V](name: str, mapping: Mapping[str, V] | None, kws: dict[str, V]) -> V:
+    """Returns the value of a placeholder: from the keywords first, then the mapping."""
+    if name in kws:
+        return kws[name]
+    if mapping is None:
+        raise KeyError(name)
+    return mapping[name]
 
 
 class Template:
     """A string class for supporting $-substitutions."""
 
     delimiter: ClassVar[str] = "$"
+    # r'[a-z]' matches to non-ASCII letters when used with IGNORECASE, but
+    # without the ASCII flag.  We can't add re.ASCII to flags because of
+    # backward compatibility.  So we use the ?a local flag and [a-z] pattern.
+    # See https://bugs.python.org/issue31672
+    idpattern: ClassVar[str] = r"(?a:[_a-z][_a-z0-9]*)"
+    braceidpattern: ClassVar[str | None] = None
+    flags: ClassVar[int | None] = None  # default: re.IGNORECASE
+    # A class's own pattern, as text or compiled; None makes it from the delimiter and the
+    # patterns of identifiers when the template is first used.
+    pattern: ClassVar[str | re.Pattern[str] | None] = None
 
     def __init__(self, template: str) -> None:
         self.template = template
 
-    def _placeholders(self) -> list[tuple[int, int, str, str]]:
-        """Returns each placeholder of the template in order: where it starts and ends, its
-        kind, `escaped`, `named`, `braced` or `invalid`, and the identifier it names."""
-        found: list[tuple[int, int, str, str]] = []
-        text = self.template
-        delimiter = self.delimiter
-        position = text.find(delimiter)
-        while position >= 0:
-            after = position + len(delimiter)
-            if text.startswith(delimiter, after):
-                found.append((position, after + len(delimiter), "escaped", ""))
-                position = text.find(delimiter, after + len(delimiter))
-                continue
-            end = _identifier_end(text, after)
-            if end > after:
-                found.append((position, end, "named", text[after:end]))
-                position = text.find(delimiter, end)
-                continue
-            if text.startswith("{", after):
-                end = _identifier_end(text, after + 1)
-                if end > after + 1 and text.startswith("}", end):
-                    found.append((position, end + 1, "braced", text[after + 1 : end]))
-                    position = text.find(delimiter, end + 1)
-                    continue
-            found.append((position, after, "invalid", ""))
-            position = text.find(delimiter, after)
-        return found
+    def _regex(self) -> re.Pattern[str]:
+        """Returns the compiled pattern of the template's class."""
+        own = self.pattern
+        if isinstance(own, re.Pattern):
+            return own
+        if own is None:
+            delim = re.escape(self.delimiter)
+            id = self.idpattern
+            bid = self.braceidpattern or self.idpattern
+            own = fr"""
+            {delim}(?:
+              (?P<escaped>{delim})  |   # Escape sequence of two delimiters
+              (?P<named>{id})       |   # delimiter and a Python identifier
+              {{(?P<braced>{bid})}} |   # delimiter and a braced identifier
+              (?P<invalid>)             # Other ill-formed delimiter exprs
+            )
+            """
+        flags = self.flags
+        if flags is None:
+            flags = int(re.IGNORECASE)
+        return re.compile(own, flags | int(re.VERBOSE))
 
-    def _invalid(self, index: int) -> None:
-        lines = self.template[:index].splitlines(keepends=True)
+    # Search for $$, $identifier, ${identifier}, and any bare $'s
+
+    def _invalid(self, found: re.Match[str]) -> None:
+        i = found.start("invalid")
+        lines = self.template[:i].splitlines(keepends=True)
         if not lines:
             colno = 1
             lineno = 1
         else:
-            colno = index - len("".join(lines[:-1]))
+            colno = i - len("".join(lines[:-1]))
             lineno = len(lines)
         raise ValueError("Invalid placeholder in string: line %d, col %d" % (lineno, colno))
 
     def substitute[V](self, mapping: Mapping[str, V] | None = None, /, **kws: V) -> str:
         """Returns the template with each placeholder replaced by its value, raising
         KeyError for a name with no value and ValueError for a placeholder of no form."""
-        pieces: list[str] = []
-        done = 0
-        for start, end, kind, name in self._placeholders():
-            pieces.append(self.template[done:start])
-            if kind == "escaped":
-                pieces.append(self.delimiter)
-            elif kind == "invalid":
-                self._invalid(end)
-            elif name in kws:
-                pieces.append(str(kws[name]))
-            elif mapping is not None:
-                pieces.append(str(mapping[name]))
-            else:
-                raise KeyError(name)
-            done = end
-        pieces.append(self.template[done:])
-        return "".join(pieces)
+        regex = self._regex()
+
+        def convert(found: re.Match[str]) -> str:
+            named = found.group("named") or found.group("braced")
+            if named is not None:
+                name: str = named
+                return str(_value(name, mapping, kws))
+            if found.group("escaped") is not None:
+                return self.delimiter
+            if found.group("invalid") is not None:
+                self._invalid(found)
+            raise ValueError("Unrecognized named group in pattern", regex)
+
+        return regex.sub(convert, self.template)
 
     def safe_substitute[V](self, mapping: Mapping[str, V] | None = None, /, **kws: V) -> str:
         """Returns the template with each placeholder that has a value replaced by it, and
         every other placeholder left as it is written."""
-        pieces: list[str] = []
-        done = 0
-        for start, end, kind, name in self._placeholders():
-            pieces.append(self.template[done:start])
-            if kind == "escaped":
-                pieces.append(self.delimiter)
-            elif kind == "invalid":
-                pieces.append(self.template[start:end])
-            elif name in kws:
-                pieces.append(str(kws[name]))
-            elif mapping is not None and name in mapping:
-                pieces.append(str(mapping[name]))
-            else:
-                pieces.append(self.template[start:end])
-            done = end
-        pieces.append(self.template[done:])
-        return "".join(pieces)
+        regex = self._regex()
+
+        def convert(found: re.Match[str]) -> str:
+            named = found.group("named") or found.group("braced")
+            if named is not None:
+                name: str = named
+                if name in kws:
+                    return str(kws[name])
+                table = mapping
+                if table is not None and name in table:
+                    return str(table[name])
+                return found.group()
+            if found.group("escaped") is not None:
+                return self.delimiter
+            if found.group("invalid") is not None:
+                return found.group()
+            raise ValueError("Unrecognized named group in pattern", regex)
+
+        return regex.sub(convert, self.template)
 
     def is_valid(self) -> bool:
         """Returns whether the template has no placeholder of no form."""
-        return all(kind != "invalid" for _start, _end, kind, _name in self._placeholders())
+        regex = self._regex()
+        for found in regex.finditer(self.template):
+            if found.group("invalid") is not None:
+                return False
+            if (
+                found.group("named") is None
+                and found.group("braced") is None
+                and found.group("escaped") is None
+            ):
+                # If all the groups are None, there must be another group we're not expecting
+                raise ValueError("Unrecognized named group in pattern", regex)
+        return True
 
     def get_identifiers(self) -> list[str]:
         """Returns the identifiers the template's placeholders name, each once, in order."""
-        found: list[str] = []
-        for _start, _end, kind, name in self._placeholders():
-            if kind in ("named", "braced") and name not in found:
-                found.append(name)
-        return found
+        regex = self._regex()
+        ids: list[str] = []
+        for found in regex.finditer(self.template):
+            named = found.group("named") or found.group("braced")
+            if named is not None and named not in ids:
+                # add a named group only the first time it appears
+                ids.append(named)
+            elif named is None and found.group("invalid") is None and found.group("escaped") is None:
+                # If all the groups are None, there must be another group we're not expecting
+                raise ValueError("Unrecognized named group in pattern", regex)
+        return ids
