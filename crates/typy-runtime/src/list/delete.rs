@@ -68,8 +68,10 @@ pub unsafe extern "C" fn typy_rt_list_delete_slice(
         };
         let item_type = (*list).item_type();
         let words = (*list).words();
-        let mut kept = 0;
-        for index in 0..length {
+        // The items before the slice stay where they are, so a slice at the end costs only
+        // its own items, as CPython's does.
+        let mut kept = lowest;
+        for index in lowest..length {
             if removed(index) {
                 item_type.release((*list).item(index));
             } else {

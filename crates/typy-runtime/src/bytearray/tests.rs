@@ -245,6 +245,23 @@ fn slices_are_read_written_and_deleted_as_cpython_does() {
 }
 
 #[test]
+fn deleting_a_slice_at_the_end_or_an_empty_one_keeps_the_bytes_before() {
+    let array = from_data(b"0123456789");
+    // SAFETY: the bytearray is live and the words are `int` words.
+    unsafe {
+        assert!(typy_rt_bytearray_delete_slice(array, word(7), 0, 0, word(START)).is_null());
+        assert_eq!(held(array), b"0123456");
+        let empty = word(START | STOP);
+        assert!(typy_rt_bytearray_delete_slice(array, word(5), word(2), 0, empty).is_null());
+        assert_eq!(held(array), b"0123456");
+        let backwards = word(START | STOP | STEP);
+        let deleted = typy_rt_bytearray_delete_slice(array, word(6), word(3), word(-1), backwards);
+        assert!(deleted.is_null());
+        assert_eq!(held(array), b"0123");
+    }
+}
+
+#[test]
 fn operators_make_new_bytearrays_or_change_one_in_place() {
     let array = from_data(b"ab");
     // SAFETY: the arguments are live and the words are `int` words.

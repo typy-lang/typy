@@ -49,8 +49,10 @@ fn deleting_an_item_counts_from_either_end_and_refuses_one_outside() {
 #[test]
 fn deleting_a_slice_removes_what_the_slice_selects() {
     // The bounds, with their mask of start 1, stop 2 and step 4, and what stays.
-    let cases: [(i64, i64, i64, i64, &[i64]); 6] = [
+    let cases: [(i64, i64, i64, i64, &[i64]); 8] = [
         (1, 3, 0, 3, &[0, 3, 4, 5]),
+        (4, 0, 0, 1, &[0, 1, 2, 3]),
+        (-1, 0, 0, 1, &[0, 1, 2, 3, 4]),
         (0, 0, 2, 4, &[1, 3, 5]),
         (0, 0, -2, 4, &[0, 2, 4]),
         (4, 0, -1, 5, &[5]),

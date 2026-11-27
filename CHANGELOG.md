@@ -286,6 +286,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- Deleting a slice of a list or a `bytearray`, such as `del items[n:]`,
+  takes time for the items from the slice's start on, as CPython's does,
+  where it took time for the whole list, so deleting the last items
+  again and again grew with the square of the list's length (SMT-05).
 - `x += y`, and every other augmented assignment, on a variable a test
   narrowed, such as a `str | None` known not to be `None` or an
   `int | str` an `isinstance` test made an `int`, works on the narrowed
