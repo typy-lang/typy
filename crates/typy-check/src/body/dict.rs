@@ -104,8 +104,9 @@ impl BodyChecker<'_> {
             [source] => {
                 let (source, item) = self.loop_source(source, "`dict`");
                 // `dict` of `Any` items takes them as `dict.update` takes pairs when the
-                // program runs, and holds `Any` keys and values (TYP-25).
-                if item == Type::Any {
+                // program runs, and holds `Any` keys and values (TYP-25); a dict of `Any`
+                // keys is a dict all the same.
+                if item == Type::Any && !is_dict(&source) {
                     return Self::any_dict(source, span);
                 }
                 let Some((source, ty)) = self.pairs_of(source, &item, "`dict`", span) else {
@@ -138,17 +139,19 @@ impl BodyChecker<'_> {
         if item.has_error() {
             return None;
         }
-        // `Any` items are taken as `dict.update` takes pairs when the program runs, into a
-        // dict of `Any` keys and values (TYP-25).
-        if *item == Type::Any {
-            let open = Type::Dict(Box::new(Type::Any), Box::new(Type::Any));
-            return Some((LoopSource::Items(Self::any_dict(source, span)), open));
-        }
+        // A dict gives its own entries, also one whose keys, which a loop over it gives,
+        // are `Any`.
         if let LoopSource::Items(sequence) = &source
             && let Type::Dict(..) = &sequence.ty
         {
             let ty = sequence.ty.clone();
             return Some((source, ty));
+        }
+        // `Any` items are taken as `dict.update` takes pairs when the program runs, into a
+        // dict of `Any` keys and values (TYP-25).
+        if *item == Type::Any {
+            let open = Type::Dict(Box::new(Type::Any), Box::new(Type::Any));
+            return Some((LoopSource::Items(Self::any_dict(source, span)), open));
         }
         let Type::Tuple(parts) = item else {
             self.diagnostics.push(not_pairs(user, item, span));
@@ -322,4 +325,9 @@ fn not_pairs(user: &str, item: &Type, span: Span) -> Diagnostic {
         ),
     )
     .with_rule(RuleId::DAT_09)
+}
+
+/// Returns whether a loop source is a dict, read as the dict itself.
+fn is_dict(source: &LoopSource) -> bool {
+    matches!(source, LoopSource::Items(sequence) if matches!(sequence.ty, Type::Dict(..)))
 }

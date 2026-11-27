@@ -130,6 +130,9 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        let (given, keywords) = with_source(arguments, keywords);
+        let arguments = given.as_slice();
+        let keywords = keywords.as_slice();
         if arguments.len() > 1 || !keywords.is_empty() {
             return self.bytes_of_text(arguments, keywords, span);
         }
@@ -169,6 +172,9 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        let (given, keywords) = with_source(arguments, keywords);
+        let arguments = given.as_slice();
+        let keywords = keywords.as_slice();
         let source = if arguments.is_empty() && keywords.is_empty() {
             Self::typed(
                 TypedExprKind::Constant(TypedConstant::Bytes(Vec::new())),
@@ -346,5 +352,25 @@ impl BodyChecker<'_> {
                 span,
             ),
         }
+    }
+}
+
+/// Returns the arguments of a call of `bytes` or `bytearray` with a `source` given by keyword
+/// as the first by position, where no argument is given by position, as CPython's `bytes`
+/// takes `source=`, and the other keywords.
+fn with_source(arguments: &[Expr], keywords: &[Keyword]) -> (Vec<Expr>, Vec<Keyword>) {
+    let is_source = |keyword: &Keyword| {
+        keyword
+            .name
+            .as_ref()
+            .is_some_and(|name| name.name == "source")
+    };
+    match keywords.iter().position(is_source) {
+        Some(position) if arguments.is_empty() => {
+            let mut rest = keywords.to_vec();
+            let source = rest.remove(position);
+            (vec![source.value], rest)
+        }
+        _ => (arguments.to_vec(), keywords.to_vec()),
     }
 }

@@ -166,6 +166,23 @@ impl BodyChecker<'_> {
                 })
                 .collect();
         }
+        // `int(text, base=16)` gives the base by keyword, as CPython's `int` takes it; the
+        // keyword is read after the text, as CPython evaluates it.
+        let keywords = match keywords {
+            [keyword]
+                if builtin == Builtin::Int
+                    && values.len() == 1
+                    && keyword
+                        .name
+                        .as_ref()
+                        .is_some_and(|name| name.name == "base") =>
+            {
+                let base = self.expression(&keyword.value);
+                values.push(base);
+                &[]
+            }
+            other => other,
+        };
         // `len` of a `ctypes` array is its number of items (FFI-03).
         if builtin == Builtin::Len
             && keywords.is_empty()

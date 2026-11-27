@@ -329,6 +329,13 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- `int(text, base=16)` gives the base by keyword, as CPython's `int` takes
+  it, where it was refused (LIB-01).
+- `bytes(source=...)` and `bytearray(source=...)` take their source by
+  keyword, as CPython does, where it was refused (LIB-02).
+- `dict(source)` and `dict(source, key=value)` of a dict whose keys are
+  `Any` keep the dict's value type, where they gave `dict[Any, Any]`
+  (TYP-25).
 - A named tuple given for a type parameter that stands alone, as in
   `same(point)` of `def same[T](value: T) -> T`, solves it as its own
   class, where the call was refused for the tuple of its fields (GEN-01).
