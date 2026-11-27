@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.157 |
+| Version | 1.158 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -709,7 +709,12 @@ By design, TyPy adds no names of its own: no fixed-width integer types, no
 ## 7. Open issues
 
 A new question gets the next unused issue number, after the last of the
-resolved issues below. No question is open.
+resolved issues below.
+
+| ID | Question | Release |
+| --- | --- | --- |
+| OI-52 | How does a program with a generator function free an exception that an object of a frame it leaves refers to? ADR-0070 keeps the variables of each such frame with the exception, so `raise holder.error`, with `holder` a variable of the frame, makes a cycle of the exception and `holder` that nothing frees today, though OI-08 answers that a collector frees cycles (ADR-0001): does it trace what an exception keeps? | 0.14 |
+| OI-53 | How does a call through `Any` reach a method of a class that a module checked after the call's module defines? The candidates of such a call are the classes known where it is checked (TYP-25), so a call in a module of the standard library raises `AttributeError` for an instance of a class of the program; GEN-14's dispatchers, written once every module is checked, are one way. | 0.14 |
 
 ## 8. Resolved issues
 
