@@ -296,6 +296,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A module checked after one whose look at its body made a copy of a
+  generic class, such as for the annotation `last: Box[str] | None`,
+  keeps its classes in its own module, where a later class variable,
+  such as `datetime`'s `timedelta.min`, was refused with E0425 (GEN-07).
 - Deleting a slice of a list or a `bytearray`, such as `del items[n:]`,
   takes time for the items from the slice's start on, as CPython's does,
   where it took time for the whole list, so deleting the last items

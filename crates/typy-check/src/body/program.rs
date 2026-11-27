@@ -1189,6 +1189,8 @@ impl Program {
         self.signatures.truncate(snapshot.signatures);
         self.classes.truncate(snapshot.first_class);
         self.classes.extend(snapshot.classes);
+        // A copy the look made noted its module too, so each class keeps its own module.
+        self.class_modules.truncate(self.classes.len());
         // The copies the look made took IDs it gives back; the module body makes them again.
         self.generics = snapshot.generics;
         self.class_copies.replace(snapshot.class_copies);
