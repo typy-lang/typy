@@ -8,6 +8,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `datetime` gives `date`, `time`, `datetime`, `timedelta`, `tzinfo` and
+  `timezone`, written in typed Python that CPython also runs and typed
+  as typeshed types them, with CPython 3.15's arithmetic, ISO 8601
+  parsing, formatting and messages; `strptime` comes with `re` and
+  `utcnow` with `warnings`, both in 0.13 (LIB-35, LIB-38).
+
 - An override may take parameters after its base method's, each with a
   default or as `*args` or `**kwargs`, as `datetime.isoformat(sep=...)`
   overrides `date.isoformat()`; a call through the base leaves them to
@@ -229,6 +235,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- A branch under `isinstance(x, C)`, where `x` is an instance of a class
+  not related to `C`, is neither checked nor compiled, since a class has
+  one base; a mistake there is no longer reported (TYP-34).
 - A branch under `if x is None:` where `x` has a type without `None`,
   or under `if x is not None:` where `x` is of type `None`, is neither
   checked nor compiled, as a branch an `isinstance` test rules out; a
@@ -252,6 +261,14 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A class method that a derived class defines again is checked against
+  its base's: one that takes a parameter its base's does not accept is
+  refused with E0404, and one with more parameters, each with a default,
+  is called through an instance of the base, where both stopped the
+  compiler with an internal error (CLS-04, CLS-52).
+- A parameter of an optional union with a default other than `None`,
+  such as `zone: Zone | None | bool = True`, compiles, where a call that
+  left it out stopped the compiler with an internal error (TYP-14).
 - An exception held in a variable of the function it leaves, as in
   `error = ValueError(...)` then `raise error`, is freed once handled,
   where the traceback kept it alive (FUN-11).

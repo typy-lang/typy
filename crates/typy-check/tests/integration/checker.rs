@@ -2325,7 +2325,7 @@ fn isinstance_narrows_variables_where_its_test_holds() {
             &["E0414"],
         ),
         (
-            "class A:\n    pass\nclass B:\n    def __init__(self) -> None:\n        self.b = 1\n\
+            "class A:\n    pass\nclass B(A):\n    pass\n\
              def f(a: A) -> int:\n    if isinstance(a, B):\n        return a.b\n    return 0\n",
             &["E0414"],
         ),

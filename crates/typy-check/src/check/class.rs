@@ -18,6 +18,8 @@ use crate::exception::{BuiltinException, ExceptionClass};
 use crate::typed::{ClassId, FunctionId, FunctionSignature, SignatureParameter};
 use crate::types::{Type, TypeObjectOf};
 
+mod class_method_override;
+
 /// An attribute of a class: declared in the class body, or assigned in `__init__`, whose
 /// check gives it its type.
 #[derive(Clone, Debug)]
@@ -63,11 +65,12 @@ pub(crate) struct ClassInfo {
     /// The properties the class defines, each a getter among the methods, and its setter, when
     /// it has one, as the method `name.setter` (CLS-06).
     pub(crate) properties: Vec<String>,
-    /// The positions of the class's own attributes the class body gives a default, each held
-    /// as the module variable `Class.name`.
     /// Each method that overrides one held otherwise in a base, by its name, with the base
     /// method and itself, which a call through the base reaches through an adapter (CLS-04).
     pub(crate) adapted: Vec<(String, FunctionId, FunctionId)>,
+    /// The class methods the class defines again held otherwise than its base's, by name,
+    /// whose bridges a call through the base's bridge reaches through an adapter (CLS-52).
+    pub(crate) adapted_class_methods: Vec<String>,
     /// The adapter of each such method, by its name.
     pub(crate) adapters: Vec<(String, FunctionId)>,
     /// Each generic method that overrides a method without type parameters, by its name,
@@ -81,6 +84,8 @@ pub(crate) struct ClassInfo {
     /// The bridge of each static method of the class's own, by its name: a method that takes
     /// the instance first, which the method table holds in the static method's place (CLS-06).
     pub(crate) static_bridges: Vec<(String, FunctionId)>,
+    /// The positions of the class's own attributes the class body gives a default, each held
+    /// as the module variable `Class.name`.
     pub(crate) defaults: Vec<usize>,
     /// Why the fields of the class's instances are assigned only by the `__init__` written
     /// for it, when they are: a frozen dataclass (CLS-05) or a named tuple (CLS-27).
@@ -631,7 +636,7 @@ pub(super) fn collect_members<'tree>(
             first_function,
             first_method,
         );
-        let at = (known, &scope, class.name.span, stubs);
+        let at = (known, classes, &scope, class.name.span, stubs);
         finish_class(&mut info, at, &mut overloads, copies, made, diagnostics);
         infos.push(info);
     }
@@ -639,12 +644,14 @@ pub(super) fn collect_members<'tree>(
     (infos, methods, overloads)
 }
 
-/// Adds the copies of a class's own class methods to `methods`, then reports names its
-/// members give twice, and finishes a generic class's methods.
+/// Adds the copies of a class's own class methods to `methods` and checks those that
+/// override a base's, then reports names its members give twice, and finishes a generic
+/// class's methods.
 fn finish_class<'tree>(
     info: &mut ClassInfo,
-    (known, scope, name, stubs): (
+    (known, classes, scope, name, stubs): (
         &KnownClasses<'_>,
+        Classes<'_>,
         &AnnotationScope<'_>,
         Span,
         &super::overloads::Overloads,
@@ -669,6 +676,19 @@ fn finish_class<'tree>(
         info,
         (known, scope),
         &mut collected,
+        diagnostics,
+    );
+    let signatures = Signatures {
+        earlier: known.signatures,
+        local: methods,
+        first_function,
+        generics: known.generics,
+    };
+    class_method_override::note_class_method_overrides(
+        info,
+        classes,
+        signatures,
+        own_class_methods,
         diagnostics,
     );
     report_name_conflicts(info, name, diagnostics);
@@ -860,6 +880,7 @@ fn new_info(class: &ClassStatement<'_>, instance: &Type, classes: Classes<'_>) -
         properties: Vec::new(),
         defaults: Vec::new(),
         adapted: Vec::new(),
+        adapted_class_methods: Vec::new(),
         adapters: Vec::new(),
         solved_overrides: Vec::new(),
         per_copy_overrides: Vec::new(),

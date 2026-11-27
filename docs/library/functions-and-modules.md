@@ -484,6 +484,38 @@ floats TyPy cannot tell from the pair of an `int` and a fraction when
 the program runs. `Fraction.from_decimal` comes with `decimal`, which
 TyPy does not provide.
 
+## The datetime module
+
+`import datetime` gives CPython's `date`, `time`, `datetime`,
+`timedelta`, `tzinfo` and `timezone`, with `MINYEAR`, `MAXYEAR` and
+`UTC`, written in typed Python that CPython also runs and typed as
+typeshed types them (LIB-35). They construct, compare, hash and do
+arithmetic as CPython 3.15's do, with its messages. They read and write
+ISO 8601 through `fromisoformat` and `isoformat`, format through
+`strftime` and f-strings, and convert to and from POSIX timestamps. A
+fixed `timezone`, or a `tzinfo` subclass of your own, gives a datetime
+its offset:
+
+<!-- typy-expect: accepted -->
+```python
+from datetime import UTC, date, datetime, timedelta, timezone
+
+start = datetime(2024, 3, 10, 14, 30, tzinfo=UTC)
+later = start + timedelta(days=2, hours=3)
+print(later.isoformat(), later - start, later.strftime("%A"))
+india = timezone(timedelta(hours=5, minutes=30), "IST")
+print(later.astimezone(india), f"{later:%d %b %Y}")
+print(date.fromisoformat("2024-W10-7"), datetime.fromtimestamp(0, UTC))
+```
+
+`strptime` of `date`, `time` and `datetime` reads text through `re`, and
+comes with it in 0.13 (LIB-35). `datetime.utcnow` and
+`datetime.utcfromtimestamp`, deprecated since Python 3.12, come with
+`warnings` in 0.13 (LIB-38), which gives their `DeprecationWarning`.
+`timezone(timedelta(0))` equals `timezone.utc` and is written as it,
+but is another object, where CPython gives `timezone.utc` itself, so
+`is` tells them apart.
+
 ## The string module
 
 `import string` gives CPython's `string` module in typed Python

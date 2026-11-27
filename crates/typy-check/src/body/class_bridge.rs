@@ -38,6 +38,16 @@ impl Program {
                 }
                 self.overloads.insert(bridge, overloads);
             }
+            // The bridge of a class method held otherwise than the base's is reached through
+            // the base's bridge by an adapter, as an override held otherwise is (CLS-52).
+            let info = &self.classes[class.0 as usize];
+            if info.adapted_class_methods.contains(&name)
+                && let Some(base_bridge) = info.base.and_then(|base| self.method(base, &name))
+            {
+                self.classes[class.0 as usize]
+                    .adapted
+                    .push((name.clone(), base_bridge, bridge));
+            }
             self.classes[class.0 as usize].methods.push((name, bridge));
         }
     }

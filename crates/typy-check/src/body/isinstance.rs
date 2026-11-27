@@ -299,7 +299,10 @@ impl BodyChecker<'_> {
             && classes
                 .iter()
                 .any(|class| matches!(class, TypeObjectOf::NoneType | TypeObjectOf::Object));
-        let outcomes: Vec<Outcome> = classes.iter().map(|class| outcome(&inner, class)).collect();
+        let outcomes: Vec<Outcome> = classes
+            .iter()
+            .map(|class| self.instance_outcome(&inner, class))
+            .collect();
         let always = outcomes.iter().any(|each| matches!(each, Outcome::Always));
         let checks: Vec<MemberTest> = classes
             .iter()
@@ -687,6 +690,24 @@ impl BodyChecker<'_> {
             });
         // A function has far fewer narrowed types than `u32::MAX`.
         u32::try_from(position).unwrap_or(u32::MAX)
+    }
+
+    /// Returns what testing a value of type `ty` against `class` gives, where an instance of
+    /// one class of the program is never an instance of another class it is not related to,
+    /// as a class has one base; a protocol and a generic class are told apart only when the
+    /// program runs.
+    fn instance_outcome(&self, ty: &Type, class: &TypeObjectOf) -> Outcome {
+        let found = outcome(ty, class);
+        if let (Outcome::Checked, Type::Instance(own), TypeObjectOf::Instance(id, _)) =
+            (&found, ty, class)
+            && !self.program.is_opaque_class(own.id)
+            && !self.program.is_opaque_class(*id)
+            && !matches!(self.program.instance_type(*id),
+                Type::Instance(tested) if tested.derives_from(own))
+        {
+            return Outcome::Never;
+        }
+        found
     }
 
     /// Returns what a member of a union may be when the test holds: the member, when a tested

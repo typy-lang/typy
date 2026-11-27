@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.161 |
+| Version | 2.162 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-26 |
+| Last updated | 2026-11-27 |
 
 ## 1. Purpose and scope
 
@@ -582,10 +582,14 @@ several types held as `Any` (ADR-0142), and `collections` (LIB-35),
 whose `defaultdict`, `Counter` and `OrderedDict` derive from `dict` and
 define its methods again (CLS-49, ADR-0145), each implementation of an
 overloaded method taking `Any` and converting each value to the copy's
-type parameter as it stores it, and `fractions` (LIB-35), whose `Fraction`
+type parameter as it stores it, `fractions` (LIB-35), whose `Fraction`
 defines the numeric conversions and `__format__` (CLS-50) and raises an `int` to
 a power through `_power`, as `int ** int` takes only a literal exponent
-(EXP-04). A module
+(EXP-04), and `datetime` (LIB-35), whose class methods return their class's
+name rather than `Self` (TYP-36), whose class constants are assigned after the
+last class (CLS-51), and whose parsed ISO time keeps the message of the
+`ValueError` it raises later rather than the error, which a function the error
+leaves would keep in turn (ADR-0070). A module
 gives the results and messages of CPython 3.15, as ADR-0029 says, with
 the parameters Python 3.12 has; what later versions add is planned for
 0.13 (LIB-32). After a module of the Python floor 3.15 is parsed,
@@ -1404,7 +1408,10 @@ unary arm does for `~`.
 checked nor compiled (TYP-34, ADR-0111). `flow::test_reach` says whether a
 test may hold and may fail: a constant `bool`, and an `IsInstanceTest`
 whose `always`, `none_matches`, `checks` and `held` show the outcome, with
-`not`, `and` and `or` combined. An `if` starts a branch its test rules
+`not`, `and` and `or` combined. `instance_outcome` makes the test of an
+instance of one class of the program against another it is not related to
+`Never`, as a class has one base; a protocol and a generic class are tested
+when the program runs. An `if` starts a branch its test rules
 out unreachable, an `assert` whose test never holds leaves what follows
 unreachable, and `flow::pattern_reach` does the same for a `case`. A
 class, sequence or mapping pattern no value of the subject's type matches
@@ -2029,8 +2036,10 @@ a `bool` or `None` through `typy_rt_box_int`, `typy_rt_box_float`,
 union member by member, and a fixed tuple as a tuple object of its items, each
 boxed. `default_value` boxes the constant default of an `object` or `Any`
 parameter the same way; the object is the call's, so `default_lowered` and
-the lowering's own `call` release it after the call. Without a test an
-`object` takes `==`, `!=` and `is` with any value
+the lowering's own `call` release it after the call. A default other than
+`None` of an optional union, such as `True` for `tzinfo | None | bool`, is
+tagged as the union's member first, then wrapped as the optional's value.
+Without a test an `object` takes `==`, `!=` and `is` with any value
 (`Type::can_test_equality`, `body::operator::objects_compared`, which holds the
 other operand as an `object` too, and `x in items` of `object` items), `str`,
 `repr`, an f-string, `type()`, a truth test and `isinstance`; any other operation
@@ -2095,7 +2104,12 @@ a container; lowering downcasts the result to the target's type.
 `Override::check` takes an override with parameters after its base's when
 each has a default or is variadic, as an adapted fit, so the class holds an
 adapter of the base's signature whose call leaves the others to their defaults
-(CLS-52, ADR-0148).
+(CLS-52, ADR-0148). `check/class/class_method_override.rs` checks each class
+method a class defines again against its base's copy the same way (CLS-04) and
+notes an adapted one in `ClassInfo::adapted_class_methods`;
+`Program::add_class_method_bridges` then records the class's bridge with the
+base's bridge in `ClassInfo::adapted`, so the bridge gets the adapter an
+instance method gets.
 
 A class variable declared `ClassVar[T]` without a value is a class variable
 whose class value is the declaration `Class.name: T` (CLS-51, ADR-0147);

@@ -19,6 +19,10 @@ fn typ_34_code_that_cannot_run_is_not_checked() {
          return x\n\n\nprint(f(1))\n",
         "def f(x: int) -> int:\n    if isinstance(x, int):\n        return x\n    \
          return x.upper()\n\n\nprint(f(1))\n",
+        // An instance of a class is never one of a class it is not related to, which an
+        // overload's body checked for each overload relies on.
+        "class A:\n    pass\n\n\nclass B:\n    pass\n\n\ndef f(x: B) -> int:\n    \
+         if isinstance(x, A):\n        return x.missing()\n    return 1\n\n\nprint(f(B()))\n",
         // A test of `True` decides the branch, so `x` is assigned and `f` returns.
         "if True:\n    x = 1\nprint(x)\n",
         "def f() -> int:\n    if True:\n        return 1\n\n\nprint(f())\n",

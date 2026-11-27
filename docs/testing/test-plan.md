@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.86 |
+| Version | 1.87 |
 | Status | Draft |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-26 |
+| Last updated | 2026-11-27 |
 
 ## 1. Purpose
 
@@ -345,7 +345,7 @@ that the specification does not define.
 | TYP-11 | 0.1 | IT | `tests/conformance/typ/TYP-11_*.py` |
 | TYP-12 | 0.1 | IT | `tests/conformance/typ/TYP-12_*.py` |
 | TYP-13 | 0.2 | IT | `tests/conformance/typ/TYP-13_*.py` |
-| TYP-14 | 0.4 | IT | `tests/conformance/typ/TYP-14_*.py` |
+| TYP-14 | 0.4 | IT | `tests/conformance/typ/TYP-14_*.py`, among them a default other than `None` of an optional union |
 | TYP-15 | 0.3 | IT | `tests/conformance/typ/TYP-15_*.py` |
 | TYP-16 | 0.5 | IT | `tests/conformance/typ/TYP-16_*.py` |
 | TYP-17 | 0.5 | IT | `tests/conformance/typ/TYP-17_*.py` |
@@ -365,7 +365,7 @@ that the specification does not define.
 | TYP-31 | 0.12 | UT, IT | `crates/typy-check/src/guard_type/tests.rs` for the guard's text and value; `crates/typy-check/tests/integration/guards.rs` for narrowing after a `TypeGuard` and a `TypeIs` call, `TypeIs`'s narrowing in the `else` branch, and guards written elsewhere, E0408; `crates/typy-runtime/src/not_implemented/tests.rs` for the `TypeError`; `tests/conformance/typ/TYP-31_*.py` |
 | TYP-32 | 0.13 | UT, IT | `typy-check` tests of each key kind and of a missing or unknown key; `tests/conformance/typ/TYP-32_*.py` |
 | TYP-33 | 0.13 | IT | `crates/typy-check/tests/integration/result_inference.rs` for a nested function's result inferred from its `return` statements, and E0204 while it is planned; `tests/conformance/typ/TYP-33_*.py` |
-| TYP-34 | 0.12 | IT | `crates/typy-check/tests/integration/unreachable_code.rs` for statements after `return`, `raise`, `break` and `continue`, branches `isinstance`, `assert`, `True` and an `is None` test the types decide rule out, patterns that never match, W0402, and code that can run still checked, also under `is None` of an optional value or a type parameter; `tests/conformance/typ/TYP-34_*.py` |
+| TYP-34 | 0.12 | IT | `crates/typy-check/tests/integration/unreachable_code.rs` for statements after `return`, `raise`, `break` and `continue`, branches `isinstance`, also of a class not related to the value's, `assert`, `True` and an `is None` test the types decide rule out, patterns that never match, W0402, and code that can run still checked, also under `is None` of an optional value or a type parameter; `tests/conformance/typ/TYP-34_*.py` |
 | TYP-35 | 0.13 | IT | `crates/typy-check/tests/integration/overloads.rs` for each form accepted, a generic implementation run as a copy with each overload's parameter types, an `__init__` overload whose `self` names the copy its calls make, a constructor overload solved with the class's type parameters, and an overload with another decorator refused; `tests/conformance/typ/TYP-35_*.py` comparing each form with CPython |
 | TYP-36 | 0.13 | IT | `crates/typy-check/tests/integration/self_type.rs` for each form E0201 while it is planned |
 | TYP-37 | 0.13 | IT | `crates/typy-check/tests/integration/guards.rs` for each form E0201 while it is planned |
@@ -458,7 +458,7 @@ that the specification does not define.
 | CLS-01 | 0.2 | IT | `tests/conformance/cls/CLS-01_*.py` |
 | CLS-02 | 0.2 | IT | `tests/conformance/cls/CLS-02_*.py` |
 | CLS-03 | 0.3 | IT | `tests/conformance/cls/CLS-03_*.py` |
-| CLS-04 | 0.4 | IT | `tests/conformance/cls/CLS-04_*` |
+| CLS-04 | 0.4 | IT | `tests/conformance/cls/CLS-04_*`, among them a class method override refused for a parameter its base's does not accept |
 | CLS-05 | 0.4 | IT | `tests/conformance/cls/CLS-05_*.py` |
 | CLS-06 | 0.4 | IT | `tests/conformance/cls/CLS-06_*.py`; `crates/typy-check/tests/integration/checker.rs`, tests named for methods called through their class |
 | CLS-07 | 0.4 | IT | `tests/conformance/cls/CLS-07_*.py` |
@@ -506,7 +506,7 @@ that the specification does not define.
 | CLS-49 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for a method of the built-in defined again, an instance of its class refused where the built-in or a mapping is declared and held as an iterable, and the methods that read or write the items refused; `tests/conformance/cls/CLS-49_*.py` comparing dict and list classes that define the built-in's methods and operators again with CPython |
 | CLS-50 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for the signatures refused; `tests/conformance/cls/CLS-50_*.py` comparing `float`, `int`, `round`, `math.floor`, `math.ceil`, `math.trunc`, `divmod` and formatting of instances, typed and through `Any`, with CPython |
 | CLS-51 | 0.13 | IT | `tests/conformance/cls/CLS-51_*.py` comparing a class variable assigned after its class, read through the class, an instance, a subclass and a function before and after the assignment, with CPython, and a read at module level before it refused |
-| CLS-52 | 0.13 | UT, IT | `check/overriding/tests.rs` for the fit of an override with more parameters; `tests/conformance/cls/CLS-52_*.py` comparing calls through the base, bound methods and direct calls of such an override with CPython, and an extra parameter without a default refused |
+| CLS-52 | 0.13 | UT, IT | `check/overriding/tests.rs` for the fit of an override with more parameters; `tests/conformance/cls/CLS-52_*.py` comparing calls through the base, bound methods and direct calls of such an override with CPython, also of a class method called through an instance of the base, and an extra parameter without a default refused |
 | GEN-01 | 0.4 | IT | `tests/conformance/gen/GEN-01_*.py`; `crates/typy-check/tests/integration/generics.rs` |
 | GEN-02 | 0.4 | IT | `tests/conformance/gen/GEN-02_*.py` |
 | GEN-03 | 0.4 | IT | `tests/conformance/gen/GEN-03_*.py`, among them a generator expression in a copy that is only checked |
@@ -592,7 +592,7 @@ that the specification does not define.
 | LIB-32 | 0.13 | UT, IT | `typy-check` tests that a name or parameter is refused under an earlier floor; `tests/conformance/lib/LIB-32_*.py` with the floor of each Python version |
 | LIB-33 | 0.13 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-33_*.py` comparing copies of each kind of value with CPython's once given |
 | LIB-34 | 0.12 | UT, IT | `typy-runtime` tests of the class hash slot; `tests/conformance/lib/LIB-34_*.py` comparing hashes CPython defines, and the refusal of a value without a hash |
-| LIB-35 | 0.13 | UT, IT | `typy-check` test of the refusal of each module while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-35_*.py` comparing each module with CPython's once given, `itertools` first: its endless, terminating, grouping and combinatoric iterators, and a call no overload takes; `collections`: `deque` at both ends and bounded, `Counter`'s counts and operators, `defaultdict` and `OrderedDict`; `fractions`: arithmetic with ints and floats, conversions, hashing, parsing and formatting, and `divmod` of a float refused |
+| LIB-35 | 0.13 | UT, IT | `typy-check` test of the refusal of each module while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-35_*.py` comparing each module with CPython's once given, `itertools` first: its endless, terminating, grouping and combinatoric iterators, and a call no overload takes; `collections`: `deque` at both ends and bounded, `Counter`'s counts and operators, `defaultdict` and `OrderedDict`; `fractions`: arithmetic with ints and floats, conversions, hashing, parsing and formatting, and `divmod` of a float refused; `datetime`: dates and timedeltas, times and time zones with a `tzinfo` of the program, datetimes parsed, formatted and subtracted, and a number taken from a datetime refused |
 | LIB-36 | 0.14 | UT, IT | `typy-check` test of the refusal while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-36_*.py` comparing each module with CPython's once given |
 | LIB-37 | 0.13 | UT, IT | `typy-check` tests of each method's signature; `tests/conformance/lib/LIB-37_*.py` comparing results and errors with CPython's |
 | LIB-38 | 0.13 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-38_*.py` comparing standard error with CPython's once given |

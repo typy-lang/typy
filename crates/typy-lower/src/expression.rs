@@ -841,6 +841,27 @@ impl FunctionLowerer<'_> {
             let union = self.union_converted(held, &member, &parameter.ty, ty, true, span);
             return self.borrowed_result(union).value;
         }
+        // A default other than `None` of an optional union, such as `True` for
+        // `tzinfo | None | bool`, is the union's member first, then the optional's value.
+        if let typy_check::Type::Optional(inner) = &parameter.ty
+            && matches!(inner.as_ref(), typy_check::Type::Union(_))
+            && default != TypedConstant::None
+        {
+            let member = default.ty();
+            let held = Self::borrowed(constant, self.lowered_type(&member));
+            let union_ty = self.lowered_type(inner);
+            let union = self.union_converted(held, &member, inner, union_ty, true, span);
+            let union = self.borrowed_result(union);
+            let ty = self.lowered_type(&parameter.ty);
+            return self.builder.push_value(
+                Operation::Wrap {
+                    value: union.value,
+                    ty,
+                },
+                ty,
+                span,
+            );
+        }
         match self.lowered_type(&parameter.ty) {
             // A default of an optional parameter is `None` or a value of its base.
             optional @ TyirType::Optional(_) if default == TypedConstant::None => {
