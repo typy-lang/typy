@@ -101,6 +101,9 @@ special methods of an exception class yet; that is planned for 1.0
 | `BlockingIOError`, `ChildProcessError`, `ConnectionError`, `FileExistsError`, `FileNotFoundError`, `InterruptedError` | `OSError` |
 | `IsADirectoryError`, `NotADirectoryError`, `PermissionError`, `ProcessLookupError`, `TimeoutError` | `OSError` |
 | `BrokenPipeError`, `ConnectionAbortedError`, `ConnectionRefusedError`, `ConnectionResetError` | `ConnectionError` |
+| `Warning` | `Exception` |
+| `UserWarning`, `DeprecationWarning`, `PendingDeprecationWarning`, `SyntaxWarning`, `RuntimeWarning`, `FutureWarning` | `Warning` |
+| `ImportWarning`, `UnicodeWarning`, `BytesWarning`, `ResourceWarning`, `EncodingWarning` | `Warning` |
 
 `IOError` and `EnvironmentError` are other names of `OSError`, as in
 CPython. An `OSError` that `open` raises reads as CPython's, such as
@@ -108,6 +111,9 @@ CPython. An `OSError` that `open` raises reads as CPython's, such as
 one the error number gives, such as `FileNotFoundError`. Reading a file
 opened for writing raises `io.UnsupportedOperation: not readable`, which
 both `except OSError` and `except ValueError` catch.
+
+The warning categories are classes a program raises, catches and derives
+from as it does any other exception class (LIB-38).
 
 An exception class takes positional arguments of any type. The text of the
 exception follows them as in CPython: no argument gives an empty text, one

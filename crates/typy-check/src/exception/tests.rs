@@ -12,7 +12,7 @@ fn every_class_is_found_by_its_name_and_reaches_base_exception() {
             "{class:?}"
         );
     }
-    assert_eq!(BuiltinException::named("Warning"), None);
+    assert_eq!(BuiltinException::named("ExceptionGroup"), None);
 }
 
 #[test]

@@ -149,6 +149,43 @@ pub(crate) static PROCESS_LOOKUP_ERROR: TypeObject = os_class("ProcessLookupErro
 /// An operation that timed out.
 #[unsafe(export_name = "typy_rt_exception_TimeoutError")]
 pub(crate) static TIMEOUT_ERROR: TypeObject = os_class("TimeoutError", &OS_ERROR);
+/// The base of the warning categories (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_Warning")]
+pub(crate) static WARNING: TypeObject = class("Warning", &EXCEPTION);
+/// The category `warnings.warn` gives a warning without one (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_UserWarning")]
+pub(crate) static USER_WARNING: TypeObject = class("UserWarning", &WARNING);
+/// A feature that is going away, shown for code of `__main__` (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_DeprecationWarning")]
+pub(crate) static DEPRECATION_WARNING: TypeObject = class("DeprecationWarning", &WARNING);
+/// A feature that will be deprecated, ignored by default (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_PendingDeprecationWarning")]
+pub(crate) static PENDING_DEPRECATION_WARNING: TypeObject =
+    class("PendingDeprecationWarning", &WARNING);
+/// Doubtful syntax (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_SyntaxWarning")]
+pub(crate) static SYNTAX_WARNING: TypeObject = class("SyntaxWarning", &WARNING);
+/// Doubtful behaviour when the program runs (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_RuntimeWarning")]
+pub(crate) static RUNTIME_WARNING: TypeObject = class("RuntimeWarning", &WARNING);
+/// A behaviour that will change, shown to the program's users (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_FutureWarning")]
+pub(crate) static FUTURE_WARNING: TypeObject = class("FutureWarning", &WARNING);
+/// A doubtful import, ignored by default (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_ImportWarning")]
+pub(crate) static IMPORT_WARNING: TypeObject = class("ImportWarning", &WARNING);
+/// Doubtful Unicode text (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_UnicodeWarning")]
+pub(crate) static UNICODE_WARNING: TypeObject = class("UnicodeWarning", &WARNING);
+/// Doubtful use of `bytes` and `bytearray` (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_BytesWarning")]
+pub(crate) static BYTES_WARNING: TypeObject = class("BytesWarning", &WARNING);
+/// A resource the program did not release, ignored by default (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_ResourceWarning")]
+pub(crate) static RESOURCE_WARNING: TypeObject = class("ResourceWarning", &WARNING);
+/// An encoding left to the locale (LIB-38).
+#[unsafe(export_name = "typy_rt_exception_EncodingWarning")]
+pub(crate) static ENCODING_WARNING: TypeObject = class("EncodingWarning", &WARNING);
 /// `io.UnsupportedOperation`: reading a file opened for writing, or the other way round. Its
 /// bases in CPython are `OSError` and `ValueError`; `derives_from` adds the second.
 pub(crate) static UNSUPPORTED_OPERATION: TypeObject = TypeObject {

@@ -868,7 +868,7 @@ fn each_builtin_call_name_and_statement_rule_gives_its_code() {
         // Functions and builtins are not values; no requirement provides warnings or
         // exception groups.
         ("x = len\n", &["E0203"]),
-        ("x = UserWarning\n", &["E0202"]),
+        ("x = BufferError\n", &["E0202"]),
         ("x = ExceptionGroup\n", &["E0202"]),
         // A return value of another type (TYP-03, TYP-09).
         ("def f() -> str:\n    return 1\n", &["E0405"]),
@@ -1815,7 +1815,7 @@ fn statements_and_expressions_outside_the_subset_give_their_codes() {
         ("continue\n", &["E0103"]),
         ("print([x for x in 1 for y in x])\n", &["E0411"]),
         ("print({u: 1 for x in [1]})\n", &["E0205"]),
-        ("print(UserWarning)\n", &["E0202"]),
+        ("print(BufferError)\n", &["E0202"]),
         ("print(ExceptionGroup)\n", &["E0202"]),
         // `raise` takes an exception or an exception class (SMT-06, EXC-07, EXC-12).
         ("raise 1\n", &["E0415"]),

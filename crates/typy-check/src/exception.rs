@@ -52,11 +52,23 @@ pub enum BuiltinException {
     PermissionError,
     ProcessLookupError,
     TimeoutError,
+    Warning,
+    UserWarning,
+    DeprecationWarning,
+    PendingDeprecationWarning,
+    SyntaxWarning,
+    RuntimeWarning,
+    FutureWarning,
+    ImportWarning,
+    UnicodeWarning,
+    BytesWarning,
+    ResourceWarning,
+    EncodingWarning,
 }
 
 impl BuiltinException {
     /// Every built-in exception class.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 52] = [
         Self::BaseException,
         Self::SystemExit,
         Self::GeneratorExit,
@@ -97,6 +109,18 @@ impl BuiltinException {
         Self::PermissionError,
         Self::ProcessLookupError,
         Self::TimeoutError,
+        Self::Warning,
+        Self::UserWarning,
+        Self::DeprecationWarning,
+        Self::PendingDeprecationWarning,
+        Self::SyntaxWarning,
+        Self::RuntimeWarning,
+        Self::FutureWarning,
+        Self::ImportWarning,
+        Self::UnicodeWarning,
+        Self::BytesWarning,
+        Self::ResourceWarning,
+        Self::EncodingWarning,
     ];
 
     /// Returns the class a built-in name names, such as `ValueError`; `IOError` and
@@ -153,6 +177,18 @@ impl BuiltinException {
             Self::PermissionError => "PermissionError",
             Self::ProcessLookupError => "ProcessLookupError",
             Self::TimeoutError => "TimeoutError",
+            Self::Warning => "Warning",
+            Self::UserWarning => "UserWarning",
+            Self::DeprecationWarning => "DeprecationWarning",
+            Self::PendingDeprecationWarning => "PendingDeprecationWarning",
+            Self::SyntaxWarning => "SyntaxWarning",
+            Self::RuntimeWarning => "RuntimeWarning",
+            Self::FutureWarning => "FutureWarning",
+            Self::ImportWarning => "ImportWarning",
+            Self::UnicodeWarning => "UnicodeWarning",
+            Self::BytesWarning => "BytesWarning",
+            Self::ResourceWarning => "ResourceWarning",
+            Self::EncodingWarning => "EncodingWarning",
         }
     }
 
@@ -173,7 +209,8 @@ impl BuiltinException {
             | Self::StopIteration
             | Self::TypeError
             | Self::ValueError
-            | Self::OSError => Self::Exception,
+            | Self::OSError
+            | Self::Warning => Self::Exception,
             Self::IndexError | Self::KeyError => Self::LookupError,
             Self::OverflowError | Self::ZeroDivisionError => Self::ArithmeticError,
             Self::NotImplementedError | Self::RecursionError => Self::RuntimeError,
@@ -194,6 +231,17 @@ impl BuiltinException {
             | Self::PermissionError
             | Self::ProcessLookupError
             | Self::TimeoutError => Self::OSError,
+            Self::UserWarning
+            | Self::DeprecationWarning
+            | Self::PendingDeprecationWarning
+            | Self::SyntaxWarning
+            | Self::RuntimeWarning
+            | Self::FutureWarning
+            | Self::ImportWarning
+            | Self::UnicodeWarning
+            | Self::BytesWarning
+            | Self::ResourceWarning
+            | Self::EncodingWarning => Self::Warning,
         })
     }
 

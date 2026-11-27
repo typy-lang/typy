@@ -8,6 +8,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- The warning categories `Warning`, `UserWarning`, `DeprecationWarning`,
+  `PendingDeprecationWarning`, `SyntaxWarning`, `RuntimeWarning`,
+  `FutureWarning`, `ImportWarning`, `UnicodeWarning`, `BytesWarning`,
+  `ResourceWarning` and `EncodingWarning` are built-in exception classes
+  with CPython's bases, where each was E0202 (LIB-38).
 - `copy` gives `copy.copy`, `copy.deepcopy` and `copy.Error` for a value
   of any type, with CPython 3.15's results: an instance is made of its
   class without `__init__`, a deep copy keeps shared objects shared and

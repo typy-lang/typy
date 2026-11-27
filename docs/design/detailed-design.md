@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.183 |
+| Version | 2.184 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -2810,7 +2810,8 @@ the program runs, E0202.
 
 Exceptions (ADR-0013) are `Type::Exception(ExceptionClass)`, written with the
 class name. `ExceptionClass::Builtin` holds a `BuiltinException`, one of the
-classes of EXC-02 and EXC-10, each with its CPython base.
+classes of EXC-02 and EXC-10 or a warning category of LIB-38, each with its
+CPython base.
 `ExceptionClass::Class` holds a shared `ProgramException`: a class of the
 program, its ancestors that are classes of the program, nearest first, and the
 built-in class its chain reaches. `derives_from` compares the IDs of the
