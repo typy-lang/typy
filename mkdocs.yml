@@ -284,6 +284,7 @@ nav:
           - adr/0148-let-an-override-take-more-parameters-with-defaults.md
           - adr/0149-give-os-as-a-package-of-path-names-and-call-fspath.md
           - adr/0150-give-pathlib-under-cpython-s-class-names.md
+          - adr/0151-run-re-as-cpython-s-engine-in-typed-python-over-text.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

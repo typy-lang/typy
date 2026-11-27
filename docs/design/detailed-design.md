@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.171 |
+| Version | 2.172 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -596,7 +596,14 @@ handler named as literals, and `os` with `os.path` (LIB-35,
 LIB-42, ADR-0149), each function of `os.path` generic over `[S: (str,
 bytes)]` and taking `S | PathLike[S]`, with `os.fspath` and `os.PathLike`
 in the private `_fspath`, since `os` and `os.path` may not import each
-other (MOD-05). A module
+other (MOD-05), and `re` (LIB-35, ADR-0151), whose `Pattern[T]` and
+`Match[T]` are generic over `[T: (str, bytes)]` and call CPython's parser,
+compiler and engine in the private `_re_parser`, `_re_compiler` and
+`_re_engine` over `str`, a `bytes` value decoded as latin-1. `_re_engine.match`
+is `SRE(match)` of CPython's `sre_lib.h` as one loop: each label the C code
+resumes at is a mode of the loop, and each context an `_Context` on the list
+`parents`, so backtracking never deepens the call stack; the group marks and
+`lastmark` are a list and an index of `State`. A module
 gives the results and messages of CPython 3.15, as ADR-0029 says, with
 the parameters Python 3.12 has; what later versions add is planned for
 0.13 (LIB-32). After a module of the Python floor 3.15 is parsed,

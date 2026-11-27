@@ -614,6 +614,49 @@ another, such as `path / "x"` of a class derived from `Path`, is a
 `Path`, where CPython makes one of the derived class, and `parents` is a
 `tuple` (ADR-0150).
 
+## The re module
+
+`import re` gives CPython's regular expressions (LIB-35): `compile`,
+`search`, `match`, `fullmatch`, `findall`, `finditer`, `split`, `sub`,
+`subn`, `escape` and `purge`, the flags and `RegexFlag`, and `Pattern`,
+`Match` and `error`. The parser, the compiler and the engine are
+CPython's, written in typed Python, so a match, its groups, the errors
+of a bad pattern and the printout of `re.DEBUG` are CPython 3.15's
+(ADR-0151). A pattern of `str` matches `str` and one of `bytes` matches
+`bytes`, and `re.Pattern[str]` and `re.Match[bytes]` annotate them:
+
+<!-- typy-expect: accepted -->
+```python
+import re
+
+date = re.compile(r"(?P<year>\d{4})-(?P<month>\d\d)")
+found = date.search("released 2026-11, again 2027-01")
+if found is not None:
+    print(found.group("year"), found.span(), found.groupdict())
+print(date.findall("2026-11 2027-01"), date.sub(r"\2/\1", "2026-11"))
+print(re.split(r"\s*;\s*", "a ; b;c"))
+print(re.sub(r"\d+", lambda m: str(int(m.group()) * 2), "a1 b21"))
+```
+
+A group may not take part in a match, so `group`, `groups`,
+`groupdict`, `split` and `findall` give `Any`, as typeshed types them:
+`found.group(1).upper()` compiles, and a group assigned to a `str`
+variable is checked when the program runs, which raises `TypeError` for
+a group that did not match, where CPython assigns `None`.
+
+`re.error` is the class's name in Python 3.12; `re.PatternError` and
+`re.prefixmatch`, which Python 3.13 and 3.15 add, come with the names of
+later versions in 0.13 (LIB-32). `re.NOFLAG` is the flag of value 0, and
+`RegexFlag.NOFLAG` comes with the rest of enum classes in 0.13 (CLS-47).
+A `\N{name}` escape in a pattern raises `re.error` and is planned for
+0.14 (LIB-44). `re.template` and `re.TEMPLATE`, which Python 3.13
+removed, are not given. An uncaught `re.error` names its class
+`_re_constants.error`, and the `DeprecationWarning` Python 3.13 gives
+for `count`, `maxsplit` and `flags` passed by position comes with
+`warnings` in 0.13 (LIB-38). The engine runs about eight times slower
+than CPython's engine in C, and about five times faster than the same
+Python under CPython.
+
 ## The string module
 
 `import string` gives CPython's `string` module in typed Python

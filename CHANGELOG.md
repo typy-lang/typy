@@ -8,6 +8,16 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `re` gives CPython's regular expressions, written in typed Python that
+  CPython also runs: `compile`, `search`, `match`, `fullmatch`,
+  `findall`, `finditer`, `split`, `sub`, `subn`, `escape` and `purge`,
+  the flags and `RegexFlag`, and `Pattern[T]` and `Match[T]` for `str`
+  and `bytes`, with CPython 3.15's matches, groups, errors and
+  `re.DEBUG` printout. A group that may not match is `Any`, as typeshed
+  types it. `re.PatternError` and `re.prefixmatch` come with LIB-32, and
+  `\N{name}` in a pattern is planned for 0.14 (LIB-35, LIB-44,
+  ADR-0151).
+
 - `pathlib` gives `PurePath`, `PurePosixPath`, `Path` and `PosixPath`,
   written in typed Python that CPython also runs: joining, splitting and
   renaming paths, the tests of the kind of a file, listing and walking

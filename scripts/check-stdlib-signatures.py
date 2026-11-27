@@ -178,6 +178,31 @@ def collect(
                     module[alias.name] = found[alias.name]
 
 
+def reexported(tree: ast.Module) -> dict[str, Function | str]:
+    """Returns the names a module imports from a private module of the standard library and
+    lists in `__all__`, which it gives as its own, as `re` gives `error`."""
+    listed: set[str] = set()
+    for statement in tree.body:
+        if (
+            isinstance(statement, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "__all__" for target in statement.targets)
+            and isinstance(statement.value, ast.List)
+        ):
+            listed.update(
+                element.value
+                for element in statement.value.elts
+                if isinstance(element, ast.Constant) and isinstance(element.value, str)
+            )
+    found: dict[str, Function | str] = {}
+    for statement in tree.body:
+        if isinstance(statement, ast.ImportFrom) and (statement.module or "").startswith("_"):
+            for alias in statement.names:
+                name = alias.asname or alias.name
+                if name in listed:
+                    found[name] = "value"
+    return found
+
+
 def public(module: dict[str, Function | str]) -> dict[str, Function | str]:
     """Returns the names of `module` a program may use: those without a leading underscore."""
     return {name: entry for name, entry in module.items() if not name.startswith("_")}
@@ -245,7 +270,9 @@ def main() -> int:
         if not stub_path.is_file():
             stub_path = STUBS / "stdlib" / pathlib.Path(*parts) / "__init__.pyi"
         own: dict[str, Function | str] = {}
-        collect(ast.parse(source.read_text()).body, own, None)
+        tree = ast.parse(source.read_text())
+        collect(tree.body, own, None)
+        own.update(reexported(tree))
         stub: dict[str, Function | str] = {}
         collect(ast.parse(stub_path.read_text()).body, stub, STUBS / "stdlib", stub_path.parent)
         own, stub = public(own), public(stub)

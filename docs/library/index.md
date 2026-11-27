@@ -30,6 +30,7 @@ TyPy 0.12 provides these modules of the standard library:
 | `datetime` | `date`, `time`, `datetime`, `timedelta`, `tzinfo` and `timezone` | [Built-in functions and modules](functions-and-modules.md#the-datetime-module) |
 | `os` and `os.path` | `os.path`, `os.fspath`, `os.PathLike` and the separators, and the functions of POSIX paths | [Built-in functions and modules](functions-and-modules.md#the-os-and-ospath-modules) |
 | `pathlib` | `PurePath`, `Path` and their POSIX classes | [Built-in functions and modules](functions-and-modules.md#the-pathlib-module) |
+| `re` | Regular expressions: `Pattern`, `Match`, the flags, and the functions that search, split and replace | [Built-in functions and modules](functions-and-modules.md#the-re-module) |
 | `string` | Its constants, `capwords` and `Template` | [Built-in functions and modules](functions-and-modules.md#the-string-module) |
 | `base64` | The Base64, Base32, Base16, Ascii85 and Base85 encoders and decoders | [Built-in functions and modules](functions-and-modules.md#the-base64-module) |
 | `textwrap` | `TextWrapper`, `wrap`, `fill`, `shorten`, `dedent` and `indent` | [Built-in functions and modules](functions-and-modules.md#the-textwrap-module) |
