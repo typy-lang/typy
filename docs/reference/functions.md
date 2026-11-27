@@ -172,7 +172,10 @@ function or a block, in a generic class and in a protocol, and on a
 method a derived class overrides (TYP-35, ADR-0137). `@staticmethod` and
 `@classmethod` stay on each overload; any other decorator on an overload
 is E0404. A call that unpacks with `*` or `**` takes the overload its
-values fit. The implementation may be decorated, and it may have type
+values fit. A call with an `Any` value that more than one overload takes
+runs the implementation with the value and gives `Any`, as type
+checkers read it, since the value may be either overload's when the
+program runs (TYP-25). The implementation may be decorated, and it may have type
 parameters, as each overload may. A call solves the overload's type
 parameters from its arguments and runs the implementation's copy for the
 types they give (ADR-0138). In that copy each parameter has the

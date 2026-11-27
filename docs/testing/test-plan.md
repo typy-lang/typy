@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.91 |
+| Version | 1.92 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -360,7 +360,7 @@ that the specification does not define.
 | TYP-26 | 0.12 | IT | `crates/typy-check/tests/integration/result_inference.rs` for a result inferred from one `return`, from several, and from none, and each case that keeps the annotation; `tests/conformance/typ/TYP-26_*.py` |
 | TYP-27 | 0.12 | UT, IT | `crates/typy-check/src/body/first_add/tests.rs` for the scan of a body's assignments; `crates/typy-check/tests/integration/first_add.rs` for each statement that adds to an empty list, dict or set, a read before it, a value without a type, and no such statement; `tests/conformance/typ/TYP-27_*.py` |
 | TYP-28 | 0.12 | UT, IT | `crates/typy-check/src/literal_type/tests.rs` for literal values, their text and which values a literal type takes; `crates/typy-check/tests/integration/literal_types.rs` for each literal kind, a constant, variable, attribute and result that pass, values that are E0431, annotations that are E0408, and narrowing by `==`, `in` and `match`; `tests/conformance/typ/TYP-28_*.py` |
-| TYP-29 | 0.12 | UT, IT | `crates/typy-check/tests/integration/overloads.rs` for a call that matches each signature, one that matches none, a body that breaks a signature, overloads their implementation does not fit, positional-only overload parameters taken by place or by `*args`, keyword-only and variadic overload parameters, a call of a class checked against its `__init__` overloads, overloads without an implementation, and `overload` as a value and a type; `tests/conformance/typ/TYP-29_*.py` |
+| TYP-29 | 0.12 | UT, IT | `crates/typy-check/tests/integration/overloads.rs` for a call that matches each signature, one that matches none, a body that breaks a signature, overloads their implementation does not fit, positional-only overload parameters taken by place or by `*args`, keyword-only and variadic overload parameters, a call of a class checked against its `__init__` overloads, overloads without an implementation, and `overload` as a value and a type; `tests/conformance/typ/TYP-29_*.py`; `tests/conformance/typ/TYP-25_an_any_value_two_overloads_take_runs_the_implementation.py` for an `Any` value more than one overload takes |
 | TYP-30 | 0.12 | UT, IT | `crates/typy-check/src/self_type/tests.rs` for reading `Self` as a class; `crates/typy-check/tests/integration/self_type.rs` for `Self` through a base and a derived class, as a parameter, an optional result and a class method's, and an instance of the own class refused, E0433; `tests/conformance/typ/TYP-30_*.py` |
 | TYP-31 | 0.12 | UT, IT | `crates/typy-check/src/guard_type/tests.rs` for the guard's text and value; `crates/typy-check/tests/integration/guards.rs` for narrowing after a `TypeGuard` and a `TypeIs` call, `TypeIs`'s narrowing in the `else` branch, and guards written elsewhere, E0408; `crates/typy-runtime/src/not_implemented/tests.rs` for the `TypeError`; `tests/conformance/typ/TYP-31_*.py` |
 | TYP-32 | 0.13 | UT, IT | `typy-check` tests of each key kind and of a missing or unknown key; `tests/conformance/typ/TYP-32_*.py` |

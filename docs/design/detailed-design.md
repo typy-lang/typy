@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.166 |
+| Version | 2.167 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -1332,7 +1332,10 @@ which take the overloads of what they copy. `overloaded_call`, from
 `call_named_value` and `instance_made`, which so checks a call of a class
 against the overloads of its `__init__`, solves each overload's type
 parameters with `solved_overload`, binds the arguments to the view `fit`
-gives of it, and keeps the first binding with no error.
+gives of it, and keeps the first binding with no error. When that binding
+converts an `Any` value and `later_fits` finds a later overload that takes the
+call too, a non-generic implementation is called with the arguments bound to
+its own signature, and the call's type is `Any` (TYP-25).
 `implementation_types` solves a generic implementation's type parameters
 from the overload, `object` for one it leaves open, and
 `implementation_copy` asks for its copy: for a function that is not a

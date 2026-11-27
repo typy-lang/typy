@@ -456,3 +456,32 @@ fn typ_29_a_call_skips_an_overload_that_does_not_fit() {
     let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
     assert_eq!(codes, ["E0432"], "{found:?}");
 }
+
+#[test]
+fn typ_25_an_any_value_more_than_one_overload_takes_runs_the_implementation() {
+    let head = "from typing import Any, overload\n\n\ndef held(x: Any) -> Any:\n    return x\n\n\n";
+    let accepted = [
+        // Two overloads take it: the implementation runs, and the call gives `Any`.
+        "@overload\ndef double(value: int) -> int: ...\n@overload\ndef double(value: str) -> str: ...\n\
+         def double(value: int | str) -> int | str:\n    if isinstance(value, int):\n        \
+         return value * 2\n    return value + value\n\n\nprint(double(held('a')).upper())\n",
+        // One takes it, as the other needs another argument: that overload's result.
+        "@overload\ndef pad(text: str) -> str: ...\n@overload\ndef pad(text: str, width: int) -> str: ...\n\
+         def pad(text: str, width: int = 2) -> str:\n    return text * width\n\n\n\
+         print(pad(held('a')).upper())\n",
+        // A container held as `Any` that two overloads take.
+        "@overload\ndef first(items: list[int]) -> int: ...\n@overload\ndef first(items: str) -> str: ...\n\
+         def first(items: list[int] | str) -> int | str:\n    return items[0]\n\n\n\
+         print(first(held([1, 2])))\n",
+        // A generic implementation runs as the first overload's copy.
+        "@overload\ndef same[T](value: T, tag: int) -> T: ...\n@overload\ndef same[T](value: T, tag: str) -> T: ...\n\
+         def same[T](value: T, tag: int | str) -> T:\n    return value\n\n\nprint(same(1, held(2)))\n",
+    ];
+    for source in accepted {
+        assert_eq!(
+            app(&format!("{head}{source}")),
+            Vec::<String>::new(),
+            "{source}"
+        );
+    }
+}

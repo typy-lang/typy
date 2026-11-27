@@ -286,6 +286,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A call of an overloaded function with an `Any` value that more than one
+  overload takes runs the implementation and gives `Any`, where it took
+  the first overload and raised `TypeError` for a value of another's
+  type (TYP-25, TYP-29).
 - A `tuple[T, ...]` of instances of a class is held where one of a base's
   instances is declared, so an override may return `tuple[Square, ...]`
   for its base's `tuple[Shape, ...]`, where it was refused with E0404

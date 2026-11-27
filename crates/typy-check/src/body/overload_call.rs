@@ -62,6 +62,29 @@ impl BodyChecker<'_> {
                 self.diagnostics.truncate(mark);
                 continue;
             };
+            // An `Any` value another overload takes too may be either's when the program
+            // runs, as CPython runs the implementation, so the call runs the implementation
+            // with the value and gives `Any`, as type checkers read it (TYP-25).
+            if !unpacks
+                && bound.iter().any(|argument| from_any(&argument.value))
+                && self.program.generic(function).is_none()
+                && self.later_fits(
+                    &overloads[index + 1..],
+                    skip,
+                    name,
+                    (arguments, keywords),
+                    span,
+                )
+            {
+                let signature = self.program.signatures[function.0 as usize].clone();
+                let mark = self.diagnostics.len();
+                if let Ok(through) = self.bind_to(&signature, skip, name, arguments, keywords, span)
+                    && self.diagnostics.len() == mark
+                {
+                    return Some(Ok((function, through, Type::Any)));
+                }
+                self.diagnostics.truncate(mark);
+            }
             // A call that unpacks with `*` or `**` passes each value as it is, so it goes
             // through the adapter with the overload's own parameter types (TYP-35).
             if unpacks {
@@ -91,6 +114,35 @@ impl BodyChecker<'_> {
             .with_help(format!("its overloads are {}", shown.join(", "))),
             span,
         )))
+    }
+
+    /// Returns true when one of `overloads` takes the call too.
+    fn later_fits(
+        &mut self,
+        overloads: &[FunctionSignature],
+        skip: usize,
+        name: &str,
+        (arguments, keywords): (&[Expr], &[Keyword]),
+        span: Span,
+    ) -> bool {
+        for overload in overloads {
+            let Some(overload) = self.solved_overload(overload, skip, (arguments, keywords)) else {
+                continue;
+            };
+            let mark = self.diagnostics.len();
+            let bound = self.bind_to(&overload, skip, name, arguments, keywords, span);
+            let fits = bound.is_ok()
+                && self
+                    .diagnostics
+                    .iter()
+                    .skip(mark)
+                    .all(|diagnostic| diagnostic.severity() != Severity::Error);
+            self.diagnostics.truncate(mark);
+            if fits {
+                return true;
+            }
+        }
+        false
     }
 
     /// Returns the call of the overloaded method `target`, with the instance argument
@@ -427,5 +479,15 @@ pub(super) fn substituted(
             })
             .collect(),
         returns: signature.returns.substituted(owner, types),
+    }
+}
+
+/// Returns true for an argument that is an `Any` value converted to its parameter's type,
+/// which the value's type decides only when the program runs (TYP-25).
+fn from_any(value: &TypedExpr) -> bool {
+    match &value.kind {
+        TypedExprKind::Cast(check) => check.from_any,
+        TypedExprKind::AnyToContainer { .. } => true,
+        _ => false,
     }
 }
