@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.168 |
+| Version | 2.169 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -1409,7 +1409,9 @@ member's class variable as a call of `ENUM_MEMBER` followed by the class
 name, or the class variable of the member an alias names, then the body
 the class wrote, then `__init__`, `name`, `value`, `__repr__`, `__str__`
 and the static methods `ENUM_LOOKUP`, `ENUM_NAMED` and `ENUM_MEMBERS`,
-whose names `class_type.rs` holds. `Dataclasses::enums` notes each enum
+whose names `class_type.rs` holds. A `__repr__` or `__str__` the body
+defines stands in place of the written one, as an override does in
+CPython. `Dataclasses::enums` notes each enum
 class, so a class derived from one is reported. In `body/enum_call.rs`,
 `enum_member_made` reads the member call as `instance_made`;
 `new_instance` calls `enum_lookup`, the subscript `enum_named`, and

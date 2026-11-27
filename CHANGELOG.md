@@ -286,6 +286,8 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- An enum class may define `__repr__` and `__str__`, which replace the
+  ones `Enum` gives, where the class was refused with E0202 (CLS-44).
 - A method of a class over a constrained type parameter, such as
   `class Text[S: (str, bytes)]`, reads an attribute typed `S` as each
   constraint, so `self.value[:count]` and `self.value.find(other)`

@@ -23,6 +23,9 @@ mod flag;
 /// The names of the methods the expansion writes, which a member may not take.
 const WRITTEN: [&str; 5] = ["name", "value", "_name_", "_value_", "__init__"];
 
+/// The written methods a class may define itself, whose definition then stands.
+const OVERRIDABLE: [&str; 2] = ["__repr__", "__str__"];
+
 /// The kinds of enum class TyPy gives: `Enum`; `IntEnum` and `StrEnum`, whose members are also
 /// their `int` or `str` values; and `Flag` and `IntFlag`, whose members are bits that combine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,8 +137,21 @@ impl Dataclasses {
             .insert((module.to_owned(), class.clone()), !members.is_empty());
         let mut expanded: Vec<Stmt> = Vec::with_capacity(body.len() + members.len() + 8);
         expanded.extend(member_variables(&class, &members, at));
+        // A `__repr__` or `__str__` the class defines replaces the one `Enum` gives, as an
+        // override does in CPython.
+        let own: Vec<String> = body
+            .iter()
+            .filter_map(|statement| match statement {
+                Stmt::FunctionDef { name, .. } if OVERRIDABLE.contains(&name.name.as_str()) => {
+                    Some(name.name.clone())
+                }
+                _ => None,
+            })
+            .collect();
         expanded.append(body);
-        expanded.extend(methods(&class, (&members, kind), at));
+        expanded.extend(methods(&class, (&members, kind), at).into_iter().filter(
+            |method| !matches!(method, Stmt::FunctionDef { name, .. } if own.contains(&name.name)),
+        ));
         *body = expanded;
         // A flag keeps its composites in a module variable the class statement leaves empty.
         if kind.is_flag() {
