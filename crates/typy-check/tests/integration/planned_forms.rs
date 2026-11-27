@@ -113,3 +113,9 @@ fn a_typing_name_of_a_later_release_is_planned_only_from_typing() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_name_collections_never_had_is_no_name_of_it() {
+    let found = messages("import collections\nprint(collections.nosuchname)\n");
+    assert_eq!(found[0].0, "E0425");
+}

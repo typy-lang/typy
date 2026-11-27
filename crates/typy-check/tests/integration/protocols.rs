@@ -352,3 +352,33 @@ fn gen_17_a_member_that_raises_not_implemented_error_is_abstract() {
     );
     assert_eq!(app(&accepted), Vec::<String>::new());
 }
+
+#[test]
+fn gen_17_a_constrained_parameter_beside_another_member_takes_its_first_constraint() {
+    // `S` no argument gives, which the result does not name, takes `str`.
+    let accepted = "def size[S: (str, bytes)](given: int | S) -> int:\n    \
+                    if isinstance(given, int):\n        return given\n    return len(given)\n\n\n\
+                    print(size(3), size('ab'), size(b'xyz'))\n";
+    assert_eq!(app(accepted), Vec::<String>::new());
+    // One the result names stays unsolved, as the value of the call would be of its type.
+    let refused = "def same[S: (str, bytes)](given: int | S) -> S:\n    \
+                   if isinstance(given, int):\n        raise ValueError(given)\n    return given\n\n\n\
+                   print(same(3))\n";
+    assert_eq!(app(refused), ["E0404"]);
+}
+
+#[test]
+fn gen_02_a_union_member_a_value_takes_leaves_the_other_members_unsolved() {
+    // An `int` goes to `int`, so `T` of `list[T]` is not solved from it, and a parameter
+    // without constraints no argument gives is refused.
+    let source = "def count[T](given: int | list[T]) -> int:\n    \
+                  if isinstance(given, int):\n        return given\n    return len(given)\n\n\n\
+                  print(count([1, 2]), count(3))\n";
+    assert_eq!(app(source), ["E0404"]);
+    // A parameter a class bounds may take an instance, and a constrained one may not.
+    let source = "class Base:\n    pass\n\n\nclass Leaf(Base):\n    pass\n\n\n\
+                  def kind[S: (str, bytes), B: Base](given: S | B) -> str:\n    \
+                  if isinstance(given, Base):\n        return 'base'\n    return 'text'\n\n\n\
+                  print(kind(Leaf()))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}

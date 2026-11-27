@@ -85,3 +85,12 @@ fn a_signature_that_does_not_fit_is_refused_with_the_reason() {
         );
     }
 }
+
+#[test]
+fn cls_04_a_class_method_with_type_parameters_is_left_to_its_copies() {
+    let source = "class Shape:\n    @classmethod\n    def make[T](cls, value: T) -> T:\n        \
+                  return value\n\n\nclass Square(Shape):\n    @classmethod\n    \
+                  def make[T](cls, value: T) -> T:\n        return value\n\n\n\
+                  print(Square.make(3), Shape.make('a'))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
