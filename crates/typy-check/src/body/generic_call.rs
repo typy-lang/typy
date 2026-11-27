@@ -169,10 +169,9 @@ impl BodyChecker<'_> {
         for (position, (parameter, solution)) in
             bounded.iter().zip(solved).enumerate().skip(known.len())
         {
-            if stand_ins[position]
-                && let Some(partner) = solution
-            {
-                types.push(partner);
+            // A stand-in was given its partner above, which needs no check of the bound.
+            if stand_ins[position] {
+                types.push(solution.unwrap_or(Type::Error));
                 continue;
             }
             match self.type_argument(parameter, solution, name, span) {

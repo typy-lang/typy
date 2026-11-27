@@ -394,3 +394,28 @@ fn exp_17_unpacked_values_widen_to_a_union_of_star_args() {
         assert_eq!(app(source), Vec::<String>::new(), "{source}");
     }
 }
+
+#[test]
+fn gen_17_a_protocol_parameter_outside_a_union_stands_for_its_protocol() {
+    let head = "from typing import Protocol\n\n\nclass Named(Protocol):\n    def name(self) -> str: ...\n\n\n\
+                class Item:\n    def name(self) -> str:\n        return 'item'\n\n\n";
+    let accepted = [
+        // An optional protocol parameter left out stands for the protocol.
+        "def describe(count: int, given: Named | None = None) -> str:\n    \
+         if given is None:\n        return str(count)\n    return given.name()\n\n\n\
+         print(describe(1), describe(2, Item()))\n",
+        // Two protocols in one union: a value of either keeps both, and a value of another
+        // member leaves each standing for its protocol.
+        "class Sized(Protocol):\n    def size(self) -> int: ...\n\n\n\
+         def label(value: int | Named | Sized) -> str:\n    \
+         if isinstance(value, int):\n        return str(value)\n    return 'object'\n\n\n\
+         print(label(3), label(Item()))\n",
+    ];
+    for source in accepted {
+        assert_eq!(
+            app(&format!("{head}{source}")),
+            Vec::<String>::new(),
+            "{source}"
+        );
+    }
+}
