@@ -66,10 +66,15 @@ pub enum SystemFunction {
     /// `touch(path: str, mode: int, exist_ok: bool) -> int`: sets an existing file's times or
     /// creates it, as `Path.touch` does; the error number or 0.
     Touch,
+    /// `copy(value: object) -> object`: a shallow copy, as `copy.copy` makes it (LIB-33).
+    Copy,
+    /// `deepcopy(value: object, memo: dict[int, Any] | None) -> object`: a deep copy through
+    /// the memo, as `copy.deepcopy` makes it (LIB-33).
+    Deepcopy,
 }
 
 /// Each function of `_typy` by its name.
-const FUNCTIONS: [(&str, SystemFunction); 24] = [
+const FUNCTIONS: [(&str, SystemFunction); 26] = [
     ("clock", SystemFunction::Clock),
     ("clock_ns", SystemFunction::ClockNs),
     ("sleep", SystemFunction::Sleep),
@@ -94,6 +99,8 @@ const FUNCTIONS: [(&str, SystemFunction); 24] = [
     ("unlink", SystemFunction::Unlink),
     ("rename", SystemFunction::Rename),
     ("touch", SystemFunction::Touch),
+    ("copy", SystemFunction::Copy),
+    ("deepcopy", SystemFunction::Deepcopy),
 ];
 
 impl SystemFunction {
@@ -144,6 +151,14 @@ impl SystemFunction {
             Self::Rmdir | Self::Unlink => (vec![Type::Str], Type::Int),
             Self::Rename => (vec![Type::Str, Type::Str], Type::Int),
             Self::Touch => (vec![Type::Str, Type::Int, Type::Bool], Type::Int),
+            Self::Copy => (vec![Type::Object], Type::Object),
+            Self::Deepcopy => {
+                let memo = Type::Dict(Box::new(Type::Int), Box::new(Type::Any));
+                (
+                    vec![Type::Object, Type::Optional(Box::new(memo))],
+                    Type::Object,
+                )
+            }
         }
     }
 }

@@ -59,6 +59,10 @@ pub struct CDataClass {
     pub item: *const CDataClass,
     /// The number of an array's items.
     pub length: u64,
+    /// 1 when the class's values hold a pointer: a pointer, a `c_char_p` or a `c_void_p`, or
+    /// an array or a structure that holds one, as CPython's `TYPEFLAG_HASPOINTER` marks it;
+    /// `copy` refuses such a value (LIB-33).
+    pub pointers: u64,
 }
 
 // SAFETY: a class is a constant the compiler emits, which nothing writes.
@@ -138,6 +142,34 @@ pub unsafe extern "C" fn typy_rt_cdata_new(class: *const CDataClass) -> *mut CDa
         });
     }
     object
+}
+
+/// Returns a new object of the class of `object` with its own buffer, holding a copy of the
+/// bytes of `object`'s value, as `copy.copy` and `copy.deepcopy` make it; a value that holds a
+/// pointer raises `ValueError`, as CPython refuses to pickle it (LIB-33, ADR-0152).
+///
+/// # Safety
+///
+/// `object` points to a live `ctypes` object.
+pub(crate) unsafe fn copied(
+    object: *mut ObjectHeader,
+) -> Result<*mut ObjectHeader, *mut crate::ExceptionObject> {
+    let source = as_cdata(object);
+    let class = class_of(source);
+    if class.pointers != 0 {
+        return Err(raise(
+            ExceptionKind::ValueError,
+            "ctypes objects containing pointers cannot be pickled",
+        ));
+    }
+    // SAFETY: the caller's guarantee; the new buffer holds the class's size, as the source's
+    // value does, and the two never overlap.
+    unsafe {
+        let made = typy_rt_cdata_new(class);
+        let size = usize::try_from(class.size).unwrap_or(0);
+        core::ptr::copy_nonoverlapping((*source).address, (*made).address, size);
+        Ok(made.cast())
+    }
 }
 
 /// Returns `length` bytes of the heap for an object.

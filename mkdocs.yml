@@ -285,6 +285,7 @@ nav:
           - adr/0149-give-os-as-a-package-of-path-names-and-call-fspath.md
           - adr/0150-give-pathlib-under-cpython-s-class-names.md
           - adr/0151-run-re-as-cpython-s-engine-in-typed-python-over-text.md
+          - adr/0152-copy-values-by-their-runtime-layout.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

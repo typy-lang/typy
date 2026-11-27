@@ -473,6 +473,8 @@ fn tyir_class(
             _ => None,
         },
         format: method("__format__"),
+        copy: method("__copy__"),
+        deep_copy: method("__deepcopy__"),
         public: class.generic.map(|generic| generic.0),
         constructor: program
             .boxed_classes

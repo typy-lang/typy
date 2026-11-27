@@ -432,7 +432,7 @@ pub(super) fn unsupported_base(span: Span) -> Diagnostic {
 /// `__iter__` and `__next__` (CST-08) and `__enter__` and `__exit__` (CST-05). Any other name that starts and ends with two
 /// underscores changes how Python treats the instances, and waits for the operator methods of
 /// 0.4 (CLS-07).
-const SPECIAL_METHODS: [&str; 73] = [
+const SPECIAL_METHODS: [&str; 75] = [
     "__init__",
     "__str__",
     "__repr__",
@@ -509,6 +509,9 @@ const SPECIAL_METHODS: [&str; 73] = [
     "__format__",
     // The path of an object, which `os.fspath`, `os.path` and `open` call (CLS-53).
     "__fspath__",
+    // A class's own copies, which `copy.copy` and `copy.deepcopy` call (LIB-33).
+    "__copy__",
+    "__deepcopy__",
 ];
 
 /// The classes a module's class bodies may name: each by its name, the type of each one's
@@ -2255,6 +2258,7 @@ fn check_special_method(method: &Definition<'_>, name: &Identifier, diagnostics:
         }
         "__float__" | "__int__" | "__floor__" | "__ceil__" | "__trunc__" | "__round__"
         | "__format__" => check_number_method(method, name, diagnostics),
+        "__copy__" | "__deepcopy__" => check_copy_method(method, name, diagnostics),
         "__fspath__"
             if method.signature.parameters.len() != 1
                 || !matches!(
@@ -2334,6 +2338,51 @@ fn check_number_method(method: &Definition<'_>, name: &Identifier, diagnostics: 
                 format!("`{}` {written}", name.name),
             )
             .with_rule(RuleId::CLS_50),
+        );
+    }
+}
+
+/// Checks the signature of `__copy__` and `__deepcopy__`: each returns the class or `Self`,
+/// since `copy.copy` and `copy.deepcopy` give a value of the type they were given, `__copy__`
+/// takes only `self`, and `__deepcopy__` takes `self` and the memo, a `dict[int, Any]`, which
+/// the runtime passes (LIB-33, ADR-0152).
+fn check_copy_method(method: &Definition<'_>, name: &Identifier, diagnostics: &mut Diagnostics) {
+    let signature = &method.signature;
+    let own = match &signature.returns {
+        Type::SelfType(_) => true,
+        Type::Instance(instance) => {
+            Some(instance.id) == method.class
+                || instance
+                    .generic
+                    .as_ref()
+                    .is_some_and(|(generic, _)| Some(*generic) == method.class)
+        }
+        _ => false,
+    };
+    // The memo holds its values as objects, as a `dict[int, object]` holds them too.
+    let memo = |ty: &Type| {
+        matches!(ty, Type::Dict(key, value)
+            if **key == Type::Int && matches!(**value, Type::Any | Type::Object))
+    };
+    let (fits, written) = if name.name == "__copy__" {
+        (
+            own && signature.parameters.len() == 1,
+            "takes only `self` and returns the class or `Self`",
+        )
+    } else {
+        (
+            own && signature.parameters.len() == 2 && memo(&signature.parameters[1].ty),
+            "takes `self` and the memo, a dict[int, Any], and returns the class or `Self`",
+        )
+    };
+    if !fits {
+        diagnostics.push(
+            Diagnostic::new(
+                DiagnosticCode::error(404),
+                name.span,
+                format!("`{}` {written}", name.name),
+            )
+            .with_rule(RuleId::LIB_33),
         );
     }
 }

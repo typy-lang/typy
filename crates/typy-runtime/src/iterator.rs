@@ -3,6 +3,8 @@
 
 mod boxed;
 pub(crate) use boxed::typy_rt_any_iterator;
+mod copied;
+pub(crate) use copied::copied;
 mod instance;
 mod reversed;
 #[cfg(test)]

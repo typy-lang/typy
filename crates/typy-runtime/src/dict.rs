@@ -19,7 +19,8 @@ pub(crate) use operations::typy_rt_dict_new;
 pub(crate) use operations::{
     typy_rt_dict_clear, typy_rt_dict_contains, typy_rt_dict_copy, typy_rt_dict_equal,
     typy_rt_dict_has_item, typy_rt_dict_key, typy_rt_dict_length, typy_rt_dict_next,
-    typy_rt_dict_pop, typy_rt_dict_popitem, typy_rt_dict_set, typy_rt_dict_value,
+    typy_rt_dict_pop, typy_rt_dict_popitem, typy_rt_dict_set, typy_rt_dict_update,
+    typy_rt_dict_value,
 };
 pub(crate) use text::typy_rt_dict_repr;
 

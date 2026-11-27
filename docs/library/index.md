@@ -30,6 +30,7 @@ TyPy 0.12 provides these modules of the standard library:
 | `datetime` | `date`, `time`, `datetime`, `timedelta`, `tzinfo` and `timezone` | [Built-in functions and modules](functions-and-modules.md#the-datetime-module) |
 | `os` and `os.path` | `os.path`, `os.fspath`, `os.PathLike` and the separators, and the functions of POSIX paths | [Built-in functions and modules](functions-and-modules.md#the-os-and-ospath-modules) |
 | `pathlib` | `PurePath`, `Path` and their POSIX classes | [Built-in functions and modules](functions-and-modules.md#the-pathlib-module) |
+| `copy` | `copy`, `deepcopy` and `Error`: shallow and deep copies of a value of any type | [Built-in functions and modules](functions-and-modules.md#the-copy-module) |
 | `re` | Regular expressions: `Pattern`, `Match`, the flags, and the functions that search, split and replace | [Built-in functions and modules](functions-and-modules.md#the-re-module) |
 | `string` | Its constants, `capwords` and `Template` | [Built-in functions and modules](functions-and-modules.md#the-string-module) |
 | `base64` | The Base64, Base32, Base16, Ascii85 and Base85 encoders and decoders | [Built-in functions and modules](functions-and-modules.md#the-base64-module) |
@@ -42,8 +43,8 @@ TyPy 0.12 provides these modules of the standard library:
 | `ctypes` | Calls into C libraries, with C objects, pointers, arrays and structures | [C interoperability](../extending/c-interop.md) |
 
 A module or name planned for a later release is refused with E0201,
-naming the release: `copy` (LIB-33) and `re` (LIB-35), and
-`warnings` (LIB-38) in 0.13; `json`, `functools`, `argparse`, `logging`
-and `csv` (LIB-36) in 0.14; the rest of `os` (LIB-07) in 1.0; and
-`doctest` in a release after 1.0. Each other module is E0206. From the Python floor
-3.15, `math` also gives `math.integer` (LIB-26).
+naming the release: `warnings` (LIB-38) in 0.13; `json`, `functools`,
+`argparse`, `logging` and `csv` (LIB-36) in 0.14; the rest of `os`
+(LIB-07) in 1.0; and `doctest` in a release after 1.0. Each other module
+is E0206. From the Python floor 3.15, `math` also gives `math.integer`
+(LIB-26).

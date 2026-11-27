@@ -1,7 +1,7 @@
 """Fraction, infinite-precision, rational numbers."""
 
 import math
-from typing import overload
+from typing import Any, Self, overload
 
 __all__ = ["Fraction"]
 
@@ -819,6 +819,17 @@ class Fraction:
     def __bool__(self) -> bool:
         """a != 0"""
         return self._numerator != 0
+
+    # support for copy and deepcopy
+
+    # A Fraction is immutable, so it is its own copy. CPython calls a subclass to copy its
+    # instance, which waits for calls of a class known only when the program runs (CLS-39,
+    # planned for 0.14); until then an instance of a subclass is its own copy too.
+    def __copy__(self) -> Self:
+        return self
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> Self:
+        return self
 
 
 def _normalized(numerator: int, denominator: int) -> tuple[int, int]:

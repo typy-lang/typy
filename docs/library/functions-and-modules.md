@@ -454,6 +454,83 @@ collections of `collections.abc` they need (CLS-37). Until then a
 `deque` is no `Sequence`: `isinstance(d, Sequence)` is false, where
 CPython registers `deque` as a `MutableSequence`.
 
+## The copy module
+
+`import copy` gives `copy.copy`, `copy.deepcopy` and `copy.Error`
+(LIB-33). A copy has the type of the value copied, which may be of any
+type: a number, a fixed tuple, a list, an instance of any class, an
+iterator, or a value held as `Any`. The runtime copies each object by
+its layout, in the order of CPython 3.15's `copy` (ADR-0152):
+
+| Value | `copy.copy` gives | `copy.deepcopy` gives |
+| --- | --- | --- |
+| A number, `str`, `bytes`, `None`, a range, a function or a class | The value itself | The value itself |
+| A tuple | The tuple itself | The tuple itself when no item changed, else a new tuple |
+| A list, a dict, a set or a `bytearray` | A new one of the same items | A new one of copies of the items |
+| An instance, a named tuple, a dataclass or an exception | A new object of its class, made without `__init__`, with the same attributes | The same, with copies of the attributes |
+| An object of a class with `__copy__` or `__deepcopy__` | What `__copy__` returns | What `__deepcopy__(memo)` returns |
+| An iterator | An iterator over the same source at the same position | An iterator over a copy of the source |
+| A `ctypes` value | A new value with a copy of its bytes | The same |
+
+<!-- typy-expect: accepted -->
+```python
+from __future__ import annotations
+
+import copy
+from typing import Any, Self
+
+
+class Node:
+    def __init__(self, name: str, children: list[Node]) -> None:
+        self.name = name
+        self.children = children
+
+    def __copy__(self) -> Self:
+        return self
+
+
+leaf = Node("leaf", [])
+tree = Node("root", [leaf, leaf])
+twin = copy.deepcopy(tree)
+twin.children[0].name = "changed"
+print(twin.children[1].name, leaf.name, copy.copy(tree) is tree)
+memo: dict[int, Any] = {}
+first = copy.deepcopy(leaf, memo)
+again = copy.deepcopy([leaf], memo)
+print(again[0] is first)
+```
+
+A deep copy copies each object it reaches once, so objects shared in
+the original are shared in the copy, and a structure that holds itself
+holds its copy. `deepcopy` keeps what it copied in `memo`, a
+`dict[int, Any]` keyed by each original's address, which a class's
+`__deepcopy__` passes on. A structure nested past the stack's limit
+raises `RecursionError`.
+
+`__copy__` takes only `self` and `__deepcopy__` takes `self` and the
+memo, as `dict[int, Any]` or `dict[int, object]`; each returns the class
+or `Self`, and any other signature is refused with E0404. An enum member, a compiled
+pattern, a match and a `Fraction` are their own copies; a copy of a
+`random.Random` generator has a state of its own.
+
+A generator, a view of a dict, a module, `sys.version_info`, a file and
+a `ctypes` value that holds a pointer cannot be copied, and raise
+CPython's `TypeError` or `ValueError`. Three differences from CPython
+remain:
+
+- An exception is copied without running its class's `__init__`;
+  CPython calls the class with the exception's `args`, which runs an
+  `__init__` of the class's own again.
+- A class derived from `dict` or `list` that defines `__setitem__` or
+  `append` again gets its items set as the built-in sets them; CPython
+  calls the class's method.
+- The memo has no entry for an instance's `__dict__`, which a TyPy
+  instance does not have; CPython's documentation treats the memo as
+  opaque.
+
+`copy.replace`, which Python 3.13 adds, comes with the names of later
+versions in 0.13 (LIB-32).
+
 ## The fractions module
 
 `from fractions import Fraction` gives CPython's `Fraction`, a rational

@@ -2,7 +2,8 @@
 //! a class whose members are class variables, each an instance made where the class statement
 //! runs, with the methods CPython's `EnumType` and `Enum` give it written as source the checker
 //! reads as if the program had written it: `__init__`, the `name` and `value` properties,
-//! `__repr__` and `__str__`, and three hidden static methods, which find a member by its
+//! `__repr__` and `__str__`, `__copy__` and `__deepcopy__`, which give the member itself, as
+//! `Enum`'s do (LIB-33), and three hidden static methods, which find a member by its
 //! value or its name and list the members, and which the checker calls for `Color(value)`,
 //! `Color[name]`, a loop over the class, `len` and `in`. What CPython raises when the class
 //! statement runs is reported with its text.
@@ -24,7 +25,7 @@ mod flag;
 const WRITTEN: [&str; 5] = ["name", "value", "_name_", "_value_", "__init__"];
 
 /// The written methods a class may define itself, whose definition then stands.
-const OVERRIDABLE: [&str; 2] = ["__repr__", "__str__"];
+const OVERRIDABLE: [&str; 4] = ["__repr__", "__str__", "__copy__", "__deepcopy__"];
 
 /// The kinds of enum class TyPy gives: `Enum`; `IntEnum` and `StrEnum`, whose members are also
 /// their `int` or `str` values; and `Flag` and `IntFlag`, whose members are bits that combine.
@@ -137,8 +138,8 @@ impl Dataclasses {
             .insert((module.to_owned(), class.clone()), !members.is_empty());
         let mut expanded: Vec<Stmt> = Vec::with_capacity(body.len() + members.len() + 8);
         expanded.extend(member_variables(&class, &members, at));
-        // A `__repr__` or `__str__` the class defines replaces the one `Enum` gives, as an
-        // override does in CPython.
+        // A `__repr__`, `__str__`, `__copy__` or `__deepcopy__` the class defines replaces
+        // the one `Enum` gives, as an override does in CPython.
         let own: Vec<String> = body
             .iter()
             .filter_map(|statement| match statement {
@@ -477,7 +478,9 @@ fn methods(class: &str, (members, kind): (&[Member], Kind), at: Span) -> Vec<Stm
     let _ = write!(
         source,
         "    raise KeyError(name)\n\
-         @staticmethod\ndef _members_() -> 'list[{class}]':\n    return [{}]\n",
+         @staticmethod\ndef _members_() -> 'list[{class}]':\n    return [{}]\n\
+         def __copy__(self) -> '{class}':\n    return self\n\
+         def __deepcopy__(self, memo: dict[int, object]) -> '{class}':\n    return self\n",
         listed.join(", ")
     );
     let file = SourceFile::from_text(FileId(u32::MAX), Utf8PathBuf::from("<enum>"), &source);

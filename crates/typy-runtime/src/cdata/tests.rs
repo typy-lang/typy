@@ -20,6 +20,8 @@ const fn class(name: &'static str, kind: u32, ctype: u32, size: u64) -> CDataCla
         size,
         item: core::ptr::null(),
         length: 0,
+        pointers: (kind == POINTER || ctype == ctype::CHAR_POINTER || ctype == ctype::VOID_POINTER)
+            as u64,
     }
 }
 

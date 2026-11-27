@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.176 |
+| Version | 2.177 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -2204,6 +2204,29 @@ calls the slot, and lowering's `format_through_class` sends a field or a
 the method holds the other operand otherwise than as an object, such as
 an `int | float`.
 
+`copy.copy` and `copy.deepcopy` are written in Python and call
+`_typy.copy` and `_typy.deepcopy` (LIB-33, ADR-0152). The checker's
+`system_call` gives such a call the type of the value it copies, read
+before the value becomes an `object`; lowering's `system_call` unboxes
+the runtime's object to that type with `unboxed`, and a type that holds a
+fixed tuple by value converts as an `Any` value does, through
+`converted_from_any`. The runtime's `copy` module gives
+`typy_rt_system_copy` and `typy_rt_system_deepcopy`. `shallow` and
+`Deep::object` read the object's header: an atomic object is its own
+copy; a list, a dict, a set and a `bytearray` copy with their item kinds;
+`reconstruct` makes an instance, an exception or a derived container of
+its class without `__init__` and copies its attributes by the class's
+descriptor; `iterator::copied` copies an iterator; `cdata::copied` copies
+a `ctypes` value's bytes. `Deep` keeps the memo, a `dict[int, Any]` of
+inline `int` keys, through `memo::note` and `memo::keep_alive`, calls
+`typy_rt_check_stack` at each object, and replaces each object an item
+holds by its copy with `in_place`, so an item that fails part way still
+holds references of its own. `check_copy_method` checks `__copy__` and
+`__deepcopy__`; `TyirClass::copy` and `TyirClass::deep_copy` name them,
+and codegen's `copy_functions` writes the type object's `copy` and
+`deep_copy` slots, which the runtime calls before it copies by layout.
+An enum class's expansion writes both, each returning the member.
+
 A call of an `Any` value runs the boxed entry of the function it holds
 (ADR-0128); a function whose signature holds a type parameter, such as a
 `lambda` in a generic class's method, is checked and never run, so
@@ -4372,10 +4395,11 @@ or `Array` of another entry, or `Structure` with each field's offset and
 class), its size and its alignment. `Constant::CDataClass(index)` is the
 class's address, of type `bits`, which `cdata::cdata_class` emits
 once as the private constant `typy.cdata.N` in the layout of the runtime's
-`CDataClass`. Each `CDataExpr` and `AssignTarget::CData` lowers to calls
-of the `Cdata*` runtime functions: a read of an item takes a short-lived
-object over it from `CdataItem`, reads it with the getter of its type and
-releases it.
+`CDataClass`, whose last word, `pointers`, is 1 when a value of the class
+holds a pointer, which `copy` refuses (LIB-33). Each `CDataExpr` and
+`AssignTarget::CData` lowers to calls of the `Cdata*` runtime functions:
+a read of an item takes a short-lived object over it from `CdataItem`,
+reads it with the getter of its type and releases it.
 
 A `CType::Structure` parameter or result passes by value as the target's
 C calling convention passes a C struct (ADR-0052), which
@@ -4617,7 +4641,7 @@ and a `typy` in `<target>/debug/` finds the archives `make runtime` stages.
 | Type | Layout | Rule |
 | --- | --- | --- |
 | `ObjectHeader` | `reference_count: u32`, `type_id: u32` | The first 8 bytes of every heap object (NFR-12) |
-| `TypeObject` | Header, `name`, `name_length`, `base`, the functions `truth`, `hash`, `equal`, `order` and `repr`, then `module`, `module_length`, `fields` and `str`, as in section 10.2 | An immortal object of type `type`; every chain of bases ends at `object`, which has none (ADR-0012, CLS-10). The runtime's own types are statics, and the compiler emits one for each class |
+| `TypeObject` | Header, `name`, `name_length`, `base`, the functions `truth`, `hash`, `equal`, `order` and `repr`, then `module`, `module_length`, `fields` and `str`, as in section 10.2, then `public`, `next`, `iter`, `next_kind`, `next_tuple`, `call`, `format`, `copy` and `deep_copy` | An immortal object of type `type`; every chain of bases ends at `object`, which has none (ADR-0012, CLS-10). The runtime's own types are statics, and the compiler emits one for each class |
 | `InstanceObject` | Header, `class: *const TypeObject`, then the attributes | An instance of a class, under the type ID 11; its class's `fields` lays out the attributes |
 | `Int` | One `u64` word, as in section 8.1 | Arithmetic on two inline values that does not overflow never calls the runtime |
 | `BigInt` | Header, `sign_and_length: i32`, then that many `u64` limbs, least significant first | Normalised: no leading zero limb, and a value that fits inline is never a `BigInt` |

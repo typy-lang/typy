@@ -118,6 +118,10 @@ class deque[T]:
         """Return a shallow copy of a deque."""
         return deque(self._items(), self._maxlen)
 
+    def __copy__(self) -> "deque[T]":
+        """Return a shallow copy of a deque."""
+        return self.copy()
+
     def _place(self, index: int) -> int:
         size = len(self)
         if index < 0:
@@ -649,6 +653,12 @@ class _odict_keys[K, V]:
     def __repr__(self) -> str:
         return f"odict_keys({list(self._mapping)!r})"
 
+    def __copy__(self) -> "_odict_keys[K, V]":
+        raise TypeError("cannot pickle 'odict_keys' object")
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "_odict_keys[K, V]":
+        raise TypeError("cannot pickle 'odict_keys' object")
+
 
 class _odict_values[K, V]:
     """A view of the values of an `OrderedDict`, in its order."""
@@ -673,6 +683,12 @@ class _odict_values[K, V]:
     def __repr__(self) -> str:
         return f"odict_values({list(self)!r})"
 
+    def __copy__(self) -> "_odict_values[K, V]":
+        raise TypeError("cannot pickle 'odict_values' object")
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "_odict_values[K, V]":
+        raise TypeError("cannot pickle 'odict_values' object")
+
 
 class _odict_items[K, V]:
     """A view of the items of an `OrderedDict`, in its order."""
@@ -696,6 +712,12 @@ class _odict_items[K, V]:
 
     def __repr__(self) -> str:
         return f"odict_items({list(self)!r})"
+
+    def __copy__(self) -> "_odict_items[K, V]":
+        raise TypeError("cannot pickle 'odict_items' object")
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "_odict_items[K, V]":
+        raise TypeError("cannot pickle 'odict_items' object")
 
 
 class OrderedDict[K, V](dict[K, V]):

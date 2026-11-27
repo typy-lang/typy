@@ -39,6 +39,17 @@ names = ["samestat"]
 reason = "samestat compares two os.stat_result values, which os.stat gives with the rest of os in 1.0 (LIB-07)."
 
 [[difference]]
+module = "copy"
+names = ["PyStringMap"]
+reason = "typeshed declares it for Jython's string maps; CPython's copy defines no such name."
+
+[[difference]]
+module = "copy"
+names = ["deepcopy"]
+parameter = "nil"
+reason = "An internal sentinel, `_nil`, that Python 3.15 removed; deepcopy takes x and memo, as Python 3.15's does."
+
+[[difference]]
 module = "datetime"
 names = ["datetime_CAPI"]
 reason = "A capsule of C function pointers for extension modules written in C, which a TyPy program does not load."

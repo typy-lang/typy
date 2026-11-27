@@ -39,6 +39,21 @@ fn ctype_code(ty: CType) -> Result<u64, CodegenError> {
     })
 }
 
+/// Returns whether a value of the class at `index` holds a pointer: a pointer, a `c_char_p` or
+/// a `c_void_p`, or an array or a structure that holds one, which `copy` refuses as CPython
+/// does (LIB-33).
+fn holds_pointer(classes: &[typy_tyir::TyirCDataClass], index: u32) -> bool {
+    match classes.get(index as usize).map(|class| &class.shape) {
+        Some(CDataShape::Scalar(ty)) => matches!(ty, CType::CharPointer | CType::VoidPointer),
+        Some(CDataShape::Pointer(_)) => true,
+        Some(CDataShape::Array(item, _)) => holds_pointer(classes, *item),
+        Some(CDataShape::Structure(fields)) => fields
+            .iter()
+            .any(|field| holds_pointer(classes, field.class)),
+        None => false,
+    }
+}
+
 /// Returns the address of the class at `index` of the module's `ctypes` classes, emitting it
 /// and the class of its item the first time.
 pub(crate) fn cdata_class<'ctx>(
@@ -80,6 +95,11 @@ pub(crate) fn cdata_class<'ctx>(
             word.const_int(class.size, false).into(),
             item.into(),
             word.const_int(length, false).into(),
+            word.const_int(
+                u64::from(holds_pointer(&shared.tyir.cdata_classes, index)),
+                false,
+            )
+            .into(),
         ],
         false,
     );

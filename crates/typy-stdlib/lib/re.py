@@ -367,6 +367,12 @@ class Pattern[T: (str, bytes)]:
             and self._pattern == other._pattern
         )
 
+    def __copy__(self) -> Pattern[T]:
+        return self
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> Pattern[T]:
+        return self
+
     def __hash__(self) -> int:
         compiled = self._compiled
         return (
@@ -440,6 +446,12 @@ class Match[T: (str, bytes)]:
         self._pos = state.pos
         self._endpos = state.endpos
         self._lastindex = state.lastindex
+
+    def __copy__(self) -> Match[T]:
+        return self
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> Match[T]:
+        return self
 
     @property
     def pos(self) -> int:

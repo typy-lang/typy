@@ -168,6 +168,12 @@ pub struct TyirClass {
     /// `__format__`, which the type object's `format` slot calls, when the class has one
     /// (CLS-50).
     pub format: Option<FunctionId>,
+    /// `__copy__`, which the type object's `copy` slot calls, when the class has one
+    /// (LIB-33, ADR-0152).
+    pub copy: Option<FunctionId>,
+    /// `__deepcopy__`, which the type object's `deep_copy` slot calls with the memo, when the
+    /// class has one (LIB-33, ADR-0152).
+    pub deep_copy: Option<FunctionId>,
     /// For a copy of a generic class, the generic class by its index, which its type object
     /// names as its base and as the class `type()` gives (ADR-0028).
     pub public: Option<u32>,

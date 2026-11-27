@@ -29,7 +29,7 @@ impl FunctionLowerer<'_> {
             TypedExprKind::SystemCall {
                 function,
                 arguments,
-            } => self.system_call(*function, arguments, span),
+            } => self.system_call(*function, arguments, &expression.ty, span),
             TypedExprKind::PercentFormat { values, parts } => {
                 self.percent_format(values, parts, span)
             }

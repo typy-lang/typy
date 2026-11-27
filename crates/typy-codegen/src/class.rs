@@ -194,6 +194,47 @@ fn format_function<'ctx>(
         .as_pointer_value())
 }
 
+/// Returns the functions the type object of class `index` names to copy an instance, one that
+/// calls the class's `__copy__` with the instance and one that calls its `__deepcopy__` with
+/// the instance and the memo; each is null when the class has no such method (LIB-33).
+fn copy_functions<'ctx>(
+    shared: &Shared<'_, 'ctx>,
+    index: u32,
+) -> Result<(PointerValue<'ctx>, PointerValue<'ctx>), CodegenError> {
+    let class = &shared.tyir.classes[index as usize];
+    let null = shared
+        .context
+        .ptr_type(AddressSpace::default())
+        .const_null();
+    // The instance and the copy are objects, held as pointers, as a `str` is.
+    let entries = [
+        (class.copy, "copy", &[TyirType::STR][..]),
+        (
+            class.deep_copy,
+            "deep_copy",
+            &[TyirType::STR, TyirType::DICT][..],
+        ),
+    ];
+    let mut made = [null, null];
+    for (slot, (method, name, parameters)) in made.iter_mut().zip(entries) {
+        let Some(method) = method else {
+            continue;
+        };
+        let ty = function_type(
+            shared.context,
+            &shared.tyir.tuple_types,
+            parameters,
+            TyirType::STR,
+            true,
+            true,
+        );
+        *slot = slot_writer(shared, (index, name), method, ty)?
+            .as_global_value()
+            .as_pointer_value();
+    }
+    Ok((made[0], made[1]))
+}
+
 /// Returns a function of type `ty` that calls `method` of class `index` with its own
 /// parameters and returns the string the method gives, with a null exception added when the
 /// method cannot raise.
@@ -751,6 +792,9 @@ fn type_object_type(context: &inkwell::context::Context) -> StructType<'_> {
             pointer.into(),
             // `format`, which calls `__format__` (CLS-50).
             pointer.into(),
+            // `copy` and `deep_copy`, which call `__copy__` and `__deepcopy__` (LIB-33).
+            pointer.into(),
+            pointer.into(),
         ],
         false,
     )
@@ -887,6 +931,7 @@ pub(crate) fn type_object<'ctx>(
     let (next, iter, next_kind, next_tuple) = iteration_entries(shared, index, class)?;
     let constructor = constructor_descriptor(shared, class.constructor)?;
     let format = format_function(shared, index)?;
+    let (copy, deep_copy) = copy_functions(shared, index)?;
     let header = context.const_struct(
         &[
             half.const_int(u64::from(IMMORTAL), false).into(),
@@ -915,6 +960,8 @@ pub(crate) fn type_object<'ctx>(
         next_tuple.into(),
         constructor.into(),
         format.into(),
+        copy.into(),
+        deep_copy.into(),
     ]);
     let methods: Vec<PointerValue<'ctx>> = class
         .methods

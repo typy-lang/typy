@@ -14,6 +14,7 @@ pub(crate) use builtin::{
 };
 
 use crate::Raising;
+use crate::dict::DictObject;
 use crate::exception::ExceptionObject;
 use crate::header::{
     BIG_INT_TYPE_ID, BYTES_TYPE_ID, DICT_TYPE_ID, DICT_VIEW_TYPE_ID, EXCEPTION_TYPE_ID, IMMORTAL,
@@ -44,6 +45,13 @@ pub type NextEntry = unsafe extern "C" fn(*mut ObjectHeader, *mut u64) -> *mut E
 /// Calls `__iter__` of an instance and writes the iterator it returns into the slot, with a
 /// reference of its own; returns the exception `__iter__` raised, or null (ADR-0065).
 pub type IterEntry = unsafe extern "C" fn(*mut ObjectHeader, *mut u64) -> *mut ExceptionObject;
+/// Calls `__copy__` of an object's class; returns the copy, or the exception the method raised
+/// (LIB-33).
+pub type CopyEntry = unsafe extern "C" fn(*mut ObjectHeader) -> Raising<*mut ObjectHeader>;
+/// Calls `__deepcopy__` of an object's class with the memo, a `dict[int, Any]`; returns the
+/// copy, or the exception the method raised (LIB-33).
+pub type DeepCopyEntry =
+    unsafe extern "C" fn(*mut ObjectHeader, *mut DictObject) -> Raising<*mut ObjectHeader>;
 
 /// A type: itself an immortal object, whose type is `type`.
 #[repr(C)]
@@ -95,6 +103,12 @@ pub struct TypeObject {
     /// Formats an instance of a class with `__format__`; absent for every other type, which
     /// formats by its own rules or `object.__format__`'s (CLS-50).
     pub format: Option<Format>,
+    /// Copies an object of a class with `__copy__`; absent for every other type, which
+    /// `copy.copy` copies by its layout (LIB-33, ADR-0152).
+    pub copy: Option<CopyEntry>,
+    /// Copies an object of a class with `__deepcopy__`; absent for every other type, which
+    /// `copy.deepcopy` copies by its layout (LIB-33, ADR-0152).
+    pub deep_copy: Option<DeepCopyEntry>,
 }
 
 // SAFETY: a type object is immortal and never written after it is built, so threads may share it.
@@ -127,6 +141,8 @@ impl TypeObject {
             next_tuple: core::ptr::null(),
             call: core::ptr::null(),
             format: None,
+            copy: None,
+            deep_copy: None,
         }
     }
 

@@ -5,6 +5,7 @@ numbers CPython gives; each distribution is CPython's algorithm. The system's ra
 the SHA-512 digest of a text seed come from the private module `_typy`.
 """
 
+import copy as _copy
 from bisect import bisect as _bisect
 from collections.abc import Iterable, MutableSequence, Sequence
 from math import acos as _acos
@@ -201,6 +202,11 @@ class Random:
                 data = bytes(a)
             self._seed_from(int.from_bytes(data + _typy.sha512(data)))
         self.gauss_next = None
+
+    def __copy__(self) -> "Random":
+        # CPython makes a copy from the generator's state, so a copy has a state of its own,
+        # which its deep copy has too.
+        return _copy.deepcopy(self)
 
     def getstate(self) -> tuple[Any, ...]:
         internal: tuple[int, ...] = tuple(self._state + [self._index])
@@ -578,6 +584,13 @@ class SystemRandom(Random):
         raise NotImplementedError("System entropy source does not have state.")
 
     def setstate(self, state: tuple[Any, ...]) -> None:
+        raise NotImplementedError("System entropy source does not have state.")
+
+    # CPython copies a generator from its state, which this one has none of.
+    def __copy__(self) -> "SystemRandom":
+        raise NotImplementedError("System entropy source does not have state.")
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "SystemRandom":
         raise NotImplementedError("System entropy source does not have state.")
 
 

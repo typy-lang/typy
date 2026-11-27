@@ -296,7 +296,7 @@ impl BodyChecker<'_> {
                 self.value_context
             };
             let before_context = std::mem::replace(&mut self.value_context, context);
-            let ty = self.tuple_expression(value).ty;
+            let ty = self.solving_type(value, &reached, unpacked);
             self.value_context = before_context;
             match (&ty, unpacked) {
                 (Type::Tuple(items), true) if !tail => {
@@ -334,6 +334,21 @@ impl BodyChecker<'_> {
         self.diagnostics.truncate(reported);
         self.assigned = before;
         self.solve_with_protocols(parameters, pairs)
+    }
+
+    /// Returns the type of `value` that solves the parameters it reaches: a named tuple solves
+    /// a parameter that stands alone as its own class, and any other form as the tuple of its
+    /// fields.
+    fn solving_type(&mut self, value: &Expr, reached: &[Type], unpacked: bool) -> Type {
+        let alone = !unpacked
+            && reached
+                .iter()
+                .all(|expected| matches!(expected, Type::Parameter(_)));
+        if alone {
+            self.expression(value).ty
+        } else {
+            self.tuple_expression(value).ty
+        }
     }
 
     /// Adds the pairs of each keyword argument to `pairs`: its value's type with its

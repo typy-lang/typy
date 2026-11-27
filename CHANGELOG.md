@@ -8,6 +8,16 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `copy` gives `copy.copy`, `copy.deepcopy` and `copy.Error` for a value
+  of any type, with CPython 3.15's results: an instance is made of its
+  class without `__init__`, a deep copy keeps shared objects shared and
+  ends at a cycle, and `deepcopy` takes a `memo`. A class may define
+  `__copy__` and `__deepcopy__`, which return the class or `Self`. An
+  enum member, a compiled pattern, a match and a `Fraction` are their
+  own copies, and a generator, a file, a module or a `ctypes` value that
+  holds a pointer raises CPython's error. `copy.replace` comes with
+  LIB-32 (LIB-33, ADR-0152).
+
 - A `string.Template` subclass may give its own `idpattern`,
   `braceidpattern`, `flags` or `pattern`, as in CPython (LIB-35).
 
@@ -306,6 +316,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A named tuple given for a type parameter that stands alone, as in
+  `same(point)` of `def same[T](value: T) -> T`, solves it as its own
+  class, where the call was refused for the tuple of its fields (GEN-01).
 - A class variable a subclass's body gives again with a value of a type
   its base's does not take is refused with E0402, as mypy refuses it,
   where a method of the base read the base's value (CLS-25).

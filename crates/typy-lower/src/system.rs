@@ -1,7 +1,7 @@
 //! Lowers calls of the functions of `_typy`, each one call of the runtime with its arguments
 //! in order (LIB-30).
 
-use typy_check::{SystemFunction, TypedExpr};
+use typy_check::{SystemFunction, Type, TypedExpr};
 use typy_diagnostics::Span;
 use typy_tyir::RuntimeFunction;
 
@@ -9,11 +9,14 @@ use crate::function::FunctionLowerer;
 use crate::ownership::Lowered;
 
 impl FunctionLowerer<'_> {
-    /// Returns the result of `_typy.function(arguments)`.
+    /// Returns the result of `_typy.function(arguments)`, of the checked type `ty`. A copy is
+    /// of its argument's type, which the runtime's object is unboxed to, as it is of the
+    /// argument's class (LIB-33).
     pub(crate) fn system_call(
         &mut self,
         function: SystemFunction,
         arguments: &[TypedExpr],
+        ty: &Type,
         span: Span,
     ) -> Lowered {
         let operands: Vec<&TypedExpr> = arguments.iter().collect();
@@ -43,6 +46,8 @@ impl FunctionLowerer<'_> {
             SystemFunction::Unlink => RuntimeFunction::SystemUnlink,
             SystemFunction::Rename => RuntimeFunction::SystemRename,
             SystemFunction::Touch => RuntimeFunction::SystemTouch,
+            SystemFunction::Copy => RuntimeFunction::SystemCopy,
+            SystemFunction::Deepcopy => RuntimeFunction::SystemDeepcopy,
         };
         let result = self.call_runtime(
             runtime,
@@ -51,6 +56,10 @@ impl FunctionLowerer<'_> {
         );
         for value in values.into_iter().rev() {
             self.release(value, span);
+        }
+        if matches!(function, SystemFunction::Copy | SystemFunction::Deepcopy) && !ty.is_open() {
+            let target = self.lowered_type(ty);
+            return self.unboxed(result, ty, target, span);
         }
         result
     }

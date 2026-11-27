@@ -175,6 +175,10 @@ pub enum RuntimeFunction {
     SystemRename,
     /// Sets a file's times or creates it, giving its error number (LIB-35).
     SystemTouch,
+    /// A shallow copy of an object, `copy.copy` (LIB-33).
+    SystemCopy,
+    /// A deep copy of an object through a memo, `copy.deepcopy` (LIB-33).
+    SystemDeepcopy,
     BytesFromList,
     BytesRepr,
     BytearrayNew,
@@ -744,7 +748,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 498] = [
+    pub const ALL: [Self; 500] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -875,6 +879,8 @@ impl RuntimeFunction {
         Self::SystemUnlink,
         Self::SystemRename,
         Self::SystemTouch,
+        Self::SystemCopy,
+        Self::SystemDeepcopy,
         Self::BytesFromList,
         Self::BytesRepr,
         Self::BytearrayNew,
@@ -1455,6 +1461,17 @@ impl RuntimeFunction {
             }
             Self::SystemRename => signature(&[STR, STR], Int, true),
             Self::SystemTouch => signature(&[STR, Int, Bool], Int, true),
+            Self::SystemCopy => signature(&[TyirType::OPEN], TyirType::OPEN, true),
+            Self::SystemDeepcopy => signature(
+                &[
+                    TyirType::OPEN,
+                    TyirType::Optional(crate::types::OptionalBase::Object(
+                        crate::types::TypeId::DICT,
+                    )),
+                ],
+                TyirType::OPEN,
+                true,
+            ),
             Self::BytesFromList => signature(&[LIST], BYTES, true),
             Self::BytesRepr | Self::BytesHex => signature(&[BYTES], STR, false),
             Self::BytearrayNew => signature(&[Int], BYTEARRAY, true),
@@ -1958,6 +1975,8 @@ impl RuntimeFunction {
             Self::SystemUnlink => "system_unlink",
             Self::SystemRename => "system_rename",
             Self::SystemTouch => "system_touch",
+            Self::SystemCopy => "system_copy",
+            Self::SystemDeepcopy => "system_deepcopy",
             Self::BytesFromList => "bytes_from_list",
             Self::BytesRepr => "bytes_repr",
             Self::BytearrayNew => "bytearray_new",
