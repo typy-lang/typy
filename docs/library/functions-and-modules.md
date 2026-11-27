@@ -570,6 +570,50 @@ about it show the decoded text, where CPython shows the bytes.
 `os.path.commonprefix` does not warn that it is deprecated, as CPython
 3.15 does; the warning comes with `warnings` in 0.13 (LIB-38).
 
+## The pathlib module
+
+`from pathlib import Path` gives CPython's paths of POSIX systems,
+written in typed Python that CPython also runs (LIB-35). `PurePath` and
+`PurePosixPath` split, join and rename paths without the file system:
+`/`, `joinpath`, `parts`, `parent`, `parents`, `name`, `stem`, `suffix`,
+`suffixes`, `with_name`, `with_stem`, `with_suffix`, `relative_to` with
+`walk_up`, `is_relative_to` and `is_absolute`. `Path` and `PosixPath` add
+`cwd`, `home`, `absolute`, `resolve`, `expanduser`, `exists`, `is_dir`,
+`is_file` and the other tests of the kind of a file, `samefile`,
+`iterdir`, `walk`, `read_text`, `read_bytes`, `write_text`,
+`write_bytes`, `touch`, `mkdir`, `rmdir`, `unlink`, `rename`, `replace`
+and `readlink`, with CPython 3.15's results and errors. A path is a path
+object, so `open`, `os.fspath` and `os.path` take it (CLS-53):
+
+<!-- typy-expect: accepted -->
+```python
+from pathlib import Path, PurePath
+
+report = PurePath("/srv/data", "reports/2024.final.csv")
+print(report.name, report.stem, report.suffix, report.suffixes)
+print(report.parent, report.with_suffix(".gz"), report.relative_to("/srv"))
+print([str(each) for each in report.parents][:2], report.parts[1:3])
+root = Path("/")
+print(root / "tmp" / "x", root.is_dir(), Path("/dev/null").exists())
+```
+
+`glob`, `rglob`, `match` and `full_match` compile a pattern to a regular
+expression and come with `re` in 0.13 (LIB-35). The paths of Windows,
+`Path.open`, `stat` and `lstat`, `chmod`, `owner` and `group`,
+`symlink_to`, `hardlink_to`, `copy` and `move` are planned for 0.14
+(LIB-43); `read_text` and `write_text` cover what `open` is most often
+called for. `read_text` and `write_text` take the encodings TyPy gives,
+UTF-8, ASCII and Latin-1, under any of CPython's names for them, and
+raise CPython's `LookupError` for another.
+
+On POSIX, CPython makes `PurePath(...)` a `PurePosixPath` and `Path(...)`
+a `PosixPath`. TyPy writes them so, `PosixPath('/tmp')`, but
+`type(Path("x")).__name__` is `Path`, and `isinstance(Path("x"),
+PurePosixPath)` is false, since a class has one base. A path made from
+another, such as `path / "x"` of a class derived from `Path`, is a
+`Path`, where CPython makes one of the derived class, and `parents` is a
+`tuple` (ADR-0150).
+
 ## The string module
 
 `import string` gives CPython's `string` module in typed Python

@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 /// Each module TyPy gives, by its name, with its source.
-const MODULES: [(&str, &str); 17] = [
+const MODULES: [(&str, &str); 18] = [
     ("_frozendict", include_str!("../lib/_frozendict.py")),
     ("_fspath", include_str!("../lib/_fspath.py")),
     ("base64", include_str!("../lib/base64.py")),
@@ -18,6 +18,7 @@ const MODULES: [(&str, &str); 17] = [
     ("itertools", include_str!("../lib/itertools.py")),
     ("os", include_str!("../lib/os/__init__.py")),
     ("os.path", include_str!("../lib/os/path.py")),
+    ("pathlib", include_str!("../lib/pathlib.py")),
     ("random", include_str!("../lib/random.py")),
     ("statistics", include_str!("../lib/statistics.py")),
     ("string", include_str!("../lib/string.py")),

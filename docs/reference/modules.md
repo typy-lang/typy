@@ -184,7 +184,8 @@ with their releases: `math` and `sys` in 0.3, `dataclasses` in 0.4,
 `ctypes` in 0.5, `abc` and `enum` in 0.12 (LIB-04 to LIB-07, FFI-01,
 CLS-44, CLS-45), `textwrap`, `base64`, `binascii`, `heapq`, `bisect` and
 `string` in 0.12 (LIB-27), and `statistics`, `time` and `random` in 0.13
-(LIB-30), and `os` with `os.path` in 0.13 (LIB-35, LIB-42). `copy` is
+(LIB-30), and `os` with `os.path`, and `pathlib`, in 0.13 (LIB-35,
+LIB-42). `copy` is
 planned for 0.13 (LIB-33) and the rest of `os` for 1.0 (LIB-07). `typing` and
 `collections.abc` give `Iterator` and `Iterable`, `typing` gives
 `ClassVar`, `Final` and `Protocol`, and `types` gives `TracebackType`

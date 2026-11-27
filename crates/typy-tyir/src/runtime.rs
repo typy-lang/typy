@@ -163,6 +163,18 @@ pub enum RuntimeFunction {
     SystemGetenv,
     /// The home directory of a user, if there is one (LIB-35).
     SystemHome,
+    /// The names of the entries of a directory (LIB-35).
+    SystemListdir,
+    /// Makes a directory, giving its error number (LIB-35).
+    SystemMkdir,
+    /// Removes an empty directory, giving its error number (LIB-35).
+    SystemRmdir,
+    /// Removes a file, giving its error number (LIB-35).
+    SystemUnlink,
+    /// Renames an entry, giving its error number (LIB-35).
+    SystemRename,
+    /// Sets a file's times or creates it, giving its error number (LIB-35).
+    SystemTouch,
     BytesFromList,
     BytesRepr,
     BytearrayNew,
@@ -732,7 +744,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 492] = [
+    pub const ALL: [Self; 498] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -857,6 +869,12 @@ impl RuntimeFunction {
         Self::SystemStrerror,
         Self::SystemGetenv,
         Self::SystemHome,
+        Self::SystemListdir,
+        Self::SystemMkdir,
+        Self::SystemRmdir,
+        Self::SystemUnlink,
+        Self::SystemRename,
+        Self::SystemTouch,
         Self::BytesFromList,
         Self::BytesRepr,
         Self::BytearrayNew,
@@ -1284,7 +1302,7 @@ impl RuntimeFunction {
             // CPython refuses to convert an int of more than 4300 digits (sys.int_info), and
             // `chr` refuses a code point outside Unicode.
             Self::IntToStr | Self::Chr => signature(&[Int], STR, true),
-            Self::IntFromStr => signature(&[STR, Int], Int, true),
+            Self::IntFromStr | Self::SystemMkdir => signature(&[STR, Int], Int, true),
             Self::CompareIntFloat => signature(&[Int, Float, Int], Bool, false),
             Self::FloatDivide | Self::FloatFloorDivide | Self::FloatModulo | Self::FloatPower => {
                 signature(FLOAT_FLOAT, Float, true)
@@ -1329,7 +1347,7 @@ impl RuntimeFunction {
             Self::CdataSetPointer => signature(&[CDATA, OPTIONAL_CDATA], Unit, false),
             Self::CdataContents => signature(&[CDATA], CDATA, true),
             Self::CdataItem => signature(&[CDATA, Int], CDATA, true),
-            Self::Ord => signature(&[STR], Int, true),
+            Self::Ord | Self::SystemRmdir | Self::SystemUnlink => signature(&[STR], Int, true),
             Self::WriteStdout => signature(&[STR], Unit, false),
             Self::CheckStack | Self::SlotRaised => signature(&[], Unit, true),
             Self::SliceNew => signature(&[Int, Int, Int], TyirType::SLICE, false),
@@ -1432,7 +1450,11 @@ impl RuntimeFunction {
             Self::SystemGetcwd => signature(&[], BYTES, true),
             Self::SystemReadlink => signature(&[STR], BYTES, true),
             Self::SystemStrerror => signature(&[Int], STR, false),
-            Self::SystemGetenv | Self::SystemHome => signature(&[STR], LIST, true),
+            Self::SystemGetenv | Self::SystemHome | Self::SystemListdir => {
+                signature(&[STR], LIST, true)
+            }
+            Self::SystemRename => signature(&[STR, STR], Int, true),
+            Self::SystemTouch => signature(&[STR, Int, Bool], Int, true),
             Self::BytesFromList => signature(&[LIST], BYTES, true),
             Self::BytesRepr | Self::BytesHex => signature(&[BYTES], STR, false),
             Self::BytearrayNew => signature(&[Int], BYTEARRAY, true),
@@ -1930,6 +1952,12 @@ impl RuntimeFunction {
             Self::SystemStrerror => "system_strerror",
             Self::SystemGetenv => "system_getenv",
             Self::SystemHome => "system_home",
+            Self::SystemListdir => "system_listdir",
+            Self::SystemMkdir => "system_mkdir",
+            Self::SystemRmdir => "system_rmdir",
+            Self::SystemUnlink => "system_unlink",
+            Self::SystemRename => "system_rename",
+            Self::SystemTouch => "system_touch",
             Self::BytesFromList => "bytes_from_list",
             Self::BytesRepr => "bytes_repr",
             Self::BytearrayNew => "bytearray_new",

@@ -52,10 +52,24 @@ pub enum SystemFunction {
     /// `home(user: str) -> list[bytes]`: the home directory of a user, of the process's own
     /// for an empty name, or nothing.
     Home,
+    /// `listdir(path: str) -> list[bytes]`: the names of a directory's entries, raising
+    /// `OSError` as `os.listdir` does.
+    Listdir,
+    /// `mkdir(path: str, mode: int) -> int`: makes a directory; the error number or 0.
+    Mkdir,
+    /// `rmdir(path: str) -> int`: removes an empty directory; the error number or 0.
+    Rmdir,
+    /// `unlink(path: str) -> int`: removes a file or a link; the error number or 0.
+    Unlink,
+    /// `rename(source: str, target: str) -> int`: renames an entry; the error number or 0.
+    Rename,
+    /// `touch(path: str, mode: int, exist_ok: bool) -> int`: sets an existing file's times or
+    /// creates it, as `Path.touch` does; the error number or 0.
+    Touch,
 }
 
 /// Each function of `_typy` by its name.
-const FUNCTIONS: [(&str, SystemFunction); 18] = [
+const FUNCTIONS: [(&str, SystemFunction); 24] = [
     ("clock", SystemFunction::Clock),
     ("clock_ns", SystemFunction::ClockNs),
     ("sleep", SystemFunction::Sleep),
@@ -74,6 +88,12 @@ const FUNCTIONS: [(&str, SystemFunction); 18] = [
     ("strerror", SystemFunction::Strerror),
     ("getenv", SystemFunction::Getenv),
     ("home", SystemFunction::Home),
+    ("listdir", SystemFunction::Listdir),
+    ("mkdir", SystemFunction::Mkdir),
+    ("rmdir", SystemFunction::Rmdir),
+    ("unlink", SystemFunction::Unlink),
+    ("rename", SystemFunction::Rename),
+    ("touch", SystemFunction::Touch),
 ];
 
 impl SystemFunction {
@@ -117,7 +137,13 @@ impl SystemFunction {
             Self::Getcwd => (Vec::new(), Type::Bytes),
             Self::Readlink => (vec![Type::Str], Type::Bytes),
             Self::Strerror => (vec![Type::Int], Type::Str),
-            Self::Getenv | Self::Home => (vec![Type::Str], Type::List(Box::new(Type::Bytes))),
+            Self::Getenv | Self::Home | Self::Listdir => {
+                (vec![Type::Str], Type::List(Box::new(Type::Bytes)))
+            }
+            Self::Mkdir => (vec![Type::Str, Type::Int], Type::Int),
+            Self::Rmdir | Self::Unlink => (vec![Type::Str], Type::Int),
+            Self::Rename => (vec![Type::Str, Type::Str], Type::Int),
+            Self::Touch => (vec![Type::Str, Type::Int, Type::Bool], Type::Int),
         }
     }
 }

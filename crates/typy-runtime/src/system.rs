@@ -5,6 +5,7 @@
 
 mod calendar;
 mod clock;
+mod entries;
 mod entropy;
 mod file_system;
 mod sha512;

@@ -8,6 +8,15 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `pathlib` gives `PurePath`, `PurePosixPath`, `Path` and `PosixPath`,
+  written in typed Python that CPython also runs: joining, splitting and
+  renaming paths, the tests of the kind of a file, listing and walking
+  directories, reading and writing files, and making, renaming and
+  removing entries, with CPython 3.15's results and errors. `glob` and
+  `match` come with `re`; the paths of Windows, `Path.open`, `stat`,
+  `chmod`, `copy`, `move` and the rest are planned for 0.14 (LIB-35,
+  LIB-43, ADR-0150).
+
 - `import os` gives `os.path`, `os.fspath`, `os.PathLike` and the
   separators; `os.path` gives CPython's functions of POSIX paths for
   `str`, `bytes` and path objects, with CPython 3.15's results and
@@ -247,9 +256,10 @@ All notable changes to TyPy are recorded here. The format follows
 ### Changed
 
 - A library's export may no longer be named `stat`, `lstat`, `getcwd`,
-  `readlink`, `getenv`, `getuid`, `getpwnam_r` or `getpwuid_r`, which
-  the runtime now calls for `os.path`; such a build reports E0429. Give
-  the export another name (FFI-05, LIB-35).
+  `readlink`, `getenv`, `getuid`, `getpwnam_r`, `getpwuid_r`, `opendir`,
+  `readdir`, `closedir`, `mkdir`, `rmdir`, `unlink`, `rename` or `utimes`,
+  which the runtime now calls for `os.path` and `pathlib`; such a build
+  reports E0429. Give the export another name (FFI-05, LIB-35).
 - A branch under `isinstance(x, C)`, where `x` is an instance of a class
   not related to `C`, is neither checked nor compiled, since a class has
   one base; a mistake there is no longer reported (TYP-34).

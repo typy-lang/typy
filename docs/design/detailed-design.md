@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.165 |
+| Version | 2.166 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -589,7 +589,10 @@ a power through `_power`, as `int ** int` takes only a literal exponent
 name rather than `Self` (TYP-36), whose class constants are assigned after the
 last class (CLS-51), and whose parsed ISO time keeps the message of the
 `ValueError` it raises later rather than the error, which a function the error
-leaves would keep in turn (ADR-0070), and `os` with `os.path` (LIB-35,
+leaves would keep in turn (ADR-0070), `pathlib` (LIB-35, ADR-0150), whose
+classes make their paths through `_made`, which each defines again, and whose
+`read_text` and `write_text` decode and encode `bytes` with the codec and the
+handler named as literals, and `os` with `os.path` (LIB-35,
 LIB-42, ADR-0149), each function of `os.path` generic over `[S: (str,
 bytes)]` and taking `S | PathLike[S]`, with `os.fspath` and `os.PathLike`
 in the private `_fspath`, since `os` and `os.path` may not import each
@@ -637,7 +640,11 @@ give. For `os.path`, `stat`, `fstat`, `getcwd`, `readlink`, `strerror`,
 and `libc/macos.rs`; a status is a list of thirteen `int`s, or the error
 number alone, from which `os.path` raises the `OSError` naming the path
 as it was given. An `int` argument arrives as an `int` word, which
-`slice::clamped` reads.
+`slice::clamped` reads. For `pathlib`, `listdir`, `mkdir`, `rmdir`, `unlink`,
+`rename` and `touch` call `opendir`, `readdir`, `mkdir`, `rmdir`, `unlink`,
+`rename`, `utimes` and `open` through `libc/entries.rs`, which reads `d_name`
+at the offset `DIRENT_NAME` of each system; a change gives its error number,
+from which `pathlib` raises the `OSError` naming its paths.
 
 `body/planned_os.rs` lists the names of `os` LIB-42 does not give, and
 `import::planned_name` refuses each as E0201 planned for 1.0 (LIB-07),

@@ -29,8 +29,9 @@ pub struct Export {
 /// it under a `pthread` key (ADR-0075). The functions of `_typy` read the clocks, the
 /// calendar and the zone of the C library, and the system's random bytes from `getrandom` on
 /// Linux and `getentropy` on macOS (ADR-0130), and for `os.path` the status of paths, the
-/// working directory, links, the environment and the users' home directories (ADR-0149).
-pub const RUNTIME_C_FUNCTIONS: [&str; 90] = [
+/// working directory, links, the environment and the users' home directories (ADR-0149), and
+/// for `pathlib` the entries of directories.
+pub const RUNTIME_C_FUNCTIONS: [&str; 98] = [
     "__error",
     "abort",
     "acos",
@@ -46,6 +47,7 @@ pub const RUNTIME_C_FUNCTIONS: [&str; 90] = [
     "ceil",
     "clock_gettime",
     "close",
+    "closedir",
     "cos",
     "cosh",
     "erf",
@@ -87,11 +89,13 @@ pub const RUNTIME_C_FUNCTIONS: [&str; 90] = [
     "memcpy",
     "memmove",
     "memset",
+    "mkdir",
     "mktime",
     "modf",
     "nanosleep",
     "nextafter",
     "open",
+    "opendir",
     "pow",
     "pthread_attr_destroy",
     "pthread_attr_getstack",
@@ -103,8 +107,11 @@ pub const RUNTIME_C_FUNCTIONS: [&str; 90] = [
     "pthread_self",
     "pthread_setspecific",
     "read",
+    "readdir",
     "readlink",
     "realloc",
+    "rename",
+    "rmdir",
     "round",
     "sin",
     "sinh",
@@ -120,6 +127,8 @@ pub const RUNTIME_C_FUNCTIONS: [&str; 90] = [
     "time",
     "trunc",
     "tzset",
+    "unlink",
+    "utimes",
     "write",
 ];
 

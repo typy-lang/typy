@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.90 |
+| Version | 1.91 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -593,7 +593,7 @@ that the specification does not define.
 | LIB-32 | 0.13 | UT, IT | `typy-check` tests that a name or parameter is refused under an earlier floor; `tests/conformance/lib/LIB-32_*.py` with the floor of each Python version |
 | LIB-33 | 0.13 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-33_*.py` comparing copies of each kind of value with CPython's once given |
 | LIB-34 | 0.12 | UT, IT | `typy-runtime` tests of the class hash slot; `tests/conformance/lib/LIB-34_*.py` comparing hashes CPython defines, and the refusal of a value without a hash |
-| LIB-35 | 0.13 | UT, IT | `typy-check` test of the refusal of each module while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-35_*.py` comparing each module with CPython's once given, `itertools` first: its endless, terminating, grouping and combinatoric iterators, and a call no overload takes; `collections`: `deque` at both ends and bounded, `Counter`'s counts and operators, `defaultdict` and `OrderedDict`; `fractions`: arithmetic with ints and floats, conversions, hashing, parsing and formatting, and `divmod` of a float refused; `datetime`: dates and timedeltas, times and time zones with a `tzinfo` of the program, datetimes parsed, formatted and subtracted, and a number taken from a datetime refused; `os.path`: the functions of paths of `str` and of `bytes`, the file system and the environment, against CPython 3.15, with the `typy-runtime` tests of `_typy`'s `stat`, `fstat`, `getcwd`, `readlink`, `strerror`, `getenv` and `home`, and `scripts/check-stdlib-signatures.py` for `os` and `os.path` |
+| LIB-35 | 0.13 | UT, IT | `typy-check` test of the refusal of each module while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-35_*.py` comparing each module with CPython's once given, `itertools` first: its endless, terminating, grouping and combinatoric iterators, and a call no overload takes; `collections`: `deque` at both ends and bounded, `Counter`'s counts and operators, `defaultdict` and `OrderedDict`; `fractions`: arithmetic with ints and floats, conversions, hashing, parsing and formatting, and `divmod` of a float refused; `datetime`: dates and timedeltas, times and time zones with a `tzinfo` of the program, datetimes parsed, formatted and subtracted, and a number taken from a datetime refused; `os.path`: the functions of paths of `str` and of `bytes`, the file system and the environment, against CPython 3.15, with the `typy-runtime` tests of `_typy`'s `stat`, `fstat`, `getcwd`, `readlink`, `strerror`, `getenv` and `home`, and `scripts/check-stdlib-signatures.py` for `os` and `os.path`; `pathlib`: pure paths split, joined and renamed, and files read, written, listed, walked, renamed and removed in a directory of the run's own, against CPython, with the `typy-runtime` tests of `_typy`'s `listdir`, `mkdir`, `rmdir`, `unlink`, `rename` and `touch` |
 | LIB-36 | 0.14 | UT, IT | `typy-check` test of the refusal while it is planned; the typeshed comparison test and `tests/conformance/lib/LIB-36_*.py` comparing each module with CPython's once given |
 | LIB-37 | 0.13 | UT, IT | `typy-check` tests of each method's signature; `tests/conformance/lib/LIB-37_*.py` comparing results and errors with CPython's |
 | LIB-38 | 0.13 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-38_*.py` comparing standard error with CPython's once given |
@@ -601,6 +601,7 @@ that the specification does not define.
 | LIB-40 | 0.13 | UT, IT | `crates/typy-runtime/src/range/object/tests.rs` for `index` and `count`; `tests/conformance/lib/LIB-40_*.py` comparing results and errors with CPython's |
 | LIB-41 | 0.14 | UT, IT | `typy-check` test of the refusal of each name while it is planned, and the typeshed comparison test, which lists them; `tests/conformance/lib/LIB-41_*.py` comparing each class with CPython's once given |
 | LIB-42 | 0.13 | IT | `typy-check` test of the refusal of a name of `os` imported and read as an attribute; `tests/conformance/lib/LIB-42_*.py` comparing `os.sep` and the other separators with CPython |
+| LIB-43 | 0.14 | UT, IT | `scripts/check-stdlib-signatures.py` for the names `pathlib` gives once given; `tests/conformance/lib/LIB-43_*.py` comparing the Windows paths and the methods with CPython |
 | LIB-28 | 0.12 | UT, IT | `crates/typy-runtime/src/int/arithmetic/tests.rs` for `pow` with a modulus; `crates/typy-runtime/src/bytearray/tests.rs` for the bytearray; `crates/typy-check/tests/integration/call_arguments.rs`, tests named for LIB-28; `tests/conformance/lib/LIB-28_*.py` |
 | LIB-29 | 0.12 | UT, IT | `crates/typy-source/src/parse/tests.rs` for the features, the placement and the errors; `tests/conformance/lib/LIB-29_*.py` |
 | LIB-13 | 0.4 | IT | `tests/conformance/lib/LIB-13_*.py` |

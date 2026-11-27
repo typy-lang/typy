@@ -142,7 +142,7 @@ fn imports_that_cannot_resolve_give_their_codes() {
         ("import shapes\nshapes.NAME += 1\n", &["E0401"]),
         ("import json\n", &["E0201"]),
         ("import hashlib\n", &["E0206"]),
-        ("import pathlib\n", &["E0201"]),
+        ("import re\n", &["E0201"]),
         ("from collections import ChainMap\n", &["E0201"]),
         ("from collections.abc import Sized\n", &["E0201"]),
         ("from types import FrameType\n", &["E0425"]),

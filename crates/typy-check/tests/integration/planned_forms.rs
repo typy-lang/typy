@@ -119,3 +119,14 @@ fn a_name_collections_never_had_is_no_name_of_it() {
     let found = messages("import collections\nprint(collections.nosuchname)\n");
     assert_eq!(found[0].0, "E0425");
 }
+
+#[test]
+fn the_paths_of_windows_are_planned_for_0_14() {
+    for name in ["PureWindowsPath", "WindowsPath"] {
+        assert_eq!(
+            messages(&format!("from pathlib import {name}\n")),
+            [planned(&format!("pathlib.{name}"), "0.14", "LIB-43")],
+            "{name}"
+        );
+    }
+}

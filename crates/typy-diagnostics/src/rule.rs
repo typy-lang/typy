@@ -406,6 +406,8 @@ impl RuleId {
     pub const LIB_41: Self = Self("LIB-41");
     /// `import os` shall give `os.path`, `os.fspath`, `os.PathLike` and the constants `sep`, `altsep`, `extsep`, `pathsep`, `curdir`, `pardir`, `defpath`, `devnull` and `linesep`, and refuse every other name of `os` with E0201 as planned for 1.0 (LIB-07) (ADR-0149).
     pub const LIB_42: Self = Self("LIB-42");
+    /// `pathlib` shall give `PureWindowsPath` and `WindowsPath`, `Path.open`, `stat` and `lstat`, `chmod` and `lchmod`, `owner` and `group`, `symlink_to` and `hardlink_to`, `copy`, `copy_into`, `move` and `move_into`, `info`, `as_uri` and `from_uri`, and `parents` as a sequence of its own, as CPython 3.15 does.
+    pub const LIB_43: Self = Self("LIB-43");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
     pub const MEM_08: Self = Self("MEM-08");
     /// A program shall be built from several `.py` files, found from the main file's directory and from paths set in `typy.toml`.
@@ -719,6 +721,7 @@ impl RuleId {
         Self::LIB_40,
         Self::LIB_41,
         Self::LIB_42,
+        Self::LIB_43,
         Self::MEM_08,
         Self::MOD_01,
         Self::MOD_02,

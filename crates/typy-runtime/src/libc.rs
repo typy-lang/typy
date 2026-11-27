@@ -3,6 +3,7 @@
 
 use core::ffi::c_void;
 
+pub(crate) mod entries;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -258,7 +259,7 @@ pub(crate) fn link_target(path: &[u8]) -> Result<*mut crate::string::StrObject, 
 /// # Safety
 ///
 /// `text` points to a string ended by a zero byte that lives while the slice is used.
-unsafe fn c_bytes<'text>(text: *const core::ffi::c_char) -> &'text [u8] {
+pub(crate) unsafe fn c_bytes<'text>(text: *const core::ffi::c_char) -> &'text [u8] {
     let mut length = 0;
     // SAFETY: the caller's guarantee; the walk stops at the zero byte.
     unsafe {

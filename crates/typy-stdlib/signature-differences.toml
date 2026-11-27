@@ -24,6 +24,11 @@ names = ["ChainMap", "UserDict", "UserList", "UserString", "namedtuple"]
 reason = "ChainMap, UserDict, UserList and UserString derive from the abstract collections of collections.abc, which a class may derive from in 0.14 (CLS-37); namedtuple makes a class when the program runs, which the compiler writes in 0.14 (LIB-41)."
 
 [[difference]]
+module = "pathlib"
+names = ["PureWindowsPath", "WindowsPath"]
+reason = "The paths of Windows are planned for 0.14 (LIB-43)."
+
+[[difference]]
 module = "os"
 names = ["*"]
 reason = "os gives path, fspath, PathLike and the separators; its other names, which a program is told come in 1.0, are the rest of os (LIB-07, LIB-42)."

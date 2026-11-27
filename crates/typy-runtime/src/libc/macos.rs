@@ -85,6 +85,9 @@ pub(crate) fn home_of(entry: &[u64; 10]) -> *const c_char {
     core::ptr::with_exposed_provenance(usize::try_from(entry[6]).unwrap_or(0))
 }
 
+/// The offset of `d_name` in a `struct dirent`, after `d_ino`, `d_seekoff`, `d_reclen`, `d_namlen` and `d_type`.
+pub(crate) const DIRENT_NAME: usize = 21;
+
 /// The error numbers whose `OSError` subclass is not the same number on every system.
 pub(crate) const EAGAIN: i32 = 35;
 pub(crate) const EINPROGRESS: i32 = 36;

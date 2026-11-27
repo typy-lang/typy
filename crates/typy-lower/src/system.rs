@@ -37,6 +37,12 @@ impl FunctionLowerer<'_> {
             SystemFunction::Strerror => RuntimeFunction::SystemStrerror,
             SystemFunction::Getenv => RuntimeFunction::SystemGetenv,
             SystemFunction::Home => RuntimeFunction::SystemHome,
+            SystemFunction::Listdir => RuntimeFunction::SystemListdir,
+            SystemFunction::Mkdir => RuntimeFunction::SystemMkdir,
+            SystemFunction::Rmdir => RuntimeFunction::SystemRmdir,
+            SystemFunction::Unlink => RuntimeFunction::SystemUnlink,
+            SystemFunction::Rename => RuntimeFunction::SystemRename,
+            SystemFunction::Touch => RuntimeFunction::SystemTouch,
         };
         let result = self.call_runtime(
             runtime,
