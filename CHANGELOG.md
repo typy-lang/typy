@@ -333,6 +333,14 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A module of the program named like a standard library module is read
+  where CPython reads it (MOD-18, ADR-0154). A program's `sys.py`,
+  `os.py` or `time.py` is never imported, where TyPy imported it. One
+  named like a module that some CPython builds build in, such as `math.py`
+  or `warnings.py`, is refused with E0202, where `from math import tau`
+  read the program's file and `math.pi` the built-in module. One named
+  like a module written in Python, such as `random.py`, still takes the
+  standard module's place.
 - A generic function passes its `*args: *Ts` on to another, as
   `pair(*values)`, where the call was refused with E0404 (GEN-06).
 - A tuple display that unpacks only tuples of a fixed number of items, such

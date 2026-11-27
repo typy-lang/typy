@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.99 |
+| Version | 1.100 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -586,6 +586,7 @@ that the specification does not define.
 | MOD-15 | 1.0 | IT | `tests/conformance/mod/MOD-15_*` |
 | MOD-16 | 1.0 | E2E | an end-to-end test that builds a TyPy module as a shared library and a program that links it and the shared runtime, and one that links a library the previous 1.x release built |
 | MOD-17 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/mod/MOD-17_*.py` with and without `__all__` once given |
+| MOD-18 | 0.13 | IT | `crates/typy-source/tests/loader.rs` for a preloaded, a build-dependent and a Python-written standard module name in the program; `tests/conformance/mod/MOD-18_*` for each, run against every oracle version |
 | LIB-01 | 0.1 | IT | `tests/conformance/lib/LIB-01_*.py` |
 | LIB-02 | 0.2 | IT | `tests/conformance/lib/LIB-02_*.py` |
 | LIB-03 | 0.2 | IT | `tests/conformance/lib/LIB-03_*.py` |

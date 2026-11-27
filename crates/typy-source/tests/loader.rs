@@ -509,3 +509,59 @@ fn a_module_that_is_not_there_or_a_package_without_main_cannot_run() {
         assert_eq!(reported, [("E0206".to_owned(), message)], "{name}");
     }
 }
+
+#[test]
+fn a_program_module_named_like_a_preloaded_standard_module_is_never_read() {
+    let project = load(&[
+        ("app.py", "import os\nimport sys\nfrom time import time\n"),
+        ("os.py", "sep = 1\n"),
+        ("sys.py", "argv = 1\n"),
+        ("time.py", "time = 1\n"),
+    ])
+    .unwrap();
+    for name in ["os", "time"] {
+        let module = project.module(&ModuleName::new(name).unwrap()).unwrap();
+        let path = project.file(module.file).unwrap().path();
+        assert!(path.as_str().starts_with("<typy-stdlib>"), "{name}: {path}");
+    }
+    assert!(project.imports_standard(&ModuleName::new("sys").unwrap()));
+}
+
+#[test]
+fn a_program_module_named_like_a_build_dependent_standard_module_is_refused() {
+    let failure = load(&[
+        (
+            "app.py",
+            "import random\nfrom math import tau\nimport warnings\n",
+        ),
+        ("math.py", "tau = 6\n"),
+        ("warnings.py", ""),
+    ])
+    .unwrap_err();
+    let refusal = |line: &str, name: &str| {
+        (
+            "E0202".to_owned(),
+            format!(
+                "the program's module `{name}.py` has the name of the standard module \
+                 `{name}`, which some CPython builds build in and others read from the \
+                 program's directory"
+            ),
+            format!("app.py:{line}"),
+        )
+    };
+    assert_eq!(
+        errors(&failure),
+        [refusal("2", "math"), refusal("3", "warnings")]
+    );
+}
+
+#[test]
+fn a_program_module_named_like_a_standard_module_written_in_python_serves_the_library() {
+    let project = load(&[
+        ("app.py", "import statistics\n"),
+        ("random.py", "def random() -> float:\n    return 0.5\n"),
+    ])
+    .unwrap();
+    let random = project.module(&ModuleName::new("random").unwrap()).unwrap();
+    assert_eq!(project.file(random.file).unwrap().path(), "random.py");
+}

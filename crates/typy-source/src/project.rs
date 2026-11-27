@@ -10,8 +10,8 @@ use typy_diagnostics::{
 
 use crate::built_in_import::add_built_in_imports;
 use crate::loader::{
-    Import, Location, STDLIB_DIRECTORY, embedded, imports, initialisation_order, is_standard,
-    locate, not_found,
+    Import, Location, STDLIB_DIRECTORY, build_dependent, embedded, imports, initialisation_order,
+    is_build_dependent, is_preloaded, is_standard, locate, not_found,
 };
 use crate::main_source::{CODE_PATH, MainSource};
 use crate::module::{Module, ModuleName};
@@ -65,6 +65,7 @@ impl Project {
             diagnostics: Diagnostics::new(),
             pending: Vec::new(),
             main_code: None,
+            shadowed: BTreeMap::new(),
         };
         let (main, location, spec_name) = match main {
             MainSource::File(path) => {
@@ -93,6 +94,9 @@ impl Project {
         }
         while let Some(name) = loader.pending.pop() {
             loader.follow_imports(&name);
+        }
+        for (name, (span, path, _)) in std::mem::take(&mut loader.shadowed) {
+            loader.diagnostics.push(build_dependent(span, &name, &path));
         }
         let (order, cycles) = initialisation_order(&loader.imports);
         for cycle in cycles {
@@ -199,6 +203,10 @@ struct Loader<'settings> {
     pending: Vec<ModuleName>,
     /// The main module's code when `-c` gives it, so no file is read for it (CLI-28).
     main_code: Option<&'settings str>,
+    /// Each build-dependent standard module a file of the program is named like, with the
+    /// import that reaches it, one of the program's where there is one, the file, and whether
+    /// the import is the program's (MOD-18).
+    shadowed: BTreeMap<String, (Span, camino::Utf8PathBuf, bool)>,
 }
 
 impl Loader<'_> {
@@ -306,9 +314,28 @@ impl Loader<'_> {
             }
             // A module of the program comes first, as CPython's search finds the script's
             // directory first; then a standard library module TyPy gives in Python (LIB-27).
-            if let Some(location) =
-                locate(self.settings, &import.module).or_else(|| embedded(&import.module))
+            // CPython has a preloaded module before that search, and builds differ on a
+            // build-dependent one (MOD-18).
+            let program = if is_preloaded(&import.module) {
+                None
+            } else {
+                locate(self.settings, &import.module)
+            };
+            if let Some(found) = &program
+                && is_build_dependent(&import.module)
             {
+                let top = import.module.as_str().split('.').next().unwrap_or_default();
+                let kept = self
+                    .shadowed
+                    .get(top)
+                    .is_some_and(|(_, _, from_program)| *from_program || private);
+                if !kept {
+                    let entry = (import.span, found.path.clone(), !private);
+                    self.shadowed.insert(top.to_owned(), entry);
+                }
+                continue;
+            }
+            if let Some(location) = program.or_else(|| embedded(&import.module)) {
                 self.read(import.module.clone(), &location, Some(import.span));
             } else if is_standard(&import.module) {
                 // The checker says whether TyPy provides it (LIB-08).

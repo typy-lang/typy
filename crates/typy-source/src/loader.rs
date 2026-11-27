@@ -25,6 +25,41 @@ pub(crate) fn is_standard(name: &ModuleName) -> bool {
             .is_ok()
 }
 
+/// Returns whether every CPython build has the standard module `name`, or the package it is
+/// in, before it reads the script's directory: built in, or imported at startup, so a file of
+/// the program with its name is never read (MOD-18).
+pub(crate) fn is_preloaded(name: &ModuleName) -> bool {
+    let top = name.as_str().split('.').next().unwrap_or_default();
+    crate::stdlib_names::PRELOADED_MODULES
+        .binary_search(&top)
+        .is_ok()
+}
+
+/// Returns whether some CPython builds have the standard module `name`, or the package it is
+/// in, before they read the script's directory and others read that directory first, so a
+/// file of the program with its name has no one meaning (MOD-18).
+pub(crate) fn is_build_dependent(name: &ModuleName) -> bool {
+    let top = name.as_str().split('.').next().unwrap_or_default();
+    crate::stdlib_names::BUILD_DEPENDENT_MODULES
+        .binary_search(&top)
+        .is_ok()
+}
+
+/// Returns E0202 for the program's module at `path`, named like the build-dependent standard
+/// module `top` an import at `span` reaches (MOD-18).
+pub(crate) fn build_dependent(span: Span, top: &str, path: &Utf8Path) -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticCode::error(202),
+        span,
+        format!(
+            "the program's module `{path}` has the name of the standard module `{top}`, which \
+             some CPython builds build in and others read from the program's directory"
+        ),
+    )
+    .with_rule(RuleId::MOD_18)
+    .with_help("rename the module, so that no standard module has its name")
+}
+
 /// One module an import statement needs: the module it names or a package above it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Import {

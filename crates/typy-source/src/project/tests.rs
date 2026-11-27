@@ -113,8 +113,12 @@ fn a_standard_library_module_imports_typy() {
 
 #[test]
 fn a_module_of_the_program_named_as_a_standard_one_does_not_import_typy() {
-    let (directory, root) = project_with("import time\nprint(time.now)\n");
-    std::fs::write(directory.path().join("time.py"), "import _typy\nnow = 1\n").unwrap();
+    let (directory, root) = project_with("import random\nprint(random.now)\n");
+    std::fs::write(
+        directory.path().join("random.py"),
+        "import _typy\nnow = 1\n",
+    )
+    .unwrap();
     let failure = Project::load(&root.join("app.py"), ProjectSettings::new(root)).unwrap_err();
     let diagnostics = failure.diagnostics.clone().into_sorted(&failure);
     assert_eq!(diagnostics.len(), 1);
@@ -122,6 +126,6 @@ fn a_module_of_the_program_named_as_a_standard_one_does_not_import_typy() {
     assert_eq!(diagnostics[0].message(), "no module named `_typy`");
     assert_eq!(
         failure.path(diagnostics[0].span().unwrap().file()),
-        "time.py"
+        "random.py"
     );
 }

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.161 |
+| Version | 1.162 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -502,6 +502,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | MOD-16 | From 1.0, TyPy modules shall link to each other as shared libraries against one shared runtime, through a stable ABI of object layouts, exception state and type identity that every 1.x release keeps (ADR-0074). | S | 1.0 | |
 | MOD-13 | A module shall be importable inside a function of a module that it imports at module level. | S | 0.5 | |
 | MOD-17 | `from module import *` shall bind the names the module's `__all__` lists, or else its names that do not start with an underscore, as CPython binds them. | S | 1.1 | 7.11 |
+| MOD-18 | A module of the program named like a standard module shall be read where CPython reads it: never for a module every CPython build has before it reads the script's directory, such as `sys`, `os` and `time`; in place of the standard module, also where a standard module imports it, for one CPython writes in Python, such as `random`; and a module that some CPython builds build in, such as `math`, shall be refused with E0202. | S | 0.13 | 5.3 |
 
 ### 3.14 Built-in functions and standard library (LIB)
 

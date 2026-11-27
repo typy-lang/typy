@@ -287,6 +287,7 @@ nav:
           - adr/0151-run-re-as-cpython-s-engine-in-typed-python-over-text.md
           - adr/0152-copy-values-by-their-runtime-layout.md
           - adr/0153-plan-every-feature-of-standard-python-for-a-release.md
+          - adr/0154-read-a-program-module-with-a-standard-name-where-cpython-does.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

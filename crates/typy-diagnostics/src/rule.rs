@@ -466,6 +466,8 @@ impl RuleId {
     pub const MOD_15: Self = Self("MOD-15");
     /// `from module import *` shall bind the names the module's `__all__` lists, or else its names that do not start with an underscore, as CPython binds them.
     pub const MOD_17: Self = Self("MOD-17");
+    /// A module of the program named like a standard module shall be read where CPython reads it: never for a module every CPython build has before it reads the script's directory, such as `sys`, `os` and `time`; in place of the standard module, also where a standard module imports it, for one CPython writes in Python, such as `random`; and a module that some CPython builds build in, such as `math`, shall be refused with E0202.
+    pub const MOD_18: Self = Self("MOD-18");
     /// The compiler shall not crash on any input; an internal error shall be reported as `E9xxx` with a hint to report it.
     pub const NFR_09: Self = Self("NFR-09");
     /// Assignment, annotated assignment and augmented assignment shall be accepted.
@@ -793,6 +795,7 @@ impl RuleId {
         Self::MOD_14,
         Self::MOD_15,
         Self::MOD_17,
+        Self::MOD_18,
         Self::NFR_09,
         Self::SMT_01,
         Self::SMT_02,

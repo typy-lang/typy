@@ -122,9 +122,11 @@ The program uses valid Python that TyPy refuses because it cannot give it
 CPython's meaning (STD-04), such as `eval` of text built when the program
 runs, a builtin TyPy does not provide, a variable that is both a nested
 function and assigned, or an `except ... as name` clause whose name
-another function shares, which the clause would delete. Restructure the
-code: pass values as arguments and return them, and give the exception a
-variable of its own.
+another function shares, which the clause would delete, or a module of
+the program named like a standard module some CPython builds build in,
+such as `math.py` (MOD-18). Restructure the code: pass values as
+arguments and return them, give the exception a variable of its own, and
+rename the module.
 
 This program gives E0202:
 

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.180 |
+| Version | 2.181 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -485,7 +485,12 @@ prefers a package. A module no file provides is a standard library module
 when its top-level name is in `STDLIB_NAMES`, CPython 3.12 to 3.15's
 `sys.stdlib_module_names` written by `scripts/generate-stdlib-names.py`;
 the checker says whether TyPy provides it. Any other is E0206, `no module
-named 'x'`, with `; 'a' is not a package` when `a` is a module.
+named 'x'`, with `; 'a' is not a package` when `a` is a module. The same
+script writes `PRELOADED_MODULES` and `BUILD_DEPENDENT_MODULES` (MOD-18,
+ADR-0154): `is_preloaded` keeps `locate` out of the program for the first,
+and a program file `locate` finds for the second goes to
+`Loader::shadowed`, one import for each name, the program's where there is
+one, reported as E0202 once every import is followed.
 `initialisation_order` follows the module-level imports depth first; an
 import that leads back to a module on the path is E0422, with each import
 of the cycle shown, MOD-05 (ADR-0015).

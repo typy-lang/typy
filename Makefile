@@ -164,7 +164,7 @@ format-cases: dev ## Write the runtime's table of format() results from CPython 
 format-cases-check: dev ## Fail when the committed table of format() results differs from CPython's
 	@$(EXEC) python3.15 scripts/generate-format-cases.py --check
 
-stdlib-names: dev ## Write the loader's table of CPython 3.12 to 3.15's standard library module names (LIB-08)
+stdlib-names: dev ## Write the loader's tables of CPython 3.12 to 3.15's standard library modules and where each is read (LIB-08, MOD-18)
 	@$(EXEC) python3.15 scripts/generate-stdlib-names.py
 
 stdlib-names-check: dev ## Fail when the committed table of standard library module names differs from CPython's
