@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy development guide |
-| Version | 0.32 |
+| Version | 0.33 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-23 |
@@ -36,11 +36,11 @@ make dev
 make check
 ```
 
-`make hooks` points Git at `.githooks`, so every commit runs the quality
-gate. `make dev` builds the dev image the first time, which downloads Rust,
-TyPy's build of LLVM, the cargo tools and Node, and starts the `dev`
-service. `make check` runs
-the gate once to show the set-up works.
+`make hooks` points Git at `.githooks`, so every commit runs `make check`
+and every push `make check-full`. `make dev` builds the dev image the first
+time, which downloads Rust, TyPy's build of LLVM, the cargo tools and Node,
+and starts the `dev` service. `make check` runs the gate once to show the
+set-up works.
 
 To work in VS Code, open the folder and run "Dev Containers: Reopen in
 Container". VS Code attaches to the same `dev` service.
@@ -86,13 +86,15 @@ The `macos-15` job of CI does the same on every pull request.
 | `make stdlib-names` | Writes `crates/typy-source/src/stdlib_names.rs`, the standard library module names of CPython 3.12 to 3.15, which the loader leaves to the checker (LIB-08); `make check` runs `make stdlib-names-check` |
 | `make typeshed` | Fetches, once, the standard library stubs of the typeshed revision `crates/typy-stdlib/typeshed-revision` pins, about 3 MB, into `/var/cache/typy/typeshed` |
 | `make stdlib-signatures` | Fails when a standard library module of `crates/typy-stdlib/lib` differs from typeshed's stub of it beyond the differences `crates/typy-stdlib/signature-differences.toml` lists with their reasons (ADR-0097); `make check` runs it |
-| `make check` | Runs the sweep below, then the whole quality gate, quickest checks first so a mistake stops it in seconds: formatting, the ASCII check, the Markdown lint, the traceability check, the signature check of the standard library modules, the site build, the checks of the tables taken from CPython and glibc, the diagrams, Clippy, the runtime size check, and last the tests with line and branch coverage |
+| `make check` | Runs the sweep below, then the gate of each commit, quickest checks first so a mistake stops it in seconds: formatting, the ASCII check, the Markdown lint, the traceability check, the signature check of the standard library modules, the site build, the checks of the tables taken from CPython and glibc, the diagrams, Clippy, the runtime size check, and last the tests with line and branch coverage, but the conformance suite's sanitizer, other-architecture and determinism runs; the pre-commit hook runs it |
+| `make check-full` | Runs the whole quality gate: `make check` with every test, the three conformance runs included; the pre-push hook and CI run it |
 | `make fmt` | Formats the Rust code |
 | `make lint` | Runs Clippy on every crate and test, with warnings as errors |
 | `make type` | Type checks every crate and test |
 | `make test` | Runs the unit tests with `cargo nextest` |
 | `make coverage` | Runs the tests with coverage on the stable toolchain and fails below 96 percent of lines |
-| `make coverage-branches` | Runs the tests with coverage on the pinned nightly toolchain and fails below 96 percent of lines or of branches (NFR-11); `make check` runs it |
+| `make coverage-branches` | Runs every test with coverage on the pinned nightly toolchain and fails below 96 percent of lines or of branches (NFR-11); `make check-full` runs it |
+| `make coverage-quick` | Runs `make coverage-branches` without the conformance suite's sanitizer, other-architecture and determinism runs; `make check` runs it |
 | `make test-int` | Runs the integration tests: the conformance suite and its sanitizer run, the golden files and the pipeline |
 | `make test-e2e` | Runs the end-to-end tests of the `typy` executable |
 | `make test-all` | Runs `make test` and `make miri` |
@@ -153,7 +155,7 @@ samples (DOC-04).
 | --- | --- |
 | `.devcontainer/` | The dev image, and the compose file with the `dev` and `diagrams` services |
 | `.github/` | The CI, release and code scanning workflows, Dependabot's settings and the pull request template |
-| `.githooks/` | The pre-commit hook, which runs `make check` |
+| `.githooks/` | The pre-commit hook, which runs `make check`, and the pre-push hook, which runs `make check-full` |
 | `docs/` | The user documentation, whose sections `docs/index.md` lists: `tutorial/`, `reference/`, `library/`, `using/`, `extending/` and `diagnostics/`; and the engineering documents, listed with their status in `docs/engineering.md` |
 | `docs/diagrams/` | PlantUML sources, the shared `style.puml`, and the rendered SVG of each |
 | `fuzz/` | The fuzz targets, a Cargo workspace of their own that builds with the pinned nightly |
@@ -241,14 +243,14 @@ installed on the host.
 ## 8. Continuous integration
 
 CI runs the same `make` targets as a working copy, in the same containers,
-so a change that passes `make check` locally passes CI. Every workflow holds
+so a change that passes `make check-full` locally passes CI. Every workflow holds
 read-only permissions; only the jobs that create a release may write to the
 repository, and only the job that deploys the documentation site may write
 to GitHub Pages.
 
 | Workflow | Job | Runs on | Does |
 | --- | --- | --- | --- |
-| `ci.yml` | Quality gate and package | Every pull request | `make check`, then `make dist`; for a pull request of documents alone, the light run below |
+| `ci.yml` | Quality gate and package | Every pull request | `make check-full`, then `make dist`; for a pull request of documents alone, the light run below |
 | `ci.yml` | Miri and fuzzing | On demand, before a release | `make miri`, then `FUZZ_SECONDS=1800 make fuzz`; the inputs that crashed are kept as an artifact |
 | `ci.yml` | AArch64 tests | Every pull request but one of documents alone, on an `ubuntu-24.04-arm` runner | `make test`: every unit, integration and conformance test natively, and the conformance suite built for x86-64 under `qemu-x86_64` (NFR-16), then `make dist` |
 | `ci.yml` | macOS tests | Every pull request but one of documents alone, on a `macos-15` runner | `make EXEC= test` natively, with the LLVM `llvm.lock` pins from the local action `pinned-llvm` and the CPython oracles installed with uv (NFR-17, ADR-0055), then `make EXEC= dist`; the sanitizer run and the other architecture under qemu stay on Linux |

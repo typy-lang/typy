@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.84 |
+| Version | 1.85 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -231,7 +231,8 @@ A release ships when all of these hold:
 2. Every S or C requirement of the release passes, or the specification
    moves it to a later release, saying so.
 3. Line and branch coverage is at least 96 percent (NFR-11).
-4. The sanitizer and Miri runs report nothing (NFR-07, NFR-08).
+4. `make check-full` passes, and the sanitizer and Miri runs report
+   nothing (NFR-07, NFR-08).
 5. Fuzzing has run 30 minutes with no new crash (NFR-09).
 6. Every numbered non-functional requirement whose release has been reached
    is within its budget.
@@ -646,17 +647,17 @@ that the specification does not define.
 | NFR-03 | 1.0 | Benchmark | `tests/bench/` suite against its C versions, geometric mean within 1.5 times |
 | NFR-04 | 1.0 | Benchmark | `tests/bench/build_time.py`: debug build of a 10,000-line project, in one file and in 200 modules, under 2 s; checking 200 modules at most 6 times as long as 50 |
 | NFR-05 | 1.0 | Benchmark | `tests/bench/build_time.py`: release build of both 10,000-line projects under 20 s |
-| NFR-06 | 0.1 | E2E | `crates/typy-conformance/tests/integration/determinism.rs`: every accepted conformance program built twice, in debug and in release mode, and the executables compared byte for byte |
-| NFR-07 | 0.1 | IT | `tests/sanitized.rs`: the conformance suite with the runtime under AddressSanitizer; `make miri`; `make fuzz` |
-| NFR-08 | 0.1 | IT | `tests/sanitized.rs`: the conformance suite under LeakSanitizer |
+| NFR-06 | 0.1 | E2E | `crates/typy-conformance/tests/integration/determinism.rs`, run by `make check-full`: every accepted conformance program built twice, in debug and in release mode, and the executables compared byte for byte |
+| NFR-07 | 0.1 | IT | `tests/sanitized.rs`, run by `make check-full`: the conformance suite with the runtime under AddressSanitizer; `make miri`; `make fuzz` |
+| NFR-08 | 0.1 | IT | `tests/sanitized.rs`, run by `make check-full`: the conformance suite under LeakSanitizer |
 | NFR-09 | 0.1 | Fuzz | `make fuzz`, target `stages` over parsing, checking and lowering; 30 minutes with zero crashes before a release |
 | NFR-10 | 0.1 | IT | Coverage report of `typy-conformance`: an accepted and a rejected test per requirement |
-| NFR-11 | 0.10 | CI gate | `make coverage-branches`, run by `make check`: `cargo llvm-cov` with the pinned nightly over the compiler and runtime crates, with subprocesses, at least 96 percent of lines and of branches (97.6 and 95.1 in 0.1, 97.9 and 97.2 when the gate rose to 96) |
+| NFR-11 | 0.10 | CI gate | `make coverage-branches`, run by `make check-full`, and `make coverage-quick`, run by `make check` without the conformance suite's sanitizer, other-architecture and determinism runs: `cargo llvm-cov` with the pinned nightly over the compiler and runtime crates, with subprocesses, at least 96 percent of lines and of branches (97.6 and 95.1 in 0.1, 97.9 and 97.2 when the gate rose to 96) |
 | NFR-12 | 0.2 | UT | `typy-runtime` layout test: `size_of::<ObjectHeader>() == 8` |
 | NFR-13 | 0.2 | UT | `typy-runtime` list test: a million `int` values appended one at a time; the list and its buffer take at most 8.5 MB |
 | NFR-14 | 1.0 | Benchmark | `tests/bench/build_time.py`: peak memory of each build within 1 GB |
 | NFR-15 | 0.1 | IT | Conformance suite: debug and release runs compared |
-| NFR-16 | 0.6 | IT | `crates/typy-conformance/tests/integration/other_architecture.rs`: every accepted conformance test built for the other architecture, in debug and release mode, and run under its user-mode emulator, `qemu-aarch64` on an x86_64 host and `qemu-x86_64` on an arm64 host, each run compared with CPython's output, except a test marked `typy-output: architecture-dependent`, whose output CPython itself gives otherwise on each architecture; on the arm64 CI runner the suite's own test runs the AArch64 builds natively against CPython on AArch64, which checks those too |
+| NFR-16 | 0.6 | IT | `crates/typy-conformance/tests/integration/other_architecture.rs`, run by `make check-full`: every accepted conformance test built for the other architecture, in debug and release mode, and run under its user-mode emulator, `qemu-aarch64` on an x86_64 host and `qemu-x86_64` on an arm64 host, each run compared with CPython's output, except a test marked `typy-output: architecture-dependent`, whose output CPython itself gives otherwise on each architecture; on the arm64 CI runner the suite's own test runs the AArch64 builds natively against CPython on AArch64, which checks those too |
 | NFR-17 | 0.7 | IT | The conformance suite on the `macos-15` CI job, each accepted test compared with CPython 3.12 to 3.15 for macOS from python-build-standalone; a test whose header says `# typy-system: linux` or `macos`, because it names a library only that system has, runs on that system alone, which `crates/typy-conformance/tests/integration/verdicts.rs` checks |
 | NFR-18 | 0.8 | UT | `typy-codegen` layout test of instances that mix every kind of attribute |
 | NFR-19 | 0.8 | UT, IT | `typy-check` tests that reject a function, a `lambda` or a method where its parameter or result types do not fit the expected `Callable`; the sanitizer run of every conformance test of FUN-04, FUN-05, SMT-09 and EXP-14 |

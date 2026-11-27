@@ -15,7 +15,7 @@ MARKDOWN := "**/*.md" "\#.tmp/**" "\#target/**" "\#dist/**" "\#site/**"
 
 
 .PHONY: dev image shell runtime fmt fmt-check lint type test coverage sweep docs docs-lint ascii-check traceability test-int test-e2e test-all \
-	build dist bless typeshed stdlib-signatures bench-peers bench-compare corpus corpus-select corpus-check coverage-branches miri fuzz runtime-size diagrams diagrams-check unicode-tables unicode-tables-check format-cases format-cases-check stdlib-names stdlib-names-check errno-texts errno-texts-check mutants mutants-package bench check hooks clean
+	build dist bless typeshed stdlib-signatures bench-peers bench-compare corpus corpus-select corpus-check coverage-branches coverage-quick miri fuzz runtime-size diagrams diagrams-check unicode-tables unicode-tables-check format-cases format-cases-check stdlib-names stdlib-names-check errno-texts errno-texts-check mutants mutants-package bench check check-full hooks clean
 
 dev: ## Start the dev service, building its image the first time
 ifneq ($(EXEC),)
@@ -63,8 +63,11 @@ coverage: build ## Run the tests with coverage; fail below 96 percent of lines (
 		--final-status-level fail --fail-under-lines 96 --summary-only \
 		--ignore-filename-regex 'typy-conformance/'
 
-coverage-branches: build ## Measure line and branch coverage with nightly; fail below 96 percent of either (NFR-11)
+coverage-branches: build ## Measure line and branch coverage with nightly over every test; fail below 96 percent of either (NFR-11)
 	@$(EXEC) scripts/coverage-branches.sh
+
+coverage-quick: build ## As coverage-branches, without the sanitizers', the other architecture's and the determinism pass of the conformance suite
+	@$(EXEC) scripts/coverage-branches.sh --quick
 
 sweep: dev ## Delete the build outputs Cargo keeps but no build uses: older copies of each crate and test program, and caches, untouched for 12 hours
 	@$(EXEC) python3.15 scripts/sweep.py
@@ -175,7 +178,10 @@ errno-texts-check: dev ## Fail when the committed table of error texts differs f
 
 # The quickest checks run first, so a formatting, text or document mistake stops the gate in
 # seconds; Clippy and the build follow, and the tests with coverage, the longest step, run last.
-check: sweep fmt-check ascii-check docs-lint traceability stdlib-signatures docs unicode-tables-check format-cases-check stdlib-names-check errno-texts-check diagrams-check lint runtime-size coverage-branches ## Run the whole quality gate, quickest checks first
+STATIC_CHECKS = sweep fmt-check ascii-check docs-lint traceability stdlib-signatures docs unicode-tables-check format-cases-check stdlib-names-check errno-texts-check diagrams-check lint runtime-size
+
+check: $(STATIC_CHECKS) coverage-quick ## Run the gate of every commit: every check, and every test but three passes of the conformance suite
+check-full: $(STATIC_CHECKS) coverage-branches ## Run the whole quality gate, every test included, before a push and in CI
 
 hooks: ## Use the hooks in .githooks for this clone
 	git config core.hooksPath .githooks

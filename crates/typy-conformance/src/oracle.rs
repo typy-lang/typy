@@ -19,7 +19,7 @@ pub(crate) fn run_oracles(
         .filter(|version| version.minor() >= floor.minor())
         .map(|version| {
             let program = format!("python{}", version.as_str());
-            let mut command = Command::new(program);
+            let mut command = Command::new(&program);
             // Ignoring the environment and the user's site packages, without the isolated
             // mode's `-P`, keeps the test's directory first on the module path, so a test of
             // several modules imports its own; `-B` writes no bytecode beside them, and UTF-8
@@ -47,9 +47,13 @@ pub(crate) fn run_oracles(
             let resolved = directory
                 .as_ref()
                 .and_then(|directory| std::fs::canonicalize(directory).ok());
-            let observed = Observation::of(&mut command).map(|observation| match &resolved {
-                Some(directory) => observation.without_prefix(&format!("{}/", directory.display())),
-                None => observation,
+            let observed = crate::oracle_cache::observed(file, (&program, version), || {
+                Observation::of(&mut command).map(|observation| match &resolved {
+                    Some(directory) => {
+                        observation.without_prefix(&format!("{}/", directory.display()))
+                    }
+                    None => observation,
+                })
             });
             (version, observed)
         })

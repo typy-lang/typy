@@ -108,7 +108,8 @@ make shell
 
 `make build` builds the compiler in the dev container, and `make shell`
 opens a shell there, where `$CARGO_TARGET_DIR/debug/typy` is the compiler.
-`make check` runs the quality gate. The
+`make check` runs the gate of each commit and `make check-full` the whole
+quality gate, before a push. The
 [development guide](docs/development/development-guide.md) lists every
 command.
 

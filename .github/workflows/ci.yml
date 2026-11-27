@@ -76,7 +76,7 @@ jobs:
         run: while [ ! -f "${RUNNER_TEMP}/disk-freed" ]; do sleep 2; done
       - name: Quality gate
         if: steps.changes.outputs.light != 'true'
-        run: make check
+        run: make check-full
       - name: Release archive
         if: steps.changes.outputs.light != 'true'
         run: make dist

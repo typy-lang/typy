@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.159 |
+| Version | 2.160 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-26 |
@@ -4665,12 +4665,17 @@ it because the exponent is a variable.
 
 The suite runs as the tests
 `crates/typy-conformance/tests/integration/suite.rs` and, with the
-sanitizers, `tests/integration/sanitized.rs`, so `make test` and
-`make check` run it on every commit. That test fails on any
-verdict but `Pass`, and on any requirement the test plan gives the suite for
-0.1 that lacks an accepted or a rejected test. A test is built and checked
-at its own floor, through `Pipeline::with_overrides`, as `python-floor` in
-its `typy.toml` would set it (CLI-12).
+sanitizers, `tests/integration/sanitized.rs`, which builds each program with
+AddressSanitizer alone, as the suite's own run checks the plain builds; `make
+test` and `make check-full` run both, and `make check`, the gate of each
+commit, the suite's run alone. `oracle_cache` keeps what each CPython showed
+for a test under `$CARGO_TARGET_DIR/oracle-cache`, found by the SHA-256 of the
+test's files, the interpreter's `sys.version` and the cache's format, so each
+pass and each later gate runs CPython once for each text of a test. The
+suite's test fails on any verdict but `Pass`, and on any requirement the test
+plan gives the suite for 0.1 that lacks an accepted or a rejected test. A test
+is built and checked at its own floor, through `Pipeline::with_overrides`, as
+`python-floor` in its `typy.toml` would set it (CLI-12).
 
 ## 16. Design class diagrams
 
