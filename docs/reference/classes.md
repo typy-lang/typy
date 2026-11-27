@@ -148,7 +148,10 @@ take or return a type held differently from the base's, such as
 such a parameter it is planned for 0.14 (CLS-34). An override may also
 take parameters after the base's, each with a default or as `*args` or
 `**kwargs`; a call through the base leaves them to their defaults
-(CLS-52).
+(CLS-52). A class method is compared with its base's the same way.
+Since a tuple never changes, a `tuple[Square, ...]` is held where a
+`tuple[Shape, ...]` is, as an override's result or anywhere else; a
+`list[Square]` is not a `list[Shape]`, since a list may take any shape.
 `__init__` is not compared, since it runs only on the class being made.
 
 <!-- typy-expect: rejected E0404 at 7:9 -->

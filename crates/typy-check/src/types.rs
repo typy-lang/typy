@@ -614,6 +614,14 @@ impl Type {
             // instance (CLS-04).
             (Self::Exception(class), Self::Exception(base)) => class.derives_from(base),
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
+            // A tuple is never changed, so one of instances of a class is held where one of
+            // a base's instances is, as the same objects (CLS-04).
+            (Self::TupleOf(own), Self::TupleOf(base))
+                if matches!((own.as_ref(), base.as_ref()),
+                    (Self::Instance(class), Self::Instance(of)) if class.derives_from(of)) =>
+            {
+                true
+            }
             // An instance of a class derived from `dict` or `list` is held where the built-in
             // is, but one of a class that defines a method of it again only where its items
             // alone are read (CLS-48, CLS-49).

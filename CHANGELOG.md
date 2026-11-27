@@ -276,6 +276,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A `tuple[T, ...]` of instances of a class is held where one of a base's
+  instances is declared, so an override may return `tuple[Square, ...]`
+  for its base's `tuple[Shape, ...]`, where it was refused with E0404
+  (CLS-04).
 - A call that unpacks values of one member of the union its `*args`
   takes, such as `os.path.join("/", *parts)` with `parts` a `list[str]`
   or `total(*numbers)` for `*values: int | str`, compiles, where it was

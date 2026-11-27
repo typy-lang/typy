@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.164 |
+| Version | 2.165 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -2736,8 +2736,10 @@ CLS-04). A class derived from an exception class is an exception type; any
 other is `Type::Instance(InstanceClass)`, which holds the class, its name and
 its ancestors that are classes of the program, nearest first, so
 `is_assignable_to` accepts an instance where its class or any base is declared
-without the class table, as for exceptions, and two instances of related
-classes compare with `==` and `is`. A base defined after the class, or the
+without the class table, as for exceptions, a `tuple[T, ...]` of them where a
+tuple of a base's instances is, since a tuple never changes and holds its items
+as objects either way, and two instances of related classes compare with `==`
+and `is`. A base defined after the class, or the
 class itself, is E0306, `UnicodeDecodeError` and `UnicodeEncodeError` are
 E0417, any other base, such as `int` or `list`, is E0201 (CLS-04), and several
 bases are E0201, planned for after 1.0. A class whose base is the program's
