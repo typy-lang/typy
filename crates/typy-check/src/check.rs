@@ -34,6 +34,7 @@ mod protocol;
 mod spread_annotation;
 pub(crate) mod subclass_variables;
 pub(crate) mod type_alias;
+mod typed_dict;
 mod visit;
 mod warn_place;
 pub(crate) use visit::{nested_blocks, visit_expression, visit_statement};

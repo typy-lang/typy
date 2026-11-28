@@ -13,6 +13,8 @@ pub(crate) fn tyir_type(ty: &Type, tuples: &mut TupleTypes) -> TyirType {
         Type::Literal(value) => tyir_type(&value.base(), tuples),
         // `Self` is held as an instance of the method's class (TYP-30, ADR-0113).
         Type::SelfType(own) => tyir_type(own, tuples),
+        // A `TypedDict` value is a dict of `Any` values (TYP-32, ADR-0157).
+        Type::TypedDict(_) => tyir_type(&Type::typed_dict_held(), tuples),
         Type::Int => TyirType::Int,
         Type::Float => TyirType::Float,
         // A guard's value is a `bool` (TYP-31, ADR-0114).

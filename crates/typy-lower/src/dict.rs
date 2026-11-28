@@ -16,6 +16,8 @@ impl FunctionLowerer<'_> {
             Type::Dict(key, value) | Type::DictView(_, key, value) => {
                 (self.lowered_type(key), self.lowered_type(value))
             }
+            // A `TypedDict` value is a dict of `Any` values (TYP-32, ADR-0157).
+            Type::TypedDict(_) => (self.lowered_type(&Type::Str), self.lowered_type(&Type::Any)),
             _ => unreachable!("a dict expression has a dict type"),
         }
     }

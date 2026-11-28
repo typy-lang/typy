@@ -208,10 +208,15 @@ impl Program {
     }
 
     /// Returns the error for a name of `typing` newer than the program's Python floor:
-    /// `TypeIs` is there from Python 3.13 (TYP-31).
+    /// `TypeIs` (TYP-31) and `ReadOnly` (TYP-32) are there from Python 3.13.
     fn newer_than_floor(&self, module: &ModuleName, alias: &Alias) -> Option<Diagnostic> {
         let name = &alias.name.name;
-        if module.as_str() != "typing" || name != "TypeIs" || self.floor >= 13 {
+        let (rule, instead) = match name.as_str() {
+            "TypeIs" => (RuleId::TYP_31, ", or use `TypeGuard`"),
+            "ReadOnly" => (RuleId::TYP_32, ""),
+            _ => return None,
+        };
+        if module.as_str() != "typing" || self.floor >= 13 {
             return None;
         }
         Some(
@@ -220,10 +225,10 @@ impl Program {
                 alias.name.span,
                 format!("module `typing` has no name `{name}` before Python 3.13"),
             )
-            .with_rule(RuleId::TYP_31)
+            .with_rule(rule)
             .with_help(format!(
                 "the program's Python floor is 3.{}; set `python-floor = \"3.13\"` in typy.toml \
-                 to use it, or use `TypeGuard`",
+                 to use it{instead}",
                 self.floor
             )),
         )
@@ -498,12 +503,8 @@ fn not_given(module: &ModuleName, alias: &Alias) -> Diagnostic {
     }
     // The names a later release gives, with the release and the requirement that plans them
     // (ADR-0086, ADR-0090, ADR-0091).
-    let typing = module.as_str() == "typing";
     let planned = match name.as_str() {
         "Sized" | "Hashable" | "MappingView" => Some(("0.14", RuleId::LIB_24)),
-        "TypedDict" | "Required" | "NotRequired" | "ReadOnly" if typing => {
-            Some(("0.13", RuleId::TYP_32))
-        }
         _ => None,
     };
     if let Some((release, rule)) = planned {
@@ -581,6 +582,10 @@ fn given_names(module: &str) -> &'static [&'static str] {
             "ClassVar",
             "Protocol",
             "NamedTuple",
+            "TypedDict",
+            "Required",
+            "NotRequired",
+            "ReadOnly",
             "Literal",
             "overload",
             "Self",

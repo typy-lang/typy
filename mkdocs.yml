@@ -290,6 +290,7 @@ nav:
           - adr/0154-read-a-program-module-with-a-standard-name-where-cpython-does.md
           - adr/0155-give-the-variables-of-a-copy-the-types-of-its-generic-body.md
           - adr/0156-pass-the-place-of-a-call-to-a-function-that-warns-for-its-caller.md
+          - adr/0157-hold-a-typeddict-value-as-a-dict-typed-by-its-keys.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

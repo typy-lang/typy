@@ -8,6 +8,13 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- Classes derived from `typing.TypedDict`, with `total`, `Required`,
+  `NotRequired` and, from the Python floor 3.13, `ReadOnly`: a value is a
+  plain dict, made by calling the class with each key by keyword or by a
+  dict display where the class is declared, and each key named by a `str`
+  literal reads and takes a value of its own type (TYP-32, ADR-0157). The
+  functional form, generic `TypedDict` classes and `**` in a call of one
+  are planned for 1.0 (TYP-41).
 - `datetime.datetime.utcnow` and `datetime.datetime.utcfromtimestamp`,
   each with the `DeprecationWarning` CPython gives, for the line that
   calls it (LIB-38).

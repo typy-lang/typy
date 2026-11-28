@@ -89,6 +89,11 @@ pub(crate) enum AnnotationName {
     /// `typing.NamedTuple`, the base of a named tuple, which the dataclass expansion reads
     /// (CLS-27).
     NamedTuple,
+    /// `typing.TypedDict`, the base of a `TypedDict` class (TYP-32).
+    TypedDict,
+    /// `Required`, `NotRequired` or `ReadOnly`, which qualify a key of a `TypedDict` class
+    /// (TYP-32).
+    KeyQualifier(super::typed_dict::KeyQualifier),
     /// A name that imports bind to more than one class, whose type depends on the import
     /// that ran last (MOD-14).
     Rebound,
@@ -170,6 +175,10 @@ pub(crate) fn annotation_name(module: &str, name: &str) -> Option<AnnotationName
         ("typing", "Any") => Some(AnnotationName::Any),
         ("typing", "Concatenate") => Some(AnnotationName::Concatenate),
         ("typing", "NamedTuple") => Some(AnnotationName::NamedTuple),
+        ("typing", "TypedDict") => Some(AnnotationName::TypedDict),
+        ("typing", "Required" | "NotRequired" | "ReadOnly") => {
+            super::typed_dict::KeyQualifier::named(name).map(AnnotationName::KeyQualifier)
+        }
         ("typing", "Optional") => Some(AnnotationName::Optional),
         ("typing", "Union") => Some(AnnotationName::Union),
         ("typing", "Literal") => Some(AnnotationName::Literal),
@@ -332,6 +341,11 @@ fn standard_annotation(
         {
             final_elsewhere(annotation, diagnostics)
         }
+        Expr::Subscript { value, .. }
+            if let Some(AnnotationName::KeyQualifier(qualifier)) = standard_name(value, scope) =>
+        {
+            qualifier_elsewhere(qualifier, annotation, diagnostics)
+        }
         _ if let Some(name) = standard_name(annotation, scope) => {
             bare_standard(name, annotation, scope, diagnostics)
         }
@@ -366,17 +380,11 @@ fn bare_standard(
             );
             Type::Error
         }
-        AnnotationName::NamedTuple => {
-            diagnostics.push(
-                Diagnostic::new(
-                    DiagnosticCode::error(408),
-                    annotation.span(),
-                    "`NamedTuple` is not a type in TyPy; a named tuple's class derives from it",
-                )
-                .with_rule(RuleId::CLS_27)
-                .with_help("annotate the value with the named tuple's class"),
-            );
-            Type::Error
+        AnnotationName::NamedTuple | AnnotationName::TypedDict => {
+            base_not_a_type(name, annotation, diagnostics)
+        }
+        AnnotationName::KeyQualifier(qualifier) => {
+            qualifier_elsewhere(qualifier, annotation, diagnostics)
         }
         AnnotationName::Rebound => {
             let Expr::Name { id, .. } = annotation else {
@@ -619,6 +627,51 @@ fn final_elsewhere(annotation: &Expr, diagnostics: &mut Diagnostics) -> Type {
             "`Final` declares a variable, a class variable or an attribute given a value",
         )
         .with_rule(RuleId::TYP_08),
+    );
+    Type::Error
+}
+
+/// Returns the error for `NamedTuple` or `TypedDict` as an annotation: a class derives from
+/// it, and no value is of it (CLS-27, TYP-32).
+fn base_not_a_type(name: AnnotationName, annotation: &Expr, diagnostics: &mut Diagnostics) -> Type {
+    let diagnostic = if name == AnnotationName::NamedTuple {
+        Diagnostic::new(
+            DiagnosticCode::error(408),
+            annotation.span(),
+            "`NamedTuple` is not a type in TyPy; a named tuple's class derives from it",
+        )
+        .with_rule(RuleId::CLS_27)
+        .with_help("annotate the value with the named tuple's class")
+    } else {
+        Diagnostic::new(
+            DiagnosticCode::error(408),
+            annotation.span(),
+            "`TypedDict` is not a type; a `TypedDict` class derives from it",
+        )
+        .with_rule(RuleId::TYP_32)
+        .with_help("annotate the value with the `TypedDict` class")
+    };
+    diagnostics.push(diagnostic);
+    Type::Error
+}
+
+/// Returns the error for `Required`, `NotRequired` or `ReadOnly` anywhere but the annotation
+/// of a key of a `TypedDict` class (TYP-32).
+fn qualifier_elsewhere(
+    qualifier: super::typed_dict::KeyQualifier,
+    annotation: &Expr,
+    diagnostics: &mut Diagnostics,
+) -> Type {
+    diagnostics.push(
+        Diagnostic::new(
+            DiagnosticCode::error(408),
+            annotation.span(),
+            format!(
+                "`{}` qualifies a key of a `TypedDict` class only",
+                qualifier.name()
+            ),
+        )
+        .with_rule(RuleId::TYP_32),
     );
     Type::Error
 }

@@ -362,6 +362,10 @@ impl BodyChecker<'_> {
                 if let Some(found) = self.enum_named(&value, index, span) {
                     return found;
                 }
+                // A key of a `TypedDict` value gives its own type (TYP-32).
+                if let Type::TypedDict(class) = value.ty.clone() {
+                    return self.typed_dict_item((value, &class), index, span);
+                }
                 // An instance's class may define `__getitem__` (CLS-07).
                 let value = match self.item_call(value, index, span) {
                     Ok(call) => return call,

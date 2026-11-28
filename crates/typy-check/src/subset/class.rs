@@ -10,7 +10,7 @@ use super::{Place, Walker};
 /// The parts of a `class` statement the subset checks.
 pub(super) struct ClassParts<'tree> {
     pub(super) bases: &'tree [Expr],
-    pub(super) keyword_count: usize,
+    pub(super) keywords: &'tree [typy_source::syntax::Keyword],
     pub(super) body: &'tree [Stmt],
     pub(super) decorators: &'tree [Expr],
     pub(super) type_parameters: &'tree [typy_source::syntax::TypeParameter],
@@ -54,7 +54,15 @@ impl Walker {
                 planned("classes with several bases", "1.2", RuleId::CLS_59),
             ),
         }
-        if class.keyword_count > 0 {
+        // `total` says whether a `TypedDict` class's keys are required, which the checker reads
+        // (TYP-32); any other keyword is planned.
+        let others = class.keywords.iter().any(|keyword| {
+            keyword
+                .name
+                .as_ref()
+                .is_none_or(|name| name.name != "total")
+        });
+        if others {
             self.report(
                 class.span,
                 planned("class keywords such as `metaclass`", "2.0", RuleId::CLS_63),

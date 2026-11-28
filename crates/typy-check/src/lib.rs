@@ -30,6 +30,7 @@ mod subset;
 mod sys;
 mod system;
 mod typed;
+mod typed_dict_type;
 mod types;
 mod union_type;
 mod unprovided;
@@ -67,4 +68,5 @@ pub use typed::{
     TypedPattern, TypedProgram, TypedStmt, TypedTypeAlias, TypedTypingValue, UnpackedException,
     WithProtocol, dump,
 };
+pub use typed_dict_type::{TypedDictClass, TypedKey};
 pub use types::{BinaryKind, Type, TypeObjectOf, View};

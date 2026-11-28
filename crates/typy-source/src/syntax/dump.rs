@@ -149,7 +149,7 @@ impl Dump<'_> {
             Stmt::ClassDef {
                 name,
                 bases,
-                keyword_count,
+                keywords,
                 body,
                 decorators,
                 type_parameters,
@@ -165,8 +165,8 @@ impl Dump<'_> {
                     self.line(depth + 1, "base", None);
                     self.expression(depth + 2, base);
                 }
-                if *keyword_count > 0 {
-                    self.line(depth + 1, &format!("keywords {keyword_count}"), None);
+                if !keywords.is_empty() {
+                    self.line(depth + 1, &format!("keywords {}", keywords.len()), None);
                 }
                 self.block(depth + 1, "body", body);
             }

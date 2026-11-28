@@ -187,7 +187,13 @@ impl BodyChecker<'_> {
             }
             Expr::List { elements, span } => self.list_display(elements, target, *span),
             Expr::Set { elements, span } => self.set_display(elements, target, *span),
-            Expr::Dict { keys, values, span } => self.dict_display(keys, values, target, *span),
+            // A dict display where a `TypedDict` class is declared is a value of it (TYP-32).
+            Expr::Dict { keys, values, span } => match target {
+                Some(Type::TypedDict(class)) => {
+                    self.typed_dict_display(class, (keys, values), *span)
+                }
+                _ => self.dict_display(keys, values, target, *span),
+            },
             Expr::ListComp { .. } | Expr::SetComp { .. } | Expr::DictComp { .. } => {
                 self.comprehension(expression, target)
             }
@@ -267,6 +273,17 @@ impl BodyChecker<'_> {
         Self::typed(TypedExprKind::Tuple(items), ty, span)
     }
 
+    /// Returns a `TypedDict` value where its class or a base is declared as it is, and gives
+    /// back one where another type is declared as the `dict[str, Any]` it is held as, which it
+    /// is converted as (TYP-32); gives back any other value.
+    fn converted_typed_dict(value: TypedExpr, expected: &Type) -> Result<TypedExpr, TypedExpr> {
+        match (&value.ty, expected) {
+            (Type::TypedDict(_), Type::TypedDict(_)) => Ok(value),
+            (Type::TypedDict(_), _) => Err(Self::built_in_view(value)),
+            _ => Err(value),
+        }
+    }
+
     /// Returns a class derived from the one `expected` declares as a value of the declared
     /// type, as `DeprecationWarning` is of `type[Warning]`: a class is held alike whatever it
     /// is. Gives back any other value.
@@ -303,7 +320,8 @@ impl BodyChecker<'_> {
         let Some(expected) = expected else {
             return value;
         };
-        let value = match Self::converted_open(value, expected)
+        let value = match Self::converted_typed_dict(value, expected)
+            .or_else(|value| Self::converted_open(value, expected))
             .or_else(|value| Self::converted_class(value, expected))
         {
             Ok(held) => return held,
@@ -602,14 +620,33 @@ impl BodyChecker<'_> {
             .iter()
             .map(|operand| self.names_builtin(operand))
             .collect();
+        // A dict display compared with a `TypedDict` value is a dict of `Any` values, as the
+        // value is held (TYP-32).
+        let displays: Vec<bool> = operands
+            .iter()
+            .zip(&kinds)
+            .map(|(operand, kind)| kind.is_none() && matches!(operand, Expr::Dict { .. }))
+            .collect();
         let mut typed: Vec<Option<TypedExpr>> = operands
             .iter()
             .zip(&kinds)
-            .zip(&builtins)
-            .map(|((operand, kind), builtin)| {
-                (kind.is_none() && !builtin).then(|| self.expression(operand))
+            .zip(builtins.iter().zip(&displays))
+            .map(|((operand, kind), (builtin, display))| {
+                (kind.is_none() && !builtin && !display).then(|| self.expression(operand))
             })
             .collect();
+        for position in (0..operands.len()).filter(|position| displays[*position]) {
+            let beside_typed_dict = [position.checked_sub(1), Some(position + 1)]
+                .into_iter()
+                .flatten()
+                .filter_map(|other| typed.get(other)?.as_ref())
+                .any(|other| matches!(other.ty, Type::TypedDict(_)));
+            typed[position] = Some(if beside_typed_dict {
+                self.expression_expecting(operands[position], Some(&Type::typed_dict_held()))
+            } else {
+                self.expression(operands[position])
+            });
+        }
         for position in (0..operands.len()).filter(|position| builtins[*position]) {
             let neighbour = [position.checked_sub(1), Some(position + 1)]
                 .into_iter()

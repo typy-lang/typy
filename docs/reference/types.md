@@ -33,6 +33,7 @@ value.
 | `object`: a value of any type, narrowed by `isinstance`, a class pattern or `type(x) is C` before an operation `object` does not define; see [Objects](#objects) | TYP-23 |
 | `typing.Any`: a value of any type, held as an `object` is, which passes to a declared type through a test; see [Any](#any) | TYP-25 |
 | `Literal` of `int`, `str`, `bytes` and `bool` constants and `None`, narrowed by `==`, `in` and `match`; see [Literal types](#literal-types) | TYP-28 |
+| A class derived from `typing.TypedDict`, whose values are dicts typed key by key; see [TypedDict classes](#typeddict-classes) | TYP-32 |
 
 ## Objects
 
@@ -530,6 +531,54 @@ ports = settings.ports or []
 print(len(ports), (settings.name or "default").upper())
 ```
 
+## TypedDict classes
+
+A class derived from `typing.TypedDict` names the keys of a dict and the
+type of each key's value (TYP-32, ADR-0157). A value of it is a plain
+dict, as in CPython: `type(value)` is `dict`, and it prints, compares and
+iterates as a dict does. A key named by a `str` literal reads and takes a
+value of its own type:
+
+<!-- typy-expect: accepted -->
+```python
+from typing import NotRequired, TypedDict
+
+
+class Movie(TypedDict):
+    name: str
+    year: int
+    rating: NotRequired[float]
+
+
+heat = Movie(name="Heat", year=1995)
+alien: Movie = {"name": "Alien", "year": 1979, "rating": 8.5}
+heat["rating"] = 8.3
+print(heat["year"] + 1, alien.get("rating", 0.0), heat)
+```
+
+A value is made by calling the class with each key by keyword, or by a
+dict display where the class is declared; each required key must be
+given, no other key, and each value of its key's type. `total=False`
+makes the keys of a class not required, and `Required[T]` and
+`NotRequired[T]` set one key. From the Python floor 3.13, `ReadOnly[T]`
+keeps a key from being assigned or deleted. A class derived from a
+`TypedDict` class has its base's keys too, and a value of it is one of
+its base's.
+
+`get`, `pop` and `setdefault` of a key are typed by the key; `pop` and
+`del` take only a key the class does not require. `clear` and `popitem`
+are refused, as they would remove the keys the class requires. Every
+other method, `len`, `in` and a loop act on the dict, its values typed
+`Any`. Where a mapping or `object` is declared, a value is the dict it
+is.
+
+A key that is not a `str` literal, a key the class does not name, and
+`isinstance` with a `TypedDict` class, which CPython refuses with
+`TypeError`, are errors. The class's body holds only the annotations of
+its keys. The functional form `TypedDict("Movie", {...})`, a generic
+`TypedDict` class and `**` in a call of a class are planned for 1.0
+(TYP-41).
+
 ## Type guards
 
 A module function whose result is `TypeGuard[T]` or `TypeIs[T]` returns a
@@ -761,12 +810,6 @@ anew, such as `list[int]`. A function of `typing`, such as `cast`, read
 as a value is E0202, and so is the module `typing` itself. An annotation
 for typing values, calling one, and reading one through `type()`,
 `__origin__` or `__args__` are planned for 1.0 (TYP-22).
-
-These forms are planned, and each is E0201 until its release:
-
-| Form | Release | Requirement |
-| --- | --- | --- |
-| `TypedDict`, `Required`, `NotRequired` and `ReadOnly` | 0.13 | TYP-32 |
 
 A function defined at module level, and an instance method, returns what
 its `return` statements give when it has no return annotation (TYP-26).

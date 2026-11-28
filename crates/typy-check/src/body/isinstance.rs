@@ -449,6 +449,25 @@ impl BodyChecker<'_> {
                 .with_help("test for a class that satisfies the protocol"),
             )));
         }
+        // CPython raises `TypeError` for a `TypedDict` class, whose values are plain dicts
+        // (TYP-32).
+        if let TypedExprKind::TypeObject(of) = &typed.kind
+            && let TypeObjectOf::Instance(class, name) = of.as_ref()
+            && self.program.classes[class.0 as usize].typed_keys.is_some()
+        {
+            return Err(Some(Box::new(
+                Diagnostic::new(
+                    DiagnosticCode::error(401),
+                    each.span(),
+                    format!(
+                        "`isinstance` with the `TypedDict` class `{name}` raises `TypeError` in \
+                         CPython"
+                    ),
+                )
+                .with_rule(RuleId::TYP_32)
+                .with_help("test `isinstance(value, dict)`, as a value of the class is a dict"),
+            )));
+        }
         match typed.kind {
             TypedExprKind::TypeObject(of) => Ok(Named::Class(*of)),
             _ if typed.ty == Type::Error => Err(None),

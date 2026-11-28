@@ -578,7 +578,7 @@ fn classes_keep_their_bases_keywords_decorators_and_body() {
     let Stmt::ClassDef {
         name,
         bases,
-        keyword_count,
+        keywords,
         body,
         decorators,
         type_parameters,
@@ -588,7 +588,7 @@ fn classes_keep_their_bases_keywords_decorators_and_body() {
         panic!("a class: {:?}", parsed.body[0]);
     };
     assert_eq!(name.name, "C");
-    assert_eq!((bases.len(), *keyword_count, body.len()), (1, 1, 2));
+    assert_eq!((bases.len(), keywords.len(), body.len()), (1, 1, 2));
     assert_eq!((decorators.len(), type_parameters.len()), (1, 1));
     let dumped = dump(&parsed, &file(source));
     for line in [
@@ -609,7 +609,7 @@ fn classes_keep_their_bases_keywords_decorators_and_body() {
         "Module\n  ClassDef D @1:1\n    body\n      Pass @2:5\n"
     );
     assert!(
-        matches!(&plain.body[0], Stmt::ClassDef { bases, keyword_count: 0, .. } if bases.is_empty())
+        matches!(&plain.body[0], Stmt::ClassDef { bases, keywords, .. } if bases.is_empty() && keywords.is_empty())
     );
 }
 

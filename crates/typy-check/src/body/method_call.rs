@@ -170,6 +170,11 @@ impl BodyChecker<'_> {
         // A member of an `IntEnum` or a `StrEnum` has the methods of its value (CLS-44).
         let receiver = self.enum_receiver(receiver, &name.name);
         let receiver = self.frozendict_receiver(receiver, &name.name);
+        // A `TypedDict` value's methods of a key are typed by the key (TYP-32).
+        let receiver = match self.typed_dict_method(receiver, name, (arguments, keywords), span) {
+            Ok(call) => return call,
+            Err(receiver) => receiver,
+        };
         // An instance of a class derived from `dict` or `list` has the built-in's methods
         // its class does not define (CLS-48).
         let receiver = self.built_in_receiver(receiver, &name.name);

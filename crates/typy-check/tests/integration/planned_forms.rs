@@ -21,14 +21,12 @@ fn planned_module(name: &str, release: &str, rule: &str) -> (String, String, Str
 
 #[test]
 fn each_typing_form_of_a_later_release_names_it() {
-    let found = messages("from typing import TypedDict, Required, NotRequired, ReadOnly\n");
+    let found = messages("from typing import Sized, Hashable\n");
     assert_eq!(
         found,
         [
-            planned("typing.TypedDict", "0.13", "TYP-32"),
-            planned("typing.Required", "0.13", "TYP-32"),
-            planned("typing.NotRequired", "0.13", "TYP-32"),
-            planned("typing.ReadOnly", "0.13", "TYP-32"),
+            planned("typing.Sized", "0.14", "LIB-24"),
+            planned("typing.Hashable", "0.14", "LIB-24"),
         ]
     );
 }

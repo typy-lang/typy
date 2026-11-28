@@ -111,6 +111,9 @@ pub(crate) struct ClassInfo {
     /// The class's own abstract methods that take the instance and whose bodies give no
     /// value, so no call runs them directly (CLS-45).
     pub(crate) empty_abstract: Vec<String>,
+    /// The keys of a class derived from `typing.TypedDict`, its bases' first, or `None` for
+    /// any other class (TYP-32).
+    pub(crate) typed_keys: Option<Vec<crate::TypedKey>>,
     pub(crate) span: Span,
 }
 
@@ -151,6 +154,8 @@ pub(super) struct ClassStatement<'tree> {
     pub(super) id: ClassId,
     pub(super) name: &'tree Identifier,
     pub(super) base: Option<&'tree Expr>,
+    /// The keyword arguments of the class, such as `total=False` of a `TypedDict` class.
+    pub(super) keywords: &'tree [typy_source::syntax::Keyword],
     pub(super) body: &'tree [Stmt],
     /// The type parameters of a generic class (GEN-01).
     pub(super) type_parameters: &'tree [typy_source::syntax::TypeParameter],
@@ -169,6 +174,7 @@ pub(super) fn collect_classes<'tree>(
         let Stmt::ClassDef {
             name,
             bases,
+            keywords,
             body,
             type_parameters,
             span,
@@ -185,6 +191,7 @@ pub(super) fn collect_classes<'tree>(
             id: ClassId(u32::try_from(first + classes.len()).unwrap_or(u32::MAX)),
             name,
             base: bases.first(),
+            keywords,
             body,
             type_parameters,
             span: *span,
@@ -220,6 +227,14 @@ pub(super) fn class_types(
         let protocol = class
             .base
             .is_some_and(|base| is_protocol(base, scope.names, scope.standard));
+        // A class derived from `typing.TypedDict` makes dicts (TYP-32).
+        if class
+            .base
+            .is_some_and(|base| super::typed_dict::is_typed_dict(base, scope.names, scope.standard))
+        {
+            found.insert(class.id, Type::typed_dict(class.id, name, Vec::new()));
+            continue;
+        }
         let ty = class
             .base
             .filter(|_| !protocol)
@@ -231,6 +246,21 @@ pub(super) fn class_types(
                     ..InstanceClass::root(class.id, name)
                 })
             });
+        // `total` is a keyword of a `TypedDict` class only; CPython raises `TypeError` for any
+        // other class's (TYP-32).
+        if let Some(keyword) = class.keywords.first()
+            && !matches!(ty, Type::TypedDict(_))
+        {
+            diagnostics.push(
+                Diagnostic::new(
+                    DiagnosticCode::error(404),
+                    keyword.span,
+                    "`total` is a keyword of a `TypedDict` class only: CPython raises `TypeError` \
+                     for any other class",
+                )
+                .with_rule(RuleId::TYP_32),
+            );
+        }
         found.insert(class.id, ty);
     }
     found
@@ -305,6 +335,12 @@ fn derived_type(
         return None;
     }
     match found.get(&base_id).or_else(|| scope.known.get(&base_id))? {
+        // A class derived from a `TypedDict` class is one too, with its keys (TYP-32).
+        Type::TypedDict(parent) => {
+            let mut ancestors = vec![parent.id];
+            ancestors.extend(parent.ancestors.iter().copied());
+            Some(Type::typed_dict(class.id, name, ancestors))
+        }
         Type::Exception(ExceptionClass::Class(parent)) => {
             let mut chain = vec![(base_id, parent.name.clone())];
             chain.extend(parent.ancestors.iter().cloned());
@@ -560,12 +596,13 @@ pub(super) fn collect_members<'tree>(
         let scope = class_scope(known, names, floor_defers, class.id, &in_scope);
         let first_method = methods.len();
         let instance = class_instance(known, class);
-        let classes = Classes {
-            earlier: known.earlier,
-            local: &infos,
-            copies: known.copies,
-        };
+        let classes = Classes::of(known, &infos);
         let mut info = new_info(class, &instance, classes);
+        if let Type::TypedDict(_) = &instance {
+            let read = (known, &scope, classes, names);
+            infos.push(typed_info(class, info, read, diagnostics));
+            continue;
+        }
         let owner = Owner {
             id: class.id,
             instance,
@@ -794,6 +831,15 @@ struct Classes<'infos> {
 }
 
 impl<'infos> Classes<'infos> {
+    /// Returns the classes collected before the module's and `local`, its own so far.
+    fn of(known: &KnownClasses<'infos>, local: &'infos [ClassInfo]) -> Self {
+        Self {
+            earlier: known.earlier,
+            local,
+            copies: known.copies,
+        }
+    }
+
     /// Returns a class collected before, or for a copy of a generic class the generic class,
     /// whose members the copy has; a base is defined before the class, so it is one.
     fn get(self, class: ClassId) -> Option<&'infos ClassInfo> {
@@ -900,8 +946,59 @@ fn new_info(class: &ClassStatement<'_>, instance: &Type, classes: Classes<'_>) -
         abstract_base: false,
         abstract_methods: Vec::new(),
         empty_abstract: Vec::new(),
+        typed_keys: None,
         span: class.span,
     }
+}
+
+/// Returns the information of a `TypedDict` class, which has keys, its base's and then its
+/// own, and no members (TYP-32).
+fn typed_info(
+    class: &ClassStatement<'_>,
+    mut info: ClassInfo,
+    (known, scope, classes, names): (
+        &KnownClasses<'_>,
+        &AnnotationScope<'_>,
+        Classes<'_>,
+        &crate::check::ImportedNames,
+    ),
+    diagnostics: &mut Diagnostics,
+) -> ClassInfo {
+    let base = typed_base_keys(class, known.ids, scope, classes);
+    info.typed_keys = Some(super::typed_dict::read_keys(
+        class,
+        base,
+        (scope, names),
+        diagnostics,
+    ));
+    info
+}
+
+/// Returns the keys of the `TypedDict` class a `TypedDict` class derives from, named alone or
+/// through its module, or none for `typing.TypedDict` itself (TYP-32).
+fn typed_base_keys(
+    class: &ClassStatement<'_>,
+    ids: &BTreeMap<String, ClassId>,
+    scope: &AnnotationScope<'_>,
+    classes: Classes<'_>,
+) -> Vec<crate::TypedKey> {
+    let base = match class.base {
+        Some(Expr::Name { id, .. }) => ids.get(id).copied(),
+        Some(Expr::Attribute {
+            value, attribute, ..
+        }) => match value.as_ref() {
+            Expr::Name { id, .. } => scope
+                .modules
+                .get(id)
+                .and_then(|module| module.get(&attribute.name))
+                .copied(),
+            _ => None,
+        },
+        _ => None,
+    };
+    base.and_then(|base| classes.get(base))
+        .and_then(|info| info.typed_keys.clone())
+        .unwrap_or_default()
 }
 
 /// Returns the classes an annotation in a class body may name; the class's own name is bound

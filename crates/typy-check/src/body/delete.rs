@@ -52,6 +52,11 @@ impl BodyChecker<'_> {
                     checked.push(self.any_delete(container, index, target.span()));
                     return;
                 }
+                // A `TypedDict` value removes a key its class does not require (TYP-32).
+                if let Some(Type::TypedDict(_)) = self.peek_type(value) {
+                    checked.extend(self.typed_dict_deletion(value, index, target.span()));
+                    return;
+                }
                 // An instance's class may define `__delitem__` (CLS-07).
                 if let Some(call) = self.item_deletion(value, index, target.span()) {
                     checked.push(call);

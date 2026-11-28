@@ -14,6 +14,14 @@ impl BodyChecker<'_> {
     /// Returns `value` as the built-in its class derives from, when it is an instance of
     /// such a class, and `value` itself otherwise.
     pub(super) fn built_in_view(value: TypedExpr) -> TypedExpr {
+        // A `TypedDict` value is held as the `dict[str, Any]` it is read as where its keys do
+        // not type it (TYP-32).
+        if let Type::TypedDict(_) = value.ty {
+            return TypedExpr {
+                ty: Type::typed_dict_held(),
+                ..value
+            };
+        }
         match built_in_of(&value.ty) {
             Some(built_in) => {
                 let span = value.span;

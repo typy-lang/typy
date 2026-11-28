@@ -664,6 +664,8 @@ fn named_text(name: AnnotationName) -> Option<NamedText> {
         },
         AnnotationName::Cast
         | AnnotationName::NamedTuple
+        | AnnotationName::TypedDict
+        | AnnotationName::KeyQualifier(_)
         | AnnotationName::Dataclasses
         | AnnotationName::Overload
         | AnnotationName::AbstractClasses

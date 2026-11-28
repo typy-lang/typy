@@ -588,6 +588,10 @@ impl BodyChecker<'_> {
         if let Some(made) = self.frozendict_made(class, arguments, keywords, span) {
             return made;
         }
+        // A `TypedDict` class makes a dict of the keys it names (TYP-32).
+        if let Some(made) = self.typed_dict_made(class, arguments, keywords, span) {
+            return made;
+        }
         self.instance_made(class, arguments, keywords, span)
     }
 

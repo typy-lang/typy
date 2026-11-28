@@ -319,10 +319,12 @@ impl BodyChecker<'_> {
         }
         // An item of a list, or an entry of a dict, takes a value of its own type, which a
         // member of a union becomes (TYP-14).
-        if let Expr::Subscript { value, .. } = target {
+        if let Expr::Subscript { value, index, .. } = target {
             return match self.known_type(value)? {
                 Type::List(item) => Some(*item),
                 Type::Dict(_, value) => Some(*value),
+                // A key of a `TypedDict` value takes its own type (TYP-32).
+                Type::TypedDict(class) => self.typed_item_type(&class, index),
                 _ => None,
             };
         }
@@ -467,8 +469,13 @@ impl BodyChecker<'_> {
         ty: &Type,
         span: Span,
     ) -> Option<AssignTarget> {
+        let list = self.expression(list);
+        // A key of a `TypedDict` value takes a value of its own type (TYP-32).
+        if let Type::TypedDict(class) = list.ty.clone() {
+            return self.typed_entry_target((list, &class), index, ty, span);
+        }
         // An instance of a class derived from `dict` or `list` takes items as it (CLS-48).
-        let list = Self::built_in_view(self.expression(list));
+        let list = Self::built_in_view(list);
         if let Type::CData(class) = list.ty.clone() {
             if matches!(index, Expr::Slice { .. }) {
                 self.cdata_item((list, &class), index, span);

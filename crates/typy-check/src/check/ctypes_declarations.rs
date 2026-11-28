@@ -393,14 +393,14 @@ impl Reader<'_, '_> {
                 bases,
                 body,
                 decorators,
-                keyword_count,
+                keywords,
                 type_parameters,
                 span,
             } if bases.len() == 1 && self.names.member(&bases[0]) == Some("Structure") => {
                 let class = structure::ClassParts {
                     body,
                     decorated: !decorators.is_empty()
-                        || *keyword_count > 0
+                        || !keywords.is_empty()
                         || !type_parameters.is_empty(),
                     span: *span,
                 };

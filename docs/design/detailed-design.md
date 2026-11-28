@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.186 |
+| Version | 2.187 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -1524,6 +1524,26 @@ pattern covering the member of an equal constant, and a case of
 alternatives that are each one test leaves the facts of all failing to
 the next case. A `Literal[...]` read as a value is a typing value, written
 as CPython writes it and equal whatever the order of its values.
+A class derived from `typing.TypedDict` (TYP-32, ADR-0157) is
+`Type::TypedDict` of a `TypedDictClass`, its ID, name and the `TypedDict`
+classes it derives from, which `class_types` gives it, and its keys, each a
+`TypedKey` of a name, a type, whether it is required and whether it is
+`ReadOnly`, are `ClassInfo::typed_keys`, which `check/typed_dict.rs`
+`read_keys` reads from the class's body after its base's, with `total` and
+`key_annotation`'s qualifiers; `ClassDef` keeps the class's keywords for
+`total`. Lowering holds a value as `dict[str, Any]`: `tyir_type` and
+`dict_types` give it that type, and `built_in_view` gives an expression of
+it that type where no key types it. `body/typed_dict.rs` checks a key named
+by a `str` literal: `typed_dict_item` reads a `DictItem` of the held dict
+and converts it from `Any` to the key's type, `typed_entry_target` passes
+a value of the key's type to `entry_target`, which boxes it,
+`typed_dict_deletion` removes a key the class does not require, and
+`typed_dict_method` types `get`, `pop`, `setdefault` and `copy`, `get`
+without a default passing `None`. `typed_dict_made` and
+`typed_dict_display` build a `TypedExprKind::Dict` of `Any` values of the
+class's type after checking each key. `known_type` gives a key's type to
+the value written to it, a dict display compared with a `TypedDict` value
+is a `dict[str, Any]`, and `isinstance` with the class is E0401.
 `AbstractType::takes` and `member_for` decide assignability, with a
 derived class's instances for the items of a collection that
 `reads_only`, a dict of any other part for a member that reads one part,

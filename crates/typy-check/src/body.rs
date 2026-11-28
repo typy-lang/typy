@@ -143,6 +143,7 @@ mod sys_call;
 mod system_call;
 mod type_alias_value;
 mod type_object;
+mod typed_dict;
 mod typing_class;
 mod typing_value;
 mod union;

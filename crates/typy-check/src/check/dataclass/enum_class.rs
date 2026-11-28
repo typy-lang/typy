@@ -79,7 +79,7 @@ impl Dataclasses {
         let Stmt::ClassDef {
             name,
             bases,
-            keyword_count,
+            keywords,
             body,
             decorators,
             type_parameters,
@@ -118,7 +118,7 @@ impl Dataclasses {
             bases.clear();
             return None;
         };
-        let refused = if bases.len() > 1 || *keyword_count > 0 {
+        let refused = if bases.len() > 1 || !keywords.is_empty() {
             Some("an enum class with other bases or keywords".to_owned())
         } else if !decorators.is_empty() || !type_parameters.is_empty() {
             Some("an enum class with decorators or type parameters".to_owned())

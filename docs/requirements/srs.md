@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.164 |
+| Version | 1.165 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -245,6 +245,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | TYP-38 | Each narrowing of an optional value that `mypy --strict` applies in the modules the 0.12 corpus run refused with E0411 or E0412 (OI-51), such as in a loop over linked nodes, shall narrow the value in TyPy as well (ADR-0124). | S | 0.13 | |
 | TYP-39 | A string inside a subscripted annotation, such as `list["Node"]`, shall be read as the annotation it holds, as a string that is a whole annotation is. | S | 1.0 | |
 | TYP-40 | A value whose type the program gives neither by an annotation nor by inference shall be held as `typing.Any` (TYP-25), so a module without annotations compiles, in place of the rejection TYP-10 gives up to then. | S | 2.0 | |
+| TYP-41 | The functional form `TypedDict(name, fields)`, a generic class derived from `typing.TypedDict`, and `**` of a mapping in a call of a `TypedDict` class shall be accepted, as CPython makes and reads them. | C | 1.0 | |
 
 ### 3.5 Built-in types and values (DAT)
 

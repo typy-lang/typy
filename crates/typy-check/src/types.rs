@@ -144,6 +144,9 @@ pub enum Type {
     /// first argument where it is tested; an expression's type is `bool` in its place
     /// (TYP-31, ADR-0114).
     Guard(Box<crate::guard_type::GuardType>),
+    /// A value of a class derived from `typing.TypedDict`: a dict whose keys the class names,
+    /// each with its own type, held as a `dict[str, Any]` (TYP-32, ADR-0157).
+    TypedDict(Arc<crate::typed_dict_type::TypedDictClass>),
     /// `object`: a value of any type, held as an object whose header says what it is, a value
     /// held by value boxed, and narrowed before any operation `object` does not define
     /// (TYP-23, ADR-0090).
@@ -269,7 +272,8 @@ impl TypeObjectOf {
             Type::List(_) => Self::List,
             Type::Tuple(_) | Type::TupleOf(_) => Self::Tuple,
             Type::Set(_) => Self::Set,
-            Type::Dict(..) => Self::Dict,
+            // A `TypedDict` value is a dict (TYP-32).
+            Type::Dict(..) | Type::TypedDict(_) => Self::Dict,
             Type::DictView(view, ..) => Self::View(*view),
             // A copy of a generic class answers as the generic class (ADR-0028).
             Type::Instance(class) => match &class.generic {
@@ -580,6 +584,12 @@ impl Type {
             // An `Any` value converts to a type a test of its class decides, through the test
             // (TYP-25, ADR-0125).
             (Self::Any, _) => target.is_decided_by_class(),
+            // A `TypedDict` value is one of its class or of a class it derives from, and a
+            // dict of `Any` values where a mapping is declared (TYP-32).
+            (Self::TypedDict(own), Self::TypedDict(other)) => own.derives_from(other),
+            (Self::TypedDict(_), Self::Abstract(_)) => {
+                Self::typed_dict_held().is_assignable_to(target)
+            }
             // A declared abstract collection takes each built-in collection it holds, and
             // one that only reads its items a collection of a derived class's instances
             // (LIB-20, ADR-0086).
@@ -1259,6 +1269,7 @@ impl fmt::Display for Type {
             }
             Self::SelfType(_) => formatter.write_str("Self"),
             Self::Guard(guard) => write!(formatter, "{guard}"),
+            Self::TypedDict(class) => formatter.write_str(&class.name),
             Self::Object => formatter.write_str("object"),
             Self::Any => formatter.write_str("Any"),
             Self::Int => formatter.write_str("int"),

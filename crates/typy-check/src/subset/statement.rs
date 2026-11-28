@@ -109,7 +109,7 @@ impl Walker {
             }
             Stmt::ClassDef {
                 bases,
-                keyword_count,
+                keywords,
                 body,
                 decorators,
                 type_parameters,
@@ -118,7 +118,7 @@ impl Walker {
             } => self.class(
                 &super::class::ClassParts {
                     bases,
-                    keyword_count: *keyword_count,
+                    keywords,
                     body,
                     decorators,
                     type_parameters,

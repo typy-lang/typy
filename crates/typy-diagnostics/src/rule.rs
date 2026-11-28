@@ -566,6 +566,8 @@ impl RuleId {
     pub const TYP_37: Self = Self("TYP-37");
     /// A string inside a subscripted annotation, such as `list["Node"]`, shall be read as the annotation it holds, as a string that is a whole annotation is.
     pub const TYP_39: Self = Self("TYP-39");
+    /// The functional form `TypedDict(name, fields)`, a generic class derived from `typing.TypedDict`, and `**` of a mapping in a call of a `TypedDict` class shall be accepted, as CPython makes and reads them.
+    pub const TYP_41: Self = Self("TYP-41");
 
     /// Every rule a diagnostic can name, in ID order.
     pub const ALL: &'static [Self] = &[
@@ -847,6 +849,7 @@ impl RuleId {
         Self::TYP_36,
         Self::TYP_37,
         Self::TYP_39,
+        Self::TYP_41,
     ];
 
     /// Returns the ID as text, such as `TYP-03`.
