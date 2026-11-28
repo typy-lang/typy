@@ -8,5 +8,6 @@ mod generators;
 mod golden;
 mod lazy_imports;
 mod pipeline;
+mod self_values;
 mod size;
 mod unpacking;

@@ -111,7 +111,8 @@ impl Program {
             };
             let signature = &self.signatures[found.0 as usize];
             let protocol_signature = &self.signatures[wanted_id.0 as usize];
-            if let Some(reason) = incompatible(signature, protocol_signature) {
+            let candidate = self.instance_type(class);
+            if let Some(reason) = incompatible(signature, protocol_signature, &candidate) {
                 return Some((format!("its method `{name}.{method}` {reason}"), true));
             }
         }
@@ -127,7 +128,16 @@ impl Program {
                     true,
                 ));
             };
-            match (self.attribute_ty(class, index), &attribute.ty) {
+            // `Self` on either side is the class checked (TYP-36).
+            let candidate = self.instance_type(class);
+            let found = self
+                .attribute_ty(class, index)
+                .map(|found| found.with_self(Some(&candidate)));
+            let wanted = attribute
+                .ty
+                .as_ref()
+                .map(|wanted| wanted.with_self(Some(&candidate)));
+            match (found, &wanted) {
                 (Some(found), Some(wanted)) if !found.matches(wanted) => {
                     return Some((
                         format!(
@@ -161,12 +171,19 @@ impl Program {
     }
 }
 
-/// Returns why a method with `own` cannot take every call that a protocol's method with
-/// `wanted` takes, if it cannot: the same parameters after the instance, by name, each
-/// accepting the protocol's type and with a default where the protocol's has one, then only
-/// parameters with a default, and a result the protocol's accepts. A copy binds each call to
+/// Returns why a method of the class whose instances are `candidate`, with `own`, cannot take
+/// every call that a protocol's method with `wanted` takes, if it cannot: the same parameters
+/// after the instance, by name, each accepting the protocol's type and with a default where
+/// the protocol's has one, then only parameters with a default, and a result the protocol's
+/// accepts. `Self` on either side is the candidate class (TYP-36). A copy binds each call to
 /// the class's own method, so a default the protocol's method lacks fills its parameter.
-pub(super) fn incompatible(own: &FunctionSignature, wanted: &FunctionSignature) -> Option<String> {
+pub(super) fn incompatible(
+    own: &FunctionSignature,
+    wanted: &FunctionSignature,
+    candidate: &Type,
+) -> Option<String> {
+    let own = &self_as(own, candidate);
+    let wanted = &self_as(wanted, candidate);
     if own.parameters.len() < wanted.parameters.len() {
         return Some(format!(
             "takes {} parameters, and the protocol's takes {}",
@@ -216,4 +233,20 @@ pub(super) fn incompatible(own: &FunctionSignature, wanted: &FunctionSignature) 
         ));
     }
     None
+}
+
+/// Returns `signature` with `Self` read as `candidate`, the class a protocol is checked
+/// against.
+fn self_as(signature: &FunctionSignature, candidate: &Type) -> FunctionSignature {
+    FunctionSignature {
+        parameters: signature
+            .parameters
+            .iter()
+            .map(|parameter| crate::typed::SignatureParameter {
+                ty: parameter.ty.with_self(Some(candidate)),
+                ..parameter.clone()
+            })
+            .collect(),
+        returns: signature.returns.with_self(Some(candidate)),
+    }
 }

@@ -332,9 +332,10 @@ impl BodyChecker<'_> {
             return None;
         };
         let symbol = self.locals.get(id)?;
-        // A variable declared of a literal type takes only its values (TYP-28).
+        // A variable declared of a literal type takes only its values (TYP-28), and one
+        // declared with `Self` the values a method's instance gives (TYP-36).
         if let Some(declared) = self.declared.get(symbol)
-            && declared.has_literal()
+            && (declared.has_literal() || declared.has_self())
         {
             return Some(declared.clone());
         }
@@ -397,6 +398,7 @@ impl BodyChecker<'_> {
             if self.peek_type(object) == Some(Type::Any) {
                 return Some(self.any_attribute_target(object, attribute, &ty, *span));
             }
+            let ty = self.assigned_type(value, ty);
             if let Some(declared) = self.conversion_for(target, &ty) {
                 let inner = self.attribute_target(object, attribute, &declared, None, *span)?;
                 // A value that is not `None` narrows the attribute's path (TYP-38).
@@ -410,7 +412,7 @@ impl BodyChecker<'_> {
             }
             let target = self.attribute_target(object, attribute, &ty, None, *span)?;
             self.narrow_assigned(&target, value, &ty);
-            return Some(target);
+            return Some(self.converted_through_object(target, &ty, *span));
         }
         let (Expr::Tuple { elements, span } | Expr::List { elements, span }) = target else {
             if let Some(declared) = self.conversion_for(target, &ty) {
@@ -747,6 +749,14 @@ impl BodyChecker<'_> {
             .cloned();
         match self.types.get(&symbol).cloned() {
             None => {
+                // A variable first assigned a value of `Self`, in a method that names `Self`,
+                // is of `Self`, as mypy reads it (TYP-36).
+                if !self.declared.contains_key(&symbol)
+                    && self.names_self_type()
+                    && self.is_self(value)
+                {
+                    self.declared.insert(symbol, Type::self_of(ty.clone()));
+                }
                 self.types.insert(symbol, ty);
             }
             Some(existing) if !ty.is_assignable_to(declared.as_ref().unwrap_or(&existing)) => {
@@ -865,6 +875,37 @@ impl BodyChecker<'_> {
     fn conversion_for(&self, target: &Expr, ty: &Type) -> Option<Type> {
         let declared = self.known_type(target)?;
         Self::needs_conversion(ty, &declared, target.span()).then_some(declared)
+    }
+
+    /// Returns `target`, an attribute of an object no peek types, such as a call's result,
+    /// with a value of type `ty` converted to the attribute's type when its form changes
+    /// there, as an attribute of a variable converts it.
+    fn converted_through_object(
+        &mut self,
+        target: AssignTarget,
+        ty: &Type,
+        span: Span,
+    ) -> AssignTarget {
+        let AssignTarget::Attribute { object, index } = &target else {
+            return target;
+        };
+        let Some(declared) = object
+            .ty
+            .class_id()
+            .and_then(|class| self.program.attribute_ty(class, *index))
+            .map(|declared| declared.with_self(None))
+        else {
+            return target;
+        };
+        if !Self::needs_conversion(ty, &declared, span) {
+            return target;
+        }
+        let (holder, converted) = self.conversion(ty, &declared, span);
+        AssignTarget::Converted {
+            holder,
+            value: Box::new(converted),
+            target: Box::new(target),
+        }
     }
 
     /// Returns whether a value of type `ty` changes its form to be held as `declared`.

@@ -507,9 +507,9 @@ fn guard_annotation(
     Type::guard(kind, target)
 }
 
-/// Returns the type `Self` names: the class a method is called through, in the parameters
-/// and the result of an instance or a class method (TYP-30). Anywhere else it is E0201,
-/// planned for 0.13 (TYP-36).
+/// Returns the type `Self` names: the class a method is called through, in a method's
+/// signature and body and in an attribute's annotation (TYP-30, TYP-36). Anywhere else it
+/// names no class, E0435, as mypy refuses it.
 fn self_annotation(
     annotation: &Expr,
     scope: &AnnotationScope<'_>,
@@ -520,13 +520,13 @@ fn self_annotation(
     }
     diagnostics.push(
         Diagnostic::new(
-            DiagnosticCode::error(201),
+            DiagnosticCode::error(435),
             annotation.span(),
-            "`Self` outside the parameters and the result of an instance or a class method \
-             of a class that is neither generic nor a protocol is planned for TyPy 0.13 \
-             (TYP-36)",
+            "`Self` is the class a method is called through, so it is written in a class's \
+             methods and in the annotations of its attributes, and not here",
         )
-        .with_rule(RuleId::TYP_36),
+        .with_rule(RuleId::TYP_36)
+        .with_help("name the class, such as `Node`"),
     );
     Type::Error
 }
@@ -705,6 +705,60 @@ pub(crate) fn class_var_type<'tree>(
     standard: &BTreeMap<String, String>,
 ) -> Option<ClassVarAnnotation<'tree>> {
     qualified(annotation, AnnotationName::ClassVar, names, standard)
+}
+
+/// Returns `annotation` with each `typing.Self` in it written as `class`, the class an
+/// annotation of its body names, for a default the module holds after the class statement
+/// (TYP-36).
+pub(crate) fn self_as_class(
+    annotation: &Expr,
+    class: &str,
+    names: &BTreeMap<String, AnnotationName>,
+    standard: &BTreeMap<String, String>,
+) -> Expr {
+    let again = |expression: &Expr| Box::new(self_as_class(expression, class, names, standard));
+    match annotation {
+        Expr::Name { id, span } if names.get(id) == Some(&AnnotationName::SelfType) => Expr::Name {
+            id: class.to_owned(),
+            span: *span,
+        },
+        Expr::Attribute {
+            value, attribute, ..
+        } if attribute.name == "Self"
+            && matches!(value.as_ref(), Expr::Name { id, .. }
+                if standard.get(id).map(String::as_str) == Some("typing")) =>
+        {
+            Expr::Name {
+                id: class.to_owned(),
+                span: annotation.span(),
+            }
+        }
+        Expr::Subscript { value, index, span } => Expr::Subscript {
+            value: again(value),
+            index: again(index),
+            span: *span,
+        },
+        Expr::BinOp {
+            left,
+            operator,
+            right,
+            span,
+        } => Expr::BinOp {
+            left: again(left),
+            operator: *operator,
+            right: again(right),
+            span: *span,
+        },
+        Expr::Tuple { elements, span } => Expr::Tuple {
+            elements: elements.iter().map(|element| *again(element)).collect(),
+            span: *span,
+        },
+        Expr::List { elements, span } => Expr::List {
+            elements: elements.iter().map(|element| *again(element)).collect(),
+            span: *span,
+        },
+        other => other.clone(),
+    }
 }
 
 /// Returns the annotation of a name declared `Final[T]` or `Final`, or `None` for any other

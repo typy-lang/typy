@@ -133,6 +133,8 @@ mod protocol;
 mod rebound;
 mod round_call;
 mod self_call;
+mod self_scope;
+mod self_value;
 mod set;
 mod signed_call;
 mod slice;
@@ -412,6 +414,7 @@ impl<'program> BodyChecker<'program> {
         if outer.is_none() && program.is_opaque_copy(function) {
             program.generic_pass = Some(function);
         }
+        let replaced = self_scope::enter(program, definition);
         let overload_errors =
             Self::check_against_overloads(program, function, definition, closure.as_ref());
         let first_adds = Self::look_for_adds(program, function, definition, closure.as_ref());
@@ -431,6 +434,7 @@ impl<'program> BodyChecker<'program> {
             }
         }
         Self::check_nested(program, pending, diagnostics);
+        self_scope::leave(program, replaced);
         program.generic_pass = outer;
     }
 

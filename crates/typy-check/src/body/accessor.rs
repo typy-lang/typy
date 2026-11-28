@@ -422,6 +422,18 @@ impl BodyChecker<'_> {
                 Err(error) => error,
             };
         }
+        // `Self` in a static method is the class it is called through (TYP-36).
+        let receiver = self.program.instance_type(class);
+        if let Some(call) = self.call_reading_self(
+            (target, &signature),
+            (&receiver, Vec::new()),
+            false,
+            &qualified,
+            (arguments, keywords),
+            span,
+        ) {
+            return call;
+        }
         let bound = match self.bind_to(&signature, 0, &qualified, arguments, keywords, span) {
             Ok(bound) => bound,
             Err(error) => return error,
@@ -450,7 +462,8 @@ impl BodyChecker<'_> {
             .first()
             .map(|parameter| parameter.ty.clone());
         let returns = self.program.signatures[getter.0 as usize].returns.clone();
-        Self::typed(
+        let receiver = object.ty.clone();
+        let read = Self::typed(
             TypedExprKind::Call {
                 function: getter,
                 arguments: vec![Argument {
@@ -460,9 +473,11 @@ impl BodyChecker<'_> {
                 }],
                 dispatch: true,
             },
-            returns,
+            returns.clone(),
             span,
-        )
+        );
+        // A property whose result is `Self` gives the class it is read through (TYP-36).
+        Self::read_through(read, &returns, &receiver)
     }
 
     /// Checks `instance.name = value` for a property: a call of its setter. A property without

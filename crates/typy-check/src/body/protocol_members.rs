@@ -39,7 +39,8 @@ impl Program {
                 with_receiver(&self.signatures[found.0 as usize]),
                 with_receiver(&self.signatures[wanted_id.0 as usize]),
             );
-            if let Some(reason) = super::protocol::incompatible(&own, &given) {
+            let candidate = self.instance_type(class);
+            if let Some(reason) = super::protocol::incompatible(&own, &given, &candidate) {
                 return Some((
                     format!("its static method `{name}.{static_method}` {reason}"),
                     true,
@@ -57,7 +58,8 @@ impl Program {
                 &self.signatures[found.0 as usize],
                 &self.signatures[wanted_id.0 as usize],
             );
-            if let Some(reason) = super::protocol::incompatible(own, given) {
+            let candidate = self.instance_type(class);
+            if let Some(reason) = super::protocol::incompatible(own, given, &candidate) {
                 return Some((
                     format!("its class method `{name}.{class_method}` {reason}"),
                     true,

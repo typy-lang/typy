@@ -21,11 +21,9 @@ impl BodyChecker<'_> {
     /// types differ by constraint.
     pub(super) fn note_generic_locals(&mut self, definition: Span) {
         if self.program.generic_pass.is_none()
-            || self
-                .program
-                .type_arguments
-                .values()
-                .any(|argument| !argument.has_parameter())
+            || self.program.type_arguments.iter().any(|(name, argument)| {
+                name != crate::self_type::SELF_PARAMETER && !argument.has_parameter()
+            })
         {
             return;
         }

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.103 |
+| Version | 1.104 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -369,7 +369,7 @@ that the specification does not define.
 | TYP-33 | 0.13 | IT | `crates/typy-check/tests/integration/result_inference.rs` for the nested functions that keep the annotation, each with its reason, and an error in a nested body reported once; `tests/conformance/typ/TYP-33_*.py` |
 | TYP-34 | 0.12 | IT | `crates/typy-check/tests/integration/unreachable_code.rs` for statements after `return`, `raise`, `break` and `continue`, branches `isinstance`, also of a class not related to the value's, `assert`, `True` and an `is None` test the types decide rule out, patterns that never match, W0402, and code that can run still checked, also under `is None` of an optional value or a type parameter; `tests/conformance/typ/TYP-34_*.py` |
 | TYP-35 | 0.13 | IT | `crates/typy-check/tests/integration/overloads.rs` for each form accepted, a generic implementation run as a copy with each overload's parameter types, an `__init__` overload whose `self` names the copy its calls make, a constructor overload solved with the class's type parameters, and an overload with another decorator refused; `tests/conformance/typ/TYP-35_*.py` comparing each form with CPython |
-| TYP-36 | 0.13 | IT | `crates/typy-check/tests/integration/self_type.rs` for each form E0201 while it is planned |
+| TYP-36 | 0.13 | UT, IT | `crates/typy-check/src/self_type/tests.rs` for reading `Self` through a receiver; `crates/typy-check/tests/integration/self_type.rs` for each form accepted, E0435 outside a class, E0433 for an instance of the own class, and `Self` inside another type read as the declaring class; `crates/typy-driver/tests/integration/self_values.rs` for the `TypeError` of a base instance read as a derived class's `Self` and of a protocol value of another class; `tests/conformance/typ/TYP-36_*.py` |
 | TYP-37 | 0.13 | IT | `crates/typy-check/tests/integration/guards.rs` for each form E0201 while it is planned |
 | TYP-38 | 0.13 | IT | `crates/typy-check/tests/integration/attribute_narrowing.rs` for each narrowing of an attribute, each assignment that ends one, and `or`; `tests/conformance/typ/TYP-38_*.py` comparing narrowed reads, reads a call reset and `or` with CPython; the corpus run |
 | TYP-39 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/typ/TYP-39_*.py` for a class named by a string inside `list[...]`, `dict[...]` and a union once given |

@@ -248,28 +248,11 @@ impl BodyChecker<'_> {
     }
 
     /// Returns whether a value is the instance a method is called through: `self`, a
-    /// parameter declared `Self`, or what a method returning `Self` gives through one of them.
-    fn is_self(&self, value: &TypedExpr) -> bool {
-        match &value.kind {
-            TypedExprKind::Local(symbol) => {
-                self.method.is_some_and(|method| method.instance == *symbol)
-                    || self.declared.get(symbol).is_some_and(Type::has_self)
-            }
-            TypedExprKind::Unwrap(inner) | TypedExprKind::Upcast(inner) => self.is_self(inner),
-            TypedExprKind::Call {
-                function,
-                arguments,
-                ..
-            } => {
-                matches!(
-                    self.program.signatures[function.0 as usize].returns,
-                    Type::SelfType(_)
-                ) && arguments
-                    .first()
-                    .is_some_and(|receiver| self.is_self(&receiver.value))
-            }
-            TypedExprKind::IfExp { body, orelse, .. } => self.is_self(body) && self.is_self(orelse),
-            _ => false,
-        }
+    /// variable or a parameter declared `Self`, an attribute declared `Self` read through one,
+    /// an item of a value declared with `Self` as its items, or what a method returning `Self`
+    /// gives through one of them (TYP-30, TYP-36).
+    pub(super) fn is_self(&self, value: &TypedExpr) -> bool {
+        self.self_bearing(value)
+            .is_some_and(|declared| declared.is_plain_self())
     }
 }

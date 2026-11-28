@@ -71,6 +71,8 @@ pub(super) fn attribute_path(expression: &TypedExpr) -> Option<AttributePath> {
         }
         TypedExprKind::Unwrap(inner) | TypedExprKind::Downcast(inner) => attribute_path(inner),
         TypedExprKind::NoneChecked { value, .. } => attribute_path(value),
+        // An attribute declared `Self`, read as a derived class after a test (TYP-36).
+        TypedExprKind::Cast(check) => attribute_path(&check.test.value),
         _ => None,
     }
 }

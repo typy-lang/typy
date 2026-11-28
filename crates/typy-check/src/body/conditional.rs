@@ -3,7 +3,7 @@
 //! so a `lambda` branch takes its types from it (EXP-14).
 
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
-use typy_source::syntax::Expr;
+use typy_source::syntax::{Constant, Expr};
 
 use super::BodyChecker;
 use crate::typed::{TypedExpr, TypedExprKind};
@@ -77,9 +77,18 @@ impl BodyChecker<'_> {
 
     /// Returns one branch, checked for the type `expected` when the context expects one.
     fn branch(&mut self, branch: &Expr, expected: Option<&Type>) -> TypedExpr {
+        // A `None` branch joins the other into an optional, so the type a place declares for
+        // what an optional holds is not its own (TYP-06).
+        let none = matches!(
+            branch,
+            Expr::Constant {
+                value: Constant::None,
+                ..
+            }
+        );
         match expected {
-            Some(expected) => self.expression_expecting(branch, Some(expected)),
-            None => self.expression(branch),
+            Some(expected) if !none => self.expression_expecting(branch, Some(expected)),
+            _ => self.expression(branch),
         }
     }
 }

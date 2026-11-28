@@ -318,16 +318,30 @@ impl BodyChecker<'_> {
         let Some(ty) = self.program.attribute_ty(class, index) else {
             return self.type_not_known_yet(class, attribute, span);
         };
+        self.attribute_read(object, (index, ty), &attribute.name, span)
+    }
+
+    /// Returns the read of the attribute at `index`, declared `ty`, of `object`: as its
+    /// narrowed type where a test or an assignment narrowed it (TYP-38), and as the class it
+    /// is read through where it is declared `Self` (TYP-36).
+    fn attribute_read(
+        &mut self,
+        object: TypedExpr,
+        (index, ty): (usize, Type),
+        name: &str,
+        span: Span,
+    ) -> TypedExpr {
+        let receiver = object.ty.clone();
         let read = Self::typed(
             TypedExprKind::Attribute {
                 object: Box::new(object),
                 index,
             },
-            ty,
+            ty.clone(),
             span,
         );
-        // An attribute a test or an assignment narrowed reads as its narrowed type (TYP-38).
-        self.narrowed_attribute(read, &attribute.name)
+        let read = self.narrowed_attribute(read, name);
+        Self::read_through(read, &ty, &receiver)
     }
 
     /// Returns E0310 for an attribute whose type the `__init__` that assigns it gives, which
@@ -365,7 +379,16 @@ impl BodyChecker<'_> {
             None => self.peek_type(value)?.without_none().class_id()?,
         };
         let index = self.program.classes[class.0 as usize].attribute(&attribute.name)?;
-        self.program.attribute_ty(class, index)
+        let ty = self.program.attribute_ty(class, index)?;
+        // An attribute declared with `Self` takes, written through other than `self`, values
+        // of the class it is written through (TYP-36, ADR-0158).
+        if ty.has_self()
+            && !self.names_self(value)
+            && let Some(receiver) = self.peek_type(value)
+        {
+            return Some(ty.with_self(Some(&receiver.without_none())));
+        }
+        Some(ty)
     }
 
     /// Returns the class that declares the attribute at `index` of `class`, with the attribute's
@@ -496,6 +519,7 @@ impl BodyChecker<'_> {
                 return None;
             }
         };
+        let attribute_type = self.written_type(attribute_type, value, &object.ty);
         if !ty.is_assignable_to(&attribute_type) {
             self.diagnostics.push(
                 Diagnostic::new(
@@ -631,6 +655,16 @@ impl BodyChecker<'_> {
             {
                 match overloaded {
                     Ok((runs, bound, _)) => (Some(runs), bound),
+                    Err(error) => return error,
+                }
+            }
+            // `Self` in the parameters of `__init__` is the class made (TYP-36).
+            Some(init)
+                if let Some(bound) =
+                    self.init_arguments((init, &ty), &name, (arguments, keywords), span) =>
+            {
+                match bound {
+                    Ok(arguments) => (Some(init), arguments),
                     Err(error) => return error,
                 }
             }

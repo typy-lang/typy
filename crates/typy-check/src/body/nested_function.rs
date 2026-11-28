@@ -63,6 +63,7 @@ impl Closure {
             ty,
             cell: false,
             function: Some(original),
+            self_bearing: None,
         };
         Self {
             captures: BTreeMap::from([(name.to_owned(), captured)]),
@@ -73,6 +74,21 @@ impl Closure {
     /// Returns the type of the variable `name` the function captures, if it captures it.
     pub(super) fn captured_type(&self, name: &str) -> Option<Type> {
         self.captures.get(name).map(|captured| captured.ty.clone())
+    }
+
+    /// Returns the type declared with `Self` of the captured variable at `position`, if it
+    /// has one (TYP-36).
+    pub(super) fn captured_self_bearing(&self, position: u32) -> Option<Type> {
+        self.captures
+            .values()
+            .find(|captured| captured.position == position)?
+            .self_bearing
+            .clone()
+    }
+
+    /// Returns the type declared with `Self` of the variable `name` the function captures.
+    pub(super) fn named_self_bearing(&self, name: &str) -> Option<Type> {
+        self.captures.get(name)?.self_bearing.clone()
     }
 
     /// Returns the position and the value type of the captured cell of the variable `name`.
@@ -91,6 +107,8 @@ struct Captured {
     ty: Type,
     cell: bool,
     function: Option<FunctionId>,
+    /// The variable's type declared with `Self` in the method around the function (TYP-36).
+    self_bearing: Option<Type>,
 }
 
 /// A nested `def` whose body is checked after the body around it.
@@ -313,6 +331,7 @@ impl BodyChecker<'_> {
                     ty: read.ty.clone(),
                     cell,
                     function: if cell { None } else { self.function_held(each) },
+                    self_bearing: self.named_self_bearing(each),
                 },
             );
             values.push(read);

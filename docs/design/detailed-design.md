@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.188 |
+| Version | 2.189 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -364,6 +364,7 @@ it enforces and its status. `typy explain` reads the same table.
 | E0432 | `@overload` without an implementation, one its implementation does not accept, or a call no overload takes | TYP-29 |
 | E0433 | Value of a method's own class where `Self` is wanted | TYP-30 |
 | E0434 | `@abstractmethod` above another method decorator, or a direct call of an abstract method that gives no value | CLS-45 |
+| E0435 | `Self` outside a class's methods and attributes | TYP-36 |
 | E0701 | C toolchain program not found | A-01 |
 | E0702 | Link failed | A-01 |
 | E0703 | Runtime archive missing, or from another TyPy version | None |
@@ -1339,19 +1340,42 @@ with the call as its `GuardCall`, and drops the test's `otherwise` for
 `typy_rt_guard_failed` when a `TypeGuard` call is true and the test false,
 or a `TypeIs` call and the test differ; the call's result is the test's.
 `typing.Self` names `AnnotationName::SelfType`, which reads the type
-`self_type::SELF_PARAMETER` gives in the annotation scope (TYP-30,
-ADR-0113): `method_definition` gives an instance method of a class that is
-neither generic nor a protocol `Type::SelfType` of its instances, and
-`ClassMethodCopies::make` gives each copy of a class method its own class.
-`SelfType` stands in declared types only: `value_type` and
-`Program::finish` read it as the class. `checked_self` refuses, with E0433,
-a value where `Self` is declared that `is_self` does not find to be `self`,
-a parameter declared `Self` or a `Self` result through one of them.
-`method_call_by_signature` reads a call through an instance with `Self`
-as the instance's type, converts each argument to the compiled
-parameter's type, and reads the result through `tested_as`; `bind_to`
-reads `Self` as the own class in any other call. `refuse_nested_self`
-refuses `Self` inside another type, planned for 0.13 (TYP-36).
+`self_type::SELF_PARAMETER` gives in the annotation scope (TYP-30, TYP-36,
+ADR-0113, ADR-0158); anywhere it gives none, `self_annotation` reports
+E0435. `method_definition` gives every method but a class method
+`Type::SelfType` of its class's instances, a protocol's and a generic
+class's among them, and `ClassMethodCopies::make` gives each copy of a
+class method its own class. `class_body_name` reads the class body's
+annotations with `body_parameters`, which adds `Self`, and
+`self_scope::enter` puts it among `Program::type_arguments` while a
+method's body is checked. A class value whose annotation names `Self` is
+read as the class itself (`self_as_class`), and `substituted_with` makes a
+copy's `Self` its own. `SelfType` stands in declared types only:
+`value_type` and `Program::finish` read it as the class.
+
+In a body, `self_value.rs` gives `self_bearing`, the type declared with
+`Self` of a value: the method's instance, a variable declared with `Self`,
+an attribute so declared read through a value of `Self`, a method's
+result through one, an item of such a list or dict, a captured variable
+(`Captured::self_bearing`) and a call of a nested function. `is_self` is
+true when that type is a plain `Self` or `Self | None`; `checked_self`
+refuses another value with E0433. `assign` declares a variable first
+assigned a value of `Self`, `declare_self_item` the target of a loop over
+items of `Self`, and `assigned_type` an attribute `__init__` first
+assigns one. `call_reading_self` reads a call through an instance, or a
+static method's call through a class, with each parameter's `Self` as the
+receiver's type; `init_arguments` reads a constructor's with the class it
+makes. Each argument is converted to the compiled parameter's type
+(`bind_read`), and `Type::read_through` reads a plain `Self` result as the
+receiver, after `tested_as`, and one inside another type as the class
+that declares it. `read_through` reads an attribute and a property the
+same way; `written_type` gives an attribute declared with `Self` written
+through other than `self` the type of the class it is written through.
+`bind_to` reads `Self` as the own class in any other call. A protocol
+member fits when `incompatible`, with `Self` on both sides read as the
+candidate class, finds nothing; a dispatcher arm types a `Self` result as
+the class, converted to the protocol, and tests an argument for a `Self`
+parameter with `tested_as`.
 `check/overloads.rs` takes the `@overload` definitions out of a module,
 its classes and its function bodies before decorators are expanded,
 keeping them by the name of the implementation that follows, or for a

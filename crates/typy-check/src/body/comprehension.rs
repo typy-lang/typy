@@ -47,6 +47,7 @@ impl BodyChecker<'_> {
                 ty: item.clone(),
                 span: generator.iter.span(),
             };
+            self.declare_self_item(&generator.target, &generator.iter);
             let target = self.assign_target(&generator.target, item, &binding);
             // Each condition, and what comes after it, is read only where those before held.
             let conditions = generator

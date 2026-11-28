@@ -15,6 +15,7 @@ class body or assigned in `__init__`, and has one type.
 | A class variable declared without a value, assigned after the class | CLS-51 |
 | `@staticmethod`, `@classmethod`, and `@property` with its setter | CLS-06 |
 | `typing.Self` in an instance or a class method's parameters and result; see [The class a method is called through](#the-class-a-method-is-called-through) | TYP-30 |
+| `typing.Self` in a static method, a generic or a protocol class, an attribute's annotation and inside another type, such as `list[Self]` | TYP-36 |
 | `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__` and `__hash__` | CLS-07 |
 | `__add__`, `__radd__` and the other arithmetic, bitwise and unary methods | CLS-07 |
 | `NotImplemented`, returned by an operator or comparison method to give way | CLS-21 |
@@ -494,13 +495,66 @@ class Circle(Shape):
 print(Circle(1.0).grown(2.0).label(), Circle.unit().label())
 ```
 
-In the body, `self`, a parameter declared `Self` and what a method that
-returns `Self` gives through them are of `Self`; another instance of the
-class is E0433, since a call through a derived class would get it in place
-of an instance of that class. A class method's `cls` makes its own class,
-so `cls(...)` is of `Self`. `Self` in a static method, in a generic or a
-protocol class, in an attribute's annotation and inside another type, such
-as `list[Self]`, is planned for 0.13 (TYP-36).
+In the body, `self`, a variable or a parameter declared `Self`, an
+attribute declared `Self` read through one of them, an item of a list
+declared `list[Self]`, and what a method that returns `Self` gives through
+them are of `Self`; so is a variable first assigned one of these, and the
+variable of a loop over such a list. Another instance of the class is
+E0433, since a call through a derived class would get it in place of an
+instance of that class. A class method's `cls` makes its own class, so
+`cls(...)` is of `Self`.
+
+`Self` may also stand in a static method, where it is the class the call
+is made through; in a generic class, where each copy reads it as itself;
+in a protocol, where it is the class that satisfies the protocol; in the
+annotation of an attribute or a variable; and inside another type, such
+as `list[Self]` (TYP-36, ADR-0158). An attribute declared `Self` or
+`Self | None` reads as the class of the instance it is read through, and
+takes only values of that class written through it:
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Self
+
+
+class Node:
+    def __init__(self, value: int) -> None:
+        self.value = value
+        self.next: Self | None = None
+
+    def last(self) -> Self:
+        node = self
+        while node.next is not None:
+            node = node.next
+        return node
+
+    @staticmethod
+    def larger(first: Self, second: Self) -> Self:
+        return first if first.value >= second.value else second
+
+
+class Named(Node):
+    def label(self) -> str:
+        return f"node {self.value}"
+
+
+first = Named(1)
+first.next = Named(2)
+print(first.last().label(), Named.larger(first, Named(3)).label())
+```
+
+Inside another type, a result or an attribute reads as the class that
+declares it: where `Node` declares `kids: list[Self]`, `Named(1).kids` is
+a `list[Node]`. A list read through a derived class could
+otherwise take an instance of the base class through the base class's
+view and give it as the derived class. Annotate the attribute in the
+derived class, or test an item with `isinstance`, to call the derived
+class's methods on it.
+
+A value of the base class stored through the base class's view in an
+attribute a derived instance declares `Self`, which mypy accepts, raises
+`TypeError` where the derived instance reads it, as a wrong `cast` does.
+`Self` outside a class's methods and attributes names no class, E0435.
 
 ## Comparison methods
 

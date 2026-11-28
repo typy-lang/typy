@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.166 |
+| Version | 1.167 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -240,7 +240,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | TYP-33 | A nested function without a result annotation shall return the type its `return` statements give where its `def` runs, unless it is a generator function, calls itself, has type parameters of its own or reads a name assigned only after its `def` (ADR-0109). | S | 0.13 | 8.7 |
 | TYP-34 | A statement that cannot run, because one before it in its block leaves the block or because a test of `True`, `False`, `isinstance` or a class pattern that the static types decide rules it out, shall be neither checked nor compiled, as CPython runs the program (ADR-0111); from 0.13, so shall a branch that a test `is None` or `is not None` the static types decide rules out (ADR-0138). | S | 0.12 | 8.7 |
 | TYP-35 | `typing.overload` shall be accepted on static, class and special methods, inside functions and blocks, with decorated or generic implementations, in generic and protocol classes, on a method a derived class overrides, and in calls that unpack with `*` or `**` (ADR-0112). | S | 0.13 | |
-| TYP-36 | `typing.Self` shall be accepted in a static method, in a generic or a protocol class, in an attribute's annotation, and inside another type such as `list[Self]` (ADR-0113). | S | 0.13 | |
+| TYP-36 | `typing.Self` shall be accepted in a static method, in a generic or a protocol class, in an attribute's annotation, and inside another type such as `list[Self]` (ADR-0113, ADR-0158). | S | 0.13 | |
 | TYP-37 | `TypeGuard[T]` and `TypeIs[T]` shall be accepted of a `T` a test of the value's class does not tell apart, such as `list[int]`, and as a method's result (ADR-0114). | S | 0.13 | |
 | TYP-38 | Each narrowing of an optional value that `mypy --strict` applies in the modules the 0.12 corpus run refused with E0411 or E0412 (OI-51), such as in a loop over linked nodes, shall narrow the value in TyPy as well (ADR-0124). | S | 0.13 | |
 | TYP-39 | A string inside a subscripted annotation, such as `list["Node"]`, shall be read as the annotation it holds, as a string that is a whole annotation is. | S | 1.0 | |

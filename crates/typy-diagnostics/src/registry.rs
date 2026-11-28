@@ -287,6 +287,11 @@ pub const CODES: &[CodeInfo] = &[
         "`@abstractmethod` above another method decorator, or a direct call of an abstract method that gives no value",
         RuleId::CLS_45,
     ),
+    active(
+        435,
+        "`Self` outside a class's methods and attributes",
+        RuleId::TYP_36,
+    ),
     active(701, "C toolchain program not found", RuleId::A_01),
     active(702, "link failed", RuleId::A_01),
     CodeInfo {

@@ -150,6 +150,8 @@ impl Type {
             Self::Iterator(item) => Self::Iterator(inner(item)),
             Self::Iterable(item) => Self::Iterable(inner(item)),
             Self::Optional(item) => Self::optional(*inner(item)),
+            // `Self` of a generic class is the copy's class in each copy (TYP-36).
+            Self::SelfType(item) => Self::SelfType(inner(item)),
             Self::Dict(key, value) => {
                 let key = inner(key);
                 Self::Dict(key, inner(value))

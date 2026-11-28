@@ -661,6 +661,7 @@ impl BodyChecker<'_> {
         // list may be empty.
         self.forget_not_none(body);
         let before_loop = self.assigned.clone();
+        self.declare_self_item(target, iter);
         let target = self.assign_target(target, item, &binding)?;
         self.breaks.push(Vec::new());
         let body = self.block(body);

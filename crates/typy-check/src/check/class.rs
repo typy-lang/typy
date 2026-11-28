@@ -613,8 +613,8 @@ pub(super) fn collect_members<'tree>(
         for statement in class.body {
             match (statement, FunctionParts::of(statement)) {
                 (Stmt::AnnAssign { .. } | Stmt::Assign { .. } | Stmt::TypeAlias { .. }, _) => {
-                    let protocol = is_protocol_class(&owner.instance);
-                    class_body_name(statement, (&mut info, protocol), &scope, names, diagnostics);
+                    let target = (&mut info, &owner.instance);
+                    class_body_name(statement, target, &scope, names, diagnostics);
                 }
                 (_, Some(parts)) => {
                     let name = &parts.name.name;
@@ -1001,6 +1001,20 @@ fn typed_base_keys(
         .unwrap_or_default()
 }
 
+/// Returns the type parameters an annotation in the body of the class whose instances are
+/// `instance` may name: the class's own, and `Self` in a class other than a protocol, the
+/// class an attribute is read through (TYP-36).
+fn body_parameters(in_scope: &BTreeMap<String, Type>, instance: &Type) -> BTreeMap<String, Type> {
+    let mut parameters = in_scope.clone();
+    if !super::protocol::is_protocol(instance) {
+        parameters.insert(
+            crate::self_type::SELF_PARAMETER.to_owned(),
+            Type::self_of(instance.clone()),
+        );
+    }
+    parameters
+}
+
 /// Returns the classes an annotation in a class body may name; the class's own name is bound
 /// only after its body runs.
 fn class_scope<'known>(
@@ -1182,7 +1196,6 @@ impl<'tree> ClassMethodCopies<'tree> {
             // A copy of a class method is its class's own, so `Self` is that class (TYP-30).
             let mut with_self = read_in.parameters.clone();
             if let Some(instance) = known.instances.get(&info.id)
-                && read_in.parameters.is_empty()
                 && !super::protocol::is_protocol(instance)
             {
                 with_self.insert(
@@ -1343,38 +1356,6 @@ fn refuse_method_guard(
     method.signature.returns = Type::Bool;
 }
 
-/// Reports `Self` inside another type in a method's parameters or result, such as
-/// `list[Self]`, which TyPy gives in 0.13 (TYP-36), and gives that parameter or result the
-/// error type.
-fn refuse_nested_self(
-    method: &mut Definition<'_>,
-    name: &Identifier,
-    diagnostics: &mut Diagnostics,
-) {
-    let mut nested = false;
-    for parameter in &mut method.signature.parameters {
-        if parameter.ty.has_nested_self() {
-            parameter.ty = Type::Error;
-            nested = true;
-        }
-    }
-    if method.signature.returns.has_nested_self() {
-        method.signature.returns = Type::Error;
-        nested = true;
-    }
-    if nested {
-        diagnostics.push(
-            Diagnostic::new(
-                DiagnosticCode::error(201),
-                name.span,
-                "`Self` inside another type, such as `list[Self]`, is planned for TyPy 0.13 \
-                 (TYP-36)",
-            )
-            .with_rule(RuleId::TYP_36),
-        );
-    }
-}
-
 /// Widens the return type of a method that may return `NotImplemented`, as the scan of the
 /// program found, to take it (CLS-21).
 fn give_way(
@@ -1470,12 +1451,10 @@ fn method_definition<'tree>(
         && !special
         && in_scope.is_empty()
         && !super::protocol::is_protocol(&owner.instance);
-    // `Self` in an instance method of a class that is neither generic nor a protocol is the
-    // class the method is called through (TYP-30).
-    if *kind == MethodKind::Instance
-        && in_scope.is_empty()
-        && !super::protocol::is_protocol(&owner.instance)
-    {
+    // `Self` in a method, a static method among them, is the class the method is called
+    // through (TYP-30, TYP-36), and in a protocol the class that satisfies it; a class
+    // method's copies are each their own class's.
+    if *kind != MethodKind::Class {
         in_scope.insert(
             crate::self_type::SELF_PARAMETER.to_owned(),
             Type::self_of(owner.instance.clone()),
@@ -1495,7 +1474,6 @@ fn method_definition<'tree>(
         info.inferred_methods.push((id, parts.name.span));
     }
     method.type_parameters = type_parameters;
-    refuse_nested_self(&mut method, parts.name, diagnostics);
     refuse_method_guard(&mut method, parts.name, diagnostics);
     // A parameter that names a protocol makes the method generic; a special method or a
     // property has one body, so its parameter takes protocol values (ADR-0041).
@@ -2115,11 +2093,17 @@ fn report_name_conflicts(info: &ClassInfo, span: Span, diagnostics: &mut Diagnos
 /// or without a default, or a class variable (CLS-01, CLS-11, ADR-0024).
 fn class_body_name(
     statement: &Stmt,
-    (info, protocol): (&mut ClassInfo, bool),
+    (info, instance): (&mut ClassInfo, &Type),
     scope: &AnnotationScope<'_>,
     names: &crate::check::ImportedNames,
     diagnostics: &mut Diagnostics,
 ) {
+    let protocol = is_protocol_class(instance);
+    let with_self = body_parameters(scope.parameters, instance);
+    let scope = &AnnotationScope {
+        parameters: &with_self,
+        ..*scope
+    };
     match statement {
         Stmt::AnnAssign {
             target: Expr::Name { id, span },
@@ -2914,9 +2898,13 @@ pub(crate) fn class_values(
                             value: value.clone(),
                             span: *whole,
                         },
+                        // The default of an attribute declared with `Self` is held as a
+                        // value of the class itself (TYP-36).
                         None => Stmt::AnnAssign {
                             target,
-                            annotation: annotation.clone(),
+                            annotation: super::annotation::self_as_class(
+                                annotation, class, names, standard,
+                            ),
                             value: Some(value.clone()),
                             simple: *simple,
                             span: *whole,

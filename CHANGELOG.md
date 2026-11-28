@@ -15,6 +15,11 @@ All notable changes to TyPy are recorded here. The format follows
   literal reads and takes a value of its own type (TYP-32, ADR-0157). The
   functional form, generic `TypedDict` classes and `**` in a call of one
   are planned for 1.0 (TYP-41).
+- `typing.Self` in a static method, in a generic or a protocol class, in
+  the annotation of an attribute or a variable, and inside another type,
+  such as `list[Self]`. A plain `Self` read through a derived class gives
+  that class; inside another type it gives the class that declares it
+  (TYP-36, ADR-0158). `Self` outside a class is E0435.
 - A nested function without a result annotation returns what its `return`
   statements give where its `def` runs. A generator, one that calls
   itself, one with type parameters of its own and one that reads a
@@ -367,6 +372,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- An attribute of what a call returns, such as `self.last().next = node`,
+  takes a value held as the optional it is declared, where the build
+  stopped with an internal error.
 - Each branch of a conditional expression takes the type declared where
   its value goes, so `items: list[int] = [] if values is None else
   list(values)` is accepted, where the empty display was refused with

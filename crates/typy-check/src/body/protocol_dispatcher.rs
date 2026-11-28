@@ -383,7 +383,12 @@ impl Program {
             }
             Member::ClassVariable => self.class_variable_read(class, name, span)?,
         };
-        Some(BodyChecker::converted(reached, Some(&signature.returns)))
+        // A member whose result is `Self` gives the class's instance as a protocol value
+        // (TYP-36).
+        Some(BodyChecker::converted(
+            reached,
+            Some(&signature.returns.with_self(None)),
+        ))
     }
 
     /// Returns the call of `method` with `first`, the object or the class it takes first, or
@@ -410,13 +415,22 @@ impl Program {
         for (position, (parameter, symbol)) in
             signature.parameters.iter().zip(symbols).enumerate().skip(1)
         {
-            let value = typed(TypedExprKind::Local(*symbol), parameter.ty.clone());
+            let value = typed(TypedExprKind::Local(*symbol), parameter.ty.with_self(None));
             let at = position - 1 + offset;
-            let wanted = own.parameters.get(at).map(|each| &each.ty);
+            let wanted = own.parameters.get(at).map(|each| each.ty.with_self(None));
+            // A protocol value where the class's method takes `Self` is tested to be of the
+            // class, as any value of the protocol may be given (TYP-36, ADR-0158).
+            let value = match &wanted {
+                Some(class @ Type::Instance(_)) if parameter.ty.is_plain_self() => {
+                    let kept = value.clone();
+                    BodyChecker::tested_as(value, class, span).unwrap_or(kept)
+                }
+                _ => BodyChecker::converted(value, wanted.as_ref()),
+            };
             arguments.push(Argument {
                 passed: crate::typed::Passed::Position,
                 parameter: at,
-                value: BodyChecker::converted(value, wanted),
+                value,
             });
         }
         typed(
@@ -425,7 +439,8 @@ impl Program {
                 arguments,
                 dispatch: true,
             },
-            own.returns.clone(),
+            // A result of `Self` is an instance of the class (TYP-36).
+            own.returns.with_self(None),
         )
     }
 }

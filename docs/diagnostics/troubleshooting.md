@@ -1547,6 +1547,39 @@ class Square(Shape):
 print(Square().area())
 ```
 
+## E0435: `Self` outside a class
+
+`typing.Self` is the class a method is called through. It is written in
+a class's methods, a static method among them, and in the annotations of
+the class's attributes (TYP-36). Outside a class it names no class, and
+mypy refuses it too. Name the class instead.
+
+This program gives E0435:
+
+<!-- typy-expect: rejected E0435 at 4:23 -->
+```python
+from typing import Self
+
+
+def first(nodes: list[Self]) -> None:
+    print(len(nodes))
+```
+
+This one is correct:
+
+<!-- typy-expect: accepted -->
+```python
+class Node:
+    pass
+
+
+def first(nodes: list[Node]) -> None:
+    print(len(nodes))
+
+
+first([Node()])
+```
+
 ## E0701: C toolchain program not found
 
 TyPy links programs with the system C toolchain, which is not installed
