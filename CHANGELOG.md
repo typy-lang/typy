@@ -362,20 +362,22 @@ All notable changes to TyPy are recorded here. The format follows
   held any class, so `f(int)` of `def f(c: type[ValueError])` is refused
   with E0404.
 - Reading `args` or `kwargs` of `*args: P.args, **kwargs: P.kwargs` as a
-  value, such as `len(args)`, is E0201, planned for 1.1 (GEN-20), where it
+  value, such as `len(args)`, is E0201, planned for 1.0 (GEN-20), where it
   was E0205, "`args` is not defined". Passing them on whole, as
   `function(*args, **kwargs)`, works as before.
-- Each feature of standard Python that 1.0 does not give now has a release
-  (ADR-0153). A program that uses one is refused with E0201, whose message
-  names the release and the requirement, such as "uses of the `@`
-  operator are planned for TyPy 1.0 (EXP-25)": the `@` operator, `...` as
-  a value, strings inside annotations and functions defined in a block of
-  a module in 1.0; classes defined inside functions, the statements of a
-  class body, `__del__`, `__call__` and the other special methods,
-  `except*`, `from module import *` and recursive type aliases in 1.1;
-  several bases, descriptors and `async` in 1.2; `__getattr__`,
-  metaclasses, `type()` with three arguments and `doctest` in 2.0. These
-  were E0202, or E0201 planned for a release after 1.0. E0202 remains
+- Each feature of standard Python that TyPy does not give yet now has a
+  release (ADR-0161). A program that uses one is refused with E0201, whose
+  message names the release and the requirement, such as "uses of the `@`
+  operator are planned for TyPy 1.0 (EXP-25)". The `@` operator, `...` as
+  a value, strings inside annotations, functions defined in a block of a
+  module, classes defined inside functions, the statements of a class
+  body, `__del__`, `__call__`, descriptors and the other special methods,
+  `except*`, `from module import *`, recursive type aliases and complex
+  numbers come in 1.0; `async` and threads in 1.1; several bases,
+  `__getattr__`, metaclasses, `type()` with three arguments and `doctest`
+  in 2.0, since they change how objects are laid out, which every 1.x
+  release keeps. These were E0202, or E0201 planned for a release after
+  1.0. E0202 remains
   for what TyPy cannot compile with CPython's meaning, such as `eval`.
 
 - A library's export may no longer be named `stat`, `lstat`, `getcwd`,

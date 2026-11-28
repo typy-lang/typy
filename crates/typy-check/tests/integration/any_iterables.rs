@@ -63,7 +63,7 @@ fn typ_25_reversed_of_an_any_value_outside_a_loop_is_refused_as_of_any_value() {
     );
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        found[0].1.contains("planned for TyPy 1.1 (LIB-45)"),
+        found[0].1.contains("planned for TyPy 1.0 (LIB-45)"),
         "{found:?}"
     );
 }

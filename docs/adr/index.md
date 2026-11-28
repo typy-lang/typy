@@ -158,7 +158,7 @@ supersedes it.
 | [ADR-0150](0150-give-pathlib-under-cpython-s-class-names.md) | Give pathlib under CPython's class names | Accepted | 2026-11-27 |
 | [ADR-0151](0151-run-re-as-cpython-s-engine-in-typed-python-over-text.md) | Run re as CPython's engine in typed Python over text | Accepted | 2026-11-27 |
 | [ADR-0152](0152-copy-values-by-their-runtime-layout.md) | Copy values by their runtime layout | Accepted | 2026-11-27 |
-| [ADR-0153](0153-plan-every-feature-of-standard-python-for-a-release.md) | Plan every feature of standard Python for a release | Accepted | 2026-11-27 |
+| [ADR-0153](0153-plan-every-feature-of-standard-python-for-a-release.md) | Plan every feature of standard Python for a release | Superseded by ADR-0161 | 2026-11-27 |
 | [ADR-0154](0154-read-a-program-module-with-a-standard-name-where-cpython-does.md) | Read a program module with a standard name where CPython does | Accepted | 2026-11-27 |
 | [ADR-0155](0155-give-the-variables-of-a-copy-the-types-of-its-generic-body.md) | Give the variables of a copy the types of its generic body | Accepted | 2026-11-27 |
 | [ADR-0156](0156-pass-the-place-of-a-call-to-a-function-that-warns-for-its-caller.md) | Pass the place of a call to a function that warns for its caller | Accepted | 2026-11-28 |
@@ -166,3 +166,4 @@ supersedes it.
 | [ADR-0158](0158-read-self-inside-another-type-as-the-class-that-declares-it.md) | Read Self inside another type as the class that declares it | Accepted | 2026-11-28 |
 | [ADR-0159](0159-narrow-a-container-by-a-test-of-its-items-as-a-guard-declares-it.md) | Narrow a container by a test of its items as a guard declares it | Accepted | 2026-11-28 |
 | [ADR-0160](0160-make-a-template-string-a-call-of-string-templatelib-s-classes.md) | Make a template string a call of string.templatelib's classes | Accepted | 2026-11-28 |
+| [ADR-0161](0161-plan-after-1-0-only-what-changes-how-code-runs-or-objects-are-laid-out.md) | Plan after 1.0 only what changes how code runs or objects are laid out | Accepted | 2026-11-28 |

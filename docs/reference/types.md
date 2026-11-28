@@ -1101,7 +1101,7 @@ print(best([3, 9]), first([]))
 ```
 
 An alias that names itself, such as `type Tree = list[Tree]`, is E0201;
-a recursive type is planned for 1.1 (SMT-14). An alias defined twice, E0414,
+a recursive type is planned for 1.0 (SMT-14). An alias defined twice, E0414,
 and one whose name the module also gives a class, a function or a
 variable, E0202, are refused, since an annotation would read one meaning
 of the name.

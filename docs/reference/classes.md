@@ -170,7 +170,7 @@ class Label(Shape):
 A subclass may declare an attribute of its base again only with the
 same type. The base of a class is `object`, an exception class or a
 class of the program defined before it; a built-in type such as `int` or
-`list` is E0201, and several bases are planned for 1.2 (CLS-59).
+`list` is E0201, and several bases are planned for 2.0 (CLS-59).
 
 A value of type `type[C]` holds `C` or a class derived from it, as in
 CPython: a `type[Square]` passes where a `type[Shape]` is expected, and
@@ -1048,7 +1048,7 @@ print(bag, bag.copy(), total(dict(bag)), sorted(bag))
 Typed code reads and writes the items of an instance, and iterates over
 it, as the built-in does wherever the instance is held, so defining
 `__getitem__`, `__setitem__`, `__iter__`, `__len__`, `__contains__` or
-`__bool__` again is E0201, planned for 1.1 (CLS-58). So is
+`__bool__` again is E0201, planned for 1.0 (CLS-58). So is
 `__eq__` without `__ne__`: CPython's `!=` of such a class compares as
 the built-in does, not through `__eq__`, so define both.
 

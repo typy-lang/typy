@@ -24,7 +24,7 @@ impl Walker {
                 class.span,
                 planned(
                     "classes defined inside functions, classes or blocks",
-                    "1.1",
+                    "1.0",
                     RuleId::CLS_55,
                 ),
             );
@@ -51,7 +51,7 @@ impl Walker {
             [] | [_] => {}
             [_, second, ..] => self.report(
                 second.span(),
-                planned("classes with several bases", "1.2", RuleId::CLS_59),
+                planned("classes with several bases", "2.0", RuleId::CLS_59),
             ),
         }
         // `total` says whether a `TypedDict` class's keys are required, which the checker reads
@@ -101,7 +101,7 @@ impl Walker {
                     *span,
                     planned(
                         "assignments in a class body to anything but one name",
-                        "1.1",
+                        "1.0",
                         RuleId::CLS_54,
                     ),
                 );
@@ -119,7 +119,7 @@ impl Walker {
                 other.span(),
                 planned(
                     "statements other than attribute annotations and methods in a class body",
-                    "1.1",
+                    "1.0",
                     RuleId::CLS_54,
                 ),
             ),

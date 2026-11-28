@@ -38,7 +38,7 @@ impl BodyChecker<'_> {
                     span,
                     format!(
                         "`{id}` of `*args: P.args, **kwargs: P.kwargs` read as a value is \
-                         planned for TyPy 1.1 (GEN-20)"
+                         planned for TyPy 1.0 (GEN-20)"
                     ),
                 )
                 .with_rule(RuleId::GEN_20)

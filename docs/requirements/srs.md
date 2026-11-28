@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.172 |
+| Version | 1.173 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -29,8 +29,8 @@ implementation of Python: it adds no modules, functions or types of its own,
 and it provides its own implementation of the standard library modules it
 supports. It rejects any program it cannot compile with the same meaning
 that CPython gives it. Section 6 gives the release of each feature of
-standard Python that 1.0 does not give, from 1.1 to 2.0, and the open issues
-of the two that need more than an ahead-of-time compiler (ADR-0153).
+standard Python that 1.0 does not give, in 1.1 or 2.0, and the open issues
+of the two that need more than an ahead-of-time compiler (ADR-0161).
 
 ### 1.3 Definitions
 
@@ -178,7 +178,7 @@ or later.
 | CLI-35 | `--sanitize address` shall build the program with the AddressSanitizer runtime, which reports invalid memory use and leaks. | C | 0.13 |
 | CLI-36 | `-C remark=PASS` shall report what the optimisation pass PASS did and did not do, at the program's Python lines. | C | 0.14 |
 | CLI-37 | `-C profile-generate=DIR` and `-C profile-use=FILE` shall build with profile-guided optimisation. | C | 1.0 |
-| CLI-38 | `typy lsp` shall serve the Language Server Protocol, giving diagnostics, the type of the name under the cursor, completion and the definition of a name. | C | 1.2 |
+| CLI-38 | `typy lsp` shall serve the Language Server Protocol, giving diagnostics, the type of the name under the cursor, completion and the definition of a name. | C | 1.0 |
 
 TyPy has no formatter of its own. TyPy source is Python, so a standard
 formatter applies; Ruff's formatter is the project's recommendation.
@@ -199,7 +199,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | LEX-10 | A `\u` or `\U` escape of a surrogate code point, U+D800 to U+DFFF, in a `str` literal shall give that code point, as CPython keeps it. | S | 0.5 | 2.4.1.1 |
 | LEX-11 | Brackets nested more than 200 deep and blocks nested more than 99 deep shall be rejected with CPython's messages, and expressions and statements nested more than 25000 deep shall be rejected, so that no program nests past what the compiler's stack holds. | M | 0.3 | 2.1.8 |
 | LEX-12 | A template string (PEP 750) shall evaluate to a `string.templatelib.Template` whose `strings`, `interpolations` and `values`, iteration and `+` are CPython's, under a Python floor of 3.14 or later (ADR-0160). | S | 0.13 | 2.4.3 |
-| LEX-13 | An imaginary literal shall be a `complex` value, and `complex` shall be accepted with CPython's arithmetic, comparisons, `abs`, `repr`, `complex()` and the `cmath` module, in place of the rejection LEX-08 gives up to then. | C | 1.1 | 2.4.7 |
+| LEX-13 | An imaginary literal shall be a `complex` value, and `complex` shall be accepted with CPython's arithmetic, comparisons, `abs`, `repr`, `complex()` and the `cmath` module, in place of the rejection LEX-08 gives up to then. | C | 1.0 | 2.4.7 |
 
 ### 3.4 Types and annotations (TYP)
 
@@ -318,8 +318,8 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | SMT-10 | The `type` statement shall define a type alias, with or without type parameters. | M | 0.4 | 7.14 |
 | SMT-11 | `yield` and `yield from` shall be accepted in generator functions as statements: `yield value`, `yield from iterable`, and an assignment of either, such as `received = yield value`, whose `yield` shall give `S \| None` of a `Generator[Y, S, R]` (ADR-0063, ADR-0067, ADR-0072). | M | 0.9 | 7.7 |
 | SMT-12 | A type alias shall be usable from another module, readable as a value as CPython's `TypeAliasType`, definable inside a function, a class or a block, and given type parameters with a bound or constraints. | S | 0.5 | 7.14 |
-| SMT-13 | An augmented assignment to a slice, such as `a[1:3] += [x]`, shall be accepted with CPython's meaning. | C | 1.1 | 7.2.1 |
-| SMT-14 | A `type` alias that names itself, directly or through another alias, such as the type of a JSON value, shall be accepted. | C | 1.1 | 7.14 |
+| SMT-13 | An augmented assignment to a slice, such as `a[1:3] += [x]`, shall be accepted with CPython's meaning. | C | 1.0 | 7.2.1 |
+| SMT-14 | A `type` alias that names itself, directly or through another alias, such as the type of a JSON value, shall be accepted. | C | 1.0 | 7.14 |
 
 ### 3.8 Compound statements (CST)
 
@@ -361,7 +361,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | FUN-18 | A nested function with type parameters of its own shall be accepted, with a copy for each set of types its calls give (ADR-0081). | C | 0.11 | 8.10 |
 | FUN-19 | A nested function, a method or a `lambda` with `*args` or `**kwargs` parameters, or with parameters that have defaults, shall be a value where a `Callable` its parameters fit is expected, taking the arguments the `Callable` passes (ADR-0080). | C | 0.11 | 3.2.8 |
 | FUN-20 | A function defined inside an `if`, `for`, `while`, `try` or `with` block of a module shall be accepted, its name bound when its `def` statement runs. | S | 1.0 | 8.7 |
-| FUN-21 | `async def`, `await`, `async for`, `async with`, asynchronous generators and asynchronous comprehensions shall be accepted, with an `asyncio` that gives its event loop, tasks, `gather`, `sleep`, queues and locks. | S | 1.2 | 8.9 |
+| FUN-21 | `async def`, `await`, `async for`, `async with`, asynchronous generators and asynchronous comprehensions shall be accepted, with an `asyncio` that gives its event loop, tasks, `gather`, `sleep`, queues and locks. | S | 1.1 | 8.9 |
 
 ### 3.10 Classes (CLS)
 
@@ -420,13 +420,13 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | CLS-52 | An override shall take parameters after its base method's when each has a default or is `*args` or `**kwargs`, and a call through the base shall leave them to their defaults (ADR-0148). | S | 0.13 | |
 | CLS-53 | A class shall define `__fspath__`, returning a `str` or a `bytes`, which `os.fspath`, the functions of `os.path` and `open` call as CPython does, and an instance of it shall be held where `os.PathLike` is declared; `open` shall take a `bytes` path too, read as `os.fsdecode` reads it (ADR-0149). | S | 0.13 | |
 | CLS-14 | `super().__init__(...)` shall be accepted in the `__init__` of an exception class and shall set the exception's arguments; any other use of `super()` shall be rejected until 0.4. | M | 0.3 | |
-| CLS-54 | A class body shall accept the statements CPython runs there: assignments to several names or by unpacking, `if`, `for`, `while`, `try` and expression statements, each name they bind becoming a class variable. | C | 1.1 | 8.8 |
-| CLS-55 | A class defined inside a function, a class or a block shall be accepted, a new class object made each time its `class` statement runs, as in CPython. | S | 1.1 | 8.8 |
-| CLS-56 | `__del__` shall be called when an instance's last reference goes, and by the cycle collector for an instance in a cycle, as CPython calls it. | C | 1.1 | 3.3.1 |
-| CLS-57 | `__call__`, `__index__`, `__reversed__`, `__bytes__`, `__complex__`, `__length_hint__`, `__init_subclass__`, `__set_name__` and `__class_getitem__` shall be accepted and called where CPython calls them. | S | 1.1 | 3.3 |
-| CLS-58 | A class derived from `dict` or `list` shall define `__eq__` without `__ne__`, and `__bool__`, `__iter__`, `__len__`, `__contains__`, `__getitem__` and `__setitem__` again, each called where CPython calls it (CLS-49). | C | 1.1 | 3.3 |
-| CLS-59 | A class with several bases shall be accepted, with CPython's method resolution order, `super()` following it, and instances laid out so the methods of each base read their attributes. | S | 1.2 | 8.8 |
-| CLS-60 | `__get__`, `__set__` and `__delete__` of the class of a class attribute shall be called when an instance or the class reads, assigns or deletes the attribute, as CPython calls a descriptor's methods. | C | 1.2 | 3.3.2 |
+| CLS-54 | A class body shall accept the statements CPython runs there: assignments to several names or by unpacking, `if`, `for`, `while`, `try` and expression statements, each name they bind becoming a class variable. | C | 1.0 | 8.8 |
+| CLS-55 | A class defined inside a function, a class or a block shall be accepted, a new class object made each time its `class` statement runs, as in CPython. | S | 1.0 | 8.8 |
+| CLS-56 | `__del__` shall be called when an instance's last reference goes, and by the cycle collector for an instance in a cycle, as CPython calls it. | C | 1.0 | 3.3.1 |
+| CLS-57 | `__call__`, `__index__`, `__reversed__`, `__bytes__`, `__complex__`, `__length_hint__`, `__init_subclass__`, `__set_name__` and `__class_getitem__` shall be accepted and called where CPython calls them. | S | 1.0 | 3.3 |
+| CLS-58 | A class derived from `dict` or `list` shall define `__eq__` without `__ne__`, and `__bool__`, `__iter__`, `__len__`, `__contains__`, `__getitem__` and `__setitem__` again, each called where CPython calls it (CLS-49). | C | 1.0 | 3.3 |
+| CLS-59 | A class with several bases shall be accepted, with CPython's method resolution order, `super()` following it, and instances laid out so the methods of each base read their attributes. | S | 2.0 | 8.8 |
+| CLS-60 | `__get__`, `__set__` and `__delete__` of the class of a class attribute shall be called when an instance or the class reads, assigns or deletes the attribute, as CPython calls a descriptor's methods. | C | 1.0 | 3.3.2 |
 | CLS-61 | `__getattr__`, `__getattribute__`, `__setattr__` and `__delattr__` shall be called where CPython calls them (OI-56). | C | 2.0 | 3.3.2 |
 | CLS-62 | An attribute shall be added to, replaced on or deleted from an instance, a class, a module or a function when the program runs, by assignment, `setattr` or `delattr`, as in CPython, in place of the rejection CLS-02 gives up to then (OI-56). | C | 2.0 | 3.3.2 |
 | CLS-63 | A metaclass, the keywords of a class statement, a class decorator that returns another object than the class it is given, and `type()` with three arguments shall be accepted, each class made as CPython makes it (OI-34). | C | 2.0 | 3.3.3 |
@@ -455,7 +455,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | GEN-17 | A protocol shall be usable as the base of a class, with properties, static methods, class methods, class variables and defaults, and in the signatures of its own methods; an attribute shall be assignable through a protocol value, and a value of a built-in type shall be held as a protocol. | C | 0.13 | 8.10 |
 | GEN-18 | A comparison of values whose type holds a type parameter without a bound shall be accepted in a generic function and checked in each copy the program makes of it (ADR-0120). | S | 0.12 | |
 | GEN-19 | A call of a generic class where a copy of that class is declared shall make that copy, its arguments checked against the copy's types, so a call whose arguments give no type parameter, such as `defaultdict(list)` where `defaultdict[str, list[int]]` is declared, is accepted (ADR-0144). | S | 0.13 | 8.10 |
-| GEN-20 | `args` and `kwargs` of `*args: P.args, **kwargs: P.kwargs` shall be values as well as passed on: a tuple of the arguments the caller gave by position and a dict of those it gave by name, as CPython makes them. | S | 1.1 | 8.10 |
+| GEN-20 | `args` and `kwargs` of `*args: P.args, **kwargs: P.kwargs` shall be values as well as passed on: a tuple of the arguments the caller gave by position and a dict of those it gave by name, as CPython makes them. | S | 1.0 | 8.10 |
 
 ### 3.12 Exceptions (EXC)
 
@@ -481,7 +481,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | EXC-18 | `characters_written` of a `BlockingIOError`, and a number as the third argument of `OSError` or `BlockingIOError`, shall behave as CPython's do. | C | 1.0 | |
 | EXC-19 | The text and the class of an `OSError` the C library reports shall be those CPython gives on the program's operating system: on macOS, `strerror`'s text and macOS's error numbers. | M | 0.7 | |
 | EXC-20 | The special methods an exception class of the program defines, such as `__eq__`, `__lt__`, `__hash__` and `__len__`, shall be called by the operators and the built-in functions as they are for other classes. | C | 1.0 | |
-| EXC-21 | `ExceptionGroup`, `BaseExceptionGroup` and `except*` clauses shall be accepted, with CPython's matching, splitting and nesting of groups and its report of an uncaught group. | S | 1.1 | 8.4 |
+| EXC-21 | `ExceptionGroup`, `BaseExceptionGroup` and `except*` clauses shall be accepted, with CPython's matching, splitting and nesting of groups and its report of an uncaught group. | S | 1.0 | 8.4 |
 
 ### 3.13 Modules and imports (MOD)
 
@@ -503,7 +503,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | MOD-15 | An `__init__` shall be able to import a module that imports its own module at module level. | C | 1.0 | |
 | MOD-16 | From 1.0, TyPy modules shall link to each other as shared libraries against one shared runtime, through a stable ABI of object layouts, exception state and type identity that every 1.x release keeps (ADR-0074). | S | 1.0 | |
 | MOD-13 | A module shall be importable inside a function of a module that it imports at module level. | S | 0.5 | |
-| MOD-17 | `from module import *` shall bind the names the module's `__all__` lists, or else its names that do not start with an underscore, as CPython binds them. | S | 1.1 | 7.11 |
+| MOD-17 | `from module import *` shall bind the names the module's `__all__` lists, or else its names that do not start with an underscore, as CPython binds them. | S | 1.0 | 7.11 |
 | MOD-18 | A module of the program named like a standard module shall be read where CPython reads it: never for a module every CPython build has before it reads the script's directory, such as `sys`, `os` and `time`; in place of the standard module, also where a standard module imports it, for one CPython writes in Python, such as `random`; and a module that some CPython builds build in, such as `math`, shall be refused with E0202. | S | 0.13 | 5.3 |
 
 ### 3.14 Built-in functions and standard library (LIB)
@@ -554,11 +554,11 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | LIB-42 | `import os` shall give `os.path`, `os.fspath`, `os.PathLike` and the constants `sep`, `altsep`, `extsep`, `pathsep`, `curdir`, `pardir`, `defpath`, `devnull` and `linesep`, and refuse every other name of `os` with E0201 as planned for 1.0 (LIB-07) (ADR-0149). | S | 0.13 |
 | LIB-43 | `pathlib` shall give `PureWindowsPath` and `WindowsPath`, `Path.open`, `stat` and `lstat`, `chmod` and `lchmod`, `owner` and `group`, `symlink_to` and `hardlink_to`, `copy`, `copy_into`, `move` and `move_into`, `info`, `as_uri` and `from_uri`, and `parents` as a sequence of its own, as CPython 3.15 does. | S | 0.14 |
 | LIB-44 | A pattern of `str` shall read a `\N{name}` escape, and `unicodedata` shall give `lookup` and `name`, from the Unicode character names of CPython 3.15. | S | 0.14 |
-| LIB-45 | `enumerate`, `zip` and `reversed` objects shall be values a program stores, passes and steps with `next`, of CPython's types, as well as in a loop, a comprehension or an argument. | S | 1.1 |
-| LIB-46 | `threading`, `queue` and `concurrent.futures` shall run threads in parallel over shared objects, with biased reference counts (MEM-12, ADR-0096). | S | 1.2 |
+| LIB-45 | `enumerate`, `zip` and `reversed` objects shall be values a program stores, passes and steps with `next`, of CPython's types, as well as in a loop, a comprehension or an argument. | S | 1.0 |
+| LIB-46 | `threading`, `queue` and `concurrent.futures` shall run threads in parallel over shared objects, with biased reference counts (MEM-12, ADR-0096). | S | 1.1 |
 | LIB-47 | `globals()`, `locals()` and `vars()`, and `getattr`, `setattr`, `hasattr` and `delattr` of a name known only when the program runs, shall give CPython's results (OI-56). | C | 2.0 |
 | LIB-48 | `doctest` shall run the examples of a module's docstrings as CPython runs them (OI-43, OI-54). | C | 2.0 |
-| LIB-49 | `unittest` shall find and run a module's test cases, their test methods and their results as CPython's `unittest` does. | S | 1.2 |
+| LIB-49 | `unittest` shall find and run a module's test cases, their test methods and their results as CPython's `unittest` does. | S | 1.0 |
 | LIB-50 | A `stacklevel` of `warnings.warn` of 3 or more, or computed when the program runs, its `skip_file_prefixes`, a call of it with `stacklevel=2` inside a `lambda`, and a function that warns for its caller read as a value shall be accepted, naming the place CPython names, and `re` shall give the `FutureWarning` CPython gives for a doubtful set in a pattern, such as `[[a]`, at the program's call. | C | 1.0 |
 
 ### 3.15 Memory management (MEM)
@@ -692,10 +692,9 @@ cache, unless a row says otherwise.
 | 0.13 | Generics: `*Ts` and `**P`, defaults of type parameters, generic exceptions and protocols, type parameters on special methods; `typing.Any` bound when the program runs (TYP-25); `TypedDict` (TYP-32); results of nested functions inferred from their `return` statements (TYP-33); the rest of `@overload`, `Self`, `TypeGuard` and `TypeIs` (TYP-35 to TYP-37); more forms of enum classes (CLS-47); classes derived from `dict` and `list`, which may define the built-in's methods again (CLS-48, CLS-49); the numeric conversions and `__format__` of a class (CLS-50); class variables assigned after their class (CLS-51); overrides with more parameters than their base (CLS-52); classes with `__fspath__`, and `os` with its path names (CLS-53, LIB-42); a call of a generic class that makes the copy declared (GEN-19); `statistics`, `time` and `random`, with `_typy` (LIB-30); `copy`, given by the compiler (LIB-33); `itertools`, `collections`, `datetime`, `pathlib`, `os.path`, `fractions` and `re` (LIB-35); the missing methods of `tuple`, `int` and `float` (LIB-37); `warnings` (LIB-38); an `int` byte in the searches of `bytes` (LIB-39), and the attributes and methods of `range` (LIB-40); the narrowings of optionals `mypy --strict` applies (TYP-38); the rest of `binascii` (LIB-31), and the functions and parameters later Python versions add to the modules written in Python (LIB-32); template strings for the Python floor 3.14 (LEX-12); `ctypes` callbacks, headers and the rest of `ctypes`; debug information, AddressSanitizer builds and runtime inlining (CLI-31, CLI-34, CLI-35) | A parallel benchmark mode whose ratios agree with one job at a time (NFR-28) |
 | 0.14 | The rest of the class rules (CLS-28 to CLS-37) and of named tuples (CLS-43); method decorators; classes and `type[C]` values as callables; positional class patterns through a variable; structural abstract collections for classes of the program; optimisation remarks (CLI-36); `json`, `functools`, `argparse`, `logging` and `csv` (LIB-36); the rest of `collections` (LIB-41) and of `pathlib` (LIB-43); Unicode character names in patterns and `unicodedata` (LIB-44) | |
 | 0.15 | | The benchmark suite within 3 times C |
-| 1.0 | The remaining requirements of section 3 marked 1.0; the `@` operator (EXP-25), `...` as a value (EXP-26), strings inside annotations (TYP-39), functions defined in a block of a module (FUN-20) and the remaining forms of enum classes (CLS-64); profile-guided optimisation (CLI-37) | Cycle collection, `weakref`; the object header of biased reference counts (MEM-12); Windows; performance budgets; the corpus of untyped Python and the share of the standard library reported (NFR-29, NFR-30) |
-| 1.1 | Complex numbers (LEX-13); augmented assignment to a slice and recursive type aliases (SMT-13, SMT-14); classes defined inside functions and blocks, the statements of a class body, `__del__`, the remaining special methods and the rest of classes derived from `dict` and `list` (CLS-54 to CLS-58); exception groups and `except*` (EXC-21); `from module import *` (MOD-17); `enumerate`, `zip` and `reversed` objects as values (LIB-45); `args` and `kwargs` of a parameter specification read as values (GEN-20) | |
-| 1.2 | Multiple inheritance and descriptors (CLS-59, CLS-60); `async` and `await` with `asyncio` (FUN-21); threads in parallel (LIB-46) | `unittest` (LIB-49); a language server (CLI-38) |
-| 2.0 | The dynamic object model: `__getattr__` and its relatives, attributes added when the program runs, metaclasses and `type()` with three arguments (CLS-61 to CLS-63); `globals()`, `locals()` and `vars()` (LIB-47); untyped values held as `Any` (TYP-40) | `doctest` (LIB-48); the share of CPython's regression suite reported (NFR-31); `eval` and `exec`, and CPython extension modules, as OI-54 and OI-55 settle them |
+| 1.0 | The remaining requirements of section 3 marked 1.0; the `@` operator (EXP-25), `...` as a value (EXP-26), strings inside annotations (TYP-39), functions defined in a block of a module (FUN-20) and the remaining forms of enum classes (CLS-64); complex numbers (LEX-13); augmented assignment to a slice and recursive type aliases (SMT-13, SMT-14); classes defined inside functions and blocks, the statements of a class body, `__del__`, the remaining special methods, the rest of classes derived from `dict` and `list`, and descriptors (CLS-54 to CLS-58, CLS-60); exception groups and `except*` (EXC-21); `from module import *` (MOD-17); `enumerate`, `zip` and `reversed` objects as values (LIB-45); `args` and `kwargs` of a parameter specification read as values (GEN-20); `unittest` (LIB-49); profile-guided optimisation (CLI-37) | Cycle collection, `weakref`; a language server (CLI-38); the object header of biased reference counts (MEM-12); Windows; performance budgets; the corpus of untyped Python and the share of the standard library reported (NFR-29, NFR-30) |
+| 1.1 | `async` and `await` with `asyncio` (FUN-21) | Threads in parallel over shared objects (LIB-46) |
+| 2.0 | Classes with several bases (CLS-59); the dynamic object model: `__getattr__` and its relatives, attributes added when the program runs, metaclasses and `type()` with three arguments (CLS-61 to CLS-63); `globals()`, `locals()` and `vars()` (LIB-47); untyped values held as `Any` (TYP-40) | `doctest` (LIB-48); the share of CPython's regression suite reported (NFR-31); `eval` and `exec`, and CPython extension modules, as OI-54 and OI-55 settle them |
 
 ## 6. Out of scope
 
@@ -703,7 +702,7 @@ cache, unless a row says otherwise.
 
 TyPy rejects a feature until the release that plans it (STD-04), and never
 compiles it with another meaning. Every feature of standard Python has a
-release in section 6.2 or an open issue (ADR-0153). Two need what no
+release in section 6.2 or an open issue (ADR-0161). Two need what no
 ahead-of-time compiler gives, and wait for their open issues:
 
 - `eval`, `exec`, `compile` and `__import__` of code that exists only when
@@ -717,24 +716,19 @@ and no decorators of its own (STD-07).
 
 ### 6.2 Planned for after 1.0
 
-Each feature that 1.0 does not give has a requirement and a release
-(ADR-0153). The research note "values whose type is known late" separates
-the limits of compiling ahead of time from the costs TyPy takes on later.
+Each feature that 1.0 does not give has a requirement and a release. A
+feature waits for a release after 1.0 only when it needs a new way of
+running code, a new part of the runtime, or another layout of objects
+(ADR-0161). Every 1.x release keeps the layouts of 1.0 (ADR-0074), so a
+feature that changes them waits for 2.0. The research note "values whose
+type is known late" separates the limits of compiling ahead of time from
+the costs TyPy takes on later.
 
 | Feature | First Python version | Requirements | Release |
 | --- | --- | --- | --- |
-| Complex numbers and `cmath` | | LEX-13 | 1.1 |
-| Augmented assignment to a slice; a `type` alias that names itself | 3.12 for `type` | SMT-13, SMT-14 | 1.1 |
-| Classes defined inside functions, classes and blocks, and the statements of a class body | | CLS-54, CLS-55 | 1.1 |
-| `__del__`, `__call__`, `__index__`, `__init_subclass__` and the other special methods | | CLS-56, CLS-57 | 1.1 |
-| The rest of classes derived from `dict` and `list` | | CLS-58 | 1.1 |
-| Exception groups and `except*` | 3.11 | EXC-21 | 1.1 |
-| `from module import *` | | MOD-17 | 1.1 |
-| `enumerate`, `zip` and `reversed` objects held as values | | LIB-45 | 1.1 |
-| Multiple inheritance and descriptors | | CLS-59, CLS-60 | 1.2 |
-| `async` and `await`, with `asyncio` | 3.5 | FUN-21 | 1.2 |
-| Threads running in parallel over shared objects, through `threading`, `queue` and `concurrent.futures` (ADR-0096) | | LIB-46 | 1.2 |
-| `unittest` and a language server | | LIB-49, CLI-38 | 1.2 |
+| `async` and `await`, with `asyncio` | 3.5 | FUN-21 | 1.1 |
+| Threads running in parallel over shared objects, through `threading`, `queue` and `concurrent.futures` (ADR-0096) | | LIB-46 | 1.1 |
+| Classes with several bases (OI-57) | | CLS-59 | 2.0 |
 | `__getattr__`, `__setattr__` and attributes added when the program runs | | CLS-61, CLS-62 | 2.0 |
 | Metaclasses, class decorators that change the class, and `type()` with three arguments (OI-34) | | CLS-63 | 2.0 |
 | `globals()`, `locals()` and `vars()` | | LIB-47 | 2.0 |
@@ -754,6 +748,7 @@ resolved issues below.
 | OI-54 | How does a program run `eval`, `exec`, `compile` or `__import__` of text it builds when it runs, which an ahead-of-time compiler cannot see? The options are to link an interpreter of TyPy's language into a program that uses them, to compile the text with the compiler as a library when the program runs, or to keep them rejected (STD-04). | 2.0 |
 | OI-55 | How does a program use a CPython extension module such as NumPy, built against CPython's C API and object layout? The options are to emulate the C API over TyPy's objects, as PyPy's cpyext does, to support HPy, the API an extension can be built for several Pythons with, or to give native implementations of the most used packages. | 2.0 |
 | OI-56 | How are objects laid out once a program may add attributes when it runs, read them through `__getattr__` or list them with `vars()` (CLS-61, CLS-62, LIB-47), without slowing the typed code of classes that never do? | 2.0 |
+| OI-57 | How does a class with several bases lay out its instances and find its methods, so that the methods of each base, compiled once for that base, read their attributes (CLS-59)? CPython keeps attributes in a dictionary and refuses bases whose layouts in C conflict; C++ places a part of the instance for each base and moves `self` to it. 1.x keeps the layouts of 1.0 (ADR-0074), so the answer comes with 2.0. | 2.0 |
 
 ## 8. Resolved issues
 

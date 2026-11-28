@@ -78,7 +78,7 @@ fn later_features_name_their_release_and_rule() {
         ),
         (
             "x = [i async for i in y]\n",
-            "`async` and `await` are planned for TyPy 1.2 (FUN-21)",
+            "`async` and `await` are planned for TyPy 1.1 (FUN-21)",
         ),
         (
             "class C:\n    @d\n    def m(self) -> None:\n        pass\n",
@@ -103,11 +103,11 @@ fn later_features_name_their_release_and_rule() {
         ),
         (
             "async def f() -> None:\n    pass\n",
-            "`async` and `await` are planned for TyPy 1.2 (FUN-21)",
+            "`async` and `await` are planned for TyPy 1.1 (FUN-21)",
         ),
         (
             "try:\n    pass\nexcept* E:\n    pass\n",
-            "`except*` clauses are planned for TyPy 1.1 (EXC-21)",
+            "`except*` clauses are planned for TyPy 1.0 (EXC-21)",
         ),
         (
             "if True:\n    def f() -> None:\n        pass\n",
@@ -128,7 +128,7 @@ fn later_features_name_their_release_and_rule() {
         ),
         (
             "def f() -> None:\n    class C:\n        pass\n",
-            "classes defined inside functions, classes or blocks are planned for TyPy 1.1 (CLS-55)",
+            "classes defined inside functions, classes or blocks are planned for TyPy 1.0 (CLS-55)",
         ),
         (
             "class C(metaclass=M):\n    pass\n",
@@ -137,7 +137,7 @@ fn later_features_name_their_release_and_rule() {
         (
             "class C:\n    if x:\n        pass\n",
             "statements other than attribute annotations and methods in a class body are planned \
-             for TyPy 1.1 (CLS-54)",
+             for TyPy 1.0 (CLS-54)",
         ),
     ];
     for (source, expected) in cases {

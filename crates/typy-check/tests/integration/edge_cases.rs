@@ -176,7 +176,7 @@ fn a_loop_over_values_whose_items_one_type_cannot_hold_is_refused() {
 #[test]
 fn enumerate_zip_and_reversed_as_values_are_planned_with_or_without_keywords() {
     let planned = "`enumerate` outside a `for` loop, a comprehension or an iterable argument is \
-                   planned for TyPy 1.1 (LIB-45)";
+                   planned for TyPy 1.0 (LIB-45)";
     for source in [
         "numbers = enumerate([7])\n",
         "numbers = enumerate([7], start=2)\n",

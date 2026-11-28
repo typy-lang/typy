@@ -192,7 +192,7 @@ def sqrt(value: float) -> float:
     return value / 2
 ```
 
-`from m import *` is planned for 1.1 (MOD-17). Standard library modules come
+`from m import *` is planned for 1.0 (MOD-17). Standard library modules come
 with their releases: `math` and `sys` in 0.3, `dataclasses` in 0.4,
 `ctypes` in 0.5, `abc` and `enum` in 0.12 (LIB-04 to LIB-07, FFI-01,
 CLS-44, CLS-45), `textwrap`, `base64`, `binascii`, `heapq`, `bisect` and

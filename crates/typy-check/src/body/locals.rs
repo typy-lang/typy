@@ -652,7 +652,7 @@ impl BodyChecker<'_> {
             Diagnostic::new(
                 DiagnosticCode::error(201),
                 span,
-                "an augmented assignment to a slice is planned for TyPy 1.1 (SMT-13)",
+                "an augmented assignment to a slice is planned for TyPy 1.0 (SMT-13)",
             )
             .with_rule(RuleId::SMT_13),
         );

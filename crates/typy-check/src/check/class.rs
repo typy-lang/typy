@@ -424,7 +424,7 @@ fn refused_override(
                 name.span,
                 format!(
                     "a class derived from `{container}` defining `__eq__` without `__ne__` is \
-                     planned for TyPy 1.1 (CLS-58)"
+                     planned for TyPy 1.0 (CLS-58)"
                 ),
             )
             .with_rule(RuleId::CLS_58)
@@ -443,7 +443,7 @@ fn refused_override(
             name.span,
             format!(
                 "a class derived from `{container}` defining `{text}` again is planned for \
-                 TyPy 1.1 (CLS-58)"
+                 TyPy 1.0 (CLS-58)"
             ),
         )
         .with_rule(RuleId::CLS_58)
@@ -2608,17 +2608,17 @@ fn check_exit(method: &Definition<'_>, name: &Identifier, diagnostics: &mut Diag
 }
 
 /// Reports a special method a class may not define yet, naming the release that plans it
-/// (ADR-0153), or a release after 1.0 for one no requirement plans yet.
+/// (ADR-0161), or a release after 1.0 for one no requirement plans yet.
 fn planned_method(name: &Identifier) -> Diagnostic {
     let planned = match name.name.as_str() {
-        "__del__" => Some(("1.1", RuleId::CLS_56)),
+        "__del__" => Some(("1.0", RuleId::CLS_56)),
         "__call__" | "__index__" | "__reversed__" | "__bytes__" | "__complex__"
         | "__length_hint__" | "__init_subclass__" | "__set_name__" | "__class_getitem__" => {
-            Some(("1.1", RuleId::CLS_57))
+            Some(("1.0", RuleId::CLS_57))
         }
-        "__get__" | "__set__" | "__delete__" => Some(("1.2", RuleId::CLS_60)),
+        "__get__" | "__set__" | "__delete__" => Some(("1.0", RuleId::CLS_60)),
         "__aenter__" | "__aexit__" | "__aiter__" | "__anext__" | "__await__" => {
-            Some(("1.2", RuleId::FUN_21))
+            Some(("1.1", RuleId::FUN_21))
         }
         "__getattr__" | "__getattribute__" | "__setattr__" | "__delattr__" => {
             Some(("2.0", RuleId::CLS_61))

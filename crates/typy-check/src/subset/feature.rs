@@ -32,9 +32,9 @@ pub(super) fn feature(kind: NodeKind) -> Feature {
             what: "assignment expressions to anything but a name",
         },
         NodeKind::AsyncFunctionDef | NodeKind::AsyncFor | NodeKind::AsyncWith | NodeKind::Await => {
-            planned("`async` and `await`", "1.2", RuleId::FUN_21)
+            planned("`async` and `await`", "1.1", RuleId::FUN_21)
         }
-        NodeKind::TryStar => planned("`except*` clauses", "1.1", RuleId::EXC_21),
+        NodeKind::TryStar => planned("`except*` clauses", "1.0", RuleId::EXC_21),
         NodeKind::IpyEscapeCommand => Feature::Excluded {
             what: "IPython escape commands",
         },

@@ -139,7 +139,7 @@ fn args_and_kwargs_of_a_parameter_specification_read_as_values_are_planned_for_1
                 "E0201".to_owned(),
                 format!(
                     "`{name}` of `*args: P.args, **kwargs: P.kwargs` read as a value is \
-                     planned for TyPy 1.1 (GEN-20)"
+                     planned for TyPy 1.0 (GEN-20)"
                 ),
                 "GEN-20".to_owned(),
             )

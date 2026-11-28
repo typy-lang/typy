@@ -257,7 +257,7 @@ impl Walker {
                     *span,
                     planned(
                         "imports of every name with `from module import *`",
-                        "1.1",
+                        "1.0",
                         RuleId::MOD_17,
                     ),
                 );

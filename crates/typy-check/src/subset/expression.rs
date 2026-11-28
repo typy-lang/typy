@@ -399,7 +399,7 @@ impl Walker {
                     Diagnostic::new(
                         DiagnosticCode::error(104),
                         *span,
-                        "imaginary literals are planned for TyPy 1.1 (LEX-13)",
+                        "imaginary literals are planned for TyPy 1.0 (LEX-13)",
                     )
                     .with_rule(RuleId::LEX_08),
                 ),

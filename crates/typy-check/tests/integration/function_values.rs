@@ -521,7 +521,7 @@ fn fun_08_enumerate_zip_and_reversed_are_values_only_where_a_call_of_them_is() {
         assert!(
             found[0].1.ends_with(
                 "outside a `for` loop, a comprehension or an iterable argument is planned for \
-                 TyPy 1.1 (LIB-45)"
+                 TyPy 1.0 (LIB-45)"
             ),
             "{statement}: {found:?}"
         );

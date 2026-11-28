@@ -22,14 +22,15 @@ exit status 1.
 
 TyPy 1.0 gives the typed part of the language. Each other feature of
 standard Python has a release, and until then a program that uses it is
-refused with E0201, which names the release (ADR-0153):
+refused with E0201, which names the release. A feature comes after 1.0
+only when it needs a new way of running code, a new part of the runtime,
+or another layout of objects, which waits for 2.0 (ADR-0161):
 
 | Feature | Release |
 | --- | --- |
-| The `@` operator, `...` as a value, a class named by a string inside an annotation such as `list["Node"]`, and a function defined in a block of a module | 1.0 |
-| Complex numbers; classes defined inside functions and the statements of a class body; `__del__`, `__call__` and the other special methods; exception groups and `except*`; `from module import *`; `zip`, `enumerate` and `reversed` objects held as values | 1.1 |
-| Multiple inheritance and descriptors; `async` and `await` with `asyncio`; threads running in parallel; `unittest` | 1.2 |
-| `__getattr__` and attributes added when the program runs; metaclasses and `type()` with three arguments; `globals()`, `locals()` and `vars()`; code without annotations | 2.0 |
+| The `@` operator, `...` as a value, a class named by a string inside an annotation such as `list["Node"]`, and a function defined in a block of a module; complex numbers; classes defined inside functions and the statements of a class body; `__del__`, `__call__`, descriptors and the other special methods; exception groups and `except*`; `from module import *`; `zip`, `enumerate` and `reversed` objects held as values; `unittest` | 1.0 |
+| `async` and `await` with `asyncio`; threads running in parallel | 1.1 |
+| Classes with several bases; `__getattr__` and attributes added when the program runs; metaclasses and `type()` with three arguments; `globals()`, `locals()` and `vars()`; code without annotations | 2.0 |
 
 `eval` and `exec` of text built when the program runs, and extension
 modules built against CPython's C API, such as NumPy, stay refused until

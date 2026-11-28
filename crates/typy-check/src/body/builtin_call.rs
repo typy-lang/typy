@@ -731,7 +731,7 @@ impl BodyChecker<'_> {
                 span,
                 format!(
                     "`{}` outside a `for` loop, a comprehension or an iterable argument is \
-                     planned for TyPy 1.1 (LIB-45)",
+                     planned for TyPy 1.0 (LIB-45)",
                     builtin.name()
                 ),
             )

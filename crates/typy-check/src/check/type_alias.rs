@@ -126,7 +126,7 @@ fn resolve(
                 span,
                 format!(
                     "the type alias `{name}` names itself, and a recursive type is planned for \
-                     TyPy 1.1 (SMT-14)"
+                     TyPy 1.0 (SMT-14)"
                 ),
             )
             .with_rule(RuleId::SMT_14),
@@ -409,7 +409,7 @@ impl Expansion<'_> {
                     name.span,
                     format!(
                         "the type alias `{}` names itself, and a recursive type is planned \
-                         for TyPy 1.1 (SMT-14)",
+                         for TyPy 1.0 (SMT-14)",
                         name.name
                     ),
                 )
