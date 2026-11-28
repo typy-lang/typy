@@ -97,21 +97,12 @@ impl BodyChecker<'_> {
             if self.global_names.contains(id) {
                 return self.module_variable(id, symbol, span);
             }
-            if let Some(assigned) = &self.assigned
-                && !assigned.contains(&Fact::Assigned(symbol))
-                && self.reported_unassigned.insert(symbol)
+            if self
+                .assigned
+                .as_ref()
+                .is_some_and(|assigned| !assigned.contains(&Fact::Assigned(symbol)))
             {
-                self.diagnostics.push(
-                    Diagnostic::new(
-                        DiagnosticCode::error(306),
-                        span,
-                        format!("`{id}` may be used before it is assigned"),
-                    )
-                    .with_rule(RuleId::TYP_12)
-                    .with_help(format!(
-                        "assign `{id}` on every path that reaches this line"
-                    )),
-                );
+                self.report_unassigned(id, span);
             }
             // The instance used other than through its attributes may reach a method that an
             // override in a subclass defines, so `super().__init__()` in a subclass must come
@@ -391,6 +382,32 @@ impl BodyChecker<'_> {
             Diagnostic::new(DiagnosticCode::error(202), span, message).with_rule(RuleId::TYP_18),
             span,
         ))
+    }
+}
+
+impl BodyChecker<'_> {
+    /// Reports `id` read before it is assigned, at its first read the body's diagnostics
+    /// still hold: a look whose diagnostics are dropped, such as the one that solves a generic
+    /// call's types, leaves the read to be reported again (TYP-12).
+    fn report_unassigned(&mut self, id: &str, span: Span) {
+        let message = format!("`{id}` may be used before it is assigned");
+        let reported = self
+            .diagnostics
+            .iter()
+            .skip(self.own_diagnostics)
+            .any(|reported| {
+                reported.code() == DiagnosticCode::error(306) && reported.message() == message
+            });
+        if reported {
+            return;
+        }
+        self.diagnostics.push(
+            Diagnostic::new(DiagnosticCode::error(306), span, message)
+                .with_rule(RuleId::TYP_12)
+                .with_help(format!(
+                    "assign `{id}` on every path that reaches this line"
+                )),
+        );
     }
 }
 

@@ -421,6 +421,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A variable passed to a generic function before it is assigned is
+  refused with E0306, as it is for any other function, where the program
+  ran and read a value no statement had assigned (TYP-12).
 - A checked `cast` to an optional union of object types, such as
   `cast(str | bytes | None, value)`, holds the value as that union, where
   the build stopped with an internal error (TYP-24).

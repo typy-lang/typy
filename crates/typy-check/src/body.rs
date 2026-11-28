@@ -257,7 +257,9 @@ pub(crate) struct BodyChecker<'program> {
     copy_types: BTreeMap<SymbolId, Type>,
     assigned: Assigned,
     breaks: Vec<Vec<Assigned>>,
-    reported_unassigned: BTreeSet<SymbolId>,
+    /// Where this body's diagnostics start among `diagnostics`, which a variable read
+    /// before it is assigned is reported once among (TYP-12).
+    own_diagnostics: usize,
     returns: Option<Type>,
     /// How the function's result is known (TYP-26).
     result: ResultSource,
@@ -341,6 +343,7 @@ impl<'program> BodyChecker<'program> {
         diagnostics: &'program mut Diagnostics,
         returns: Option<Type>,
     ) -> Self {
+        let own_diagnostics = diagnostics.len();
         Self {
             spread: None,
             expected_copy: None,
@@ -357,7 +360,7 @@ impl<'program> BodyChecker<'program> {
             copy_types: BTreeMap::new(),
             assigned: Some(BTreeSet::new()),
             breaks: Vec::new(),
-            reported_unassigned: BTreeSet::new(),
+            own_diagnostics,
             returns,
             result: ResultSource::Annotated,
             initializing: None,
