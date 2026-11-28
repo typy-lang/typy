@@ -56,8 +56,8 @@ TyPy uses option 1 (LIB-38).
   place of its call, which every call of it passes, and gives it to
   `warn`. `stacklevel=1` gives `warn` the place of its own call.
 - **At module level**, `stacklevel=2` names no caller. The place is the
-  one CPython reports for the program's Python floor: `sys`, line 1, for
-  3.12, and `<sys>`, line 0, from 3.13.
+  one CPython 3.15 reports, `<sys>`, line 0, since a program behaves as
+  3.15 whatever its floor (ADR-0029).
 - **Planned.** A `stacklevel` of 3 or more, one computed when the program
   runs, `skip_file_prefixes`, and a function that takes its caller's
   place read as a value, whose caller is not known when it is compiled,

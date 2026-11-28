@@ -567,8 +567,10 @@ that calls `warn` with `stacklevel=2` takes the place of each call of it
 (ADR-0156). A `stacklevel` of 3 or more, or one computed when the
 program runs, `skip_file_prefixes`, a call with `stacklevel=2` inside a
 `lambda`, and such a function read as a value are planned for 1.0
-(LIB-50). In a program that imports `warnings`, a warning category of
-its own with an `__init__` or attributes of its own is planned for 0.14
+(LIB-50); `re.sub`, `re.subn`, `re.split`, `os.path.commonprefix` and
+`datetime.utcnow` warn for their caller, so they are among them. In a
+program that imports `warnings`, a warning category of its own with an
+`__init__` or attributes of its own is planned for 0.14
 (CLS-39), since `warn` makes a warning from its message without running
 the class's `__init__`.
 
@@ -638,8 +640,8 @@ print(date.fromisoformat("2024-W10-7"), datetime.fromtimestamp(0, UTC))
 `_strptime` does in the C locale, with a `timezone` for `%z`;
 `date.strptime` and `time.strptime`, which Python 3.14 adds, come with
 the names of later versions in 0.13 (LIB-32). `datetime.utcnow` and
-`datetime.utcfromtimestamp`, deprecated since Python 3.12, come with
-`warnings` in 0.13 (LIB-38), which gives their `DeprecationWarning`.
+`datetime.utcfromtimestamp`, deprecated since Python 3.12, give their
+`DeprecationWarning` for the line that calls them (LIB-38).
 `timezone(timedelta(0))` equals `timezone.utc` and is written as it,
 but is another object, where CPython gives `timezone.utc` itself, so
 `is` tells them apart.
@@ -695,8 +697,8 @@ with `os.stat` in 1.0 (LIB-07). `isinstance(value, os.PathLike)` is
 refused as `isinstance` with any protocol is (GEN-05). `open` reads a
 `bytes` path as `os.fsdecode` does, so the file's `name` and an error
 about it show the decoded text, where CPython shows the bytes.
-`os.path.commonprefix` does not warn that it is deprecated, as CPython
-3.15 does; the warning comes with `warnings` in 0.13 (LIB-38).
+`os.path.commonprefix` warns that it is deprecated, as CPython 3.15
+does, for the line that calls it (LIB-38).
 
 ## The pathlib module
 
@@ -784,9 +786,11 @@ later versions in 0.13 (LIB-32). `re.NOFLAG` is the flag of value 0, and
 A `\N{name}` escape in a pattern raises `re.error` and is planned for
 0.14 (LIB-44). `re.template` and `re.TEMPLATE`, which Python 3.13
 removed, are not given. An uncaught `re.error` names its class
-`_re_constants.error`, and the `DeprecationWarning` Python 3.13 gives
-for `count`, `maxsplit` and `flags` passed by position comes with
-`warnings` in 0.13 (LIB-38). The engine runs about eight times slower
+`_re_constants.error`. `sub`, `subn` and `split` give the
+`DeprecationWarning` Python 3.13 and later give for `count`, `maxsplit`
+and `flags` passed by position (LIB-38); the `FutureWarning` CPython
+gives for a doubtful set in a pattern, such as `[[a]`, is planned for 1.0
+(LIB-50). The engine runs about eight times slower
 than CPython's engine in C, and about five times faster than the same
 Python under CPython.
 

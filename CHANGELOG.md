@@ -8,6 +8,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `datetime.datetime.utcnow` and `datetime.datetime.utcfromtimestamp`,
+  each with the `DeprecationWarning` CPython gives, for the line that
+  calls it (LIB-38).
 - `warnings`: `warn`, `warn_explicit`, `filterwarnings`, `simplefilter`,
   `resetwarnings`, `catch_warnings`, `showwarning`, `formatwarning` and
   `WarningMessage`, with CPython's default filters, actions and text on
@@ -296,6 +299,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- `re.sub`, `re.subn` and `re.split` give the `DeprecationWarning` of
+  Python 3.13 and later for `count`, `maxsplit` and `flags` passed by
+  position, and `os.path.commonprefix` the one of Python 3.15, each for
+  the line that calls it (LIB-38). As they warn for their caller, reading
+  one of them as a value is E0201, planned for 1.0 (LIB-50).
 - `type[E]` of an exception class, as an annotation and as the type of
   `type(e)`, holds `E` or a class derived from it, as in mypy, where it
   held any class, so `f(int)` of `def f(c: type[ValueError])` is refused

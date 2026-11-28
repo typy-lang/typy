@@ -1484,6 +1484,34 @@ class datetime(date):
         return cls._fromtimestamp(timestamp, tz is not None, tz)
 
     @classmethod
+    def utcfromtimestamp(cls, t: int | float, /) -> "datetime":
+        """Construct a naive UTC datetime from a POSIX timestamp."""
+        import warnings
+
+        warnings.warn(
+            "datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a "
+            "future version. Use timezone-aware objects to represent datetimes in UTC: "
+            "datetime.datetime.fromtimestamp(timestamp, datetime.UTC).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return cls._fromtimestamp(t, True, None)
+
+    @classmethod
+    def utcnow(cls) -> "datetime":
+        "Construct a UTC datetime from time.time()."
+        import warnings
+
+        warnings.warn(
+            "datetime.datetime.utcnow() is deprecated and scheduled for removal in a future "
+            "version. Use timezone-aware objects to represent datetimes in UTC: "
+            "datetime.datetime.now(datetime.UTC).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return cls._fromtimestamp(_time.time(), True, None)
+
+    @classmethod
     def today(cls) -> "datetime":
         "Construct a datetime from time.time()."
         return cls.fromtimestamp(_time.time())

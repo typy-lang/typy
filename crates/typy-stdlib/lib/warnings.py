@@ -81,10 +81,7 @@ _registries: dict[str, dict[tuple[str, type[Warning], int], int]] = {}
 _registry_versions: dict[str, int] = {}
 _filters_version = 1
 
-if sys.version_info >= (3, 14):
-    _ACTIONS = ("error", "ignore", "always", "all", "default", "module", "once")
-else:
-    _ACTIONS = ("error", "ignore", "always", "default", "module", "once")
+_ACTIONS = ("error", "ignore", "always", "all", "default", "module", "once")
 
 
 class WarningMessage:
@@ -183,19 +180,13 @@ def _showwarnmsg(msg: WarningMessage) -> None:
 
 
 def _check_action(action: str) -> None:
-    if action in _ACTIONS:
-        return
-    if sys.version_info >= (3, 13):
+    if action not in _ACTIONS:
         raise ValueError(f"invalid action: {action!r}")
-    raise AssertionError(f"invalid action: {action!r}")
 
 
 def _check_lineno(lineno: int) -> None:
-    if lineno >= 0:
-        return
-    if sys.version_info >= (3, 13):
+    if lineno < 0:
         raise ValueError("lineno must be an int >= 0")
-    raise AssertionError("lineno must be an int >= 0")
 
 
 def filterwarnings(

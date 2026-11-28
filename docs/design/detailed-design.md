@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.185 |
+| Version | 2.186 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -679,7 +679,7 @@ bind, with the constant `stacklevel=2` the keyword-only parameter
 `<caller place>` with that default. `BodyChecker::bind_arguments` asks
 `warn_place` whether a call of `warn` names another place: with
 `stacklevel=2`, the function's `<caller place>`, or at module level the
-place of `sys` CPython names for the floor; a larger or computed
+place `<sys>`, line 0, CPython 3.15 names; a larger or computed
 `stacklevel`, `skip_file_prefixes` and a `stacklevel=2` call the expansion
 did not see are E0201 (LIB-50), as is reading a function that takes its
 caller's place as a value, `refused_placed_value`.

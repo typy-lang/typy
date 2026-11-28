@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.163 |
+| Version | 1.164 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-27 |
@@ -557,7 +557,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | LIB-47 | `globals()`, `locals()` and `vars()`, and `getattr`, `setattr`, `hasattr` and `delattr` of a name known only when the program runs, shall give CPython's results (OI-56). | C | 2.0 |
 | LIB-48 | `doctest` shall run the examples of a module's docstrings as CPython runs them (OI-43, OI-54). | C | 2.0 |
 | LIB-49 | `unittest` shall find and run a module's test cases, their test methods and their results as CPython's `unittest` does. | S | 1.2 |
-| LIB-50 | A `stacklevel` of `warnings.warn` of 3 or more, or computed when the program runs, its `skip_file_prefixes`, a call of it with `stacklevel=2` inside a `lambda`, and a function that warns for its caller read as a value shall be accepted, naming the place CPython names. | C | 1.0 |
+| LIB-50 | A `stacklevel` of `warnings.warn` of 3 or more, or computed when the program runs, its `skip_file_prefixes`, a call of it with `stacklevel=2` inside a `lambda`, and a function that warns for its caller read as a value shall be accepted, naming the place CPython names, and `re` shall give the `FutureWarning` CPython gives for a doubtful set in a pattern, such as `[[a]`, at the program's call. | C | 1.0 |
 
 ### 3.15 Memory management (MEM)
 

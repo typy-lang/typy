@@ -21,9 +21,16 @@ struct WarnNames {
 }
 
 impl WarnNames {
-    /// Returns these names with those the imports of `body` bind, outside its definitions.
+    /// Returns these names with those the imports of `body` bind, in its blocks too, outside
+    /// its definitions.
     fn with(&self, body: &[Stmt]) -> Self {
         let mut names = self.clone();
+        names.add_imports(body);
+        names
+    }
+
+    fn add_imports(&mut self, body: &[Stmt]) {
+        let names = self;
         for statement in body {
             match statement {
                 Stmt::Import { names: aliases, .. } => {
@@ -43,10 +50,35 @@ impl WarnNames {
                         names.functions.insert(bound.name.clone());
                     }
                 }
+                Stmt::If { body, orelse, .. }
+                | Stmt::For { body, orelse, .. }
+                | Stmt::While { body, orelse, .. } => {
+                    names.add_imports(body);
+                    names.add_imports(orelse);
+                }
+                Stmt::With { body, .. } => names.add_imports(body),
+                Stmt::Try {
+                    body,
+                    handlers,
+                    orelse,
+                    finalbody,
+                    ..
+                } => {
+                    names.add_imports(body);
+                    for handler in handlers {
+                        names.add_imports(&handler.body);
+                    }
+                    names.add_imports(orelse);
+                    names.add_imports(finalbody);
+                }
+                Stmt::Match { cases, .. } => {
+                    for case in cases {
+                        names.add_imports(&case.body);
+                    }
+                }
                 _ => {}
             }
         }
-        names
     }
 
     /// Returns true when `function` names `warnings.warn` through these names.

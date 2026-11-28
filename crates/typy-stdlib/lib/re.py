@@ -617,33 +617,84 @@ def search[T: (str, bytes)](
     return _compile(pattern, flags).search(string)
 
 
+def _positional(
+    function: str,
+    named: str,
+    given: tuple[int | None, int | None],
+    args: tuple[int, ...],
+    least: int,
+) -> tuple[int, int | None]:
+    """Returns the `count` or `maxsplit` and the flags of a call of `function` that passes
+    them by position, `args`, as CPython takes them; raises CPython's `TypeError` for one
+    passed twice or for too many."""
+    first, flags = given
+    if first is not None:
+        raise TypeError(f"{function}() got multiple values for argument '{named}'")
+    if len(args) > 1:
+        if flags is not None:
+            raise TypeError(f"{function}() got multiple values for argument 'flags'")
+        flags = args[1]
+        if len(args) > 2:
+            raise TypeError(
+                f"{function}() takes from {least} to {least + 2} positional arguments "
+                f"but {least + len(args)} were given"
+            )
+    return args[0], flags
+
+
 def sub[T: (str, bytes)](
     pattern: T | Pattern[T],
     repl: T | Callable[[Match[T]], T],
     string: T,
-    count: int = 0,
-    flags: int = 0,
+    *args: int,
+    count: int | None = None,
+    flags: int | None = None,
 ) -> T:
     """Returns the string with each match, up to `count` of them, replaced by `repl`."""
-    return _compile(pattern, flags).sub(repl, string, count)
+    if args:
+        count, flags = _positional("sub", "count", (count, flags), args, 3)
+        import warnings
+
+        warnings.warn("'count' is passed as positional argument", DeprecationWarning, stacklevel=2)
+    replaced = 0 if count is None else count
+    return _compile(pattern, 0 if flags is None else flags).sub(repl, string, replaced)
 
 
 def subn[T: (str, bytes)](
     pattern: T | Pattern[T],
     repl: T | Callable[[Match[T]], T],
     string: T,
-    count: int = 0,
-    flags: int = 0,
+    *args: int,
+    count: int | None = None,
+    flags: int | None = None,
 ) -> tuple[T, int]:
     """Returns what `sub` gives and how many replacements it made."""
-    return _compile(pattern, flags).subn(repl, string, count)
+    if args:
+        count, flags = _positional("subn", "count", (count, flags), args, 3)
+        import warnings
+
+        warnings.warn("'count' is passed as positional argument", DeprecationWarning, stacklevel=2)
+    replaced = 0 if count is None else count
+    return _compile(pattern, 0 if flags is None else flags).subn(repl, string, replaced)
 
 
 def split[T: (str, bytes)](
-    pattern: T | Pattern[T], string: T, maxsplit: int = 0, flags: int = 0
+    pattern: T | Pattern[T],
+    string: T,
+    *args: int,
+    maxsplit: int | None = None,
+    flags: int | None = None,
 ) -> list[Any]:
     """Returns the parts of the string between matches, with the groups of each."""
-    return _compile(pattern, flags).split(string, maxsplit)
+    if args:
+        maxsplit, flags = _positional("split", "maxsplit", (maxsplit, flags), args, 2)
+        import warnings
+
+        warnings.warn(
+            "'maxsplit' is passed as positional argument", DeprecationWarning, stacklevel=2
+        )
+    parts = 0 if maxsplit is None else maxsplit
+    return _compile(pattern, 0 if flags is None else flags).split(string, parts)
 
 
 def findall[T: (str, bytes)](pattern: T | Pattern[T], string: T, flags: int = 0) -> list[Any]:

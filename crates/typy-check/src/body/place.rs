@@ -80,7 +80,7 @@ impl BodyChecker<'_> {
 impl BodyChecker<'_> {
     /// Returns the place a call of `function` gives the `_place` of `warnings.warn` when it is
     /// not the call's own: with `stacklevel=2`, the place of the call of the function the call
-    /// is in, or at module level the place CPython names for the program's floor. Returns
+    /// is in, or at module level the place CPython 3.15 names. Returns
     /// `None` for any other call, and the error of a `stacklevel` or a `skip_file_prefixes`
     /// that is planned (LIB-38, LIB-50).
     pub(super) fn warn_place(
@@ -120,19 +120,14 @@ impl BodyChecker<'_> {
     }
 
     /// Returns the place of the call of the function the code being checked is in, which its
-    /// parameter `<caller place>` holds, or the place CPython names at module level: `sys`,
-    /// line 1, for the Python floor 3.12, and `<sys>`, line 0, from 3.13.
+    /// parameter `<caller place>` holds, or the place CPython 3.15 names at module level,
+    /// `<sys>`, line 0, as a program behaves as 3.15 whatever its floor (ADR-0029).
     fn caller_place(&mut self, span: Span) -> Result<TypedExpr, TypedExpr> {
         if let Some(symbol) = self.locals.get(CALLER_PLACE_PARAMETER).copied() {
             return Ok(Self::typed(TypedExprKind::Local(symbol), Type::Str, span));
         }
         if !self.in_function() {
-            let (file, line) = if self.program.floor >= 13 {
-                ("<sys>", "0")
-            } else {
-                ("sys", "1")
-            };
-            let text = [file, line, "sys", ""].join("\0");
+            let text = ["<sys>", "0", "sys", ""].join("\0");
             return Ok(Self::typed(
                 TypedExprKind::Constant(TypedConstant::Str(text)),
                 Type::Str,

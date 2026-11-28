@@ -7,9 +7,10 @@ pins, which scripts/typeshed.sh fetches, and compares their public names and, fo
 function, its parameters across the stub's overloads: their names, how each is passed and
 whether it may be left out, and its result where the stub writes a plain type. A difference
 TyPy keeps on purpose is listed in crates/typy-stdlib/signature-differences.toml with its
-reason: a parameter some functions leave out, names the module leaves out, or, marked
-`added = true`, a parameter or names the module has and the stub has not; any other
-difference, and a listed one that no longer exists, fails (ADR-0097, ADR-0119).
+reason: a parameter some functions leave out, names the module leaves out, a parameter or
+names the module has and the stub has not, marked `added = true`, or a parameter the module
+takes by keyword only, marked `keyword_only = true`; any other difference, and a listed one
+that no longer exists, fails (ADR-0097, ADR-0119).
 """
 
 from __future__ import annotations
@@ -299,7 +300,7 @@ def main() -> int:
                 problems.append(f"{module_name}: no name `{name}`")
             elif isinstance(entry, Function) and isinstance(own[name], Function):
                 allowed: set[str] = set()
-                own_parameters = {parameter.name for parameter in own[name].signatures[0]}  # type: ignore[union-attr]
+                own_kinds = {parameter.name: parameter.kind for parameter in own[name].signatures[0]}  # type: ignore[union-attr]
                 for index, difference in enumerate(differences):
                     if (
                         difference["module"] == module_name
@@ -307,9 +308,14 @@ def main() -> int:
                         and name in difference["names"]
                     ):
                         allowed.add(difference["parameter"])
-                        # A listed parameter the module now has, or no longer adds, is a
-                        # difference no longer kept.
-                        if (difference["parameter"] in own_parameters) == bool(difference.get("added")):
+                        # A listed parameter the module now has, no longer adds or no longer
+                        # takes by keyword only is a difference no longer kept.
+                        kind = own_kinds.get(difference["parameter"])
+                        if difference.get("keyword_only"):
+                            kept = kind == KEYWORD
+                        else:
+                            kept = (kind is not None) == bool(difference.get("added"))
+                        if kept:
                             used.add(index)
                 found = compare(name, own[name], entry, allowed)  # type: ignore[arg-type]
                 problems.extend(f"{module_name}.{problem}" for problem in found)

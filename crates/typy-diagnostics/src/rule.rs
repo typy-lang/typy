@@ -442,7 +442,7 @@ impl RuleId {
     pub const LIB_45: Self = Self("LIB-45");
     /// `doctest` shall run the examples of a module's docstrings as CPython runs them (OI-43, OI-54).
     pub const LIB_48: Self = Self("LIB-48");
-    /// A `stacklevel` of `warnings.warn` of 3 or more, or computed when the program runs, its `skip_file_prefixes`, a call of it with `stacklevel=2` inside a `lambda`, and a function that warns for its caller read as a value shall be accepted, naming the place CPython names.
+    /// A `stacklevel` of `warnings.warn` of 3 or more, or computed when the program runs, its `skip_file_prefixes`, a call of it with `stacklevel=2` inside a `lambda`, and a function that warns for its caller read as a value shall be accepted, naming the place CPython names, and `re` shall give the `FutureWarning` CPython gives for a doubtful set in a pattern, such as `[[a]`, at the program's call.
     pub const LIB_50: Self = Self("LIB-50");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
     pub const MEM_08: Self = Self("MEM-08");

@@ -376,6 +376,14 @@ def getctime[S: (str, bytes)](filename: int | S | PathLike[S]) -> float:
 
 def commonprefix[S: (str, bytes)](m: Sequence[S]) -> S | str:
     "Given a list of pathnames, returns the longest common leading component"
+    import warnings
+
+    warnings.warn(
+        "os.path.commonprefix() is deprecated. Use os.path.commonpath() for longest path "
+        "prefix.",
+        category=DeprecationWarning,
+        stacklevel=2,
+    )
     if len(m) == 0:
         return ""
     s1 = min(m)
