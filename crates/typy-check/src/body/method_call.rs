@@ -465,6 +465,9 @@ impl BodyChecker<'_> {
     /// Reports a method a built-in type does not have; a text file's attribute is not a
     /// method (LIB-14).
     fn unknown_method(&mut self, receiver: &Type, name: &Identifier, span: Span) -> TypedExpr {
+        if let Type::Module(_) = receiver {
+            return self.error(Self::held_module(name.span), span);
+        }
         if receiver.is_file() {
             let Some((_, ty)) = FileAttribute::named(&name.name) else {
                 return self.missing_file_name(receiver, name, span);

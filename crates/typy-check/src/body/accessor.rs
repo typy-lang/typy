@@ -46,6 +46,9 @@ impl BodyChecker<'_> {
         (arguments, keywords): (&[Expr], &[Keyword]),
         span: Span,
     ) -> Result<(FunctionId, crate::typed::FunctionSignature), TypedExpr> {
+        if let Some(added) = self.added_arguments(function, skip, (arguments, keywords), span) {
+            return Err(added);
+        }
         // A static method of a generic class that names its type parameters is generic over
         // them, so a call through the generic class takes them from its arguments.
         let through_generic_class = self

@@ -12,11 +12,12 @@ import _typy
 import os
 from os import PathLike
 
-__all__ = ["PurePath", "PurePosixPath", "Path", "PosixPath"]
+__all__ = ["UnsupportedOperation", "PurePath", "PurePosixPath", "Path", "PosixPath"]
 
 # The kinds of file of `st_mode`, as the `stat` module names them.
 _S_IFMT = 0o170000
 _S_IFDIR = 0o040000
+_S_IFREG = 0o100000
 _S_IFCHR = 0o020000
 _S_IFBLK = 0o060000
 _S_IFIFO = 0o010000
@@ -86,8 +87,8 @@ def _decode_ascii(data: bytes, errors: str) -> str:
     return data.decode("ascii", "strict")
 
 
-def _text_of(data: bytes, encoding: str | None, errors: str | None) -> str:
-    """Returns `data` decoded as `open` in text mode decodes it, with universal newlines."""
+def _decoded_text(data: bytes, encoding: str | None, errors: str | None) -> str:
+    """Returns `data` decoded as `open` in text mode decodes it, its newlines as they are."""
     codec = _codec(encoding)
     handler = "strict" if errors is None else errors
     try:
@@ -102,7 +103,7 @@ def _text_of(data: bytes, encoding: str | None, errors: str | None) -> str:
         if handler not in ("strict", "ignore", "replace", "backslashreplace", "surrogateescape"):
             raise LookupError(f"unknown error handler name {handler!r}")
         raise
-    return text.replace("\r\n", "\n").replace("\r", "\n")
+    return text
 
 
 def _encode_utf_8(text: str, errors: str) -> bytes:
@@ -195,6 +196,14 @@ def _parse_path(path: str) -> tuple[str, str, list[str]]:
         return "", "", []
     drv, root, rel = os.path.splitroot(path)
     return drv, root, [x for x in rel.split("/") if len(x) > 0 and x != "."]
+
+
+# The names, members and parameters Python 3.13 adds, `UnsupportedOperation`,
+# `PurePath.full_match`, `follow_symlinks` of `is_dir` and `is_file`, `newline` of
+# `read_text` and `recurse_symlinks` of `glob` and `rglob`, are read from that floor
+# (LIB-32).
+class UnsupportedOperation(NotImplementedError):
+    """An exception that is raised when an unsupported operation is attempted."""
 
 
 class PurePath:
@@ -482,6 +491,20 @@ class PurePath:
                 return True
         return False
 
+    def full_match(
+        self, pattern: str | PathLike[str], *, case_sensitive: bool | None = None
+    ) -> bool:
+        """
+        Return True if this path matches the given glob-style pattern. The
+        pattern is matched against the entire path.
+        """
+        written = PurePath(os.fspath(pattern))
+        sensitive = True if case_sensitive is None else case_sensitive
+        # An empty path is written `.`, which no wildcard matches, so it is read as "".
+        path = str(self) if len(self.parts) > 0 else ""
+        text = str(written) if len(written.parts) > 0 else ""
+        return _glob.compile_pattern(text, sensitive, True).match(path) is not None
+
     def match(
         self, path_pattern: str | PathLike[str], *, case_sensitive: bool | None = None
     ) -> bool:
@@ -595,14 +618,22 @@ class Path(PurePath):
             return os.path.exists(self)
         return os.path.lexists(self)
 
-    def is_dir(self) -> bool:
-        """Whether this path is a directory."""
-        return os.path.isdir(self)
+    def is_dir(self, *, follow_symlinks: bool = True) -> bool:
+        """
+        Whether this path is a directory.
+        """
+        if follow_symlinks:
+            return os.path.isdir(self)
+        return self._is_kind(_S_IFDIR, False)
 
-    def is_file(self) -> bool:
-        """Whether this path is a regular file (also True for symlinks pointing
-        to regular files)."""
-        return os.path.isfile(self)
+    def is_file(self, *, follow_symlinks: bool = True) -> bool:
+        """
+        Whether this path is a regular file (also True for symlinks pointing
+        to regular files).
+        """
+        if follow_symlinks:
+            return os.path.isfile(self)
+        return self._is_kind(_S_IFREG, False)
 
     def is_mount(self) -> bool:
         """Check if this path is a mount point"""
@@ -644,9 +675,19 @@ class Path(PurePath):
             data = f.read()
         return data
 
-    def read_text(self, encoding: str | None = None, errors: str | None = None) -> str:
-        """Open the file in text mode, read it, and close the file."""
-        return _text_of(self.read_bytes(), encoding, errors)
+    def read_text(
+        self, encoding: str | None = None, errors: str | None = None, newline: str | None = None
+    ) -> str:
+        """
+        Open the file in text mode, read it, and close the file.
+        """
+        if newline is not None and newline not in ("", "\n", "\r", "\r\n"):
+            raise ValueError(f"illegal newline value: {newline}")
+        text = _decoded_text(self.read_bytes(), encoding, errors)
+        # Only universal newlines, `newline=None`, turn `\r\n` and `\r` into `\n`.
+        if newline is None:
+            return text.replace("\r\n", "\n").replace("\r", "\n")
+        return text
 
     def write_bytes(self, data: bytes) -> int:
         """Open the file in bytes mode, write to it, and close the file."""
@@ -666,7 +707,11 @@ class Path(PurePath):
         return len(data)
 
     def glob(
-        self, pattern: str | PathLike[str], *, case_sensitive: bool | None = None
+        self,
+        pattern: str | PathLike[str],
+        *,
+        case_sensitive: bool | None = None,
+        recurse_symlinks: bool = False,
     ) -> "Iterator[Path]":
         """Iterate over this subtree and yield all existing files (of any
         kind, including directories) matching the given relative pattern.
@@ -677,7 +722,7 @@ class Path(PurePath):
         sensitive = True if case_sensitive is None else case_sensitive
         reversed_parts = list(parts)
         reversed_parts.reverse()
-        select = _glob.selector(reversed_parts, sensitive, pedantic, True)
+        select = _glob.selector(reversed_parts, sensitive, pedantic, True, recurse_symlinks)
         return self._globbed(select, parts[-1])
 
     def _globbed(self, select: _glob.Selector, last: str) -> "Iterator[Path]":
@@ -694,13 +739,21 @@ class Path(PurePath):
             yield self._made([path])
 
     def rglob(
-        self, pattern: str | PathLike[str], *, case_sensitive: bool | None = None
+        self,
+        pattern: str | PathLike[str],
+        *,
+        case_sensitive: bool | None = None,
+        recurse_symlinks: bool = False,
     ) -> "Iterator[Path]":
         """Recursively yield all existing files (of any kind, including
         directories) matching the given relative pattern, anywhere in
         this subtree.
         """
-        return self.glob(os.path.join("**", os.fspath(pattern)), case_sensitive=case_sensitive)
+        return self.glob(
+            os.path.join("**", os.fspath(pattern)),
+            case_sensitive=case_sensitive,
+            recurse_symlinks=recurse_symlinks,
+        )
 
     def iterdir(self) -> "Iterator[Path]":
         """Yield path objects of the directory contents.

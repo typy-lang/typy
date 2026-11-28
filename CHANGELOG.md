@@ -13,8 +13,11 @@ All notable changes to TyPy are recorded here. The format follows
   `base64.z85encode` and `z85decode`; `heapq.heapify_max`,
   `heappush_max`, `heappop_max`, `heappushpop_max` and `heapreplace_max`;
   `date.strptime` and `time.strptime`; `strict` of `itertools.batched`;
-  `os.path.isdevdrive`; and `re.PatternError`. Under an earlier floor
-  each is E0425, which names the floor that adds it (LIB-32).
+  `os.path.isdevdrive`; `re.PatternError`; and `PurePath.full_match`,
+  `pathlib.UnsupportedOperation`, `follow_symlinks` of `Path.is_dir` and
+  `Path.is_file`, `newline` of `Path.read_text` and `recurse_symlinks` of
+  `Path.glob` and `Path.rglob`. Under an earlier floor each is E0425,
+  which names the floor that adds it (LIB-32).
 - Template strings, `t"Hi {name}!"`, from the Python floor 3.14, which
   make a `string.templatelib.Template` with CPython's `strings`,
   `interpolations`, `values`, iteration and `+`, and the module
@@ -348,6 +351,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- Reading an attribute of a module held other than by a name, such as
+  through a class variable `parser = os.path`, is E0201, planned for 1.0
+  (MOD-19), where it was E0412.
 - A pattern that does not compile raises `re.PatternError`, as CPython
   3.13 and later name the class; `re.error` names the same class
   (LIB-32).

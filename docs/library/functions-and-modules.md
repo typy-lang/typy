@@ -737,9 +737,15 @@ print(root / "tmp" / "x", root.is_dir(), Path("/dev/null").exists())
 `PurePath.match` matches one from the right, as CPython 3.15 does: `**`
 stands for any number of parts and, as the last part, matches files too,
 a pattern that ends in `/` matches directories, and `case_sensitive=False`
-ignores case. A bad pattern raises when `glob` is called. `full_match`
-and the `recurse_symlinks` parameter, which Python 3.13 adds, come with
-the names of later versions in 0.13 (LIB-32). The paths of Windows,
+ignores case. A bad pattern raises when `glob` is called. From the
+Python floor 3.13, `full_match` matches a pattern against the whole path,
+`**` goes into the directories symbolic links name with
+`recurse_symlinks=True`, `is_dir` and `is_file` take `follow_symlinks`,
+`read_text` takes `newline`, and `UnsupportedOperation` is the error of
+an operation a path does not support, as Python 3.13 adds them (LIB-32).
+`PurePath.parser`, the module of `os.path`, is planned for 1.0 (MOD-19),
+since a module held in a class variable gives no attributes before then.
+The paths of Windows,
 `Path.open`, `stat` and `lstat`, `chmod`, `owner` and `group`,
 `symlink_to`, `hardlink_to`, `copy` and `move` are planned for 0.14
 (LIB-43); `read_text` and `write_text` cover what `open` is most often

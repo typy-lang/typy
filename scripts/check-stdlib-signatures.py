@@ -293,9 +293,9 @@ def has_addition(stub_path: pathlib.Path, name: str, floor: tuple[int, int]) -> 
     first, _, member = path.partition(".")
     names = stub_names(stub_path, STUBS / "stdlib", floor)
     entry = names.get(first)
+    if not member and parameter is None:
+        return entry is not None
     if not member and entry != "class":
-        if parameter is None:
-            return entry is not None
         return isinstance(entry, Function) and any(
             each.name == parameter for signature in entry.signatures for each in signature
         )

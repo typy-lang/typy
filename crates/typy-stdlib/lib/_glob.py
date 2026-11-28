@@ -270,10 +270,15 @@ class _Recursive(Selector):
 
 
 def selector(
-    parts: list[str], case_sensitive: bool, case_pedantic: bool, recursive: bool
+    parts: list[str],
+    case_sensitive: bool,
+    case_pedantic: bool,
+    recursive: bool,
+    follow_symlinks: bool = False,
 ) -> Selector:
     """Returns the steps that walk a tree for the parts of a pattern, the last part first
-    in `parts`, which it takes; a recursive glob reads `**` as any number of parts."""
+    in `parts`, which it takes; a recursive glob reads `**` as any number of parts, and
+    goes into the directories symbolic links name only with `follow_symlinks`."""
     if not parts:
         return Selector()
     part = parts.pop()
@@ -282,20 +287,23 @@ def selector(
             parts.pop()
         dir_only = len(parts) > 0
         match = None if part == "**" else compile_pattern(part, case_sensitive, True)
-        return _Recursive(
-            match, dir_only, False, selector(parts, case_sensitive, case_pedantic, recursive)
-        )
+        rest = selector(parts, case_sensitive, case_pedantic, recursive, follow_symlinks)
+        return _Recursive(match, dir_only, follow_symlinks, rest)
     if part in _SPECIAL_PARTS:
         if len(parts) > 0:
             part += "/"
-        return _Special(part, selector(parts, case_sensitive, case_pedantic, recursive))
+        rest = selector(parts, case_sensitive, case_pedantic, recursive, follow_symlinks)
+        return _Special(part, rest)
     if not case_pedantic and not has_magic(part):
         while len(parts) > 0 and not has_magic(parts[-1]):
             part += "/" + parts.pop()
         if len(parts) > 0:
             part += "/"
-        return _Literal(part, selector(parts, case_sensitive, case_pedantic, recursive))
+        rest = selector(parts, case_sensitive, case_pedantic, recursive, follow_symlinks)
+        return _Literal(part, rest)
     match = None if part == "*" else compile_pattern(part, case_sensitive, recursive)
     dir_only = len(parts) > 0
-    following = selector(parts, case_sensitive, case_pedantic, recursive) if dir_only else Selector()
+    following = Selector()
+    if dir_only:
+        following = selector(parts, case_sensitive, case_pedantic, recursive, follow_symlinks)
     return _Wildcard(match, dir_only, following)

@@ -5,7 +5,7 @@
 /// parameter `function(parameter)` or `Class.method(parameter)`, or a parameter of a class's
 /// constructor `Class(parameter)`, with the minor version of the Python 3 that adds it.
 /// `scripts/check-stdlib-signatures.py` checks each against typeshed's stubs.
-const ADDED: [(&str, &str, u8); 13] = [
+const ADDED: [(&str, &str, u8); 20] = [
     ("base64", "z85decode", 13),
     ("base64", "z85encode", 13),
     ("datetime", "date.strptime", 14),
@@ -18,6 +18,13 @@ const ADDED: [(&str, &str, u8); 13] = [
     ("heapq", "heapreplace_max", 14),
     ("itertools", "batched(strict)", 13),
     ("os.path", "isdevdrive", 13),
+    ("pathlib", "Path.glob(recurse_symlinks)", 13),
+    ("pathlib", "Path.is_dir(follow_symlinks)", 13),
+    ("pathlib", "Path.is_file(follow_symlinks)", 13),
+    ("pathlib", "Path.read_text(newline)", 13),
+    ("pathlib", "Path.rglob(recurse_symlinks)", 13),
+    ("pathlib", "PurePath.full_match", 13),
+    ("pathlib", "UnsupportedOperation", 13),
     ("re", "PatternError", 13),
 ];
 

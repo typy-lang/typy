@@ -154,11 +154,27 @@ impl BodyChecker<'_> {
         }
     }
 
+    /// Returns the error for an attribute of a module read other than through a name that
+    /// binds it, such as through a class variable, which MOD-19 plans.
+    pub(super) fn held_module(span: Span) -> Diagnostic {
+        Diagnostic::new(
+            DiagnosticCode::error(201),
+            span,
+            "the attributes of a module held other than by a name are planned for TyPy 1.0 \
+             (MOD-19)",
+        )
+        .with_rule(RuleId::MOD_19)
+    }
+
     /// Returns an instance with its class, after reporting a value that is not an instance.
     fn as_instance(&mut self, object: TypedExpr) -> Option<(TypedExpr, ClassId)> {
         match &object.ty {
             _ if let Some(class) = object.ty.class_id() => Some((object, class)),
             Type::Error => None,
+            Type::Module(_) => {
+                self.diagnostics.push(Self::held_module(object.span));
+                None
+            }
             other => {
                 let message = format!("{} has no attributes in TyPy", other.with_article());
                 let mut diagnostic =
