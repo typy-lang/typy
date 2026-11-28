@@ -127,6 +127,92 @@ impl Converter<'_> {
             .collect()
     }
 
+    /// Returns a template string as the call that makes its `Template`: `<template>` of its
+    /// literal text and of an `<interpolation>` of each field's value, the text of its
+    /// expression, its conversion and its format specification, which the hidden import of
+    /// `string.templatelib` names (LEX-12, PEP 750).
+    fn template_string(&self, node: &ast::ExprTString) -> Expr {
+        self.templates.set(true);
+        let span = self.span(node.range);
+        let text = |value: &str, span: typy_diagnostics::Span| Expr::Constant {
+            value: Constant::Str(value.to_owned()),
+            span,
+        };
+        let mut arguments = Vec::new();
+        for part in &node.value {
+            let raw = part.flags.prefix().is_raw();
+            for element in &part.elements {
+                match element {
+                    ast::InterpolatedStringElement::Literal(literal) => {
+                        arguments.push(text(&literal.value, self.span(literal.range)));
+                    }
+                    ast::InterpolatedStringElement::Interpolation(field) => {
+                        // `{x=}` writes its text into the strings, as an f-string writes it.
+                        if let Some(debug) = &field.debug_text {
+                            arguments.push(text(debug.as_str(), self.span(field.range)));
+                        }
+                        arguments.push(self.interpolation(field, raw));
+                    }
+                }
+            }
+        }
+        Expr::Call {
+            function: Box::new(Expr::Name {
+                id: crate::built_in_import::TEMPLATE.to_owned(),
+                span,
+            }),
+            arguments,
+            keywords: Vec::new(),
+            span,
+        }
+    }
+
+    /// Returns the `Interpolation` of one field of a template string: its value, the text of
+    /// its expression as written, spaces kept, its conversion, which `=` without a format
+    /// specification makes `r`, and its format specification, evaluated to a `str`.
+    fn interpolation(&self, field: &ast::InterpolatedElement, raw: bool) -> Expr {
+        let span = self.span(field.range);
+        let start = usize::from(field.range.start()) + 1;
+        let after = usize::from(field.expression.range().end());
+        let rest = &self.text[after..];
+        let end = after + rest.find(['=', '!', ':', '}']).unwrap_or(0);
+        let constant = |value: Constant| Expr::Constant { value, span };
+        let conversion = match field.conversion {
+            ast::ConversionFlag::Str => Some("s"),
+            ast::ConversionFlag::Repr => Some("r"),
+            ast::ConversionFlag::Ascii => Some("a"),
+            ast::ConversionFlag::None
+                if field.debug_text.is_some() && field.format_spec.is_none() =>
+            {
+                Some("r")
+            }
+            ast::ConversionFlag::None => None,
+        };
+        let format_spec = match &field.format_spec {
+            Some(spec) => Expr::FString {
+                parts: self.fstring_parts(&spec.elements, raw),
+                span,
+            },
+            None => constant(Constant::Str(String::new())),
+        };
+        Expr::Call {
+            function: Box::new(Expr::Name {
+                id: crate::built_in_import::INTERPOLATION.to_owned(),
+                span,
+            }),
+            arguments: vec![
+                self.expression(&field.expression),
+                constant(Constant::Str(self.text[start..end].to_owned())),
+                conversion.map_or(constant(Constant::None), |each| {
+                    constant(Constant::Str(each.to_owned()))
+                }),
+                format_spec,
+            ],
+            keywords: Vec::new(),
+            span,
+        }
+    }
+
     /// Converts the `for` clauses of a comprehension.
     fn generators(&self, generators: &[ast::Comprehension]) -> Vec<Comprehension> {
         generators
@@ -409,7 +495,7 @@ impl Converter<'_> {
                     .collect(),
                 span,
             },
-            ast::Expr::TString(node) => self.other(NodeKind::TemplateStr, node.range),
+            ast::Expr::TString(node) => self.template_string(node),
             ast::Expr::Attribute(node) => Expr::Attribute {
                 value: Box::new(self.expression(&node.value)),
                 attribute: self.identifier(&node.attr),

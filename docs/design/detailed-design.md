@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.194 |
+| Version | 2.195 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -622,7 +622,17 @@ the parameters Python 3.12 has; what later versions add is planned for
 `built_in_import::add_built_in_imports` gives it `from _frozendict import
 frozendict` when its text holds that word and its module level binds no
 such name; the checker's `body/frozendict.rs` reads a `frozendict` as its
-`_items` dict where a mapping is read. The loader
+`_items` dict where a mapping is read. The parser's `template_string` makes
+a template string (LEX-12, ADR-0160) the call `<template>(...)` of its
+literal text and an `<interpolation>(value, expression, conversion,
+format_spec)` for each field, whose expression is its source from the
+brace to the first `=`, `!`, `:` or `}` after the expression, and whose
+format specification is an `Expr::FString`; the module then gets, after
+its docstring, `add_template_import`'s `from string.templatelib import
+Template as <template>, Interpolation as <interpolation>`. The project
+refuses an import of a module that `typy_stdlib::added_in` gives a later
+Python than the floor, such as `string.templatelib` before 3.14, with
+E0206. The loader
 looks for an imported module in the program's directories first, as
 CPython looks in the script's directory first, then asks `embedded`,
 which returns a `Location` holding the text under the path

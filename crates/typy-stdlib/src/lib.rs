@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 /// Each module TyPy gives, by its name, with its source.
-const MODULES: [(&str, &str); 28] = [
+const MODULES: [(&str, &str); 29] = [
     ("_frozendict", include_str!("../lib/_frozendict.py")),
     ("_fspath", include_str!("../lib/_fspath.py")),
     ("_glob", include_str!("../lib/_glob.py")),
@@ -30,7 +30,11 @@ const MODULES: [(&str, &str); 28] = [
     ("random", include_str!("../lib/random.py")),
     ("re", include_str!("../lib/re.py")),
     ("statistics", include_str!("../lib/statistics.py")),
-    ("string", include_str!("../lib/string.py")),
+    ("string", include_str!("../lib/string/__init__.py")),
+    (
+        "string.templatelib",
+        include_str!("../lib/string/templatelib.py"),
+    ),
     ("textwrap", include_str!("../lib/textwrap.py")),
     ("time", include_str!("../lib/time.py")),
     ("warnings", include_str!("../lib/warnings.py")),
@@ -44,6 +48,16 @@ pub fn source(name: &str) -> Option<&'static str> {
         .iter()
         .find(|(module, _)| *module == name)
         .map(|(_, source)| *source)
+}
+
+/// Returns the minor version of the Python 3 that first has the module `name`, for a module a
+/// later Python adds, such as `string.templatelib` from 3.14 (LEX-12); `None` for any other.
+#[must_use]
+pub fn added_in(name: &str) -> Option<u8> {
+    match name {
+        "string.templatelib" => Some(14),
+        _ => None,
+    }
 }
 
 /// Returns true when the module `name` is a package: TyPy gives a module inside it, as

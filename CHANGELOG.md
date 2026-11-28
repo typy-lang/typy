@@ -8,6 +8,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- Template strings, `t"Hi {name}!"`, from the Python floor 3.14, which
+  make a `string.templatelib.Template` with CPython's `strings`,
+  `interpolations`, `values`, iteration and `+`, and the module
+  `string.templatelib` with `Template`, `Interpolation` and `convert`
+  (LEX-12, ADR-0160).
 - `AUTHORS.md` and the Authors page credit TyPy's contributors and the
   Python community it rests on, and invite Python's contributors to add
   their names. The About page tells how TyPy began.

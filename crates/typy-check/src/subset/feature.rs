@@ -35,8 +35,6 @@ pub(super) fn feature(kind: NodeKind) -> Feature {
             planned("`async` and `await`", "1.2", RuleId::FUN_21)
         }
         NodeKind::TryStar => planned("`except*` clauses", "1.1", RuleId::EXC_21),
-        // A template is an immutable object fixed when the expression runs (OI-38).
-        NodeKind::TemplateStr => planned("template strings", "0.13", RuleId::LEX_12),
         NodeKind::IpyEscapeCommand => Feature::Excluded {
             what: "IPython escape commands",
         },

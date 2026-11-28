@@ -150,15 +150,9 @@ fn later_features_name_their_release_and_rule() {
 }
 
 #[test]
-fn newer_python_forms_name_their_release_at_their_floor() {
+fn template_strings_pass_with_floor_3_14() {
     let source = "name = 'x'\nt = t'hi {name}'\n";
-    let found = diagnostics_with_floor(source, PythonFloor::V3_15);
-    assert!(
-        found
-            .iter()
-            .any(|(_, message)| message == "template strings are planned for TyPy 0.13 (LEX-12)"),
-        "{source:?} gave {found:?}"
-    );
+    assert_eq!(diagnostics_with_floor(source, PythonFloor::V3_14), []);
 }
 
 #[test]

@@ -69,7 +69,8 @@ docstrings, algorithms and messages:
 | `_re_engine.py` | `Modules/_sre/sre.c` and `Modules/_sre/sre_lib.h` |
 | `_re_parser.py` | `Lib/re/_parser.py` |
 | `statistics.py` | `Lib/statistics.py` |
-| `string.py` | `Lib/string/__init__.py` |
+| `string/__init__.py` | `Lib/string/__init__.py` |
+| `string/templatelib.py` | `Lib/string/templatelib.py`, `Objects/templateobject.c` and `Objects/interpolationobject.c` |
 | `_strptime.py` | `Lib/_strptime.py` |
 | `textwrap.py` | `Lib/textwrap.py` |
 | `time.py` | `Modules/timemodule.c` |

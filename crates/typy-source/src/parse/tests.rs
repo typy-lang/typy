@@ -555,19 +555,55 @@ f(*args)
 }
 
 #[test]
-fn template_strings_need_floor_3_14() {
-    assert!(parse(&file("t'{x}'\n"), PythonFloor::V3_12).is_err());
-    let tree = parse(&file("t'{x}'\n"), PythonFloor::V3_14).unwrap();
+fn a_template_string_needs_floor_3_14_and_makes_its_template() {
+    assert!(parse(&file("t'{x}'\n"), PythonFloor::V3_13).is_err());
+    let tree = parse(&file("'''Doc.'''\nt'a{ x =:>3}'\n"), PythonFloor::V3_14).unwrap();
+    // The hidden import of `string.templatelib` comes after the docstring.
+    let Stmt::ImportFrom { module, names, .. } = &tree.body[1] else {
+        panic!("{:?}", tree.body[1]);
+    };
+    assert_eq!(
+        module.as_ref().map(|module| module.name.as_str()),
+        Some("string.templatelib")
+    );
+    assert_eq!(names.len(), 2);
+    let Stmt::Expr {
+        value: Expr::Call {
+            function,
+            arguments,
+            ..
+        },
+        ..
+    } = &tree.body[2]
+    else {
+        panic!("{:?}", tree.body[2]);
+    };
+    assert!(matches!(function.as_ref(), Expr::Name { id, .. } if id == "<template>"));
+    // The text, the field's `x =` text, then its interpolation.
+    assert!(
+        matches!(&arguments[0], Expr::Constant { value: Constant::Str(text), .. } if text == "a")
+    );
+    assert!(
+        matches!(&arguments[1], Expr::Constant { value: Constant::Str(text), .. } if text == " x =")
+    );
+    let Expr::Call {
+        arguments: parts, ..
+    } = &arguments[2]
+    else {
+        panic!("{:?}", arguments[2]);
+    };
+    // The expression's text keeps its spaces, and a format specification leaves no `!r`.
+    assert!(
+        matches!(&parts[1], Expr::Constant { value: Constant::Str(text), .. } if text == " x ")
+    );
     assert!(matches!(
-        &tree.body[0],
-        Stmt::Expr {
-            value: Expr::Other {
-                kind: NodeKind::TemplateStr,
-                ..
-            },
+        &parts[2],
+        Expr::Constant {
+            value: Constant::None,
             ..
         }
     ));
+    assert!(matches!(&parts[3], Expr::FString { .. }));
 }
 
 #[test]

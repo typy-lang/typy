@@ -335,6 +335,28 @@ impl Loader<'_> {
                 }
                 continue;
             }
+            // A standard module a later Python adds is missing below that floor, as CPython
+            // has no such module there (LEX-12).
+            if program.is_none()
+                && let Some(minor) = typy_stdlib::added_in(import.module.as_str())
+                && self.settings.python_floor.minor() < minor
+            {
+                let message = format!(
+                    "no module named `{}` before Python 3.{minor}",
+                    import.module
+                );
+                let help = format!(
+                    "the program's Python floor is 3.{}; set `python-floor = \"3.{minor}\"` in \
+                     typy.toml to use it",
+                    self.settings.python_floor.minor()
+                );
+                self.diagnostics.push(
+                    Diagnostic::new(DiagnosticCode::error(206), import.span, message)
+                        .with_rule(RuleId::LEX_12)
+                        .with_help(help),
+                );
+                continue;
+            }
             if let Some(location) = program.or_else(|| embedded(&import.module)) {
                 self.read(import.module.clone(), &location, Some(import.span));
             } else if is_standard(&import.module) {

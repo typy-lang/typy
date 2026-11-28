@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.111 |
+| Version | 1.112 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -332,7 +332,7 @@ that the specification does not define.
 | LEX-09 | 0.1 | IT | `tests/conformance/lex/LEX-09_*.py` |
 | LEX-10 | 0.5 | IT | `tests/conformance/lex/LEX-10_*.py` |
 | LEX-11 | 0.3 | UT, IT, E2E | `crates/typy-source/src/parse/tests.rs` for each limit just inside and just past it; `crates/typy-tyir/src/verify/tests.rs` for a function of 100000 blocks; `crates/typy-cli/tests/end_to_end/nesting.rs` for a program as deep as CPython compiles and each refusal; `tests/conformance/lex/LEX-11_*.py` |
-| LEX-12 | 0.13 | UT, IT | `typy-check` tests of the floor 3.14 and of the refusal below it; runtime tests of a template's parts; `tests/conformance/lex/LEX-12_*.py` for `strings`, `interpolations`, `values`, iteration and `+` |
+| LEX-12 | 0.13 | UT, IT | `crates/typy-source/src/parse/tests.rs` for a template string made the call of its `Template`, with the hidden import, and refused below the floor 3.14; `crates/typy-check/src/subset/tests.rs` for its acceptance at 3.14; `tests/conformance/lex/LEX-12_*.py` for `strings`, `interpolations`, `values`, iteration, `+`, `{x=}`, nested specifications, `string.templatelib`'s classes and `convert`, and E0103 and E0206 below 3.14 |
 | LEX-13 | 1.1 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lex/LEX-13_*.py` comparing complex arithmetic, `repr` and `cmath` with CPython once given |
 | TYP-01 | 0.1 | IT | `tests/conformance/typ/TYP-01_*.py` |
 | TYP-02 | 0.1 | IT | `tests/conformance/typ/TYP-02_*.py` |

@@ -293,6 +293,7 @@ nav:
           - adr/0157-hold-a-typeddict-value-as-a-dict-typed-by-its-keys.md
           - adr/0158-read-self-inside-another-type-as-the-class-that-declares-it.md
           - adr/0159-narrow-a-container-by-a-test-of-its-items-as-a-guard-declares-it.md
+          - adr/0160-make-a-template-string-a-call-of-string-templatelib-s-classes.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

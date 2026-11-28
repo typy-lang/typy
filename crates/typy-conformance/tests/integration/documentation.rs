@@ -6,7 +6,8 @@
 //!
 //! A sample is a `python` code block directly after a comment that states its outcome:
 //! `<!-- typy-expect: accepted -->`, or `<!-- typy-expect: rejected E0401 at 2:7 -->` with
-//! the line and column inside the sample.
+//! the line and column inside the sample. A comment `<!-- typy-python: 3.14 -->` just above
+//! that one gives a sample of a newer Python its floor, as a conformance test's header does.
 
 use camino::{Utf8Path, Utf8PathBuf};
 use typy_conformance::Suite;
@@ -60,6 +61,8 @@ fn user_pages() -> Vec<Utf8PathBuf> {
 struct Sample {
     place: String,
     expectation: String,
+    /// The Python floor a sample of a newer Python states, such as `3.14`.
+    python: Option<String>,
     code: String,
 }
 
@@ -84,10 +87,16 @@ fn samples(path: &Utf8Path, text: &str) -> Result<Vec<Sample>, Vec<String>> {
             .position(|line| line.trim_end() == "```")
             .map_or(lines.len(), |offset| index + 1 + offset);
         let code = lines[index + 1..end].join("\n") + "\n";
+        let python = index
+            .checked_sub(2)
+            .and_then(|before| lines[before].strip_prefix("<!-- typy-python: "))
+            .and_then(|rest| rest.strip_suffix(" -->"))
+            .map(str::to_owned);
         match expectation {
             Some(expectation) => found.push(Sample {
                 place,
                 expectation: expectation.to_owned(),
+                python,
                 code,
             }),
             None => unstated.push(place),
@@ -104,16 +113,22 @@ fn samples(path: &Utf8Path, text: &str) -> Result<Vec<Sample>, Vec<String>> {
 /// Returns a conformance test of a sample: the header lines, then the code, with a rejected
 /// sample's line moved past the header.
 fn conformance_test(sample: &Sample) -> String {
+    let python = sample
+        .python
+        .as_ref()
+        .map(|floor| format!("# typy-python: {floor}\n"))
+        .unwrap_or_default();
+    let header = 2 + usize::from(sample.python.is_some());
     let expectation = match sample.expectation.split_once(" at ") {
         Some((code, place)) => {
             let (line, column) = place.split_once(':').unwrap_or((place, "1"));
             let line: usize = line.parse().unwrap_or(0);
-            format!("{code} at {}:{column}", line + 2)
+            format!("{code} at {}:{column}", line + header)
         }
         None => sample.expectation.clone(),
     };
     format!(
-        "# typy-test: DOC-04\n# typy-expect: {expectation}\n{}",
+        "# typy-test: DOC-04\n{python}# typy-expect: {expectation}\n{}",
         sample.code
     )
 }

@@ -812,6 +812,10 @@ print(capwords(" hello  world "), Template("$who: ${n} $$").substitute(who="a", 
 print(Template("$a $b").safe_substitute({"a": "x"}), Template("$a").get_identifiers())
 ```
 
+From the Python floor 3.14, `string.templatelib` gives `Template` and
+`Interpolation`, which a template string `t"..."` makes, and `convert`
+(LEX-12); see [Template strings](../reference/lexical-structure.md#template-strings).
+
 A `Template` subclass may give its own `delimiter`, `idpattern`,
 `braceidpattern`, `flags` or `pattern`, which its templates read their
 placeholders by, as CPython 3.15 compiles them into a regular expression
