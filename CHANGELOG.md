@@ -8,6 +8,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `binascii.b2a_uu`, `a2b_uu`, `b2a_qp`, `a2b_qp` and `crc_hqx`, the
+  uuencode and quoted-printable codecs and the CRC-CCITT, with CPython's
+  results (LIB-31).
 - The functions, methods and parameters Python 3.13 and 3.14 add to the
   modules written in Python, each from the Python floor that adds it:
   `base64.z85encode` and `z85decode`; `heapq.heapify_max`,

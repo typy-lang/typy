@@ -35,7 +35,7 @@ TyPy 0.12 provides these modules of the standard library:
 | `string` | Its constants, `capwords` and `Template` | [Built-in functions and modules](functions-and-modules.md#the-string-module) |
 | `base64` | The Base64, Base32, Base16, Ascii85 and Base85 encoders and decoders | [Built-in functions and modules](functions-and-modules.md#the-base64-module) |
 | `textwrap` | `TextWrapper`, `wrap`, `fill`, `shorten`, `dedent` and `indent` | [Built-in functions and modules](functions-and-modules.md#the-textwrap-module) |
-| `binascii` | `a2b_base64`, `b2a_base64`, `hexlify`, `unhexlify`, `crc32`, their aliases and `Error` | [Built-in functions and modules](functions-and-modules.md#the-binascii-module) |
+| `binascii` | `a2b_base64`, `b2a_base64`, `hexlify`, `unhexlify`, `crc32`, the uuencode and quoted-printable codecs, `crc_hqx`, their aliases and `Error` | [Built-in functions and modules](functions-and-modules.md#the-binascii-module) |
 | `time` | The clocks, `sleep`, `struct_time`, `gmtime`, `localtime`, `mktime`, `strftime`, `asctime` and `ctime` | [Built-in functions and modules](functions-and-modules.md#the-time-module) |
 | `random` | CPython's generator and distributions, `Random` and `SystemRandom` | [Built-in functions and modules](functions-and-modules.md#the-random-module) |
 | `statistics` | Averages, middle values, spread, `linear_regression` and `NormalDist` | [Built-in functions and modules](functions-and-modules.md#the-statistics-module) |

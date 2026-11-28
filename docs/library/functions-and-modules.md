@@ -912,8 +912,13 @@ print(binascii.hexlify(b"\xb9\x01\xef", "-"), binascii.unhexlify("b901ef"))
 print(binascii.crc32(b"hello"), binascii.b2a_base64(b"hi", newline=False))
 ```
 
-`a2b_uu`, `b2a_uu`, `a2b_qp`, `b2a_qp` and `crc_hqx` are planned for 0.13
-(LIB-31).
+`b2a_uu` and `a2b_uu` write and read a line of uuencoded data, at most 45
+bytes of it, `b2a_qp` and `a2b_qp` the quoted-printable encoding of
+mail, and `crc_hqx` the CRC-CCITT of the data, each as CPython's C code
+computes it (LIB-31). An empty line given to `a2b_uu` raises
+`binascii.Error`, as Python 3.15 raises it, where earlier versions give
+32 zero bytes; from the Python floor 3.15, a `crc` of `crc_hqx` that fits
+in no 32-bit integer gives a `DeprecationWarning`, as Python 3.15 does.
 
 ## The time module
 

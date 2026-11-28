@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.115 |
+| Version | 1.116 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -616,7 +616,7 @@ that the specification does not define.
 | LIB-26 | 0.12 | UT, IT | `typy-check` tests of the floor 3.15; `tests/conformance/lib/LIB-26_*.py` for each function |
 | LIB-27 | 0.12 | UT, IT | The typeshed comparison test of each module's signatures; `tests/conformance/lib/LIB-27_*.py` comparing each module with CPython's |
 | LIB-30 | 0.13 | UT, IT | `crates/typy-runtime/src/system/tests.rs` for the clocks, the calendar, the system's random bytes and SHA-512; the typeshed comparison test; `tests/conformance/lib/LIB-30_*.py` comparing `time`, `random` and `statistics` with CPython's, and refusing `_typy` in a program |
-| LIB-31 | 0.13 | UT, IT | The typeshed comparison test, which lists the functions while they are planned; `tests/conformance/lib/LIB-31_*.py` comparing each function with CPython's once given |
+| LIB-31 | 0.13 | UT, IT | The typeshed comparison test; `tests/conformance/lib/LIB-31_*.py`: a sweep of data a seeded generator makes through each function, their edge cases and errors, the `DeprecationWarning` of a `crc` out of range at the floor 3.15, and a `str` to encode refused |
 | LIB-32 | 0.13 | UT, IT | `typy-stdlib` test that each addition names a definition of its module; `scripts/check-stdlib-signatures.py`, which checks each addition against typeshed's stubs of the Python before it and of its own; `typy-source` tests of the embedded path and the lookup; `tests/conformance/lib/LIB-32_*.py`: a function, an import, a method, and a parameter by keyword and by position refused under the floor 3.12, an override that is the class's own, and each addition at the floor that adds it |
 | LIB-33 | 0.13 | UT, IT | `typy-runtime` tests of the copier, also under Miri: shallow and deep copies of strings, lists, tuples held by value and as objects, dicts, sets, instances and iterators, cycles through a list and an instance, shared objects, the memo, a class's copy slots and a refused dict view; `tests/conformance/lib/LIB-33_*.py` comparing with CPython copies of containers, values held by value and as `Any`, instances, named tuples, dataclasses, generic classes, bound methods, slices, derived containers and exceptions, a class's own `__copy__` and `__deepcopy__` with the memo, enum members and the standard library's classes, iterators at their position and exhausted, `ctypes` values, the memo across calls, a structure nested past the stack's limit, and each object CPython refuses, each under the AddressSanitizer run too, and a `__copy__` of another type refused |
 | LIB-34 | 0.12 | UT, IT | `typy-runtime` tests of the class hash slot; `tests/conformance/lib/LIB-34_*.py` comparing hashes CPython defines, and the refusal of a value without a hash |
