@@ -23,6 +23,9 @@ All notable changes to TyPy are recorded here. The format follows
   `IntEnum` member written as a `str` that `int()` reads; `_ignore_` and
   `_order_`. A `_sunder_` member name, and an `IntEnum` `str` that
   `int()` does not read, are E0404 with CPython's `ValueError` (CLS-47).
+- Flag members of several bits and of `0`, which `|` of their bits, `~`
+  and a call of the class give, and which a loop over the class does not
+  list; `re.RegexFlag.NOFLAG` is the member of value `0` (CLS-47).
 - `TypeGuard[T]` and `TypeIs[T]` of a list, a set, a dict or a
   `tuple[T, ...]`, which narrow an `object` or `Any` variable by a test of
   its items, and as the result of a method, which narrows its first

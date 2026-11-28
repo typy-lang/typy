@@ -65,6 +65,7 @@ __all__ = [
 class RegexFlag(IntFlag):
     """The flags of a pattern, which combine with `|`."""
 
+    NOFLAG = 0
     ASCII = 256
     A = 256
     IGNORECASE = 2
@@ -116,7 +117,7 @@ X = RegexFlag.X
 VERBOSE = RegexFlag.VERBOSE
 U = RegexFlag.U
 UNICODE = RegexFlag.UNICODE
-NOFLAG = RegexFlag(0)
+NOFLAG = RegexFlag.NOFLAG
 
 
 def _text_of[T: (str, bytes)](value: T) -> str:

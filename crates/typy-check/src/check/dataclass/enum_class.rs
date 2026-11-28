@@ -63,6 +63,9 @@ struct Member {
     written: Option<Expr>,
     /// The earlier member whose value equals this one's, which this one names (an alias).
     alias_of: Option<usize>,
+    /// A flag member of `0` or of several bits, which a lookup of its value gives and the
+    /// members of the class do not list (CLS-47).
+    composite: bool,
 }
 
 impl Dataclasses {
@@ -157,6 +160,8 @@ impl Dataclasses {
         // A flag keeps its composites in a module variable the class statement leaves empty.
         if kind.is_flag() {
             self.following.push(flag::composites(&class, at));
+            self.following
+                .extend(flag::named_composites(&class, &members, at));
         }
         Some((class, DataclassInfo::default()))
     }
@@ -330,6 +335,7 @@ fn alias(name: Identifier, first: usize, members: &[Member]) -> Result<Member, B
         value: members[first].value.clone(),
         written: members[first].written.clone(),
         alias_of: Some(canonical),
+        composite: false,
     })
 }
 
@@ -487,11 +493,11 @@ fn member(
         | (Kind::Str, LiteralValue::Str(_) | LiteralValue::StrPoints(_))
         | (Kind::Plain, _) => {}
         (Kind::Flag | Kind::IntFlag, LiteralValue::Int(digits))
-            if digits.parse::<u128>().is_ok_and(u128::is_power_of_two) => {}
+            if digits.parse::<u128>().is_ok() => {}
         (Kind::Flag | Kind::IntFlag, _) => {
             return Err(Box::new(planned(
                 name.span,
-                "a flag member whose value is not one bit, such as `0` or `3`,",
+                "a flag member whose value is not a non-negative `int`",
             )));
         }
         (Kind::Str, other) => {
@@ -510,11 +516,15 @@ fn member(
     let alias_of = before
         .iter()
         .position(|each| each.alias_of.is_none() && each.value.equals(&value));
+    let composite = kind.is_flag()
+        && !matches!(&value, LiteralValue::Int(digits)
+            if digits.parse::<u128>().is_ok_and(u128::is_power_of_two));
     Ok(Member {
         name,
         value,
         written,
         alias_of,
+        composite,
     })
 }
 
@@ -686,10 +696,14 @@ fn value_annotation(members: &[Member]) -> String {
 fn methods(class: &str, (members, kind): (&[Member], Kind), at: Span) -> Vec<Stmt> {
     let canonical: Vec<&Member> = members
         .iter()
-        .filter(|member| member.alias_of.is_none())
+        .filter(|member| member.alias_of.is_none() && !member.composite)
+        .collect();
+    let named: Vec<&Member> = members
+        .iter()
+        .filter(|member| member.alias_of.is_none() && member.composite)
         .collect();
     let mut source = if kind.is_flag() {
-        flag::source(class, &canonical, kind == Kind::IntFlag)
+        flag::source(class, (&canonical, &named), kind == Kind::IntFlag)
     } else {
         enum_source(class, (members, &canonical), kind)
     };

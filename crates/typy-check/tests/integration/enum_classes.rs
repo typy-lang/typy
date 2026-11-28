@@ -114,14 +114,6 @@ fn forms_of_a_later_release_are_planned() {
         ),
         ("from enum import unique\n", "CLS-47"),
         (
-            "from enum import Flag\nclass C(Flag):\n    X = 3\n",
-            "CLS-47",
-        ),
-        (
-            "from enum import IntFlag\nclass C(IntFlag):\n    X = 0\n",
-            "CLS-47",
-        ),
-        (
             "from enum import Flag\nclass C(Flag):\n    X = 'x'\n",
             "CLS-47",
         ),
@@ -349,6 +341,14 @@ fn cls_47_what_cpython_raises_for_an_enum_body_is_reported() {
         app("from enum import Enum\nclass C(Enum):\n    A, B = range(2)\n"),
         ["E0201"]
     );
+}
+
+#[test]
+fn cls_47_a_flag_member_of_several_bits_or_of_zero_is_named_and_not_listed() {
+    let source = "from enum import Flag, IntFlag\nclass P(Flag):\n    R = 1\n    W = 2\n    \
+                  RW = 3\n    NONE = 0\nclass N(IntFlag):\n    ZERO = 0\n    ONE = 1\n\
+                  print(list(P), P.R | P.W is P.RW, P(0) is P.NONE, list(N), N.ZERO + 1)\n";
+    assert_eq!(app(source), Vec::<String>::new());
 }
 
 #[test]

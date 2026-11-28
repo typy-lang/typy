@@ -1200,7 +1200,10 @@ A list of members is not a list of their values, so
 values.
 
 The members of a `Flag` or an `IntFlag` are bits, each one bit or
-`auto()`, which gives the bit above the highest one before it. `|`, `&`,
+`auto()`, which gives the bit above the highest one before it. A member
+of several bits, such as `RW = 3`, or of `0` is a named value: `|` of its
+bits, `~` and a call of the class with its value give it, and a loop over
+the class lists the members of one bit only (CLS-47). `|`, `&`,
 `^` and `~` give a member, or a composite named by the members whose bits
 it holds; each composite is made once, so `is` holds between two of the
 same value, as in CPython (ADR-0118). A loop over a flag, `in` and `len`
@@ -1273,9 +1276,8 @@ value `int()` does not read. `auto()` after a value that is not an `int`
 is E0202, as CPython 3.12 gives `1` with a warning and 3.13 raises
 `TypeError`. Members of other values, such as a `float`, members named
 `name` or `value`, `__init__`, `__new__`, `_missing_`, other bases,
-decorators such as `@unique`, flag members of other than one bit, and
-classes derived from an enum class without members are planned for 0.13
-(CLS-47).
+decorators such as `@unique`, and classes derived from an enum class
+without members are planned for 0.13 (CLS-47).
 
 ## Attributes are declared
 

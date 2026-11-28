@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.192 |
+| Version | 2.193 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -1525,7 +1525,12 @@ composite in the module variable `composites` writes after the class,
 `ENUM_FLAG_WIDTH` and `ENUM_FLAG_BINARY`, which write the bits of its
 `ValueError`; `rename_hidden` gives the names the source writes their
 hidden forms, and `Dataclasses::following` places the variable after the
-class. `enum_members` reads a flag as its `ENUM_BITS` list, and
+class. A member of `0` or of several bits is a `Member` with `composite`
+set (CLS-47): its bits count in the mask, it is no member a loop lists or
+`ENUM_BITS` splits into, and `named_composites` writes, after the
+variable, the statement that keeps it there by its value, so `ENUM_FLAG`
+gives it for that value. A composite of no named bit has no name.
+`enum_members` reads a flag as its `ENUM_BITS` list, and
 `enum_operands` keeps a flag the operand of `|`, `&` and `^`, as the
 unary arm does for `~`.
 `BodyChecker::statements` stops at the first statement no path reaches,

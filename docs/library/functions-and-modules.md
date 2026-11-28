@@ -781,8 +781,8 @@ a group that did not match, where CPython assigns `None`.
 
 `re.error` is the class's name in Python 3.12; `re.PatternError` and
 `re.prefixmatch`, which Python 3.13 and 3.15 add, come with the names of
-later versions in 0.13 (LIB-32). `re.NOFLAG` is the flag of value 0, and
-`RegexFlag.NOFLAG` comes with the rest of enum classes in 0.13 (CLS-47).
+later versions in 0.13 (LIB-32). `re.NOFLAG` and `RegexFlag.NOFLAG` are
+the flag of value 0.
 A `\N{name}` escape in a pattern raises `re.error` and is planned for
 0.14 (LIB-44). `re.template` and `re.TEMPLATE`, which Python 3.13
 removed, are not given. An uncaught `re.error` names its class
