@@ -1016,16 +1016,17 @@ A chain of comparisons, such as `0 < value <= limit`, is checked as its
 comparisons joined by `and`, as CPython runs it, each one member by member,
 when every operand between two comparisons is a name or a constant.
 
-The results join into one type: `value.upper()` above is a
-`str | bytes`, and `value[0]` a `str | int`. A union computed in place,
-such as `value * 2`, is used member by member once it is assigned to a
-variable. Lists, sets and dicts of a union compare, hash and write each
-item as the member it holds, so `1` and `1.0` are one key, as in CPython.
-One value assigned to several targets, as in `a = items[0] = 1`, or
-unpacked into targets, is held by each target as its own type, a union
-or an optional among them (TYP-16). A truth test
-whose member classes test themselves with `__len__`, or differently from
-their base, is planned for 0.5 (CLS-24).
+The results join into one type: `value.upper()` above is a `str | bytes`,
+and `value[0]` a `str | int`. A union computed in place, such as
+`value * 2`, is used member by member once it is assigned to a variable. A
+variable a nested function or a `lambda` captures is used member by member there
+too, as `len(data)` of a `Sequence` parameter is. Lists, sets and dicts of
+a union compare, hash and write each item as the member it holds, so `1`
+and `1.0` are one key, as in CPython. One value assigned to several
+targets, as in `a = items[0] = 1`, or unpacked into targets, is held by
+each target as its own type, a union or an optional among them (TYP-16). A
+truth test whose member classes test themselves with `__len__`, or
+differently from their base, is planned for 0.5 (CLS-24).
 
 ## Names that keep their value
 

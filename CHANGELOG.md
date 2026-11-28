@@ -429,6 +429,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- An operation on a union that a nested function or a `lambda` captures,
+  such as `len(data)` of a `Sequence` parameter or `text.upper()` of a
+  `str | bytes` one, is checked member by member, as it is in the function
+  that holds the variable, where it was refused with E0404 or E0412
+  (TYP-14).
 - A variable passed to a generic function before it is assigned is
   refused with E0306, as it is for any other function, where the program
   ran and read a value no statement had assigned (TYP-12).
