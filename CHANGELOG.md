@@ -411,6 +411,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A checked `cast` to an optional union of object types, such as
+  `cast(str | bytes | None, value)`, holds the value as that union, where
+  the build stopped with an internal error (TYP-24).
 - `THIRD-PARTY-NOTICES.md` lists the standard library modules written from
   CPython's source, under the PSF licence, beside the runtime files.
 - An attribute of what a call returns, such as `self.last().next = node`,

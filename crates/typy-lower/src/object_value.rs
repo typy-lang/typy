@@ -197,11 +197,13 @@ impl FunctionLowerer<'_> {
                 self.release(held, span);
                 return Self::borrowed(self.none_of(ty, span), ty);
             }
+            // The member becomes the union the optional holds, tagged or held as an object
+            // pointer, such as `str | bytes` of `str | bytes | None`.
             let base = self.base_type(ty);
-            let held = if self.involves_tag(base) {
-                self.union_converted(held, member, inner, base, true, span)
-            } else {
+            let held = if held.ty == base {
                 held
+            } else {
+                self.union_converted(held, member, inner, base, true, span)
             };
             let wrapped = self.builder.push_value(
                 Operation::Wrap {

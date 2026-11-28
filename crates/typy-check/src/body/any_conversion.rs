@@ -117,6 +117,10 @@ impl BodyChecker<'_> {
         if let Some(found) = self.program.any_conversions.get(&key) {
             return *found;
         }
+        // While the body is checked, the type has no conversion: a body that needs it again,
+        // as `type[C] | None` does when `type[C]` has none, reads its value as `Any` and is
+        // refused, where it would write the same function without end.
+        self.program.any_conversions.insert(key.clone(), None);
         let write = Write { span };
         let statements = self.conversion_body(write, target)?;
         let hidden = HiddenFunction {
