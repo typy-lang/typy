@@ -137,7 +137,9 @@ print([shape.describe() for shape in shapes])
 ```
 
 An override takes the base method's parameters in the same order and
-with the same names. Each parameter accepts the type the base's takes,
+with the same names, but for those the base takes by position only,
+which no caller names, so the override may name them as it likes. Each
+parameter accepts the type the base's takes,
 by position and by keyword wherever the base's does, since CPython gives
 the override the arguments a call through the base passes, and the
 result is one the base's result type accepts, as type checkers

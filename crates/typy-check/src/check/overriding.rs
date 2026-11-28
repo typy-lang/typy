@@ -29,7 +29,8 @@ pub(crate) enum Fit {
 
 impl Override<'_> {
     /// Returns how the override fits its base method, or why it does not: it takes the
-    /// base's parameters in the same order with the same names, each of a type that accepts
+    /// base's parameters in the same order with the same names, but for those the base takes
+    /// by position only, which no call names, each of a type that accepts
     /// the base's and with a default where the base has one, then any more with defaults,
     /// and returns a type the base's return type accepts. The instance, the first parameter,
     /// is not compared.
@@ -66,7 +67,9 @@ impl Override<'_> {
                     written(base)
                 )));
             }
-            if own.name != base.name {
+            // A caller cannot name a parameter the base takes by position only, so the
+            // override may name it as it likes, as CPython and type checkers allow.
+            if own.name != base.name && base.kind != ParameterKind::PositionalOnly {
                 return Err(self.mismatch(format!(
                     "`{}` names a parameter `{}` where `{}`, which it overrides, names it `{}`",
                     self.name, own.name, self.base_name, base.name

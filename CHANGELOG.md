@@ -429,6 +429,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- An override may name a parameter the base method takes by position only
+  as it likes, as CPython and type checkers allow, where it was refused
+  with E0404 (CLS-04).
 - An operation on a union that a nested function or a `lambda` captures,
   such as `len(data)` of a `Sequence` parameter or `text.upper()` of a
   `str | bytes` one, is checked member by member, as it is in the function
