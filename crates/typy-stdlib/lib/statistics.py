@@ -8,7 +8,13 @@ one, for `int` data whose result is a whole number, and a `float` otherwise, so 
 """
 
 import random
-from collections.abc import Iterable, Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Iterable, Sequence
+from math import acos as _acos
+from math import asin as _asin
+from math import atan as _atan
+from math import cos as _cos
+from math import cosh as _cosh
 from math import erfc as _erfc
 from math import exp as _exp
 from math import fabs as _fabs
@@ -22,8 +28,12 @@ from math import isnan as _isnan
 from math import isqrt as _isqrt
 from math import log as _log
 from math import nan as _nan
+from math import pi as _pi
+from math import pow as _pow
+from math import sin as _sin
 from math import sqrt as _sqrt
 from math import sumprod as _sumprod
+from math import tan as _tan
 from math import tau as _tau
 from typing import NamedTuple, Self
 
@@ -35,6 +45,8 @@ __all__ = [
     "fmean",
     "geometric_mean",
     "harmonic_mean",
+    "kde",
+    "kde_random",
     "linear_regression",
     "mean",
     "median",
@@ -960,3 +972,300 @@ class NormalDist:
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(mu={self._mu!r}, sigma={self._sigma!r})"
+
+
+# Kernel density estimation, Python 3.13's, which a program reads from that floor (LIB-32).
+# Each kernel gives its density, its cumulative distribution and the inverse of that, and the
+# half-width of its support, `None` for a kernel that is not zero anywhere. `_pow` takes a
+# fractional power of a base that is never negative, as `**` does.
+
+
+def _normal_pdf(t: float) -> float:
+    return _exp(-1 / 2 * t * t) / _SQRT2PI
+
+
+def _normal_cdf(t: float) -> float:
+    return 1 / 2 * _erfc(t / -_SQRT2)
+
+
+def _normal_invcdf(p: float) -> float:
+    return _normal_dist_inv_cdf(p, 0.0, 1.0)
+
+
+def _logistic_pdf(t: float) -> float:
+    return 1 / 2 / (1.0 + _cosh(t))
+
+
+def _logistic_cdf(t: float) -> float:
+    return 1.0 - 1.0 / (_exp(t) + 1.0)
+
+
+def _logistic_invcdf(p: float) -> float:
+    return _log(p / (1.0 - p))
+
+
+def _sigmoid_pdf(t: float) -> float:
+    return 1 / _pi / _cosh(t)
+
+
+def _sigmoid_cdf(t: float) -> float:
+    return 2 / _pi * _atan(_exp(t))
+
+
+def _sigmoid_invcdf(p: float) -> float:
+    return _log(_tan(p * (_pi / 2)))
+
+
+def _rectangular_pdf(t: float) -> float:
+    return 1 / 2
+
+
+def _rectangular_cdf(t: float) -> float:
+    return 1 / 2 * t + 1 / 2
+
+
+def _rectangular_invcdf(p: float) -> float:
+    return 2.0 * p - 1.0
+
+
+def _triangular_pdf(t: float) -> float:
+    return 1.0 - abs(t)
+
+
+def _triangular_cdf(t: float) -> float:
+    return t * t * (1 / 2 if t < 0.0 else -1 / 2) + t + 1 / 2
+
+
+def _triangular_invcdf(p: float) -> float:
+    return _sqrt(2.0 * p) - 1.0 if p < 1 / 2 else 1.0 - _sqrt(2.0 - 2.0 * p)
+
+
+def _parabolic_pdf(t: float) -> float:
+    return 3 / 4 * (1.0 - t * t)
+
+
+def _parabolic_cdf(t: float) -> float:
+    return _real(_sumprod((-1 / 4, 3 / 4, 1 / 2), (t**3, t, 1.0)))
+
+
+def _parabolic_invcdf(p: float) -> float:
+    return 2.0 * _cos((_acos(2.0 * p - 1.0) + _pi) / 3.0)
+
+
+def _newton_raphson(
+    estimate: Callable[[float], float],
+    f: Callable[[float], float],
+    f_prime: Callable[[float], float],
+    tolerance: float = 1e-12,
+) -> Callable[[float], float]:
+    """Returns the inverse of `f`, found from `estimate` by Newton's method."""
+
+    def f_inv(y: float) -> float:
+        x = estimate(y)
+        while abs(diff := f(x) - y) > tolerance:
+            x -= diff / f_prime(x)
+        return x
+
+    return f_inv
+
+
+def _quartic_invcdf_estimate(p: float) -> float:
+    sign, p = (1.0, p) if p <= 1 / 2 else (-1.0, 1.0 - p)
+    if p < 0.0106:
+        return (_pow(2.0 * p, 0.3838) - 1.0) * sign
+    x = _pow(2.0 * p, 0.4258865685331) - 1.0
+    if p < 0.499:
+        x += 0.026818732 * _sin(7.101753784 * p + 2.73230839482953)
+    return x * sign
+
+
+def _quartic_pdf(t: float) -> float:
+    return 15 / 16 * (1.0 - t * t) ** 2
+
+
+def _quartic_cdf(t: float) -> float:
+    return _real(_sumprod((3 / 16, -5 / 8, 15 / 16, 1 / 2), (t**5, t**3, t, 1.0)))
+
+
+def _triweight_invcdf_estimate(p: float) -> float:
+    sign, p = (1.0, p) if p <= 1 / 2 else (-1.0, 1.0 - p)
+    x = _pow(2.0 * p, 0.3400218741872791) - 1.0
+    if 0.00001 < p < 0.499:
+        x -= 0.033 * _sin(1.07 * _tau * (p - 0.035))
+    return x * sign
+
+
+def _triweight_pdf(t: float) -> float:
+    return 35 / 32 * (1.0 - t * t) ** 3
+
+
+def _triweight_cdf(t: float) -> float:
+    return _real(_sumprod((-5 / 32, 21 / 32, -35 / 32, 35 / 32, 1 / 2), (t**7, t**5, t**3, t, 1.0)))
+
+
+def _cosine_pdf(t: float) -> float:
+    return _pi / 4 * _cos(_pi / 2 * t)
+
+
+def _cosine_cdf(t: float) -> float:
+    return 1 / 2 * _sin(_pi / 2 * t) + 1 / 2
+
+
+def _cosine_invcdf(p: float) -> float:
+    return 2.0 * _asin(2.0 * p - 1.0) / _pi
+
+
+type _Kernel = tuple[
+    Callable[[float], float], Callable[[float], float], Callable[[float], float], float | None
+]
+
+_QUARTIC: _Kernel = (
+    _quartic_pdf,
+    _quartic_cdf,
+    _newton_raphson(_quartic_invcdf_estimate, _quartic_cdf, _quartic_pdf),
+    1.0,
+)
+_TRIWEIGHT: _Kernel = (
+    _triweight_pdf,
+    _triweight_cdf,
+    _newton_raphson(_triweight_invcdf_estimate, _triweight_cdf, _triweight_pdf),
+    1.0,
+)
+_NORMAL: _Kernel = (_normal_pdf, _normal_cdf, _normal_invcdf, None)
+_RECTANGULAR: _Kernel = (_rectangular_pdf, _rectangular_cdf, _rectangular_invcdf, 1.0)
+_PARABOLIC: _Kernel = (_parabolic_pdf, _parabolic_cdf, _parabolic_invcdf, 1.0)
+_KERNELS: dict[str, _Kernel] = {
+    "normal": _NORMAL,
+    "gauss": _NORMAL,
+    "logistic": (_logistic_pdf, _logistic_cdf, _logistic_invcdf, None),
+    "sigmoid": (_sigmoid_pdf, _sigmoid_cdf, _sigmoid_invcdf, None),
+    "rectangular": _RECTANGULAR,
+    "uniform": _RECTANGULAR,
+    "triangular": (_triangular_pdf, _triangular_cdf, _triangular_invcdf, 1.0),
+    "parabolic": _PARABOLIC,
+    "epanechnikov": _PARABOLIC,
+    "quartic": _QUARTIC,
+    "biweight": _QUARTIC,
+    "triweight": _TRIWEIGHT,
+    "cosine": (_cosine_pdf, _cosine_cdf, _cosine_invcdf, 1.0),
+}
+
+
+def _kernel(data_length: int, h: float | int, kernel: str) -> _Kernel:
+    """Returns the kernel `kernel` names, after checking the data and the bandwidth."""
+    if not data_length:
+        raise StatisticsError("Empty data sequence")
+    if h <= 0.0:
+        raise StatisticsError(f"Bandwidth h must be positive, not {h=!r}")
+    spec = _KERNELS.get(kernel)
+    if spec is None:
+        raise StatisticsError(f"Unknown kernel name: {kernel!r}")
+    return spec
+
+
+def kde[T: (int, float, float | int)](
+    data: Sequence[T], h: float | int, kernel: str = "normal", *, cumulative: bool = False
+) -> Callable[[float], float]:
+    """Kernel Density Estimation:  Create a continuous probability density
+    function or cumulative distribution function from discrete samples.
+
+    The basic idea is to smooth the data using a kernel function
+    to help draw inferences about a population from a sample.
+    """
+    K, W, _, support = _kernel(len(data), h, kernel)
+    width = float(h)
+    if support is None:
+        return _spread_estimate(data, width, (K, W), cumulative)
+    return _supported_estimate(data, (width, width * support), (K, W), cumulative)
+
+
+def _length[T: (int, float, float | int)](data: Sequence[T]) -> int:
+    """Returns the number of values of `data`, read where an estimate holds it."""
+    return len(data)
+
+
+def _floats[T: (int, float, float | int)](data: Sequence[T]) -> list[float]:
+    """Returns the values of `data` in ascending order, each a `float`."""
+    return [_real(value) for value in _ordered(_items(data))]
+
+
+def _kernel_sum[T: (int, float, float | int)](
+    data: Sequence[T], x: float, h: float, kernel: Callable[[float], float]
+) -> float:
+    """Returns the sum of `kernel` over the distance of `x` from each value of `data`."""
+    return sum((kernel((x - _real(x_i)) / h) for x_i in data), 0.0)
+
+
+def _spread_estimate[T: (int, float, float | int)](
+    data: Sequence[T],
+    h: float,
+    kernel: tuple[Callable[[float], float], Callable[[float], float]],
+    cumulative: bool,
+) -> Callable[[float], float]:
+    """Returns the estimate of a kernel that is not zero anywhere, which reads every
+    value of `data` as it is when it is called."""
+    K, W = kernel
+
+    def pdf(x: float) -> float:
+        return _kernel_sum(data, x, h, K) / (_length(data) * h)
+
+    def cdf(x: float) -> float:
+        return _kernel_sum(data, x, h, W) / _length(data)
+
+    return cdf if cumulative else pdf
+
+
+def _supported_estimate[T: (int, float, float | int)](
+    data: Sequence[T],
+    widths: tuple[float, float],
+    kernel: tuple[Callable[[float], float], Callable[[float], float]],
+    cumulative: bool,
+) -> Callable[[float], float]:
+    """Returns the estimate of a kernel of bounded support, which sorts `data` again when
+    its length changed since it last did, as CPython's does."""
+    K, W = kernel
+    h, bandwidth = widths
+    n = _length(data)
+    sample = _floats(data)
+
+    def pdf(x: float) -> float:
+        nonlocal n, sample
+        if _length(data) != n:
+            sample = _floats(data)
+            n = _length(data)
+        i = bisect_left(sample, x - bandwidth)
+        j = bisect_right(sample, x + bandwidth)
+        supported = sample[i:j]
+        return sum((K((x - x_i) / h) for x_i in supported), 0.0) / (n * h)
+
+    def cdf(x: float) -> float:
+        nonlocal n, sample
+        if _length(data) != n:
+            sample = _floats(data)
+            n = _length(data)
+        i = bisect_left(sample, x - bandwidth)
+        j = bisect_right(sample, x + bandwidth)
+        supported = sample[i:j]
+        return sum((W((x - x_i) / h) for x_i in supported), float(i)) / n
+
+    return cdf if cumulative else pdf
+
+
+def kde_random[T: (int, float, float | int)](
+    data: Sequence[T],
+    h: float | int,
+    kernel: str = "normal",
+    *,
+    seed: int | float | str | bytes | bytearray | None = None,
+) -> Callable[[], float]:
+    """Return a function that makes a random selection from the estimated
+    probability density function created by kde(data, h, kernel).
+    """
+    invcdf = _kernel(len(data), h, kernel)[2]
+    width = float(h)
+    generator = random.Random(seed)
+
+    def rand() -> float:
+        return _real(generator.choice(data)) + width * invcdf(generator.random())
+
+    return rand

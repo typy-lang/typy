@@ -420,7 +420,7 @@ impl RuleId {
     pub const LIB_29: Self = Self("LIB-29");
     /// `statistics`, `time` and `random` shall be available, written in typed Python that CPython also runs, with the operating system reached through the private module `_typy` and signatures a test compares with typeshed's (ADR-0007, ADR-0119).
     pub const LIB_30: Self = Self("LIB-30");
-    /// A standard library module written in typed Python shall give the functions, classes, methods and parameters Python 3.13 and 3.14 add to it, such as `base64.z85encode` from 3.13 and `heapq.heapify_max` from 3.14, but for the methods of `pathlib` LIB-43 gives and `PurePath.parser`, which needs MOD-19, and a program shall read each only under that Python floor or a later one, as LIB-05 does for `math`.
+    /// A standard library module written in typed Python shall give the functions, classes, methods and parameters Python 3.13 and 3.14 add to it, such as `base64.z85encode` from 3.13 and `heapq.heapify_max` from 3.14, and a program shall read each only under that Python floor or a later one, as LIB-05 does for `math`; the methods of `pathlib` that LIB-43 gives, `PurePath.parser` (MOD-19) and `copy.replace` (LIB-51) come with those requirements.
     pub const LIB_32: Self = Self("LIB-32");
     /// `copy.copy` and `copy.deepcopy` shall be available for a value of any type, with the `memo` of `deepcopy` and a class's own `__copy__` and `__deepcopy__`, given by the compiler since they read each object's class (ADR-0121).
     pub const LIB_33: Self = Self("LIB-33");
@@ -448,6 +448,8 @@ impl RuleId {
     pub const LIB_48: Self = Self("LIB-48");
     /// A `stacklevel` of `warnings.warn` of 3 or more, or computed when the program runs, its `skip_file_prefixes`, a call of it with `stacklevel=2` inside a `lambda`, and a function that warns for its caller read as a value shall be accepted, naming the place CPython names, and `re` shall give the `FutureWarning` CPython gives for a doubtful set in a pattern, such as `[[a]`, at the program's call.
     pub const LIB_50: Self = Self("LIB-50");
+    /// A standard library module written in typed Python shall give the names and parameters Python 3.15 adds to it, such as `padded` and `wrapcol` of `base64.b64encode`, the alphabets and the base 32 and base 85 functions of `binascii`, `re.prefixmatch` and `^` of `collections.Counter`, and shall give `warnings.deprecated` of Python 3.13, which is a class with `__call__` (CLS-57), and `copy.replace` of Python 3.13, with the `__replace__` of dataclasses, named tuples and the classes of `datetime`.
+    pub const LIB_51: Self = Self("LIB-51");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
     pub const MEM_08: Self = Self("MEM-08");
     /// A program shall be built from several `.py` files, found from the main file's directory and from paths set in `typy.toml`.
@@ -796,6 +798,7 @@ impl RuleId {
         Self::LIB_45,
         Self::LIB_48,
         Self::LIB_50,
+        Self::LIB_51,
         Self::MEM_08,
         Self::MOD_01,
         Self::MOD_02,

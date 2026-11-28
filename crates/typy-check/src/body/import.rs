@@ -455,6 +455,11 @@ fn planned_name(module: &str, name: &str, span: Span) -> Option<Diagnostic> {
         "collections" if PLANNED_COLLECTIONS.contains(&name) => ("0.14", RuleId::LIB_41),
         "os" if super::planned_os::is_planned_os_name(name) => ("1.0", RuleId::LIB_07),
         "pathlib" if matches!(name, "PureWindowsPath" | "WindowsPath") => ("0.14", RuleId::LIB_43),
+        // The names Python 3.15 adds, and `copy.replace` and `warnings.deprecated` of 3.13.
+        "copy" if name == "replace" => ("1.0", RuleId::LIB_51),
+        "warnings" if name == "deprecated" => ("1.0", RuleId::LIB_51),
+        "re" if name == "prefixmatch" => ("1.0", RuleId::LIB_51),
+        "binascii" if LIB_51_BINASCII.contains(&name) => ("1.0", RuleId::LIB_51),
         _ => return None,
     };
     Some(
@@ -466,6 +471,26 @@ fn planned_name(module: &str, name: &str, span: Span) -> Option<Diagnostic> {
         .with_rule(rule),
     )
 }
+
+/// The names Python 3.15 adds to `binascii`, planned for 1.0 (LIB-51).
+const LIB_51_BINASCII: [&str; 16] = [
+    "ASCII85_ALPHABET",
+    "BASE32HEX_ALPHABET",
+    "BASE32_ALPHABET",
+    "BASE64_ALPHABET",
+    "BASE85_ALPHABET",
+    "BINHEX_ALPHABET",
+    "CRYPT_ALPHABET",
+    "URLSAFE_BASE64_ALPHABET",
+    "UU_ALPHABET",
+    "Z85_ALPHABET",
+    "a2b_ascii85",
+    "a2b_base32",
+    "a2b_base85",
+    "b2a_ascii85",
+    "b2a_base32",
+    "b2a_base85",
+];
 
 /// Returns E0206 for a submodule of a built-in module, which has none.
 fn not_a_package(module: &ModuleName, span: Span) -> Diagnostic {

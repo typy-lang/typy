@@ -532,8 +532,9 @@ remain:
   instance does not have; CPython's documentation treats the memo as
   opaque.
 
-`copy.replace`, which Python 3.13 adds, comes with the names of later
-versions in 0.13 (LIB-32).
+`copy.replace`, which Python 3.13 adds, is planned for 1.0 with the
+`__replace__` of dataclasses, named tuples and the classes of `datetime`
+that it calls (LIB-51).
 
 ## The warnings module
 
@@ -995,8 +996,14 @@ CPython gives an `int` for `int` data whose result is a whole number,
 such as `mean([1, 3])`, which is `2`, and a `float` otherwise, so such a
 result has the type `int | float`, where typeshed gives the type of the
 data. The `weights` of `fmean` and `harmonic_mean` are of the type of
-the data. `Fraction` and `Decimal` data are not taken. `kde` and
-`kde_random`, which Python 3.13 adds, are planned for 0.13 (LIB-32).
+the data. `Fraction` and `Decimal` data are not taken.
+
+From the Python floor 3.13, `kde` estimates the density of the data, or
+with `cumulative=True` its distribution, under one of CPython's kernels,
+and `kde_random` draws values from that estimate, as Python 3.13 adds
+them (LIB-32). Each returns a function of type `Callable[[float],
+float]` or `Callable[[], float]`, which has no `__doc__` in TyPy; CPython
+sets one that names the bandwidth and the kernel.
 
 ## The sys module
 

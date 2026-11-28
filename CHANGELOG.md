@@ -16,8 +16,10 @@ All notable changes to TyPy are recorded here. The format follows
   `os.path.isdevdrive`; `re.PatternError`; and `PurePath.full_match`,
   `pathlib.UnsupportedOperation`, `follow_symlinks` of `Path.is_dir` and
   `Path.is_file`, `newline` of `Path.read_text` and `recurse_symlinks` of
-  `Path.glob` and `Path.rglob`. Under an earlier floor each is E0425,
-  which names the floor that adds it (LIB-32).
+  `Path.glob` and `Path.rglob`; and `statistics.kde` and `kde_random`.
+  Under an earlier floor each is E0425, which names the floor that adds it
+  (LIB-32). `copy.replace` and `warnings.deprecated` of Python 3.13 are
+  planned for 1.0 with what Python 3.15 adds (LIB-51).
 - Template strings, `t"Hi {name}!"`, from the Python floor 3.14, which
   make a `string.templatelib.Template` with CPython's `strings`,
   `interpolations`, `values`, iteration and `+`, and the module
