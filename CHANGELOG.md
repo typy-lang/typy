@@ -8,6 +8,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `AUTHORS.md` and the Authors page credit TyPy's contributors and the
+  Python community it rests on, and invite Python's contributors to add
+  their names. The About page tells how TyPy began.
 - Classes derived from `typing.TypedDict`, with `total`, `Required`,
   `NotRequired` and, from the Python floor 3.13, `ReadOnly`: a value is a
   plain dict, made by calling the class with each key by keyword or by a
@@ -387,6 +390,8 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- `THIRD-PARTY-NOTICES.md` lists the standard library modules written from
+  CPython's source, under the PSF licence, beside the runtime files.
 - An attribute of what a call returns, such as `self.last().next = node`,
   takes a value held as the optional it is declared, where the build
   stopped with an internal error.

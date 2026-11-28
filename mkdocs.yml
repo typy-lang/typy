@@ -300,5 +300,6 @@ nav:
       - Development guide: development/development-guide.md
   - About:
       - about/index.md
+      - Authors: about/authors.md
       - Copyright: about/copyright.md
       - Licence: about/licence.md

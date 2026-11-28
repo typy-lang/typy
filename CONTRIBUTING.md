@@ -31,6 +31,12 @@ Every requirement has an accepted and a rejected test, and an accepted
 test is checked against CPython. The [test plan](docs/testing/test-plan.md)
 says where each kind of test lives.
 
+## Credits
+
+Add your name to [AUTHORS.md](AUTHORS.md) in your pull request, with what
+you worked on if you like. If you contributed to Python and TyPy uses your
+work, you are welcome to add your name too.
+
 ## Licence of contributions
 
 Unless you state otherwise, a contribution you submit is licensed under

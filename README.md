@@ -115,7 +115,10 @@ command.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). TyPy rests on the work of Python's
+core developers, maintainers and contributors;
+[AUTHORS.md](AUTHORS.md) credits them and TyPy's contributors, and you are
+welcome to add your name there.
 
 ## License
 
@@ -125,6 +128,7 @@ TyPy is licensed under either of the
 contribution you submit for inclusion in TyPy is licensed in the same way,
 without any additional terms or conditions.
 
-Parts of the runtime are derived from CPython and the Unicode Character
-Database and keep their own licences, which
+Parts of the runtime and the standard library are derived from CPython,
+and parts of the runtime from the Unicode Character Database; they keep
+their own licences, which
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) holds.

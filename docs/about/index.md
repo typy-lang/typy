@@ -6,6 +6,17 @@ the `docs/` directory of the
 [TyPy repository](https://github.com/typy-lang/typy), and each release
 publishes the documents of its own sources at <https://typy-lang.org>.
 
+## How TyPy began
+
+TyPy began as PhD research by KapilDagur, titled "Python is Not Slow",
+into how fast typed Python runs when it is compiled ahead of time. It
+now aims to be a general-purpose language that its community builds in
+the open. It stays standard Python: a program TyPy builds is a Python
+program, checked against CPython, and TyPy owes its language, its library
+and its tests to Python and the people who make it. The
+[authors](authors.md) page credits them, and asks anyone it has missed to
+add their name.
+
 ## How the site is built
 
 [Zensical](https://zensical.org/) builds the site from `mkdocs.yml` at the
