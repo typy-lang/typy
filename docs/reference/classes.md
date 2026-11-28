@@ -1234,16 +1234,48 @@ except ValueError as error:
     print(error)
 ```
 
+A member may be annotated, `DARK: int = 1`; several targets,
+`LIGHT = DIM = 2`, make the later names aliases of the first; a tuple of
+names takes a tuple display of as many values, `MID, LOW = 3, 4`; and
+`auto(10)` gives the member that value, which a later `auto()` counts
+on from. An `IntEnum` member written as a `str` takes the `int` that
+`int()` reads from it. The names `_ignore_` lists, as a `str` or a list
+or tuple of `str` constants, are no members and leave the class, and
+`_order_` is checked against the members' order (CLS-47):
+
+<!-- typy-expect: accepted -->
+```python
+from enum import Enum, IntEnum, auto
+
+
+class Shade(Enum):
+    _ignore_ = ["SCRATCH"]
+    _order_ = "DARK LIGHT MID LOW HIGH"
+    DARK: int = 1
+    LIGHT = DIM = 2
+    MID, LOW = 3, 4
+    HIGH = auto(10)
+    SCRATCH = 0
+
+
+class Size(IntEnum):
+    SMALL = "1"
+
+
+print(list(Shade), Shade.DIM is Shade.LIGHT, Size.SMALL + 1)
+```
+
 What CPython refuses when the class statement runs is E0404, such as a
-member defined twice, a class derived from an enum class with members,
-or a `StrEnum` member whose value is not a `str`. `auto()` after a value
-that is not an `int` is E0202, as CPython 3.12 gives `1` with a warning
-and 3.13 raises `TypeError`. Members
-of other values, annotated members, members assigned with several
-targets or a tuple of names, `__init__`, `__new__`, `_missing_`,
-other bases, decorators such as `@unique`, flag members of other than
-one bit, and classes derived from an enum class without members are
-planned for 0.13 (CLS-47).
+member defined twice, a `_sunder_` name such as `_hidden_`, an `_order_`
+that does not match, a class derived from an enum class with members, a
+`StrEnum` member whose value is not a `str`, or an `IntEnum` member whose
+value `int()` does not read. `auto()` after a value that is not an `int`
+is E0202, as CPython 3.12 gives `1` with a warning and 3.13 raises
+`TypeError`. Members of other values, such as a `float`, members named
+`name` or `value`, `__init__`, `__new__`, `_missing_`, other bases,
+decorators such as `@unique`, flag members of other than one bit, and
+classes derived from an enum class without members are planned for 0.13
+(CLS-47).
 
 ## Attributes are declared
 

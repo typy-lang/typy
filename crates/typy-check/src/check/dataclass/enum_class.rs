@@ -163,51 +163,259 @@ impl Dataclasses {
 }
 
 /// Takes the members out of an enum class's body, in order, and returns them; reports a
-/// member CPython refuses, and a form TyPy takes from a later release.
+/// member CPython refuses, and a form TyPy takes from a later release. The names `_ignore_`
+/// lists are no members and leave the class, and `_order_` is checked against the members'
+/// order (CLS-47).
 fn members(
     body: &mut Vec<Stmt>,
     (module, names, kind): (&str, &Names, Kind),
     diagnostics: &mut Diagnostics,
 ) -> Option<Vec<Member>> {
+    let ignored = match ignored_names(body) {
+        Ok(ignored) => ignored,
+        Err(refused) => {
+            diagnostics.push(*refused);
+            return None;
+        }
+    };
     let mut members: Vec<Member> = Vec::new();
+    let mut order: Option<(String, Span)> = None;
     let mut failed = false;
     for statement in std::mem::take(body) {
-        let Stmt::Assign { targets, value, .. } = &statement else {
-            if let Some(refused) = refused_statement(&statement) {
-                diagnostics.push(refused);
-                failed = true;
+        let assigned = match assignments(&statement) {
+            Assignments::Members(assigned) => assigned,
+            Assignments::Kept => {
+                if let Some(refused) = refused_statement(&statement) {
+                    diagnostics.push(refused);
+                    failed = true;
+                }
+                body.push(statement);
+                continue;
             }
-            body.push(statement);
-            continue;
-        };
-        // CPython makes each name of a tuple, or of several targets, a member.
-        let [Expr::Name { id, span }] = targets.as_slice() else {
-            diagnostics.push(planned(
-                statement.span(),
-                "an enum member assigned with several targets or a tuple of names",
-            ));
-            failed = true;
-            continue;
+            Assignments::Dropped => continue,
+            Assignments::Refused(refused) => {
+                diagnostics.push(*refused);
+                failed = true;
+                continue;
+            }
         };
         // A dunder name is no member, and since Python 3.11 neither is a private name,
         // `__secret`, which the class keeps as a plain class variable.
-        if id.starts_with("__") {
+        if assigned.iter().all(|(name, _)| name.name.starts_with("__")) {
             body.push(statement);
             continue;
         }
-        let name = Identifier {
-            name: id.clone(),
-            span: *span,
-        };
-        match member(name, value, &members, (module, names, kind)) {
-            Ok(member) => members.push(member),
-            Err(diagnostic) => {
-                diagnostics.push(*diagnostic);
-                failed = true;
+        for (name, value) in assigned {
+            if ignored.contains(&name.name) {
+                continue;
+            }
+            if name.name == "_order_" {
+                order = order_text(value).map(|text| (text, name.span));
+                continue;
+            }
+            let added = if let Some(first) = alias_target(&statement, &name, &members) {
+                alias(name, first, &members)
+            } else {
+                member(name, value, &members, (module, names, kind))
+            };
+            match added {
+                Ok(member) => members.push(member),
+                Err(diagnostic) => {
+                    diagnostics.push(*diagnostic);
+                    failed = true;
+                }
             }
         }
     }
+    if let Some((text, span)) = order
+        && let Some(refused) = order_refused(&text, &members, span)
+    {
+        diagnostics.push(refused);
+        failed = true;
+    }
     (!failed).then_some(members)
+}
+
+/// What a statement of an enum class body gives.
+enum Assignments<'statement> {
+    /// Members, each name with its value.
+    Members(Vec<(Identifier, &'statement Expr)>),
+    /// A statement the class keeps, such as a method.
+    Kept,
+    /// A statement that gives nothing, such as an annotation without a value.
+    Dropped,
+    /// A form TyPy refuses.
+    Refused(Box<Diagnostic>),
+}
+
+/// Returns the members a statement of an enum class body assigns: each target of
+/// `X = Y = value`, each name of `A, B = a, b`, and an annotated `X: T = value`, as CPython
+/// makes each a member (CLS-47).
+fn assignments(statement: &Stmt) -> Assignments<'_> {
+    let named = |expression: &Expr| match expression {
+        Expr::Name { id, span } => Some(Identifier {
+            name: id.clone(),
+            span: *span,
+        }),
+        _ => None,
+    };
+    match statement {
+        Stmt::AnnAssign {
+            target,
+            value: Some(value),
+            ..
+        } => match named(target) {
+            Some(name) => Assignments::Members(vec![(name, value)]),
+            None => Assignments::Kept,
+        },
+        Stmt::AnnAssign { value: None, .. } => Assignments::Dropped,
+        Stmt::Assign { targets, value, .. } => {
+            if let Some(names) = targets.iter().map(named).collect::<Option<Vec<_>>>() {
+                return Assignments::Members(names.into_iter().map(|name| (name, value)).collect());
+            }
+            let paired = match (targets.as_slice(), value) {
+                (
+                    [Expr::Tuple { elements, .. } | Expr::List { elements, .. }],
+                    Expr::Tuple {
+                        elements: values, ..
+                    },
+                ) if elements.len() == values.len() => elements
+                    .iter()
+                    .zip(values)
+                    .map(|(element, value)| Some((named(element)?, value)))
+                    .collect::<Option<Vec<_>>>(),
+                _ => None,
+            };
+            paired.map_or_else(
+                || {
+                    Assignments::Refused(Box::new(planned(
+                        statement.span(),
+                        "an enum member assigned from a value unpacked other than from a tuple \
+                         display of as many values",
+                    )))
+                },
+                Assignments::Members,
+            )
+        }
+        _ => Assignments::Kept,
+    }
+}
+
+/// Returns the position of the first member a statement of several targets, `X = Y = value`,
+/// assigned, when `name` is a later one, which names the same member.
+fn alias_target(statement: &Stmt, name: &Identifier, members: &[Member]) -> Option<usize> {
+    let Stmt::Assign { targets, .. } = statement else {
+        return None;
+    };
+    let [Expr::Name { id: first, .. }, ..] = targets.as_slice() else {
+        return None;
+    };
+    if *first == name.name || targets.len() < 2 {
+        return None;
+    }
+    members.iter().position(|member| member.name.name == *first)
+}
+
+/// Returns the member `name`, another name of the member at `first`.
+fn alias(name: Identifier, first: usize, members: &[Member]) -> Result<Member, Box<Diagnostic>> {
+    if let Some(earlier) = members.iter().find(|each| each.name.name == name.name) {
+        return Err(Box::new(class_error(
+            name.span,
+            &format!("'{}' already defined as {}", name.name, earlier.value),
+        )));
+    }
+    let canonical = members[first].alias_of.unwrap_or(first);
+    Ok(Member {
+        name,
+        value: members[first].value.clone(),
+        written: members[first].written.clone(),
+        alias_of: Some(canonical),
+    })
+}
+
+/// Returns the names `_ignore_` lists, a `str` of names or a list or tuple of `str`
+/// constants, which are no members and leave the class, as CPython deletes them.
+fn ignored_names(body: &[Stmt]) -> Result<Vec<String>, Box<Diagnostic>> {
+    let mut ignored = vec!["_ignore_".to_owned()];
+    for statement in body {
+        let Stmt::Assign { targets, value, .. } = statement else {
+            continue;
+        };
+        if !matches!(targets.as_slice(), [Expr::Name { id, .. }] if id == "_ignore_") {
+            continue;
+        }
+        let texts: Option<Vec<String>> = match value {
+            Expr::Constant {
+                value: Constant::Str(text),
+                ..
+            } => Some(vec![text.clone()]),
+            Expr::List { elements, .. } | Expr::Tuple { elements, .. } => elements
+                .iter()
+                .map(|element| match element {
+                    Expr::Constant {
+                        value: Constant::Str(text),
+                        ..
+                    } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => None,
+        };
+        let Some(texts) = texts else {
+            return Err(Box::new(planned(
+                value.span(),
+                "an `_ignore_` other than a `str` or a list or tuple of `str` constants",
+            )));
+        };
+        ignored.extend(texts.iter().flat_map(|text| {
+            text.replace(',', " ")
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        }));
+    }
+    Ok(ignored)
+}
+
+/// Returns the text `_order_` is assigned, a `str` constant.
+fn order_text(value: &Expr) -> Option<String> {
+    match value {
+        Expr::Constant {
+            value: Constant::Str(text),
+            ..
+        } => Some(text.clone()),
+        _ => None,
+    }
+}
+
+/// Returns the error CPython raises when the names of the members, other than aliases, are
+/// not in the order `_order_` lists.
+fn order_refused(text: &str, members: &[Member], span: Span) -> Option<Diagnostic> {
+    let listed: Vec<String> = text
+        .replace(',', " ")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    let defined: Vec<&str> = members
+        .iter()
+        .filter(|member| member.alias_of.is_none())
+        .map(|member| member.name.name.as_str())
+        .collect();
+    if defined == listed {
+        return None;
+    }
+    let shown = |names: Vec<&str>| {
+        let quoted: Vec<String> = names.iter().map(|name| format!("'{name}'")).collect();
+        format!("[{}]", quoted.join(", "))
+    };
+    Some(class_error(
+        span,
+        &format!(
+            "member order does not match _order_: {} and {}",
+            shown(defined),
+            shown(listed.iter().map(String::as_str).collect())
+        ),
+    ))
 }
 
 /// Returns the member `name = value`, after the members before it, or why it is refused.
@@ -223,18 +431,28 @@ fn member(
             &format!("'{}' already defined as {}", name.name, earlier.value),
         )));
     }
-    if name.name.starts_with('_') && name.name.ends_with('_')
-        || WRITTEN.contains(&name.name.as_str())
-    {
+    if is_sunder(&name.name) {
+        return Err(Box::new(value_error(
+            name.span,
+            &format!(
+                "_sunder_ names, such as '{}', are reserved for future Enum use",
+                name.name
+            ),
+        )));
+    }
+    if WRITTEN.contains(&name.name.as_str()) {
         return Err(Box::new(planned(
             name.span,
             &format!("an enum member named `{}`", name.name),
         )));
     }
-    let is_auto = matches!(value, Expr::Call { function, arguments, keywords, .. }
-        if arguments.is_empty() && keywords.is_empty()
-            && names.class_key(function, module) == Some(("enum".to_owned(), "auto".to_owned())));
-    let (value, written) = if is_auto && kind == Kind::Str {
+    let (is_auto, value) = match auto_call(value, (module, names)) {
+        // `auto(value)` gives the member that value (CLS-47).
+        Some(Auto::Given(given)) => (false, given),
+        Some(Auto::Next) => (true, value),
+        None => (false, value),
+    };
+    let (mut value, mut written) = if is_auto && kind == Kind::Str {
         // `StrEnum`'s `auto()` gives the member's name in lower case.
         (LiteralValue::Str(name.name.to_lowercase()), None)
     } else if is_auto && kind.is_flag() {
@@ -251,6 +469,19 @@ fn member(
         })?;
         (found, Some(value.clone()))
     };
+    // An `IntEnum` member makes its value an `int` as `int()` reads a `str` (CLS-47).
+    if kind == Kind::Int
+        && let LiteralValue::Str(text) = &value
+    {
+        let Some(digits) = int_of_text(text) else {
+            return Err(Box::new(value_error(
+                name.span,
+                &format!("invalid literal for int() with base 10: {value}"),
+            )));
+        };
+        value = LiteralValue::Int(digits);
+        written = None;
+    }
     match (kind, &value) {
         (Kind::Int, LiteralValue::Int(_))
         | (Kind::Str, LiteralValue::Str(_) | LiteralValue::StrPoints(_))
@@ -586,6 +817,94 @@ fn hash_by_value(method: &mut Stmt) {
 }
 
 /// Returns the error for what CPython raises when an enum class statement runs.
+/// Returns true for a `_sunder_` name, which CPython reserves in an enum class body.
+fn is_sunder(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    bytes.len() > 2
+        && bytes[0] == b'_'
+        && bytes[bytes.len() - 1] == b'_'
+        && bytes[1] != b'_'
+        && bytes[bytes.len() - 2] != b'_'
+}
+
+/// A call of `enum.auto`.
+enum Auto<'value> {
+    /// `auto()`, the next value.
+    Next,
+    /// `auto(value)`, that value.
+    Given(&'value Expr),
+}
+
+/// Returns the call of `auto` that `value` is, or `None` for any other expression.
+fn auto_call<'value>(value: &'value Expr, (module, names): (&str, &Names)) -> Option<Auto<'value>> {
+    let Expr::Call {
+        function,
+        arguments,
+        keywords,
+        ..
+    } = value
+    else {
+        return None;
+    };
+    if names.class_key(function, module) != Some(("enum".to_owned(), "auto".to_owned())) {
+        return None;
+    }
+    match (arguments.as_slice(), keywords.as_slice()) {
+        ([], []) => Some(Auto::Next),
+        ([given], []) => Some(Auto::Given(given)),
+        ([], [keyword])
+            if keyword
+                .name
+                .as_ref()
+                .is_some_and(|name| name.name == "value") =>
+        {
+            Some(Auto::Given(&keyword.value))
+        }
+        _ => None,
+    }
+}
+
+/// Returns the digits of the `int` that `int(text)` gives, or `None` where it raises
+/// `ValueError`: an optional sign and decimal digits, with single underscores between
+/// them, and whitespace around them.
+fn int_of_text(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let (negative, digits) = match trimmed.as_bytes().first() {
+        Some(b'-') => (true, &trimmed[1..]),
+        Some(b'+') => (false, &trimmed[1..]),
+        _ => (false, trimmed),
+    };
+    let valid = !digits.is_empty()
+        && !digits.starts_with('_')
+        && !digits.ends_with('_')
+        && !digits.contains("__")
+        && digits
+            .chars()
+            .all(|each| each.is_ascii_digit() || each == '_');
+    if !valid {
+        return None;
+    }
+    let number: String = digits.chars().filter(char::is_ascii_digit).collect();
+    let number = number.trim_start_matches('0');
+    let number = if number.is_empty() { "0" } else { number };
+    Some(if negative && number != "0" {
+        format!("-{number}")
+    } else {
+        number.to_owned()
+    })
+}
+
+/// Returns the error for a member CPython refuses with `ValueError` when the class statement
+/// runs.
+fn value_error(span: Span, text: &str) -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticCode::error(404),
+        span,
+        format!("{text}, as CPython raises `ValueError` when the class statement runs"),
+    )
+    .with_rule(RuleId::CLS_47)
+}
+
 fn class_error(span: Span, text: &str) -> Diagnostic {
     Diagnostic::new(
         DiagnosticCode::error(404),

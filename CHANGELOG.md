@@ -15,6 +15,11 @@ All notable changes to TyPy are recorded here. The format follows
   literal reads and takes a value of its own type (TYP-32, ADR-0157). The
   functional form, generic `TypedDict` classes and `**` in a call of one
   are planned for 1.0 (TYP-41).
+- Enum members annotated, `X: int = 1`, assigned with several targets,
+  `A = B = 2`, or a tuple of names, `C, D = 3, 4`, and `auto(value)`; an
+  `IntEnum` member written as a `str` that `int()` reads; `_ignore_` and
+  `_order_`. A `_sunder_` member name, and an `IntEnum` `str` that
+  `int()` does not read, are E0404 with CPython's `ValueError` (CLS-47).
 - `TypeGuard[T]` and `TypeIs[T]` of a list, a set, a dict or a
   `tuple[T, ...]`, which narrow an `object` or `Any` variable by a test of
   its items, and as the result of a method, which narrows its first

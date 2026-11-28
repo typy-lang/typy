@@ -97,12 +97,6 @@ fn what_cpython_refuses_when_the_class_statement_runs_is_reported() {
 fn forms_of_a_later_release_are_planned() {
     let cases = [
         ("class C(Enum):\n    X = 1.5\n", "CLS-47"),
-        (
-            "from enum import auto\nclass C(Enum):\n    X = auto(value=1)\n",
-            "CLS-47",
-        ),
-        ("class C(Enum):\n    X: int = 1\n", "CLS-47"),
-        ("class C(Enum):\n    _x_ = 1\n", "CLS-47"),
         ("class C(Enum):\n    name = 1\n", "CLS-47"),
         (
             "class C(Enum):\n    X = 1\n    def __init__(self, value: int) -> None:\n        pass\n",
@@ -129,10 +123,6 @@ fn forms_of_a_later_release_are_planned() {
         ),
         (
             "from enum import Flag\nclass C(Flag):\n    X = 'x'\n",
-            "CLS-47",
-        ),
-        (
-            "from enum import IntEnum\nclass C(IntEnum):\n    X = 'x'\n",
             "CLS-47",
         ),
     ];
@@ -303,9 +293,6 @@ fn members_of_every_written_form_are_read_or_planned() {
         "import enum\nclass C(enum.ReprEnum):\n    X = 1\n",
         "from enum import Enum\nclass C(Enum, boundary=1):\n    X = 1\n",
         "from enum import Enum\ndef keep[T](cls: T) -> T:\n    return cls\n@keep\nclass C(Enum):\n    X = 1\n",
-        "from enum import Enum\nclass C(Enum):\n    X, Y = 1, 2\n",
-        "from enum import Enum\nclass C(Enum):\n    X = Y = 1\n",
-        "from enum import Enum, auto\nclass C(Enum):\n    X = auto(1)\n",
         "from enum import Enum\nclass C(Enum):\n    X = int()\n",
     ];
     for source in planned {
@@ -319,6 +306,49 @@ fn members_of_every_written_form_are_read_or_planned() {
     }
     // A keyword other than `value` is refused as any other call of the class.
     assert_eq!(app(&format!("{COLOR}print(Color(val=1))\n")), ["E0404"]);
+}
+
+#[test]
+fn cls_47_members_of_several_targets_tuples_annotations_and_auto_values_are_read() {
+    let source = "from enum import Enum, IntEnum, auto\nclass C(Enum):\n    _ignore_ = 'T'\n    \
+                  _order_ = 'A B D E F'\n    T = 0\n    A: int = 1\n    B = G = 2\n    \
+                  D, E = 3, 4\n    F = auto(9)\nclass N(IntEnum):\n    X = ' 1_0 '\n\
+                  print(list(C), C.G is C.B, N.X + 1)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn cls_47_what_cpython_raises_for_an_enum_body_is_reported() {
+    let cases = [
+        ("class C(Enum):\n    _x_ = 1\n", "ValueError"),
+        (
+            "from enum import IntEnum\nclass C(IntEnum):\n    X = 'x'\n",
+            "ValueError",
+        ),
+        (
+            "class C(Enum):\n    _order_ = 'B A'\n    A = 1\n    B = 2\n",
+            "TypeError",
+        ),
+        ("class C(Enum):\n    A = B = 1\n    B = 2\n", "TypeError"),
+    ];
+    for (body, raised) in cases {
+        let source = format!("from enum import Enum\n{body}");
+        let found = messages(&source);
+        assert!(
+            found
+                .iter()
+                .any(|(code, text, _)| code == "E0404" && text.contains(raised)),
+            "{source}\n{found:?}"
+        );
+    }
+    assert_eq!(
+        app("from enum import Enum\nclass C(Enum):\n    _ignore_ = 1\n"),
+        ["E0201"]
+    );
+    assert_eq!(
+        app("from enum import Enum\nclass C(Enum):\n    A, B = range(2)\n"),
+        ["E0201"]
+    );
 }
 
 #[test]

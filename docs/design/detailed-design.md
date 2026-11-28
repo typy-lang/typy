@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.190 |
+| Version | 2.191 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -1483,9 +1483,17 @@ refuses, with E0434, `super_method`, `unbound_call` and
 finds as the nearest class defining the name.
 `check/dataclass/enum_class.rs` expands a class whose base is `enum.Enum`
 into an ordinary class before the checker reads it (CLS-44, ADR-0093,
-ADR-0116). `expand_enum` reads each `name = value` of the body as a
-member, its value a `LiteralValue` or what `next_value` gives `auto()`,
-and an alias when its value `equals` an earlier member's; it writes each
+ADR-0116). `expand_enum` reads the members each statement of the body
+`assignments` gives: each target of `X = Y = value`, the later ones
+aliases of the first (`alias_target`), each name of a tuple paired with a
+tuple display of as many values, and an annotated `X: T = value`
+(CLS-47). A member's value is a `LiteralValue`, the value `auto(value)`
+names, or what `next_value` gives `auto()`; an `IntEnum` member's `str`
+becomes the `int` `int_of_text` reads, and the member is an alias when
+its value `equals` an earlier member's. `ignored_names` drops the names
+`_ignore_` lists, `order_refused` checks `_order_`, and a `_sunder_` name
+or a `str` `int()` does not read is `value_error`, E0404 with CPython's
+text. It writes each
 member's class variable as a call of `ENUM_MEMBER` followed by the class
 name, or the class variable of the member an alias names, then the body
 the class wrote, then `__init__`, `name`, `value`, `__repr__`, `__str__`
