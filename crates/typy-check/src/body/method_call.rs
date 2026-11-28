@@ -163,6 +163,12 @@ impl BodyChecker<'_> {
         if receiver.ty.has_error() {
             return Self::invalid_call(span);
         }
+        // A method of a structure class is called through its object or the class (FFI-11).
+        let receiver = match self.structure_method_call(receiver, name, (arguments, keywords), span)
+        {
+            Ok(call) => return call,
+            Err(receiver) => receiver,
+        };
         let receiver = match self.named_tuple_call(receiver, name, (arguments, keywords), span) {
             Ok(call) => return call,
             Err(receiver) => receiver,

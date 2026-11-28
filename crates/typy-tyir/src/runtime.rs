@@ -770,6 +770,11 @@ pub enum RuntimeFunction {
     /// Assigns a structure's field that is an array of `c_wchar` from a `str`; `ValueError`
     /// when it does not fit.
     CdataSetWideCharsField,
+    /// The value of a bit field of a structure: bits of an integer, by their sign for a
+    /// signed type (FFI-11).
+    CdataGetBits,
+    /// Writes a bit field's bits, wrapped to their width.
+    CdataSetBits,
 }
 
 /// The parameter types, result type and raising behaviour of a runtime function.
@@ -828,7 +833,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 537] = [
+    pub const ALL: [Self; 539] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -1366,6 +1371,8 @@ impl RuntimeFunction {
         Self::CtypesStringBufferSized,
         Self::CdataSetCharsField,
         Self::CdataSetWideCharsField,
+        Self::CdataGetBits,
+        Self::CdataSetBits,
     ];
 
     /// Returns true when the function may call a type object's `equal`, `order`, `hash` or
@@ -1482,6 +1489,8 @@ impl RuntimeFunction {
             Self::CdataSetWideChar
             | Self::CdataSetWideCharsValue
             | Self::CdataSetWideCharsField => signature(&[CDATA, STR], Unit, true),
+            Self::CdataGetBits => signature(&[CDATA, Bits, Int, Int, Int], Int, false),
+            Self::CdataSetBits => signature(&[CDATA, Bits, Int, Int, Int, Int], Unit, false),
             Self::CdataGetWideText => signature(&[CDATA], OPTIONAL_STR, false),
             Self::CdataSetWideText => signature(&[CDATA, OPTIONAL_STR], Unit, false),
             Self::CtypesWideText => signature(&[STR], BYTES, false),
@@ -2535,6 +2544,8 @@ impl RuntimeFunction {
             Self::CtypesStringBufferSized => "ctypes_string_buffer_sized",
             Self::CdataSetCharsField => "cdata_set_chars_field",
             Self::CdataSetWideCharsField => "cdata_set_wide_chars_field",
+            Self::CdataGetBits => "cdata_get_bits",
+            Self::CdataSetBits => "cdata_set_bits",
         }
     }
 }

@@ -255,6 +255,15 @@ fn ctypes_annotation(annotation: &Expr, scope: &AnnotationScope<'_>) -> Option<T
     {
         return Some(Type::CData(class.clone()));
     }
+    // `type[S]` of a structure class names the class itself, as a class method takes it
+    // (FFI-11).
+    if let Expr::Subscript { value, index, .. } = annotation
+        && matches!(value.as_ref(), Expr::Name { id, .. } if id == "type")
+        && let Expr::Name { id, .. } = index.as_ref()
+        && let Some(class) = scope.structures.get(id)
+    {
+        return Some(Type::CDataClass(class.clone()));
+    }
     if !matches!(annotation, Expr::Name { .. } | Expr::Attribute { .. }) {
         return None;
     }

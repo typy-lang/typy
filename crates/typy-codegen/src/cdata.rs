@@ -5,7 +5,7 @@ use inkwell::AddressSpace;
 use inkwell::values::{BasicValue, PointerValue};
 use typy_tyir::{CDataShape, CType};
 
-use crate::class::{repr_type, runtime_global, runtime_symbol, type_object_type};
+use crate::class::{named_writer, repr_type, runtime_global, runtime_symbol, type_object_type};
 use crate::error::CodegenError;
 use crate::function::Shared;
 use crate::layout::{IMMORTAL, TYPE_TYPE_ID};
@@ -50,8 +50,8 @@ fn ctype_code(ty: CType) -> Result<u64, CodegenError> {
 fn class_type<'ctx>(
     shared: &Shared<'_, 'ctx>,
     class: &typy_tyir::TyirCDataClass,
-    name: &str,
-) -> inkwell::values::StructValue<'ctx> {
+    (name, base): (&str, PointerValue<'ctx>),
+) -> Result<inkwell::values::StructValue<'ctx>, CodegenError> {
     let context = shared.context;
     let (word, half) = (context.i64_type(), context.i32_type());
     let pointer = context.ptr_type(AddressSpace::default());
@@ -76,15 +76,25 @@ fn class_type<'ctx>(
         "typy_rt_cdata_truth",
         context.bool_type().fn_type(&[pointer.into()], false),
     );
-    let repr = runtime_symbol(shared, "typy_rt_cdata_repr", repr_type(shared));
+    // A structure class's `__repr__` and `__str__` write its objects (FFI-11).
+    let repr = match class.repr {
+        Some(method) => named_writer(shared, &format!("{name}.repr"), method, repr_type(shared))?,
+        None => runtime_symbol(shared, "typy_rt_cdata_repr", repr_type(shared)),
+    };
+    let str = match class.str {
+        Some(method) => named_writer(shared, &format!("{name}.str"), method, repr_type(shared))?
+            .as_global_value()
+            .as_pointer_value(),
+        None => null,
+    };
     let slot = |function: inkwell::values::FunctionValue<'ctx>| {
         function.as_global_value().as_pointer_value().into()
     };
-    type_object_type(context).const_named_struct(&[
+    Ok(type_object_type(context).const_named_struct(&[
         header.into(),
         text(&class.type_name, "type_name").into(),
         word.const_int(class.type_name.len() as u64, false).into(),
-        runtime_global(shared, "typy_rt_cdata_type").into(),
+        base.into(),
         slot(truth),
         null.into(),
         null.into(),
@@ -93,7 +103,7 @@ fn class_type<'ctx>(
         text(&class.module, "module").into(),
         word.const_int(class.module.len() as u64, false).into(),
         null.into(),
-        null.into(),
+        str.into(),
         null.into(),
         null.into(),
         null.into(),
@@ -103,7 +113,7 @@ fn class_type<'ctx>(
         null.into(),
         null.into(),
         null.into(),
-    ])
+    ]))
 }
 
 /// Returns whether a value of the class at `index` holds a pointer: a pointer, a `c_char_p` or
@@ -117,7 +127,7 @@ fn holds_pointer(classes: &[typy_tyir::TyirCDataClass], index: u32) -> bool {
         ),
         Some(CDataShape::Pointer(_)) => true,
         Some(CDataShape::Array(item, _)) => holds_pointer(classes, *item),
-        Some(CDataShape::Structure(fields)) => fields
+        Some(CDataShape::Structure(fields, _)) => fields
             .iter()
             .any(|field| holds_pointer(classes, field.class)),
         None => false,
@@ -147,8 +157,10 @@ pub(crate) fn cdata_class<'ctx>(
         CDataShape::Scalar(ty) => (SCALAR, ctype_code(ty)?, pointer.const_null(), 0),
         CDataShape::Pointer(item) => (POINTER, 0, cdata_class(shared, item)?, 0),
         CDataShape::Array(item, length) => (ARRAY, 0, cdata_class(shared, item)?, length),
-        // A structure's fields are read where the compiler knows their offsets.
-        CDataShape::Structure(_) => (STRUCTURE, 0, pointer.const_null(), 0),
+        // A structure's fields are read where the compiler knows their offsets, and its item
+        // is the class it derives from, which a write of a derived object checks (FFI-11).
+        CDataShape::Structure(_, Some(base)) => (STRUCTURE, 0, cdata_class(shared, base)?, 0),
+        CDataShape::Structure(_, None) => (STRUCTURE, 0, pointer.const_null(), 0),
     };
     let text = context.const_string(class.name.as_bytes(), false);
     let text = Statics::global(
@@ -156,7 +168,13 @@ pub(crate) fn cdata_class<'ctx>(
         text.as_basic_value_enum(),
         &format!("{name}.name"),
     );
-    let type_object = class_type(shared, &class, &name);
+    // The type object of a derived structure is based on its base's, so `isinstance` with
+    // the base is true of its objects (FFI-11).
+    let base_type = match class.shape {
+        CDataShape::Structure(_, Some(_)) => item,
+        _ => runtime_global(shared, "typy_rt_cdata_type"),
+    };
+    let type_object = class_type(shared, &class, (&name, base_type))?;
     let value = context.const_struct(
         &[
             type_object.into(),

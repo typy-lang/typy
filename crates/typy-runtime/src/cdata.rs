@@ -3,6 +3,7 @@
 //! ADR-0048).
 
 mod address;
+mod bits;
 mod kept;
 mod made;
 mod slice;

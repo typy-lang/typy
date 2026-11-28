@@ -95,6 +95,8 @@ numbers[0] += 1
         shape: CDataShape::Scalar(CType::Int32),
         size: 4,
         align: 4,
+        repr: None,
+        str: None,
     };
     let pointer = TyirCDataClass {
         name: "LP_c_int".to_owned(),
@@ -103,6 +105,8 @@ numbers[0] += 1
         shape: CDataShape::Pointer(0),
         size: 8,
         align: 8,
+        repr: None,
+        str: None,
     };
     let array = TyirCDataClass {
         name: "c_int_Array_3".to_owned(),
@@ -111,6 +115,8 @@ numbers[0] += 1
         shape: CDataShape::Array(0, 3),
         size: 12,
         align: 4,
+        repr: None,
+        str: None,
     };
     assert_eq!(module.cdata_classes, [int, array, pointer]);
     assert_eq!(
@@ -157,7 +163,7 @@ print(q.y, (Point * 2)(p)[0].x)
         .unwrap();
     let class = &module.cdata_classes[point];
     assert_eq!((class.size, class.align), (16, 8));
-    let CDataShape::Structure(fields) = &class.shape else {
+    let CDataShape::Structure(fields, _) = &class.shape else {
         panic!("{class:?}")
     };
     assert_eq!(fields[1].offset, 8);

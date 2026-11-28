@@ -41,6 +41,11 @@ impl Foreign {
         self.structures = structures;
     }
 
+    /// Returns the program's structure and union classes, by their numbers.
+    pub(crate) fn structures(&self) -> &[std::sync::Arc<crate::ctypes::StructureClass>] {
+        &self.structures
+    }
+
     /// Returns the structure class a hidden name a structure class statement became stands
     /// for.
     pub(crate) fn structure_named(&self, name: &str) -> Option<CData> {

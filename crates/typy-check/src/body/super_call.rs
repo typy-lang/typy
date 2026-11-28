@@ -24,6 +24,10 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        // A method of a structure class calls through its base structure (FFI-11).
+        if let Some(owner) = self.structure_owner.clone() {
+            return self.structure_super_call(owner, name, (arguments, keywords), span);
+        }
         let Some(method) = self.method else {
             let diagnostic = Diagnostic::new(
                 DiagnosticCode::error(414),

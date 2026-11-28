@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.117 |
+| Version | 1.118 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -661,7 +661,7 @@ that the specification does not define.
 | FFI-08 | 0.5 | UT, E2E | `crates/typy-codegen/src/binding/tests.rs` for the binding and the stub; `crates/typy-cli/tests/end_to_end/library.rs`, tests named for FFI-08 and FFI-04: CPython and a TyPy program call a library through its binding, and CPython 3.12 to 3.15 parse the binding and the stub |
 | FFI-09 | 0.13 | IT | `tests/conformance/ffi/FFI-09_*.py` |
 | FFI-10 | 0.13 | UT, IT | `crates/typy-check/src/ctypes/tests.rs` for the character types and string parameters; `crates/typy-check/src/check/ctypes_declarations/tests.rs` and `length/tests.rs` for nested classes and lengths of `Final` names in declarations; `crates/typy-check/tests/integration/ctypes.rs` for each E0404 and E0402 of `cast`, `addressof`, `byref`, `create_string_buffer`, `contents` and array lengths; `crates/typy-runtime/src/cdata/made/tests.rs`, `address/tests.rs`, `slice/tests.rs` and `text/tests.rs` for classes made while running, the registered classes, checked writes, slices of arrays and pointers, and the character values, under Miri too; `tests/conformance/ffi/FFI-10_*.py` against CPython 3.12 to 3.15, or 3.14 and 3.15 for the messages 3.14 changed |
-| FFI-11 | 0.13 | UT, IT | `crates/typy-check/src/check/ctypes_declarations/tests.rs` and `crates/typy-check/tests/integration/ctypes.rs` for each E0201 of a structure form planned for 1.0; `tests/conformance/ffi/FFI-11_*.py` |
+| FFI-11 | 0.13 | UT, IT | `crates/typy-check/src/ctypes/structure/layout/tests.rs` for each layout against the offsets, bits, sizes and alignments CPython 3.15 gives the same declarations, GCC's and Microsoft's, unions, bases, `_pack_` and `_align_`, and each layout CPython refuses; `crates/typy-check/src/check/ctypes_declarations/tests.rs` for each E0430 and E0201 of a structure class body; `crates/typy-check/tests/integration/ctypes.rs` for reads, writes and calls a structure's members refuse; `crates/typy-runtime/src/cdata/bits/tests.rs` and `address/tests.rs` for bit fields and objects of derived structures written where their base is, under Miri too; `tests/conformance/ffi/FFI-11_*.py` against CPython, from 3.14 for bit fields and the `_pack_` warning, which 3.14 changed |
 | FFI-12 | 0.6 | UT, E2E | `crates/typy-codegen/src/structure_abi/tests.rs` for each target's classification against clang 19's lowering of the same C structures; `crates/typy-cli/tests/end_to_end/structures.rs` run for each target, under `qemu-aarch64` for AArch64, against CPython on x86_64 |
 | FFI-13 | 0.7 | UT, E2E | `crates/typy-codegen/src/foreign/stack_argument/tests.rs` for the registers arguments take and each type's width and attribute on the stack; `crates/typy-codegen/tests/codegen.rs` for the arguments of one call on each target; `crates/typy-cli/tests/end_to_end/structures.rs` calling C functions with more narrow arguments than registers, on each architecture and on the `macos-15` job; the FFI-03 conformance test of integer types, whose C functions are wider than their declarations |
 | FFI-14 | 0.7 | UT, IT | `crates/typy-check/src/check/ctypes_declarations/tests.rs` for a library without a name; `tests/conformance/ffi/FFI-14_*.py` on Linux and on the `macos-15` job, and the tests of FFI-02 and FFI-03, which call the C and maths libraries through `CDLL(None)` |

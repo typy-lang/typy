@@ -244,11 +244,18 @@ fn slot_writer<'ctx>(
     method: typy_tyir::FunctionId,
     ty: inkwell::types::FunctionType<'ctx>,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let function = shared.module.add_function(
-        &format!("typy.class{index}.{slot}"),
-        ty,
-        Some(Linkage::Private),
-    );
+    named_writer(shared, &format!("typy.class{index}.{slot}"), method, ty)
+}
+
+/// Returns a function `name` of type `ty` that calls `method` with its arguments, and adds a
+/// null exception to the result when the method cannot raise.
+pub(crate) fn named_writer<'ctx>(
+    shared: &Shared<'_, 'ctx>,
+    name: &str,
+    method: typy_tyir::FunctionId,
+    ty: inkwell::types::FunctionType<'ctx>,
+) -> Result<FunctionValue<'ctx>, CodegenError> {
+    let function = shared.module.add_function(name, ty, Some(Linkage::Private));
     let builder = shared.context.create_builder();
     builder.position_at_end(shared.context.append_basic_block(function, ""));
     let parameters: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =

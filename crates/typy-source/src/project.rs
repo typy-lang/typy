@@ -8,7 +8,7 @@ use typy_diagnostics::{
     TextOffset,
 };
 
-use crate::built_in_import::add_built_in_imports;
+use crate::built_in_import::{add_built_in_imports, add_warnings_import};
 use crate::loader::{
     Import, Location, STDLIB_DIRECTORY, build_dependent, embedded, imports, initialisation_order,
     is_build_dependent, is_preloaded, is_standard, locate, not_found,
@@ -255,6 +255,8 @@ impl Loader<'_> {
                     self.settings.python_floor,
                     id,
                 );
+                // A structure laid out with `_pack_` may warn as it is made (FFI-11).
+                add_warnings_import(&mut syntax.body, file.text(), id);
                 self.modules.insert(
                     name.clone(),
                     Module {

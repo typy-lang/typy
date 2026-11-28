@@ -16,6 +16,8 @@ fn scalar(ty: CType, size: u64) -> TyirCDataClass {
         shape: CDataShape::Scalar(ty),
         size,
         align: size,
+        repr: None,
+        str: None,
     }
 }
 
@@ -32,9 +34,12 @@ fn structure(fields: &[(u64, u32)], size: u64) -> TyirCDataClass {
                     class: *class,
                 })
                 .collect(),
+            None,
         ),
         size,
         align: 8,
+        repr: None,
+        str: None,
     }
 }
 
@@ -77,6 +82,8 @@ fn classes() -> Vec<TyirCDataClass> {
             shape: CDataShape::Array(2, 3),
             size: 12,
             align: 4,
+            repr: None,
+            str: None,
         },
         scalar(CType::Int8, 1),
         scalar(CType::Int64, 8),

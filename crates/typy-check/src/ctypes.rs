@@ -4,7 +4,8 @@
 
 mod structure;
 
-pub use structure::{StructureClass, StructureField};
+pub use structure::{BitField, MemberKind, StructureClass, StructureField, StructureMember};
+pub(crate) use structure::{FieldRequest, LayoutOptions, lay_out};
 
 use std::sync::Arc;
 
@@ -248,6 +249,9 @@ impl CData {
                     && (length.is_none() || given_length.is_none() || length == given_length)
             }
             (Self::Pointer(target), Self::Pointer(given_target)) => target.may_be(given_target),
+            // An object of a derived structure is written where its base is, as its first
+            // bytes (FFI-11).
+            (Self::Structure(wanted), Self::Structure(given)) => given.derives_from(wanted),
             _ => self == given,
         }
     }
@@ -261,6 +265,17 @@ impl CData {
             Self::Array(item, _) if **item == Self::Scalar(CType::Char) => Some(Type::Bytes),
             Self::Array(item, _) if **item == Self::Scalar(CType::WideChar) => Some(Type::Str),
             _ => None,
+        }
+    }
+
+    /// Returns whether an object of the class has its size: every structure or union it holds
+    /// by value has its `_fields_` laid out (FFI-11).
+    #[must_use]
+    pub fn is_laid_out(&self) -> bool {
+        match self {
+            Self::Structure(structure) => structure.is_laid_out(),
+            Self::Array(item, _) => item.is_laid_out(),
+            Self::Scalar(_) | Self::Pointer(_) => true,
         }
     }
 
@@ -283,7 +298,7 @@ impl CData {
             Self::Scalar(ty) => ty.size(),
             Self::Pointer(_) => 8,
             Self::Array(item, length) => item.size() * u64::from(length.unwrap_or(0)),
-            Self::Structure(structure) => structure.size,
+            Self::Structure(structure) => structure.size(),
         }
     }
 
@@ -294,7 +309,7 @@ impl CData {
             Self::Scalar(ty) => ty.size(),
             Self::Pointer(_) => 8,
             Self::Array(item, _) => item.align(),
-            Self::Structure(structure) => structure.align,
+            Self::Structure(structure) => structure.align(),
         }
     }
 
@@ -343,11 +358,20 @@ impl CData {
             Self::Pointer(target) => match ty {
                 Type::CData(Self::Pointer(other)) if !by_reference => other == target,
                 Type::CData(Self::Array(item, _)) => item == target,
+                // An object of a derived structure passes by reference where its base does.
+                Type::CData(Self::Structure(other))
+                    if let Self::Structure(base) = target.as_ref() =>
+                {
+                    other.derives_from(base)
+                }
                 Type::CData(other) => other == target.as_ref(),
                 Type::NoneType => !by_reference,
                 _ => false,
             },
-            Self::Structure(_) => !by_reference && *ty == Type::CData(self.clone()),
+            Self::Structure(wanted) => {
+                !by_reference
+                    && matches!(ty, Type::CData(Self::Structure(given)) if given.derives_from(wanted))
+            }
             Self::Array(..) => false,
         }
     }

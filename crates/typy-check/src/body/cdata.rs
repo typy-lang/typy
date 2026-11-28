@@ -8,6 +8,8 @@ use typy_source::syntax::{Expr, Identifier, Keyword};
 
 use super::BodyChecker;
 use super::builtin_module::{BuiltinName, ModuleFunction};
+use std::sync::Arc;
+
 use crate::ctypes::{CData, CType, CtypesFunction, StructureClass};
 use crate::typed::{AssignTarget, CDataExpr, CDataPlace, TypedConstant, TypedExpr, TypedExprKind};
 use crate::types::Type;
@@ -229,6 +231,10 @@ impl BodyChecker<'_> {
         let Type::CDataClass(of) = class.ty.clone() else {
             unreachable!("the caller gives a class value")
         };
+        // A structure is made of the class the value holds, through its `__init__` (FFI-11).
+        if let CData::Structure(structure) = &of {
+            return self.structure_new(class, structure, (arguments, keywords), span);
+        }
         let made = self.cdata_new(&of, arguments, keywords, span);
         if of.is_static() {
             return made;
@@ -325,15 +331,33 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        let structure = Arc::new(structure.clone());
+        let class = Self::cdata_class(CData::Structure(Arc::clone(&structure)), span);
+        self.structure_new(class, &structure, (arguments, keywords), span)
+    }
+
+    /// Returns the values `arguments` and `keywords` give the fields of `structure`, each with
+    /// the field's position: positional ones in field order, then keywords by name, each field
+    /// once, as `Structure.__init__` takes them.
+    pub(super) fn structure_values(
+        &mut self,
+        structure: &StructureClass,
+        arguments: &[Expr],
+        keywords: &[Keyword],
+    ) -> Vec<(usize, TypedExpr)> {
         let name = &structure.name;
         let mut given: Vec<(usize, TypedExpr)> = Vec::new();
         for (position, argument) in arguments.iter().enumerate() {
             let value = self.expression(argument);
-            let Some(field) = structure.fields.get(position) else {
+            let Some(field) = structure.fields().get(position) else {
                 let message = format!(
                     "`{name}` has {} field{}, and {} positional arguments are given",
-                    structure.fields.len(),
-                    if structure.fields.len() == 1 { "" } else { "s" },
+                    structure.fields().len(),
+                    if structure.fields().len() == 1 {
+                        ""
+                    } else {
+                        "s"
+                    },
                     arguments.len()
                 );
                 self.diagnostics.push(mismatch(404, value.span, message));
@@ -364,12 +388,7 @@ impl BodyChecker<'_> {
             self.check_field(&field.class, &value.ty, (404, value.span), &what);
             given.push((position, value));
         }
-        let ty = Type::CData(CData::Structure(std::sync::Arc::new(structure.clone())));
-        Self::typed(
-            TypedExprKind::CData(CDataExpr::NewStructure(given)),
-            ty,
-            span,
-        )
+        given
     }
 
     /// Reports a value of type `ty` that a structure's field of class `class` does not take:
@@ -500,9 +519,9 @@ impl BodyChecker<'_> {
                     span,
                 )
             }
-            (name, CData::Structure(structure))
-                if let Some((field, found)) = structure.field(name) =>
-            {
+            (name, CData::Structure(structure)) if let Some(path) = structure.path(name) => {
+                let (object, owner, field) = Self::field_owner(object, structure, &path, span);
+                let found = &owner.fields()[field];
                 let ty = found
                     .class
                     .field_text()
@@ -516,11 +535,49 @@ impl BodyChecker<'_> {
                     span,
                 )
             }
+            (_, CData::Structure(structure)) => {
+                let structure = Arc::clone(structure);
+                if let Some(read) = self.structure_attribute(object, &structure, attribute, span) {
+                    read
+                } else {
+                    let error = no_attribute(&class, &attribute.name, attribute.span);
+                    self.error(error, span)
+                }
+            }
             (name, _) => {
                 let error = no_attribute(&class, name, attribute.span);
                 self.error(error, span)
             }
         }
+    }
+
+    /// Returns the object that holds the field `path` leads to in `object`, of class
+    /// `structure`, with that object's class and the field's position in it: `object` itself,
+    /// or an object over each field `_anonymous_` names on the way (FFI-11).
+    fn field_owner(
+        object: TypedExpr,
+        structure: &Arc<StructureClass>,
+        path: &[usize],
+        span: Span,
+    ) -> (TypedExpr, Arc<StructureClass>, usize) {
+        let mut object = object;
+        let mut owner = Arc::clone(structure);
+        let (last, through) = path.split_last().unwrap_or((&0, &[]));
+        for position in through {
+            let CData::Structure(inner) = owner.fields()[*position].class.clone() else {
+                unreachable!("an anonymous field holds a structure or a union")
+            };
+            object = Self::typed(
+                TypedExprKind::CData(CDataExpr::Field {
+                    object: Box::new(object),
+                    field: *position,
+                }),
+                Type::CData(CData::Structure(Arc::clone(&inner))),
+                span,
+            );
+            owner = inner;
+        }
+        (object, owner, *last)
     }
 
     /// Checks `object[index]` of a pointer or an array of class `class`: the value of a
@@ -640,12 +697,16 @@ impl BodyChecker<'_> {
                 self.check_value(&class, ty, (402, span), &what);
                 CDataPlace::Value
             }
-            (name, CData::Structure(structure))
-                if let Some((field, found)) = structure.field(name) =>
-            {
+            (name, CData::Structure(structure)) if let Some(path) = structure.path(name) => {
+                let (owner_object, owner, field) =
+                    Self::field_owner(object, structure, &path, span);
+                let found = &owner.fields()[field];
                 let what = format!("the field `{name}` of `{}` is assigned", structure.name);
                 self.check_field(&found.class, ty, (402, span), &what);
-                CDataPlace::Field(field)
+                return Some(AssignTarget::CData {
+                    object: Box::new(owner_object),
+                    place: CDataPlace::Field(field),
+                });
             }
             // CPython points the pointer at any `ctypes` object (FFI-10).
             ("contents", CData::Pointer(_)) => {
@@ -672,6 +733,10 @@ impl BodyChecker<'_> {
                     self.diagnostics.push(mismatch(402, span, message));
                 }
                 CDataPlace::Text { raw: name == "raw" }
+            }
+            (_, CData::Structure(structure)) => {
+                let structure = Arc::clone(structure);
+                return self.structure_member_target(object, &structure, attribute, ty, span);
             }
             (name, _) => {
                 self.diagnostics

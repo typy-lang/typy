@@ -291,18 +291,18 @@ fn a_structure_class_is_laid_out_and_its_statement_binds_its_name_to_it() {
     let point = CData::Structure(Arc::clone(&structures[0]));
     let boxed = &structures[1];
     assert_eq!((boxed.name.as_str(), boxed.module.as_str()), ("Box", "app"));
-    let offsets: Vec<u64> = boxed.fields.iter().map(|field| field.offset).collect();
+    let offsets: Vec<u64> = boxed.fields().iter().map(|field| field.offset).collect();
     assert_eq!(offsets, [0, 16, 32, 48, 56]);
-    assert_eq!(boxed.size, 88);
+    assert_eq!(boxed.size(), 88);
     assert_eq!(
-        boxed.fields[3].class,
+        boxed.fields()[3].class,
         CData::Pointer(Box::new(point.clone()))
     );
     assert_eq!(
-        boxed.fields[4].class,
+        boxed.fields()[4].class,
         CData::Array(Box::new(point.clone()), Some(2))
     );
-    assert_eq!(structures[2].size, 0);
+    assert_eq!(structures[2].size(), 0);
     let declared = found.function("lib", "f").unwrap();
     assert_eq!(declared.result, Some(Restype::Of(point)));
     // The class statement became `Box = <structure 1>`.
@@ -337,7 +337,7 @@ fn ffi_10_pointers_and_arrays_nest_and_a_final_name_gives_a_length() {
     let int = CData::Scalar(CType::Int32);
     let pair = CData::Array(Box::new(int.clone()), Some(2));
     let grid = &structures[0];
-    let classes: Vec<&CData> = grid.fields.iter().map(|field| &field.class).collect();
+    let classes: Vec<&CData> = grid.fields().iter().map(|field| &field.class).collect();
     assert_eq!(
         classes,
         [
@@ -347,7 +347,7 @@ fn ffi_10_pointers_and_arrays_nest_and_a_final_name_gives_a_length() {
             &CData::Pointer(Box::new(CData::Pointer(Box::new(int)))),
         ]
     );
-    assert_eq!(grid.size, 48);
+    assert_eq!(grid.size(), 48);
     let declared = found.function("lib", "f").unwrap();
     let char_pointer = CData::Pointer(Box::new(CData::Scalar(CType::Char)));
     assert_eq!(
@@ -357,19 +357,24 @@ fn ffi_10_pointers_and_arrays_nest_and_a_final_name_gives_a_length() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one row per refused form")]
 fn each_part_of_a_structure_class_typy_does_not_compile_is_refused() {
     for (source, message) in [
         (
-            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int)]\n    def area(self) -> int:\n        return 0\n",
-            "E0201 a `Structure` subclass with methods or class attributes other than one `_fields_` is planned for TyPy 0.13 (FFI-11)",
+            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int)]\n    def __eq__(self, other: object) -> bool:\n        return True\n",
+            "E0201 the special method `__eq__` of a structure class is planned for TyPy 1.0 (FFI-16)",
         ),
         (
-            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int, 3)]\n",
-            "E0201 a bit field is planned for TyPy 0.13 (FFI-11)",
+            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_double, 3)]\n",
+            "E0430 bit fields not allowed for type c_double",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int, bits)]\n",
+            "E0430 number of bits invalid for bit field 'x'",
         ),
         (
             "@decorate\nclass S(ctypes.Structure):\n    pass\n",
-            "E0201 a `Structure` subclass with decorators, keywords or type parameters is planned",
+            "E0201 a `Structure` or `Union` subclass with decorators, keywords or type parameters",
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int), (\"x\", ctypes.c_int)]\n",
@@ -377,11 +382,11 @@ fn each_part_of_a_structure_class_typy_does_not_compile_is_refused() {
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = fields\n",
-            "E0430 `_fields_` is a list of `(name, type)` pairs written in the class",
+            "E0430 `_fields_` is a list of `(name, type)` pairs written where it is assigned",
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = [x]\n",
-            "E0430 each item of `_fields_` is a `(name, type)` pair",
+            "E0430 each item of `_fields_` is a `(name, type)` pair or a `(name, type, bits)`",
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = [(name, ctypes.c_int)]\n",
@@ -392,24 +397,84 @@ fn each_part_of_a_structure_class_typy_does_not_compile_is_refused() {
             "E0430 this is not one of the `ctypes` types TyPy compiles",
         ),
         (
-            "class S(ctypes.Structure):\n    pass\nclass T(S):\n    pass\n",
-            "E0201 a subclass of a `Structure` subclass is planned for TyPy 0.13 (FFI-11)",
+            "class S(ctypes.Structure):\n    pass\nclass T(S, ctypes.Union):\n    pass\n",
+            "E0201 a `Structure` or `Union` subclass with several bases is planned for TyPy 2.0",
         ),
         (
             "class S(ctypes.Structure, metaclass=Meta):\n    pass\n",
-            "E0201 a `Structure` subclass with decorators, keywords or type parameters is planned",
+            "E0201 a `Structure` or `Union` subclass with decorators, keywords or type parameters",
         ),
         (
             "class S[T](ctypes.Structure):\n    pass\n",
-            "E0201 a `Structure` subclass with decorators, keywords or type parameters is planned",
+            "E0201 a `Structure` or `Union` subclass with decorators, keywords or type parameters",
         ),
         (
             "class S(ctypes.Structure):\n    pass\n    \"\"\"Late.\"\"\"\n",
-            "E0201 a `Structure` subclass with methods or class attributes other than one",
+            "E0201 a statement other than a `def` or an assignment to one name in a structure",
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = []\n    _fields_ = []\n",
-            "E0201 a `Structure` subclass with methods or class attributes other than one",
+            "E0430 `_fields_` is assigned twice in the class",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _pack_ = -1\n    _fields_ = []\n",
+            "E0430 _pack_ must be a non-negative integer",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _align_ = size\n    _fields_ = []\n",
+            "E0430 _align_ must be an integer",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _layout_ = \"x\"\n    _fields_ = []\n",
+            "E0430 unknown _layout_: 'x'",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _layout_ = layout\n    _fields_ = []\n",
+            "E0430 `_layout_` is a string literal",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _anonymous_ = names\n    _fields_ = []\n",
+            "E0430 `_anonymous_` is a list of field names written in the class",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _anonymous_ = (\"x\",)\n",
+            "E0430 `_anonymous_` names fields of the class's own `_fields_`",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _anonymous_ = (\"x\",)\n    _fields_ = [(\"x\", ctypes.c_int)]\n",
+            "E0430 `_anonymous_` names `x`, which is no field of a structure or union class",
+        ),
+        (
+            "class S(ctypes.Structure):\n    pass\nS._fields_ = []\nS._fields_ = []\n",
+            "E0430 _fields_ is final",
+        ),
+        (
+            "class S(ctypes.Structure):\n    pass\nclass T(ctypes.Structure):\n    _fields_ = [(\"s\", S)]\nS._fields_ = []\n",
+            "E0430 the field `s` holds a class whose `_fields_` are not assigned yet",
+        ),
+        (
+            "class S(ctypes.Structure):\n    pass\nclass T(S):\n    pass\nS._fields_ = []\n",
+            "E0430 the class `S` is derived from before its `_fields_` are assigned",
+        ),
+        (
+            "class S(ctypes.Structure):\n    @decorate\n    def m(self) -> None:\n        pass\n",
+            "E0201 a decorator other than `staticmethod`, `classmethod`, `property`",
+        ),
+        (
+            "class S(ctypes.Structure):\n    def m() -> None:\n        pass\n",
+            "E0430 the method `m` takes no object or class first",
+        ),
+        (
+            "class S(ctypes.Structure):\n    @x.setter\n    def x(self, v: int) -> None:\n        pass\n",
+            "E0430 the setter of `x` comes before its property",
+        ),
+        (
+            "class S(ctypes.Structure):\n    def m(self) -> None:\n        pass\n    def m(self) -> None:\n        pass\n",
+            "E0201 `m` defined twice in a structure class is planned for TyPy 1.0 (FFI-16)",
+        ),
+        (
+            "class S(ctypes.Structure):\n    def m(self) -> None:\n        pass\nclass T(S):\n    def m(self) -> None:\n        pass\n",
+            "E0201 `m` defined again in a class derived from a structure is planned for TyPy 1.0",
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = [(\"x\", tools.shapes.Point)]\n",

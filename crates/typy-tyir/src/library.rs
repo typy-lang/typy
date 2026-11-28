@@ -180,6 +180,10 @@ pub struct TyirCDataClass {
     pub size: u64,
     /// The alignment of an object, which a structure passed by value is copied with.
     pub align: u64,
+    /// The `__repr__` of a structure class that defines one, which `repr` calls (FFI-11).
+    pub repr: Option<FunctionId>,
+    /// The `__str__` of a structure class that defines one, which `str` calls (FFI-11).
+    pub str: Option<FunctionId>,
 }
 
 /// What the objects of a `ctypes` class hold.
@@ -191,8 +195,9 @@ pub enum CDataShape {
     Pointer(u32),
     /// This many items of the class at this index.
     Array(u32, u64),
-    /// The fields of a structure, in order.
-    Structure(Vec<TyirField>),
+    /// The fields of a structure or a union, in order, the base's first, and the class at
+    /// this index it derives from, whose type object its own is based on (FFI-11).
+    Structure(Vec<TyirField>, Option<u32>),
 }
 
 /// A field of a structure class: where it starts, and its class by its index.

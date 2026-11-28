@@ -17,6 +17,7 @@ mod stdlib_names;
 pub mod syntax;
 mod version;
 
+pub use built_in_import::WARNINGS;
 pub use lazy::{is_lazy, lazy_modules};
 pub use line_index::LineIndex;
 pub use loader::{ANNOTATION_MODULES, Import, absolute_name, is_embedded_path, name_added_in};

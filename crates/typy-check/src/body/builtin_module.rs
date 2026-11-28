@@ -214,15 +214,12 @@ impl Program {
             ));
         }
         let (message, rule) = match name {
-            "Structure" => (
-                "`ctypes.Structure` other than as the one base of a class at module level is \
-                 planned for TyPy 0.13 (FFI-11)"
-                    .to_owned(),
-                RuleId::FFI_11,
-            ),
-            "Union" => (
-                "`ctypes.Union` is planned for TyPy 0.13 (FFI-11)".to_owned(),
-                RuleId::FFI_11,
+            "Structure" | "Union" => (
+                format!(
+                    "`ctypes.{name}` other than as the one base of a class at module level is \
+                     planned for TyPy 1.0 (FFI-16)"
+                ),
+                RuleId::FFI_16,
             ),
             "CFUNCTYPE" => (
                 "`ctypes.CFUNCTYPE` is planned for TyPy 0.13 (FFI-06)".to_owned(),

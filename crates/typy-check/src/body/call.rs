@@ -24,7 +24,10 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Result<TypedExpr, TypedExpr> {
         match &read.ty {
-            Type::CDataClass(class) if !class.is_static() => {
+            // A structure class value may hold a class derived from it (FFI-11).
+            Type::CDataClass(class)
+                if !class.is_static() || matches!(class, crate::ctypes::CData::Structure(_)) =>
+            {
                 Ok(self.cdata_new_value(read, arguments, keywords, span))
             }
             Type::CtypesFunction(function) => {
@@ -243,7 +246,8 @@ impl BodyChecker<'_> {
         // `cls` of a class method holds its class exactly, as each class has its own copy
         // of the method (ADR-0025).
         let exact = self.is_class_method_class(symbol);
-        if matches!(&ty, Type::CDataClass(class) if !class.is_static())
+        if matches!(&ty, Type::CDataClass(class)
+            if !class.is_static() || matches!(class, crate::ctypes::CData::Structure(_)))
             || matches!(ty, Type::CtypesFunction(_))
         {
             let read = self.name(name, name_span);

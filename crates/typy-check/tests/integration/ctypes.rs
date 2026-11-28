@@ -515,7 +515,10 @@ fn each_use_of_a_structure_ctypes_would_refuse_is_an_error_where_it_is_compiled(
             "E0404 the field `next` of `Box` is a Point, where it takes a `LP_Point` or `None`",
         ),
         ("print(Point().z)\n", "E0412 `Point` has no field `z`"),
-        ("p = Point()\np.z = 1\n", "E0412 `Point` has no field `z`"),
+        (
+            "p = Point()\np.z = 1\n",
+            "E0201 assigning `z` of a `Point` object, which is no field, is planned for TyPy 2.0",
+        ),
         (
             "b = Box()\nb.corner = 5\n",
             "E0402 the field `corner` of `Box` is assigned an int, where it takes a `Point`",
@@ -523,11 +526,12 @@ fn each_use_of_a_structure_ctypes_would_refuse_is_an_error_where_it_is_compiled(
         ("print(Point()[0])\n", "E0401 a `Point` cannot be indexed"),
         (
             "class S(ctypes.Structure, Point):\n    pass\n",
-            "E0201 a `Structure` subclass with other bases is planned for TyPy 0.13 (FFI-11)",
+            "E0201 a `Structure` or `Union` subclass with several bases is planned for TyPy 2.0",
         ),
         (
             "x = ctypes.Union\n",
-            "E0201 `ctypes.Union` is planned for TyPy 0.13 (FFI-11)",
+            "E0201 `ctypes.Union` other than as the one base of a class at module level is \
+             planned for TyPy 1.0 (FFI-16)",
         ),
         (
             "libc.labs(Box())\n",
@@ -537,10 +541,7 @@ fn each_use_of_a_structure_ctypes_would_refuse_is_an_error_where_it_is_compiled(
             "libc.labs(ctypes.byref(Point()))\n",
             "E0404 argument 1 of `libc.labs` is `byref` of a Point, where",
         ),
-        (
-            "class U(ctypes.Union):\n    pass\n",
-            "E0201 a `ctypes.Union` subclass is planned for TyPy 0.13 (FFI-11)",
-        ),
+        ("print(Point.x)\n", "E0412"),
     ] {
         let found = refused(&format!("{SHAPES}{source}"));
         assert!(

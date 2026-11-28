@@ -649,6 +649,11 @@ impl Program {
         id
     }
 
+    /// Returns the type of the symbol `symbol`.
+    pub(crate) fn symbol_type(&self, symbol: SymbolId) -> &Type {
+        &self.symbols[symbol.0 as usize].ty
+    }
+
     /// Returns, for each name bound to a module, that module's classes.
     pub(crate) fn module_classes_of(
         &self,

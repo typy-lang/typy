@@ -94,7 +94,7 @@ pub fn lower(program: &TypedProgram) -> Result<TyirModule, Diagnostics> {
             allocator: typy_tyir::TyirAllocator::default(),
             foreign_libraries: foreign_libraries(program),
             foreign_functions: foreign_functions(program, &mut cdata_classes),
-            cdata_classes: cdata_classes.into_table(),
+            cdata_classes: cdata_classes.into_table(program),
             library: program
                 .exports
                 .as_ref()

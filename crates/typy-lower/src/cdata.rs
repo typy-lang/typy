@@ -2,7 +2,9 @@
 //! one entry of the module's table, and each use a call of the runtime's `cdata` functions
 //! with the class's address (FFI-03, ADR-0048).
 
-use typy_check::{CData, CDataExpr, CDataPlace, CType, CtypesFunction, Type, TypedExpr};
+use typy_check::{
+    CData, CDataExpr, CDataPlace, CType, CtypesFunction, StructureField, Type, TypedExpr,
+};
 use typy_diagnostics::Span;
 use typy_tyir::{
     CDataShape, Constant, CtypesValue, OptionalBase, RuntimeFunction, TyirCDataClass, TyirField,
@@ -28,6 +30,22 @@ impl CDataClasses {
         if let Some(index) = self.classes.iter().position(|(each, _)| each == class) {
             return u32::try_from(index).unwrap_or(u32::MAX);
         }
+        // The class takes its index first, so a pointer to it among its own fields finds it
+        // (FFI-11).
+        let index = self.classes.len();
+        self.classes.push((
+            class.clone(),
+            TyirCDataClass {
+                name: String::new(),
+                type_name: String::new(),
+                module: String::new(),
+                shape: CDataShape::Scalar(typy_tyir::CType::Int8),
+                size: 0,
+                align: 1,
+                repr: None,
+                str: None,
+            },
+        ));
         let (type_name, module) = match class {
             CData::Structure(structure) => (structure.name.clone(), structure.module.clone()),
             // CPython names an array's module as the one that made the class; one class of a
@@ -48,31 +66,34 @@ impl CDataClasses {
             // A structure's `repr` names its module.
             CData::Structure(structure) => {
                 let fields = structure
-                    .fields
+                    .fields()
                     .iter()
                     .map(|field| TyirField {
                         offset: field.offset,
                         class: self.intern(&field.class),
                     })
                     .collect();
+                let base = structure
+                    .base
+                    .as_ref()
+                    .map(|base| self.intern(&CData::Structure(std::sync::Arc::clone(base))));
                 (
-                    CDataShape::Structure(fields),
+                    CDataShape::Structure(fields, base),
                     format!("{}.{}", structure.module, structure.name),
                 )
             }
         };
-        self.classes.push((
-            class.clone(),
-            TyirCDataClass {
-                name,
-                type_name,
-                module,
-                shape,
-                size: class.size(),
-                align: class.align(),
-            },
-        ));
-        u32::try_from(self.classes.len() - 1).unwrap_or(u32::MAX)
+        self.classes[index].1 = TyirCDataClass {
+            name,
+            type_name,
+            module,
+            shape,
+            size: class.size(),
+            align: class.align(),
+            repr: None,
+            str: None,
+        };
+        u32::try_from(index).unwrap_or(u32::MAX)
     }
 
     /// Returns the index of `item`, the item class of an array a loop reads, adding it when
@@ -95,9 +116,36 @@ impl CDataClasses {
     }
 
     /// Returns the table of the module.
-    pub(crate) fn into_table(self) -> Vec<TyirCDataClass> {
-        self.classes.into_iter().map(|(_, class)| class).collect()
+    pub(crate) fn into_table(self, program: &typy_check::TypedProgram) -> Vec<TyirCDataClass> {
+        self.classes
+            .into_iter()
+            .map(|(class, mut table)| {
+                // A structure class's `__repr__` and `__str__` write its objects (FFI-11).
+                if let CData::Structure(structure) = &class {
+                    let method = |name: &str| text_method(program, structure, name);
+                    table.repr = method("__repr__");
+                    table.str = method("__str__");
+                }
+                table
+            })
+            .collect()
     }
+}
+
+/// Returns the function of the method `name` that `structure` defines or inherits: a module
+/// function of the class's module under the member's hidden name (FFI-11).
+fn text_method(
+    program: &typy_check::TypedProgram,
+    structure: &typy_check::StructureClass,
+    name: &str,
+) -> Option<typy_tyir::FunctionId> {
+    let (owner, _) = structure.member(name)?;
+    let hidden = typy_check::StructureClass::member_name(owner.id, name);
+    program
+        .functions
+        .iter()
+        .find(|function| function.name == hidden && function.module == owner.module)
+        .map(|function| typy_tyir::FunctionId(function.id.0))
 }
 
 /// Returns the class of a `ctypes` object of type `ty`.
@@ -162,12 +210,9 @@ fn field_text_function(class: &CData, write: bool) -> Option<RuntimeFunction> {
 }
 
 /// Returns the class of field `field` of a structure of type `ty`, with its offset.
-fn field_of(ty: &Type, field: usize) -> (&CData, u64) {
+fn field_of(ty: &Type, field: usize) -> StructureField {
     match class_of(ty) {
-        CData::Structure(structure) => {
-            let found = &structure.fields[field];
-            (&found.class, found.offset)
-        }
+        CData::Structure(structure) => structure.fields()[field].clone(),
         _ => unreachable!("the checker reads a field of a structure only"),
     }
 }
@@ -198,6 +243,16 @@ impl FunctionLowerer<'_> {
             }
             CDataExpr::New(arguments) => self.new_cdata(ty, arguments, span),
             CDataExpr::NewStructure(fields) => self.new_structure(ty, fields, span),
+            CDataExpr::NewStructureOf { class, fields } => {
+                self.new_structure_of(ty, class, fields, span)
+            }
+            CDataExpr::InitFields { object, fields } => {
+                let ty = object.ty.clone();
+                let object = self.expression(object);
+                self.fill_fields(&ty, object.value, fields, span);
+                self.release(object, span);
+                Self::borrowed(self.constant(Constant::Unit, span), TyirType::Unit)
+            }
             // The class of pointers to a class the program makes as it runs is made then
             // too (FFI-10).
             CDataExpr::Pointer(target) if !class_of(ty).is_static() => {
@@ -223,18 +278,9 @@ impl FunctionLowerer<'_> {
                 value
             }
             CDataExpr::Field { object, field } => {
-                let (class, offset) = field_of(&object.ty, *field);
+                let found = field_of(&object.ty, *field);
                 let object = self.expression(object);
-                let view = self.field_view(object.value, (class, offset), span);
-                // A field of `c_char` or `c_wchar` items reads as their text (FFI-10).
-                let value = match field_text_function(class, false) {
-                    Some(function) => {
-                        let text = self.call_runtime(function, vec![view.value], span);
-                        self.release(view, span);
-                        text
-                    }
-                    None => self.read_place(view, class, span),
-                };
+                let value = self.read_field(object.value, &found, span);
                 self.release(object, span);
                 value
             }
@@ -336,19 +382,121 @@ impl FunctionLowerer<'_> {
         let address = self.class_address(class_of(ty), span);
         let object = self.call_runtime(RuntimeFunction::CdataNew, vec![address], span);
         for (field, value) in values {
-            let (class, offset) = field_of(ty, field);
-            let view = self.field_view(object.value, (class, offset), span);
-            self.write_field(view, class, value, span);
+            let found = field_of(ty, field);
+            self.write_field(object.value, &found, value, span);
         }
         object
     }
 
-    /// Writes `value` into `view`, a structure's field of class `class`, and releases both:
-    /// the text of a field of `c_char` or `c_wchar` items, and as `write_place` writes it
-    /// otherwise (FFI-10).
-    fn write_field(&mut self, view: Lowered, class: &CData, value: Lowered, span: Span) {
-        let Some(function) = field_text_function(class, true) else {
-            return self.write_place(view, class, value, span);
+    /// Makes a structure of the class `class` holds, every byte zero, after evaluating the
+    /// class and the values given for the fields of `ty`, then assigns each field its value in
+    /// the order they were given (FFI-11).
+    fn new_structure_of(
+        &mut self,
+        ty: &Type,
+        class: &TypedExpr,
+        fields: &[(usize, TypedExpr)],
+        span: Span,
+    ) -> Lowered {
+        let class = self.expression(class);
+        let values: Vec<(usize, Lowered)> = fields
+            .iter()
+            .map(|(field, value)| (*field, self.expression(value)))
+            .collect();
+        let object = self.call_runtime(RuntimeFunction::CdataNewOf, vec![class.value], span);
+        self.release(class, span);
+        for (field, value) in values {
+            let found = field_of(ty, field);
+            self.write_field(object.value, &found, value, span);
+        }
+        object
+    }
+
+    /// Assigns the fields of `object`, a structure of type `ty`, the values given, evaluated
+    /// first, in the order they were given, as `super().__init__` does (FFI-11).
+    fn fill_fields(
+        &mut self,
+        ty: &Type,
+        object: ValueId,
+        fields: &[(usize, TypedExpr)],
+        span: Span,
+    ) {
+        let values: Vec<(usize, Lowered)> = fields
+            .iter()
+            .map(|(field, value)| (*field, self.expression(value)))
+            .collect();
+        for (field, value) in values {
+            let found = field_of(ty, field);
+            self.write_field(object, &found, value, span);
+        }
+    }
+
+    /// Returns the value of `field` of the structure `object`: a bit field's bits (FFI-11),
+    /// the text of `c_char` or `c_wchar` items (FFI-10), a scalar's value, or an object over
+    /// the field.
+    fn read_field(&mut self, object: ValueId, field: &StructureField, span: Span) -> Lowered {
+        if let Some(bits) = field.bits {
+            let arguments = self.bit_place(object, field, bits, span);
+            let value = self.call_runtime(RuntimeFunction::CdataGetBits, arguments, span);
+            if field.class != CData::Scalar(CType::Bool) {
+                return value;
+            }
+            let truth = self.truth(value, span);
+            self.release(value, span);
+            return Self::borrowed(truth, TyirType::Bool);
+        }
+        let view = self.field_view(object, (&field.class, field.offset), span);
+        match field_text_function(&field.class, false) {
+            Some(function) => {
+                let text = self.call_runtime(function, vec![view.value], span);
+                self.release(view, span);
+                text
+            }
+            None => self.read_place(view, &field.class, span),
+        }
+    }
+
+    /// Returns the arguments that place a bit field of `object`: the object, the class of the
+    /// integer that holds it, the integer's offset, and the field's first bit and width.
+    fn bit_place(
+        &mut self,
+        object: ValueId,
+        field: &StructureField,
+        bits: typy_check::BitField,
+        span: Span,
+    ) -> Vec<ValueId> {
+        let class = self.class_address(&field.class, span);
+        let mut arguments = vec![object, class];
+        for number in [field.offset, u64::from(bits.offset), u64::from(bits.size)] {
+            arguments.push(self.constant(Constant::Int(number.to_string()), span));
+        }
+        arguments
+    }
+
+    /// Writes `value` into `field` of the structure `object`, and releases it: a bit field's
+    /// bits, the value's truth for a `c_bool` one (FFI-11); the text of `c_char` or `c_wchar`
+    /// items (FFI-10); and as `write_place` writes it otherwise.
+    fn write_field(&mut self, object: ValueId, field: &StructureField, value: Lowered, span: Span) {
+        if let Some(bits) = field.bits {
+            let number = if field.class == CData::Scalar(CType::Bool) {
+                let truth = self.truth(value, span);
+                self.int_of(Self::borrowed(truth, TyirType::Bool), span)
+            } else {
+                self.int_of(value, span)
+            };
+            let mut arguments = self.bit_place(object, field, bits, span);
+            arguments.push(number.value);
+            self.call_runtime(RuntimeFunction::CdataSetBits, arguments, span);
+            // A conversion may give the value itself back; each is released once.
+            if number.value != value.value {
+                self.release(number, span);
+            }
+            self.release(value, span);
+            return;
+        }
+        let view = self.field_view(object, (&field.class, field.offset), span);
+        let Some(function) = field_text_function(&field.class, true) else {
+            return self.write_place(view, &field.class, value, span);
         };
         self.call_runtime(function, vec![view.value, value.value], span);
         self.release(value, span);
@@ -562,9 +710,8 @@ impl FunctionLowerer<'_> {
                 self.release(index, span);
             }
             CDataPlace::Field(field) => {
-                let (class, offset) = field_of(&ty, *field);
-                let view = self.field_view(object.value, (class, offset), span);
-                self.write_field(view, class, value, span);
+                let found = field_of(&ty, *field);
+                self.write_field(object.value, &found, value, span);
             }
             CDataPlace::Text { raw } => {
                 let function = match (item_class(&ty), raw) {

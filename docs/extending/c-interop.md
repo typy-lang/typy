@@ -22,6 +22,7 @@ C library (FFI-01 to FFI-05, CLI-09).
 | `ctypes` objects, pointers and arrays hold C memory as in CPython, and a C function writes them through `byref` and `POINTER` parameters | FFI-03 |
 | `ctypes.Structure` subclasses with a literal `_fields_` list are laid out as C lays out a struct, and pass to C by pointer or by value | FFI-03 |
 | `c_char`, `c_wchar` and `c_wchar_p`, `create_string_buffer`, `cast` and `addressof`, pointers to and arrays of pointers and arrays, arrays sized when the program runs, slices, `byref` as a value, assigning `contents`, and `ctypes` classes and functions as values | FFI-10 |
+| `ctypes.Union` subclasses, bit fields, structures derived from structures, `_fields_` assigned after the class, `_pack_`, `_align_`, `_layout_` and `_anonymous_`, and the methods, properties and class variables of a structure class | FFI-11 |
 | `typy.toml` says whether each library is linked statically or dynamically, and where the linker looks | FFI-04 |
 
 ## Building a library
@@ -354,6 +355,113 @@ entry = Entry(b"ada", (ctypes.c_int * 4)(3, 1, 4, 1))
 print(entry.name, list(entry.scores), ctypes.sizeof(Entry))
 ```
 
+## Unions, bit fields and derived structures
+
+A `ctypes.Union` subclass places every field at its start. A field given
+a width, `("name", type, bits)`, is a bit field of an integer or `c_bool`
+type: it reads its bits, by their sign for a signed type, and takes an
+`int` wrapped to its width, or the truth of a value for `c_bool`. A class
+derived from a structure places its own fields after its base's, and an
+object of it stands wherever its base's does, as a field's value, a C
+function's argument or a pointer's target:
+
+<!-- typy-python: 3.14 -->
+<!-- typy-expect: accepted -->
+```python
+import ctypes
+
+
+class Word(ctypes.Union):
+    _fields_ = [("whole", ctypes.c_uint32), ("bytes", ctypes.c_uint8 * 4)]
+
+
+class Header(ctypes.Structure):
+    _fields_ = [("version", ctypes.c_uint8, 4), ("flags", ctypes.c_uint8, 4)]
+
+
+class Point(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_int), ("y", ctypes.c_int)]
+
+
+class Point3(Point):
+    _fields_ = [("z", ctypes.c_int)]
+
+
+word = Word(0x01020304)
+header = Header(version=6, flags=17)
+print(list(word.bytes), header.version, header.flags, ctypes.sizeof(Header))
+print(Point3(1, 2, 3).z, isinstance(Point3(), Point), ctypes.sizeof(Point3))
+```
+
+Bit fields are laid out as GCC lays them out on Linux and macOS, as
+CPython 3.14 and later lay them out. `_layout_ = "ms"` asks for the layout
+of Microsoft's compiler, `_pack_` caps the alignment of each field under
+that layout, and `_align_` raises the alignment of the whole. `_pack_`
+without `_layout_` gives Microsoft's layout and warns, as CPython 3.14
+does, with a `DeprecationWarning`. `_anonymous_` names fields whose own
+fields read and write through the outer structure.
+
+A class with no `_fields_` in its body takes them from one assignment at
+module level after it, so a structure holds a pointer to its own class:
+
+<!-- typy-expect: accepted -->
+```python
+import ctypes
+
+
+class Node(ctypes.Structure):
+    pass
+
+
+Node._fields_ = [("value", ctypes.c_int), ("next", ctypes.POINTER(Node))]
+last = Node(2, None)
+first = Node(1, ctypes.pointer(last))
+print(first.next.contents.value, bool(last.next))
+```
+
+## Methods and class variables of a structure
+
+A structure class may define methods, properties with setters, static
+and class methods, class variables, `__init__`, `__repr__` and `__str__`.
+A method reads and writes the object's fields through `self`, and in a
+method `super().__init__(...)` gives the fields their values as
+`Structure.__init__` does (ADR-0163):
+
+<!-- typy-expect: accepted -->
+```python
+import ctypes
+
+
+class Point(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_int), ("y", ctypes.c_int)]
+    UNIT = 10
+
+    def __init__(self, x: int, y: int = 0) -> None:
+        super().__init__(x * Point.UNIT, y * Point.UNIT)
+
+    def __repr__(self) -> str:
+        return f"Point({self.x}, {self.y})"
+
+    @property
+    def total(self) -> int:
+        return self.x + self.y
+
+    @classmethod
+    def origin(cls) -> "Point":
+        return cls(0)
+
+
+point = Point(1, 2)
+print(point, point.total, Point.origin(), [point])
+```
+
+A class method called through a derived class, or an object of one, takes
+that class. A special method other than `__init__`, `__repr__` and
+`__str__`, a member that a derived class defines again, and a method held
+as a value are planned for 1.0 (FFI-16). An attribute assigned to an
+object that is no field, which CPython adds to the object, is planned for
+2.0 with attributes added to any object (CLS-62).
+
 ## Linking a library
 
 A library is linked dynamically unless `typy.toml` says otherwise, and the
@@ -387,11 +495,8 @@ which TyPy names `__main__.c_char_Array_3`, where CPython, having run
 
 ## Planned
 
-Planned for 0.13 are methods and class attributes other than `_fields_`
-in a structure, `_fields_` assigned after the class statement, bit
-fields, a subclass of a structure, and `ctypes.Union` (FFI-11).
 A library or a C function used as a value, stored, passed or printed, is
-planned for 0.13 too (FFI-09):
+planned for 0.13 (FFI-09):
 
 <!-- typy-expect: rejected E0201 at 4:7 -->
 ```python
@@ -403,7 +508,8 @@ print(libc)
 
 The other names of `ctypes`, such as `memmove`, `memset`, `string_at`,
 `create_unicode_buffer`, `get_errno` and `c_longdouble`, the module
-`ctypes.util`, and assigning a slice of an array are planned for 1.0
-(FFI-16). `pydll`, `PyDLL`, `pythonapi`, `py_object` and `PYFUNCTYPE`
-reach CPython's own C API, which a TyPy program does not have, so they
-are E0202.
+`ctypes.util`, assigning a slice of an array, the field descriptors of a
+structure class such as `Point.y.offset`, and the members of a structure
+class the section above names are planned for 1.0 (FFI-16). `pydll`,
+`PyDLL`, `pythonapi`, `py_object` and `PYFUNCTYPE` reach CPython's own C
+API, which a TyPy program does not have, so they are E0202.

@@ -232,3 +232,39 @@ fn create_string_buffer_sizes_the_array_from_its_arguments() {
         crate::refcount::typy_rt_decrement(init.cast());
     }
 }
+
+#[test]
+fn an_object_of_a_derived_structure_is_written_where_its_base_is() {
+    let base = CDataClass {
+        type_object: super::super::class_type("Point", "__main__"),
+        ..class("Point", STRUCTURE, 0, 8)
+    };
+    let derived = CDataClass {
+        type_object: super::super::class_type("Point3", "__main__"),
+        item: &raw const base,
+        ..class("Point3", STRUCTURE, 0, 16)
+    };
+    let other = CDataClass {
+        type_object: super::super::class_type("Other", "__main__"),
+        ..class("Other", STRUCTURE, 0, 16)
+    };
+    // SAFETY: each object is made, used and dropped here.
+    unsafe {
+        let destination = typy_rt_cdata_new(&raw const base);
+        let source = typy_rt_cdata_new(&raw const derived);
+        typy_rt_cdata_set_int(source, crate::word::inline(7).unwrap());
+        assert!(typy_rt_cdata_copy_checked(destination, source).is_null());
+        assert_eq!(int_of(typy_rt_cdata_get_int(destination)), 7);
+        let unrelated = typy_rt_cdata_new(&raw const other);
+        assert_eq!(
+            message(typy_rt_cdata_copy_checked(destination, unrelated)),
+            "incompatible types, Other instance instead of Point instance"
+        );
+        assert!(
+            message(typy_rt_cdata_copy_checked(source, destination)).starts_with("incompatible")
+        );
+        for object in [destination, source, unrelated] {
+            drop_object(object);
+        }
+    }
+}

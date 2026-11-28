@@ -8,6 +8,17 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- The rest of `ctypes` structures, with CPython 3.15's layouts and results
+  (FFI-11, ADR-0163): `ctypes.Union` subclasses; bit fields, laid out as GCC
+  lays them out, or as Microsoft's compiler does with `_layout_ = "ms"`; a
+  structure derived from another, whose objects stand where the base's do;
+  `_fields_` assigned after the class statement, so a structure holds a
+  pointer to its own class; `_pack_`, which warns as CPython 3.14 does without
+  `_layout_`, `_align_` and `_anonymous_`; and methods, properties, static and
+  class methods, class variables, `__init__`, `__repr__` and `__str__` in a
+  structure class, with `super()` to the base. The other special methods, a
+  member a derived class defines again and a method held as a value are
+  planned for 1.0 (FFI-16).
 - More of `ctypes`, with CPython's results and messages (FFI-10,
   ADR-0162): the character types `c_char`, `c_wchar` and `c_wchar_p`,
   `ctypes.ArgumentError`, `create_string_buffer`, `cast`, `addressof`,

@@ -18,6 +18,22 @@ pub enum CDataExpr {
     /// `S(arguments)` of a structure class: a new object, every byte zero, then each field
     /// given, by its position, assigned the value given for it, in the order they are given.
     NewStructure(Vec<(usize, TypedExpr)>),
+    /// `S(arguments)` through a class value that may hold a class derived from `S`: as
+    /// `NewStructure`, of the class the value holds (FFI-11).
+    NewStructureOf {
+        /// The class value.
+        class: Box<TypedExpr>,
+        /// The fields given, by their positions.
+        fields: Vec<(usize, TypedExpr)>,
+    },
+    /// `super().__init__(arguments)` in a method of a structure class with no `__init__` above
+    /// it: each field given assigned its value, in the order they are given (FFI-11).
+    InitFields {
+        /// The object.
+        object: Box<TypedExpr>,
+        /// The fields given, by their positions.
+        fields: Vec<(usize, TypedExpr)>,
+    },
     /// `object.name` of a structure: the value of a scalar field, or a new object over the
     /// field's memory.
     Field {
@@ -122,6 +138,13 @@ impl CDataExpr {
                 .chain(arguments.iter())
                 .collect(),
             Self::NewStructure(fields) => fields.iter().map(|(_, value)| value).collect(),
+            Self::NewStructureOf {
+                class: object,
+                fields,
+            }
+            | Self::InitFields { object, fields } => std::iter::once(object.as_ref())
+                .chain(fields.iter().map(|(_, value)| value))
+                .collect(),
             Self::Field { object, .. }
             | Self::Pointer(object)
             | Self::Value(object)

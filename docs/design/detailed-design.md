@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.198 |
+| Version | 2.199 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -3936,19 +3936,41 @@ literal, a value that is not a list or tuple of types or a type or
 `None`, a type `ctypes` has but TyPy does not compile, any other length,
 and a declaration made twice are E0430.
 
-A class statement whose one base is `ctypes.Structure` is read by
-`structure::fields` (ADR-0049): a docstring, `pass` and one `_fields_`
-list of `(name, type)` pairs, whose types `Types::declared` reads with
-arrays allowed and with the structures of this module and of the modules
-it imports, by `from` or by `import`. `StructureClass::new` places each
-field at the next offset its alignment allows and rounds the size up to
-the largest alignment. The structure joins the program's table, and the
-statement becomes `NAME = <structure N>`, a hidden name the body checker
-reads as the class. Any other statement in the body, a bit field, a
-decorator, a `Union` base, other bases, and a subclass of a structure are
-E0201 under FFI-11; a field listed twice, `_fields_` other than a literal
-list, and an item other than a pair of a string literal and a type are
-E0430.
+A class statement whose one base is `ctypes.Structure`, `ctypes.Union`
+or a structure class of the program is read by `structure::read_class`
+(ADR-0049, FFI-11): a docstring, `pass`, one `_fields_` list of
+`(name, type)` pairs and `(name, type, bits)` triples, whose types
+`Types::declared` reads with arrays allowed and with the structures of
+this module and of the modules it imports, `_pack_`, `_align_`,
+`_layout_` and `_anonymous_`, and the statements that define members.
+`StructureClass::declared` makes the class with its base and its layout
+options, each inherited where the class sets none, and `lay_out` in
+`ctypes::structure::layout` places the fields as CPython 3.15's
+`ctypes._layout` does: after the base's, in GCC's layout, or Microsoft's
+under `_layout_ = "ms"` or `_pack_` without `_layout_`, each bit field in
+an integer of its type at a bit offset. The layout is fixed once, through
+a `OnceLock` the class shares with every copy of it, when `_fields_` is
+read: in the class, or from `NAME._fields_ = [...]` at module level after
+it, so a `POINTER` to the class named before reaches the finished layout.
+A class compares and hashes by its number, so a class that holds a
+pointer to itself is no endless value. A class whose `_fields_` are never
+assigned takes its base's layout, or none. The structure joins the
+program's table, and the statement becomes `NAME = <structure N>`, a
+hidden name the body checker reads as the class, after
+`<warnings>.warn(...)` when `_pack_` without `_layout_` warns, through the
+hidden import of `warnings` that `typy_source` adds to a module whose text
+holds `_pack_`. `members::members` turns each member into a module
+statement under the hidden name `<structure N> name` (ADR-0163): a method,
+a property's getter, a static method and a class method into a function
+whose first parameter is annotated as the class's objects, or `type[...]`
+of the class, a setter into `<structure N> name=`, and a class variable
+into a variable. A layout CPython refuses, a field listed twice,
+`_fields_` other than a literal list, an item other than a pair or a
+triple, `_fields_` assigned twice, a field of a class not laid out yet,
+and a base not laid out yet are E0430; several bases are E0201 under
+CLS-59, other statements of the body under CLS-54, and decorators on the
+class, other special methods, a member defined again and other
+decorators on a method under FFI-16.
 
 The body checker's `Foreign` holds the declarations and the
 `ForeignLibrary` and `ForeignFunction` tables `TypedProgram` carries. A
@@ -4028,7 +4050,27 @@ value's type is accepted, E0402 otherwise: a scalar takes what
 structure or an array an object `may_be` accepts, a pointer one of those
 or `None`, a field of `c_char` or `c_wchar` items `bytes` or a `str`, and
 `contents` any object, as CPython's takes it. Assigning a slice of an
-array is E0201 under FFI-16. An augmented assignment to a value or an
+array is E0201 under FFI-16.
+
+A field is found through `StructureClass::path`, which also leads through
+the fields `_anonymous_` names, each a `Field` read of the object on the
+way. A bit field reads and writes its bits through `CdataGetBits` and
+`CdataSetBits`, a `c_bool` one by the value's truth. An object of a
+derived structure is held where its base is, an `Upcast` that lowers to
+nothing, and a C function's argument of the base takes it.
+`structure_member` reaches a member that is no field: a class variable,
+read or written through its hidden variable; a property, through its
+getter or setter; a method, called with the object; a static method; and
+a class method, called with the class, or the object's class, `TypeOf`.
+`structure_new` makes an object through `__init__` when the class has
+one, binding the new object to a hidden local, `Named`, then calling
+`__init__` with it, and of the class a class value holds,
+`NewStructureOf`, when a class of the program derives from it. In a
+method, the checker's `structure_owner` takes `super().__init__(...)` to
+`InitFields`, or to the base's `__init__`, and `super().name(...)` to the
+base's method. Any other member read as a value, an attribute assigned
+that is no field or property, and other `super()` forms are E0201 under
+FFI-16 or CLS-62. An augmented assignment to a value or an
 item is checked as the assignment of the combined value, with the object
 held in a hidden variable as for a property. A `for` loop, a
 comprehension, `in` and the iterable built-ins read an array's items as
@@ -4629,6 +4671,12 @@ the class holds a pointer, which `copy` refuses (LIB-33). When the module
 has array or pointer classes, `cdata::register_classes` passes the list
 of them to `typy_rt_cdata_register` as the entry function starts, so a
 class made while running is the emitted one when they agree (ADR-0162).
+`CDataShape::Structure` holds the fields and the class a structure
+derives from, whose type object its own is based on, and which its
+runtime class names as its item; `TyirCDataClass::repr` and `str` are its
+`__repr__` and `__str__`, which `named_writer` puts in the slots of its
+type object (FFI-11). A class takes its index before its fields are
+interned, so a pointer to it among its own fields finds it.
 Each `CDataExpr` and `AssignTarget::CData` lowers to calls of the `Cdata*`
 and `Ctypes*` runtime functions: a read of an item takes a short-lived
 object over it from `CdataItem`, reads it with the getter of its type and
@@ -4904,7 +4952,7 @@ and a `typy` in `<target>/debug/` finds the archives `make runtime` stages.
 | Module | Behaviour |
 | --- | --- |
 | `entry` | `main` keeps its arguments for `sys.argv`, records the stack limit, calls `__typy_main`, reports an uncaught exception, releases it and closes the generators it kept, through the hook making a generator installs, calls `__typy_finish`, closes the open files, flushes standard output and returns the exit status `sys::exit_status` gives |
-| `cdata` | `typy_rt_cdata_new(class)` makes an object, every byte zero; the getters and setters read and write a scalar of each C type, wrapping an `int` to its width; `typy_rt_cdata_pointer(class, target)` points to an object and keeps it; `typy_rt_cdata_from_address` makes a pointer of a C result; `typy_rt_cdata_contents` and `typy_rt_cdata_item` give an object over the target or an item, `ValueError: NULL pointer access` for a null pointer and `IndexError: invalid index` outside an array, which counts from its end when negative; `typy_rt_cdata_argument` gives the address a C function takes; `typy_rt_cdata_field` gives an object over a structure's field, `typy_rt_cdata_copy_checked` copies an object's bytes into another of its shape and keeps the source, and `typy_rt_cdata_set_pointer_checked` writes a pointer field or item, each raising `TypeError` for classes of another shape. `made` makes and keeps the array and pointer classes known only when running, after the emitted ones `typy_rt_cdata_register` lists; `address` gives `byref` values of the class `CArgObject`, `cast`, `addressof`, `contents` assignment and `create_string_buffer`; `slice` gives slices; `text` reads and writes `c_char` and `c_wchar` values, arrays and fields. Each class opens with its type object, whose slots give CPython's truth and `repr` (FFI-03, FFI-10, ADR-0048, ADR-0162) |
+| `cdata` | `typy_rt_cdata_new(class)` makes an object, every byte zero; the getters and setters read and write a scalar of each C type, wrapping an `int` to its width; `typy_rt_cdata_pointer(class, target)` points to an object and keeps it; `typy_rt_cdata_from_address` makes a pointer of a C result; `typy_rt_cdata_contents` and `typy_rt_cdata_item` give an object over the target or an item, `ValueError: NULL pointer access` for a null pointer and `IndexError: invalid index` outside an array, which counts from its end when negative; `typy_rt_cdata_argument` gives the address a C function takes; `typy_rt_cdata_field` gives an object over a structure's field, `typy_rt_cdata_copy_checked` copies an object's bytes into another of its shape and keeps the source, and `typy_rt_cdata_set_pointer_checked` writes a pointer field or item, each raising `TypeError` for classes of another shape. `made` makes and keeps the array and pointer classes known only when running, after the emitted ones `typy_rt_cdata_register` lists; `address` gives `byref` values of the class `CArgObject`, `cast`, `addressof`, `contents` assignment and `create_string_buffer`; `slice` gives slices; `text` reads and writes `c_char` and `c_wchar` values, arrays and fields; `bits` reads and writes bit fields. An object of a derived structure is of one shape with its base, which a structure class names as its item. Each class opens with its type object, whose slots give CPython's truth and `repr`, or a structure class's own `__repr__` and `__str__` (FFI-03, FFI-10, FFI-11, ADR-0048, ADR-0162, ADR-0163) |
 | `foreign` | `typy_rt_int_low_bits(word)` gives the low 64 bits of an `int` word in two's complement, and 0 for the word 0; `typy_rt_int_from_uint64`, `typy_rt_int_from_address` and `typy_rt_bytes_from_c_string` make a C result a TyPy value, null giving `None`; `typy_rt_ctypes_float_argument(word, position)` converts an `int` for a `c_double`, raising `ctypes.ArgumentError`, a class whose module is `ctypes`, with CPython's text for one too large (FFI-03, ADR-0047) |
 | `library` | `typy_rt_library_load(module)` records the stack limit, keeps `['']` for `sys.argv`, runs the module bodies and flushes standard output; `_unload` flushes it and closes the files; `_enter` records the stack limit for the calling thread, `_leave` flushes standard output; `_raised(exception)` exits with a `SystemExit`'s status, or reports any other exception as uncaught and aborts (ADR-0044). `stack::record_limit` reads `getrlimit` once and measures from the current stack pointer |
 | `allocator` | `allocate`, `reallocate` and `free` over the program object's hooks `typy_rt_heap_allocate`, `typy_rt_heap_reallocate` and `typy_rt_heap_free` (section 10.5), asking for at least one byte. Running out of memory prints `MemoryError` and aborts. The unit tests define the hooks over `malloc`, `realloc` and `free`, since they link no program object |

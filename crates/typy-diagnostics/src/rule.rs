@@ -127,6 +127,8 @@ impl RuleId {
     pub const CLS_60: Self = Self("CLS-60");
     /// `__getattr__`, `__getattribute__`, `__setattr__` and `__delattr__` shall be called where CPython calls them (OI-56).
     pub const CLS_61: Self = Self("CLS-61");
+    /// An attribute shall be added to, replaced on or deleted from an instance, a class, a module or a function when the program runs, by assignment, `setattr` or `delattr`, as in CPython, in place of the rejection CLS-02 gives up to then (OI-56).
+    pub const CLS_62: Self = Self("CLS-62");
     /// A metaclass, the keywords of a class statement, a class decorator that returns another object than the class it is given, and `type()` with three arguments shall be accepted, each class made as CPython makes it (OI-34).
     pub const CLS_63: Self = Self("CLS-63");
     /// An enum class with members of other values than constants, such as a `float` or a computed value, with `__init__`, `__new__` or `_generate_next_value_`, with members named `name` or `value`, with other decorators than `@unique` or with type parameters, derived from `ReprEnum`, with the `boundary` keyword, with other bases than one `str` or `int` mixin, or derived from a flag without members, and the names `member`, `nonmember` and `verify` of `enum`, shall be accepted as CPython gives them.
@@ -271,7 +273,7 @@ impl RuleId {
     pub const FFI_10: Self = Self("FFI-10");
     /// Methods and class attributes other than one `_fields_` list in a `Structure` subclass, `_fields_` assigned after the class statement, bit fields, a subclass of a `Structure` subclass, and `ctypes.Union` shall be accepted.
     pub const FFI_11: Self = Self("FFI-11");
-    /// The other names of `ctypes`, such as `memmove`, `memset`, `string_at`, `wstring_at`, `create_unicode_buffer`, `resize`, `alignment`, `get_errno`, `set_errno`, `c_longdouble`, `LittleEndianStructure` and `BigEndianStructure`, the module `ctypes.util`, and assigning a slice of an array shall be accepted; `pydll`, `PyDLL`, `pythonapi`, `py_object` and `PYFUNCTYPE`, which reach CPython's C API, shall be rejected.
+    /// The other names of `ctypes`, such as `memmove`, `memset`, `string_at`, `wstring_at`, `create_unicode_buffer`, `resize`, `alignment`, `get_errno`, `set_errno`, `c_longdouble`, `LittleEndianStructure` and `BigEndianStructure`, the module `ctypes.util`, assigning a slice of an array, `ctypes.Structure` and `ctypes.Union` as values, the field descriptors of a structure class such as `Point.y.offset`, and, in a structure class, decorators, keywords and type parameters of the class, special methods other than `__init__`, `__repr__` and `__str__`, a member a derived class or the class itself defines again, decorators on a method other than `staticmethod`, `classmethod` and `property`, a method held as a value and `super()` other than for `__init__` and a base's method shall be accepted; `pydll`, `PyDLL`, `pythonapi`, `py_object` and `PYFUNCTYPE`, which reach CPython's C API, shall be rejected.
     pub const FFI_16: Self = Self("FFI-16");
     /// Module-level function definitions shall be accepted.
     pub const FUN_01: Self = Self("FUN-01");
@@ -641,6 +643,7 @@ impl RuleId {
         Self::CLS_59,
         Self::CLS_60,
         Self::CLS_61,
+        Self::CLS_62,
         Self::CLS_63,
         Self::CLS_64,
         Self::CST_03,

@@ -723,6 +723,17 @@ impl Type {
                     && self.is_assignable_to(target)
             }
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
+            // An object of a structure class is held where its base is, as the same object
+            // (FFI-11).
+            // A structure class is held where its base class is too (FFI-11).
+            (
+                Self::CData(crate::ctypes::CData::Structure(class)),
+                Self::CData(crate::ctypes::CData::Structure(base)),
+            )
+            | (
+                Self::CDataClass(crate::ctypes::CData::Structure(class)),
+                Self::CDataClass(crate::ctypes::CData::Structure(base)),
+            ) => class != base && class.derives_from(base),
             // A value of a built-in type becomes a protocol it satisfies as an object (GEN-17).
             (_, Self::Instance(base))
                 if base.protocol && crate::protocol_fits::builtin_fits(self, base.id) =>

@@ -249,9 +249,10 @@ impl BodyChecker<'_> {
         if let Some(added) = self.added_member_of(&object.ty, &attribute.name, attribute.span) {
             return self.error(added, span);
         }
-        if let Type::CData(class) = object.ty.clone() {
-            return self.cdata_attribute((object, class), attribute, span);
-        }
+        let object = match self.ctypes_attribute(object, attribute, span) {
+            Ok(read) => return read,
+            Err(object) => object,
+        };
         if let Type::TypeObject(Some(of)) = &object.ty
             && let Some(class) = Self::program_class(of)
             && let Some(read) = self.class_value_read(class, attribute, span)
@@ -445,6 +446,10 @@ impl BodyChecker<'_> {
         let object = Self::checked_for_attribute(object, &attribute.name);
         if let Type::CData(class) = object.ty.clone() {
             return self.cdata_attribute_target((object, class), attribute, ty, span);
+        }
+        // A structure class's variable is written through the class (FFI-11).
+        if let Type::CDataClass(crate::ctypes::CData::Structure(structure)) = object.ty.clone() {
+            return self.structure_class_target(&structure, attribute, ty, span);
         }
         let object = match self.dispatched_target(object, attribute, ty, span) {
             Ok(target) => return target,

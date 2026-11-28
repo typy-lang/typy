@@ -222,16 +222,30 @@ fn same_shape(wanted: &CDataClass, given: &CDataClass) -> bool {
     if core::ptr::eq(wanted, given) {
         return true;
     }
+    // An object of a derived structure is written where its base is, as its first bytes; a
+    // structure's item is the class it derives from (FFI-11).
+    if wanted.kind == super::STRUCTURE {
+        let mut class = Some(given);
+        while let Some(each) = class {
+            if core::ptr::eq(each, wanted)
+                || (each.kind == super::STRUCTURE
+                    && each.size == wanted.size
+                    && each.type_object.name() == wanted.type_object.name()
+                    && each.type_object.module() == wanted.type_object.module())
+            {
+                return true;
+            }
+            // SAFETY: a structure's item is null or the immortal class it derives from.
+            class = unsafe { each.item.as_ref() };
+        }
+        return false;
+    }
     if wanted.kind != given.kind
         || wanted.size != given.size
         || wanted.length != given.length
         || wanted.ctype != given.ctype
     {
         return false;
-    }
-    if wanted.kind == super::STRUCTURE {
-        return wanted.type_object.name() == given.type_object.name()
-            && wanted.type_object.module() == given.type_object.module();
     }
     match (wanted.item.is_null(), given.item.is_null()) {
         (true, true) => true,

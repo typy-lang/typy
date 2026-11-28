@@ -56,6 +56,9 @@ fn collect(program: &Program, statements: &[Stmt], found: &mut ModuleImports, in
                     (targets.as_slice(), value)
                     && let Some(class) = program.foreign.structure_named(hidden.as_str()) =>
             {
+                // The hidden name stands for the class too, in the annotations of its methods
+                // (FFI-11).
+                found.structures.insert(hidden.clone(), class.clone());
                 found.structures.insert(id.clone(), class);
             }
             Stmt::Import { .. } | Stmt::ImportFrom { .. } => {
@@ -81,7 +84,18 @@ fn collect(program: &Program, statements: &[Stmt], found: &mut ModuleImports, in
                             }
                             found.modules.insert(name, module.as_str().to_owned());
                         }
-                        Imported::Variable { .. } | Imported::ModuleValue(_) => {
+                        // A structure class another module declares names its objects in
+                        // an annotation, as one the module declares does (FFI-11).
+                        Imported::Variable { source, .. } => {
+                            if let crate::types::Type::CDataClass(
+                                class @ crate::ctypes::CData::Structure(_),
+                            ) = program.symbol_type(source)
+                            {
+                                found.structures.insert(name.clone(), class.clone());
+                            }
+                            found.variables.entry(name).or_insert(span);
+                        }
+                        Imported::ModuleValue(_) => {
                             found.variables.entry(name).or_insert(span);
                         }
                         Imported::Annotation(annotation) => {

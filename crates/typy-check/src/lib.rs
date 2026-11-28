@@ -45,7 +45,8 @@ pub use check::builtin_iterators::built_in_class;
 pub use check::decorators::python_name;
 pub use class_type::{InstanceClass, Operators};
 pub use ctypes::{
-    CData, CType, CtypesFunction, ForeignFunction, ForeignLibrary, StructureClass, StructureField,
+    BitField, CData, CType, CtypesFunction, ForeignFunction, ForeignLibrary, MemberKind,
+    StructureClass, StructureField, StructureMember,
 };
 pub use exception::{BuiltinException, ExceptionClass, ProgramException};
 pub use exports::{Export, RUNTIME_C_FUNCTIONS};
