@@ -326,6 +326,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- `and` and `or` take operands of different types where only the result's
+  truth is read, in a condition or under `not`, as in
+  `if node and values:`; each operand is tested in turn. As a value, they
+  still take operands of one type, E0303 (EXP-09).
 - `re.sub`, `re.subn` and `re.split` give the `DeprecationWarning` of
   Python 3.13 and later for `count`, `maxsplit` and `flags` passed by
   position, and `os.path.commonprefix` the one of Python 3.15, each for

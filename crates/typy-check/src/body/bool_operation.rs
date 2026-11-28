@@ -12,11 +12,13 @@ impl BodyChecker<'_> {
     /// Checks `left and right`, or `left or right`, with any number of operands. The result
     /// has the type of the first operand, which `or` holds without `None` when its last
     /// operand is not optional, as mypy types it: an operand that is `None` fails the test.
+    /// Where only its truth is read, `truth_only`, operands of other types are each tested
+    /// for their truth in turn, as CPython tests them (EXP-09).
     pub(super) fn bool_operation(
         &mut self,
         operator: BoolOperator,
         values: &[Expr],
-        span: Span,
+        (span, truth_only): (Span, bool),
     ) -> TypedExpr {
         // Each operand is read only when the ones before it held for `and`, or failed for
         // `or`, so it is checked with what that shows (TYP-13).
@@ -32,7 +34,8 @@ impl BodyChecker<'_> {
                     self.check_truth(&value);
                     value
                 }
-                _ => self.truth_test(value),
+                _ if truth_only => self.truth_test(value),
+                _ => self.tested_value(value),
             };
             let (holds, fails) = self.test_facts(&value);
             self.add_facts(if operator == BoolOperator::And {
@@ -53,6 +56,18 @@ impl BodyChecker<'_> {
             };
             !held.is_assignable_to(&ty)
         });
+        // Where only the result's truth is read, each operand gives its own truth (EXP-09).
+        if mismatch.is_some() && truth_only {
+            let truths = typed.into_iter().map(Self::truth_of).collect();
+            return Self::typed(
+                TypedExprKind::BoolOp {
+                    operator,
+                    values: truths,
+                },
+                Type::Bool,
+                span,
+            );
+        }
         if let Some((_, other)) = mismatch {
             let word = if operator == BoolOperator::And {
                 "and"
@@ -85,6 +100,24 @@ impl BodyChecker<'_> {
                 values: typed,
             },
             ty,
+            span,
+        )
+    }
+}
+
+impl BodyChecker<'_> {
+    /// Returns `value` as the `bool` its truth gives, as `bool(value)` does.
+    fn truth_of(value: TypedExpr) -> TypedExpr {
+        if value.ty == Type::Bool || value.ty.has_error() {
+            return value;
+        }
+        let span = value.span;
+        Self::typed(
+            TypedExprKind::Builtin {
+                builtin: crate::builtin::Builtin::Bool,
+                arguments: vec![value],
+            },
+            Type::Bool,
             span,
         )
     }

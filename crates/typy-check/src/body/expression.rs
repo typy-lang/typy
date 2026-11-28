@@ -172,7 +172,12 @@ impl BodyChecker<'_> {
             Expr::UnaryOp {
                 operator, operand, ..
             } => {
-                let operand = self.expression(operand);
+                // `not` reads only its operand's truth (EXP-09).
+                let operand = if *operator == typy_source::syntax::UnaryOperator::Not {
+                    self.truth_test(operand)
+                } else {
+                    self.expression(operand)
+                };
                 if operand.ty == Type::Any && *operator != typy_source::syntax::UnaryOperator::Not {
                     return self.any_unary(*operator, operand, span);
                 }
@@ -209,7 +214,7 @@ impl BodyChecker<'_> {
             }
             Expr::BoolOp {
                 operator, values, ..
-            } => self.bool_operation(*operator, values, span),
+            } => self.bool_operation(*operator, values, (span, false)),
             Expr::Compare {
                 left,
                 operators,
@@ -488,7 +493,23 @@ impl BodyChecker<'_> {
         }
     }
 
+    /// Returns `test` checked where only its truth is read: a condition, or the operand of
+    /// `not`, where `and` and `or` take operands of other types (EXP-09).
     pub(super) fn truth_test(&mut self, test: &Expr) -> TypedExpr {
+        if let Expr::BoolOp {
+            operator,
+            values,
+            span,
+        } = test
+        {
+            return self.bool_operation(*operator, values, (*span, true));
+        }
+        self.tested_value(test)
+    }
+
+    /// Returns `test` checked as a value whose truth is tested, as an operand of `and` or `or`
+    /// is.
+    pub(super) fn tested_value(&mut self, test: &Expr) -> TypedExpr {
         if let Some(truth) = self.tested_part(test) {
             return truth;
         }

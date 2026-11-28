@@ -267,6 +267,12 @@ pub(super) fn test_facts(test: &TypedExpr, paths: &mut Paths) -> (BTreeSet<Fact>
             let (holds, fails) = test_facts(operand, paths);
             (fails, holds)
         }
+        // `bool(x)` holds where `x` does, as an operand of `and` or `or` tested for its truth
+        // reads it (EXP-09).
+        TypedExprKind::Builtin {
+            builtin: crate::builtin::Builtin::Bool,
+            arguments,
+        } if arguments.len() == 1 => test_facts(&arguments[0], paths),
         TypedExprKind::BoolOp { operator, values } => {
             let facts: Vec<_> = values
                 .iter()

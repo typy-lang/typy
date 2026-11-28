@@ -315,7 +315,10 @@ print(cube(2))
 ## E0303: `and` or `or` with operands of different types
 
 `and` and `or` return one of their operands, which must have one type
-(EXP-09). Make both operands the same type, or use an `if` statement.
+where the result is a value (EXP-09). In a condition, such as the test
+of an `if` or a `while`, or under `not`, the operands may differ, since
+only their truth is read. Make both operands the same type, or use an
+`if` statement.
 
 This program gives E0303:
 

@@ -15,7 +15,7 @@ order.
 | Comparisons between values of one type and between `int` and `float`, chained | EXP-06 |
 | `in` and `not in` on `str`, `bytes`, `list`, `tuple`, `dict` and `set` | EXP-07 |
 | `is` and `is not` when one side is `None`, both are `bool` or `bool \| None`, or both are instances or type objects | EXP-08 |
-| `and` and `or` with operands of one type | EXP-09 |
+| `and` and `or` with operands of one type, and of any types in a condition or under `not`; see [Conditions](#conditions) | EXP-09 |
 | Truth tests of numbers, strings, containers, optional values and instances | EXP-10 |
 | `x if c else y` with branches of one type, or of the type declared where it goes, such as `[]` for a `list[int]` or two members of a union | EXP-11 |
 | List, set and dict comprehensions, each with its own scope | EXP-12 |
@@ -98,6 +98,31 @@ in each copy of the function, with the copy's types (FUN-10). A `lambda`
 stored in a variable that it calls, such as a
 recursive one inside a function, holds itself through the variable's
 cell: a reference cycle that cycle collection frees in 1.0 (MEM-06).
+
+## Conditions
+
+`and` and `or` give one of their operands, so where the result is a
+value they take operands of one type (EXP-09). Where only the result's
+truth is read, in the test of an `if`, an `elif`, a `while`, an
+`assert`, a conditional expression or a comprehension's `if`, or under
+`not`, the operands may be of any types whose truth can be tested: each
+is tested in turn, and the first that decides stops the test, as in
+CPython. A test of an optional operand narrows it for the operands after
+it and for the branch it guards:
+
+<!-- typy-expect: accepted -->
+```python
+def first_word(text: str | None, words: list[str]) -> str:
+    if text and words and text in words:
+        return text.upper()
+    return "none"
+
+
+print(first_word("a", ["a"]), first_word(None, []))
+```
+
+Written as a value, `found = text and words` is E0303; test the operands
+with `if` instead.
 
 ## Generator expressions
 

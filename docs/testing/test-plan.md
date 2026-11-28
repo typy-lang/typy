@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.106 |
+| Version | 1.107 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -402,7 +402,7 @@ that the specification does not define.
 | EXP-06 | 0.1 | IT | `tests/conformance/exp/EXP-06_*.py` |
 | EXP-07 | 0.2 | IT | `tests/conformance/exp/EXP-07_*.py` |
 | EXP-08 | 0.1 | IT | `tests/conformance/exp/EXP-08_*.py` |
-| EXP-09 | 0.1 | IT | `tests/conformance/exp/EXP-09_*.py` |
+| EXP-09 | 0.1 | IT | `tests/conformance/exp/EXP-09_*.py`, for operands of one type, operands of other types refused where the result is a value, and tested for their truth in a condition, under `not`, in `while`, `assert`, a comprehension's `if` and a conditional's test |
 | EXP-10 | 0.1 | IT | `tests/conformance/exp/EXP-10_*.py` |
 | EXP-11 | 0.1 | IT | `tests/conformance/exp/EXP-11_*.py` |
 | EXP-12 | 0.2 | IT | `tests/conformance/exp/EXP-12_*.py` |

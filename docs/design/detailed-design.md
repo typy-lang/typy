@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.191 |
+| Version | 2.192 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -2736,7 +2736,12 @@ optional with `IsNone`, throws `raised` on the `None` branch and unwraps
 the value on the other. `body::bool_operation` types `a or b` as the type
 `a` holds when `a` is optional and the last operand is never `None`, and
 lowering's `bool_operation` unwraps an optional operand on the branch
-where it gives the result.
+where it gives the result. `truth_test`, which checks a condition and the
+operand of `not`, checks `and` and `or` with `truth_only`: operands of
+other types are each read as `bool(operand)` (`truth_of`), so the result is
+a `bool`, and `test_facts` reads `bool(x)` as `x`, so the narrowings stand
+(EXP-09). An operand is checked with `tested_value`, which keeps a nested
+`and` or `or` a value where the outer one is.
 
 Comprehensions (EXP-12) add `TypedExprKind::Comprehension { element, value,
 generators }`, a `value` only for a dict, and each `Generator { target,
