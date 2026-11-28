@@ -123,10 +123,15 @@ pub enum Type {
     /// A `ctypes` object: a scalar, a pointer or an array over a C buffer (FFI-03,
     /// ADR-0048).
     CData(crate::ctypes::CData),
-    /// A `ctypes` class as a value, such as `ctypes.c_int` or `ctypes.c_int * 3`, which a
-    /// program calls, multiplies or names in a declaration; it holds nothing when the program
-    /// runs, since its type says which class it is (FFI-03).
+    /// A `ctypes` class as a value, such as `ctypes.c_int` or `ctypes.c_int * 3`, held as its
+    /// type object, whose objects' type it is (FFI-03, FFI-10).
     CDataClass(crate::ctypes::CData),
+    /// A function of `ctypes`, or `ctypes.CDLL` or `ctypes.cdll`, as a value: an immortal
+    /// object, and a call through the value is checked as the function's own (FFI-10).
+    CtypesFunction(crate::ctypes::CtypesFunction),
+    /// What `ctypes.byref(object)` gives as a value, CPython's `CArgObject`: the address of an
+    /// object of this class, which a C function takes as a pointer (FFI-10).
+    CtypesReference(Box<crate::ctypes::CData>),
     /// A type object, of the type it stands for, or of any type when that is known only
     /// when the program runs, as for `type(x)` of an optional `x` (CLS-12).
     TypeObject(Option<Box<TypeObjectOf>>),
@@ -305,6 +310,8 @@ impl TypeObjectOf {
             | Type::ForeignLibrary(_)
             | Type::CData(_)
             | Type::CDataClass(_)
+            | Type::CtypesFunction(_)
+            | Type::CtypesReference(_)
             | Type::TypeAlias(_)
             | Type::VersionInfo
             | Type::NotImplemented
@@ -496,10 +503,10 @@ impl Type {
     }
 
     /// Returns true when a value of the type exists when the program runs, which an `object`
-    /// can hold: not a C library or a `ctypes` class, which are known only when it compiles.
+    /// can hold: not a C library, which is known only when it compiles.
     #[must_use]
     pub const fn has_value(&self) -> bool {
-        !matches!(self, Self::ForeignLibrary(_) | Self::CDataClass(_))
+        !matches!(self, Self::ForeignLibrary(_))
     }
 
     /// Returns true for `object` and `Any`, the open types, whose values are held as objects
@@ -1350,6 +1357,8 @@ impl fmt::Display for Type {
             Self::ForeignLibrary(_) => formatter.write_str("CDLL"),
             Self::CData(data) => formatter.write_str(&data.class_name()),
             Self::CDataClass(data) => write!(formatter, "type[{}]", data.class_name()),
+            Self::CtypesFunction(function) => write!(formatter, "ctypes.{}", function.name()),
+            Self::CtypesReference(_) => formatter.write_str("CArgObject"),
             Self::TypeObject(Some(of)) => write!(formatter, "type[{}]", of.name()),
             Self::TypeObject(None) => formatter.write_str("type"),
             Self::Error => formatter.write_str("<error>"),

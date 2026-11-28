@@ -42,6 +42,7 @@ mod conditional;
 mod container_method;
 mod copy_locals;
 mod copy_view;
+mod ctypes_address;
 mod delete;
 mod dict;
 mod dict_call;
@@ -306,9 +307,6 @@ pub(crate) struct BodyChecker<'program> {
     /// The alias whose value is being written, whose names are its module's and its own
     /// type parameters (TYP-18).
     alias_rendering: Option<typing_value::AliasRendering>,
-    /// Whether the next expression checked may be a `ctypes` class, as the value of an
-    /// assignment to a name is; checking it clears this (FFI-03).
-    class_allowed: bool,
     /// The function's `__qualname__`, which a nested function's extends (FUN-04).
     qualified_name: String,
     /// What the body's nested functions capture of its variables, from its source (FUN-04).
@@ -379,7 +377,6 @@ impl<'program> BodyChecker<'program> {
             generator: None,
             received: None,
             alias_rendering: None,
-            class_allowed: false,
             qualified_name: String::new(),
             closure_scope: closure_scope::ClosureScope::default(),
             closure: None,

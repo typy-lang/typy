@@ -137,6 +137,7 @@ pub(crate) fn generate(
     for function in &module.functions {
         FunctionEmitter::emit(&mut shared, function)?;
     }
+    crate::cdata::register_classes(&shared, functions[module.entry.0 as usize])?;
     if let Some(library) = &module.library {
         LibraryEmitter {
             context: &context,

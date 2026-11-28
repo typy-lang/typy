@@ -8,7 +8,7 @@ fn pointer(target: CData) -> CData {
 }
 
 fn array(item: CData, length: u32) -> CData {
-    CData::Array(Box::new(item), length)
+    CData::Array(Box::new(item), Some(length))
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn each_function_of_ctypes_on_objects_is_named_as_ctypes_names_it() {
         let function = CtypesFunction::from_name(name).unwrap();
         assert_eq!(function.name(), name);
     }
-    assert_eq!(CtypesFunction::from_name("cast"), None);
+    assert_eq!(CtypesFunction::from_name("memmove"), None);
 }
 
 #[test]
@@ -135,12 +135,15 @@ fn each_ctypes_name_stands_for_its_c_type_on_64_bit_linux() {
             CType::UInt64,
         ),
         (&["c_char_p"], CType::CharPointer),
+        (&["c_char"], CType::Char),
+        (&["c_wchar"], CType::WideChar),
+        (&["c_wchar_p"], CType::WideCharPointer),
     ] {
         for name in names {
             assert_eq!(CType::from_name(name), Some(ty), "{name}");
         }
     }
-    for name in ["c_char", "c_wchar_p", "c_longdouble", "POINTER", "int"] {
+    for name in ["c_longdouble", "py_object", "POINTER", "int"] {
         assert_eq!(CType::from_name(name), None, "{name}");
     }
     for (name, ty) in [
@@ -166,11 +169,40 @@ fn each_c_type_names_the_arguments_it_takes() {
         (CType::Int16, "an `int`"),
         (CType::Float, "an `int` or a `float`"),
         (CType::Bool, "a value with a truth"),
-        (CType::CharPointer, "`bytes` or `None`"),
+        (
+            CType::CharPointer,
+            "`bytes` or `None`, or an array of or a pointer to `c_char`",
+        ),
         (CType::VoidPointer, "an `int`, `bytes` or `None`"),
+        (
+            CType::Char,
+            "`bytes` of one byte or an `int` in `range(256)`",
+        ),
+        (CType::WideChar, "a `str` of one character"),
+        (
+            CType::WideCharPointer,
+            "a `str`, an `int` address or `None`, or an array of or a pointer to `c_wchar`",
+        ),
     ] {
         assert_eq!(ty.argument_types(), text);
     }
+}
+
+#[test]
+fn ffi_10_a_string_parameter_takes_an_array_of_or_a_pointer_to_its_characters() {
+    let char_class = CData::Scalar(CType::Char);
+    let wide = CData::Scalar(CType::WideChar);
+    let text = CData::Scalar(CType::CharPointer);
+    let wide_text = CData::Scalar(CType::WideCharPointer);
+    let chars = Type::CData(CData::Array(Box::new(char_class.clone()), None));
+    let to_char = Type::CData(CData::Pointer(Box::new(char_class)));
+    let wides = Type::CData(CData::Array(Box::new(wide.clone()), Some(4)));
+    assert!(text.accepts(&chars, false) && text.accepts(&to_char, false));
+    assert!(!text.accepts(&wides, false) && !text.accepts(&chars, true));
+    assert!(wide_text.accepts(&wides, false));
+    assert!(!wide_text.accepts(&Type::CData(wide), false));
+    assert_eq!(CType::CharPointer.character(), Some(CType::Char));
+    assert_eq!(CType::Int32.character(), None);
 }
 
 #[test]

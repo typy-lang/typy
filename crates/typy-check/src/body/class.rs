@@ -264,7 +264,12 @@ impl BodyChecker<'_> {
         {
             return self.class_method_value(object, class, attribute, span);
         }
-        if let Type::TypeObject(_) = object.ty {
+        // A `ctypes` class is a type object too, whose `__name__` its type object holds
+        // (FFI-10).
+        if let Type::TypeObject(_)
+        | Type::CDataClass(_)
+        | Type::CtypesFunction(crate::ctypes::CtypesFunction::Library) = object.ty
+        {
             return self.type_object_attribute(object, attribute, span);
         }
         if matches!(object.ty, Type::TypeAlias(_)) {

@@ -131,6 +131,72 @@ pub(crate) fn function_object<'ctx>(
     Ok(object)
 }
 
+/// Returns the immortal object of a function of `ctypes`, `CDLL` or `cdll` held as a value,
+/// emitting it the first time it is used: a function object of the runtime's type for a
+/// built-in or a function written in Python, so it is written as CPython writes it, whose code
+/// a call through the value never reaches, as the checker reads that call as the function's
+/// own; `CDLL` and `cdll` are the runtime's (FFI-10).
+pub(crate) fn ctypes_value<'ctx>(
+    shared: &mut Shared<'_, 'ctx>,
+    value: typy_tyir::CtypesValue,
+) -> PointerValue<'ctx> {
+    let (name, type_id) = match value {
+        typy_tyir::CtypesValue::Library => {
+            return crate::class::runtime_global(shared, "typy_rt_ctypes_cdll");
+        }
+        typy_tyir::CtypesValue::Loader => {
+            return crate::class::runtime_global(shared, "typy_rt_ctypes_cdll_loader");
+        }
+        typy_tyir::CtypesValue::Builtin(name) => (name, BUILTIN_FUNCTION_TYPE_ID),
+        typy_tyir::CtypesValue::Function(name) => (name, FUNCTION_TYPE_ID),
+    };
+    let symbol = format!("typy.ctypes.{name}");
+    if let Some(global) = shared.module.get_global(&symbol) {
+        return global.as_pointer_value();
+    }
+    let context = shared.context;
+    let pointer = context.ptr_type(AddressSpace::default());
+    let text = shared.statics.string(shared.module, name);
+    let code = crate::class::runtime_symbol(
+        shared,
+        "typy_rt_ctypes_value_called",
+        context.void_type().fn_type(&[], false),
+    );
+    let descriptor_global = shared.module.add_global(
+        descriptor_type(context),
+        None,
+        &format!("{symbol}.descriptor"),
+    );
+    let own = descriptor_global.as_pointer_value();
+    let descriptor = descriptor_type(context).const_named_struct(&[
+        text.into(),
+        text.into(),
+        code.as_global_value().as_pointer_value().into(),
+        pointer.const_null().into(),
+        own.into(),
+        pointer.const_null().into(),
+    ]);
+    descriptor_global.set_initializer(&descriptor);
+    descriptor_global.set_constant(true);
+    descriptor_global.set_linkage(Linkage::Private);
+    let object = object_type(context).const_named_struct(&[
+        context
+            .i32_type()
+            .const_int(u64::from(IMMORTAL), false)
+            .into(),
+        context
+            .i32_type()
+            .const_int(u64::from(type_id), false)
+            .into(),
+        own.into(),
+    ]);
+    let global = shared.module.add_global(object.get_type(), None, &symbol);
+    global.set_initializer(&object);
+    global.set_constant(true);
+    global.set_linkage(Linkage::Private);
+    global.as_pointer_value()
+}
+
 /// Returns the descriptor of the method `id` as a bound method, emitting it with its thunk the
 /// first time it is used.
 pub(crate) fn method_descriptor<'ctx>(

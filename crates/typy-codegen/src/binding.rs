@@ -126,6 +126,9 @@ const fn ctypes_name(ty: CType) -> &'static str {
         CType::Double => "ctypes.c_double",
         CType::Bool => "ctypes.c_bool",
         CType::CharPointer => "ctypes.c_char_p",
+        CType::Char => "ctypes.c_char",
+        CType::WideChar => "ctypes.c_wchar",
+        CType::WideCharPointer => "ctypes.c_wchar_p",
         CType::VoidPointer | CType::Pointer(_) | CType::Structure(_) => "ctypes.c_void_p",
     }
 }

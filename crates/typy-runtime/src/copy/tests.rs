@@ -761,6 +761,7 @@ fn a_slice_is_its_own_copy_and_a_new_slice_when_deep() {
 #[test]
 fn a_ctypes_value_copies_its_bytes_and_one_that_holds_a_pointer_is_refused() {
     let class = |name: &'static str, pointers: u64| crate::cdata::CDataClass {
+        type_object: crate::cdata::class_type(name, "ctypes"),
         name: name.as_ptr(),
         name_length: name.len() as u64,
         kind: 0,

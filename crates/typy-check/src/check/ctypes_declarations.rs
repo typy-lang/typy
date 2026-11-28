@@ -7,6 +7,7 @@
 //! each structure class statement becomes the binding of its name to the class (FFI-01 to
 //! FFI-03, ADR-0047 to ADR-0049).
 
+mod length;
 mod structure;
 
 pub(crate) use structure::hidden_id;
@@ -183,10 +184,12 @@ impl CtypesNames {
 }
 
 /// What a declaration's types are read with: the module's names of `ctypes` and of the
-/// program, the names earlier assignments bind to a type, and the structures declared so far.
+/// program, the names earlier assignments bind to a type, the lengths earlier `Final` names
+/// hold, and the structures declared so far.
 pub(super) struct Types<'scope> {
     names: &'scope CtypesNames,
     aliases: &'scope BTreeMap<String, CData>,
+    lengths: &'scope length::Lengths,
     structures: &'scope [Arc<StructureClass>],
 }
 
@@ -219,9 +222,6 @@ impl Types<'_> {
                 )));
             };
             let target = self.declared(target, true)?;
-            if !target.is_item() {
-                return Err(Box::new(pointer_of_pointer(*span)));
-            }
             return Ok(CData::Pointer(Box::new(target)));
         }
         if arrays
@@ -279,54 +279,35 @@ impl Types<'_> {
             .map(|each| CData::Structure(Arc::clone(each)))
     }
 
-    /// Returns the array class `left * right`, whose length is an integer literal on either
-    /// side.
+    /// Returns the array class `left * right`, whose length, on either side, is known when the
+    /// program compiles, since it fixes the layout of what the declaration declares.
     fn array(&self, left: &Expr, right: &Expr, span: Span) -> Result<CData, Box<Diagnostic>> {
-        let literal = |expression: &Expr| match expression {
-            Expr::Constant {
-                value: Constant::Int(digits),
-                ..
-            } => digits.parse::<u32>().ok(),
-            _ => None,
-        };
-        let (item, length) = match (literal(left), literal(right)) {
+        let (item, length) = match (self.lengths.value(left), self.lengths.value(right)) {
             (_, Some(length)) => (left, length),
             (Some(length), None) => (right, length),
             (None, None) => {
-                return Err(Box::new(
-                    Diagnostic::new(
-                        DiagnosticCode::error(201),
-                        span,
-                        "an array whose length is not an integer literal is planned for TyPy \
-                         0.13 (FFI-10)",
-                    )
-                    .with_rule(RuleId::FFI_10),
-                ));
+                return Err(Box::new(refused(
+                    span,
+                    "the length of an array in a declaration is an integer known when the \
+                     program compiles, since it fixes the layout"
+                        .to_owned(),
+                    RuleId::FFI_10,
+                    "write the length as an integer literal, or a name declared `Final` at \
+                     module level before, as `SIZE: Final = 16`",
+                )));
             }
         };
         let item = self.declared(item, true)?;
-        if !item.is_item() {
-            return Err(Box::new(
-                Diagnostic::new(
-                    DiagnosticCode::error(201),
-                    span,
-                    "an array of pointers or arrays is planned for TyPy 0.13 (FFI-10)",
-                )
-                .with_rule(RuleId::FFI_10),
-            ));
-        }
-        Ok(CData::Array(Box::new(item), length))
+        let Ok(length) = u32::try_from(length) else {
+            return Err(Box::new(refused(
+                span,
+                format!("an array of {length} items is not one TyPy lays out"),
+                RuleId::FFI_10,
+                "give an array a length from 0 to 4294967295",
+            )));
+        };
+        Ok(CData::Array(Box::new(item), Some(length)))
     }
-}
-
-/// Returns the error for a pointer to a pointer or an array, which is planned for 1.0.
-pub(crate) fn pointer_of_pointer(span: Span) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        span,
-        "a pointer to a pointer or to an array is planned for TyPy 0.13 (FFI-10)",
-    )
-    .with_rule(RuleId::FFI_10)
 }
 
 /// The module being read: its name, which a structure's `repr` shows, and its package,
@@ -353,6 +334,7 @@ pub(crate) fn read(
         module,
         names: &names,
         aliases: BTreeMap::new(),
+        lengths: length::Lengths::default(),
         structures,
         declarations: ModuleDeclarations::default(),
         diagnostics,
@@ -371,6 +353,8 @@ struct Reader<'read, 'module> {
     names: &'read CtypesNames,
     /// The names bound to a type so far.
     aliases: BTreeMap<String, CData>,
+    /// The lengths the `Final` names declared so far hold.
+    lengths: length::Lengths,
     structures: &'read mut Vec<Arc<StructureClass>>,
     declarations: ModuleDeclarations,
     diagnostics: &'read mut Diagnostics,
@@ -381,12 +365,14 @@ impl Reader<'_, '_> {
         Types {
             names: self.names,
             aliases: &self.aliases,
+            lengths: &self.lengths,
             structures: self.structures,
         }
     }
 
     /// Reads one statement at module level, and returns what stays of it in the module.
     fn statement(&mut self, statement: Stmt) -> Option<Stmt> {
+        self.lengths.note(&statement);
         match &statement {
             Stmt::ClassDef {
                 name,
@@ -440,6 +426,7 @@ impl Reader<'_, '_> {
         let types = Types {
             names: self.names,
             aliases: &self.aliases,
+            lengths: &self.lengths,
             structures: self.structures,
         };
         let fields = structure::fields(&types, class, self.diagnostics);
@@ -506,6 +493,7 @@ impl Reader<'_, '_> {
             let types = Types {
                 names: self.names,
                 aliases: &self.aliases,
+                lengths: &self.lengths,
                 structures: self.structures,
             };
             let declared = declaration(&types, value, declares, span, self.diagnostics);

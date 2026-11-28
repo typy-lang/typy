@@ -56,6 +56,11 @@ impl BodyChecker<'_> {
             );
         }
         let value = self.expression(argument);
+        // A `ctypes` object's type is its class, which the runtime reads from it (FFI-10).
+        if let Type::CData(class) = &value.ty {
+            let ty = Type::CDataClass(class.clone());
+            return Self::typed(TypedExprKind::TypeOf(Box::new(value)), ty, span);
+        }
         self.note_dynamic_types();
         // An instance of a class some class derives from may be of that class, so its type
         // object is a `type[C]` read when the program runs, whose calls and class members are

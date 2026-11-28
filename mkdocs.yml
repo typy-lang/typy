@@ -295,6 +295,7 @@ nav:
           - adr/0159-narrow-a-container-by-a-test-of-its-items-as-a-guard-declares-it.md
           - adr/0160-make-a-template-string-a-call-of-string-templatelib-s-classes.md
           - adr/0161-plan-after-1-0-only-what-changes-how-code-runs-or-objects-are-laid-out.md
+          - adr/0162-make-a-ctypes-class-known-only-when-the-program-runs-in-the-runtime.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

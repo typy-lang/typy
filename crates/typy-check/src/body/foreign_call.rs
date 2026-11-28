@@ -247,17 +247,24 @@ impl BodyChecker<'_> {
             if argument.ty.has_error() {
                 continue;
             }
-            let by_reference =
-                matches!(argument.kind, TypedExprKind::CData(CDataExpr::Reference(_)));
+            // `byref` of an object, written in the call or held as a value, passes the
+            // object's address (FFI-10).
+            let (ty, by_reference) = match &argument.ty {
+                Type::CtypesReference(class) => (Type::CData(class.as_ref().clone()), true),
+                other => (
+                    other.clone(),
+                    matches!(argument.kind, TypedExprKind::CData(CDataExpr::Reference(_))),
+                ),
+            };
             if *parameter == CData::Scalar(CType::Bool) && !by_reference {
                 self.check_truth(argument);
                 continue;
             }
-            if !parameter.accepts(&argument.ty, by_reference) {
+            if !parameter.accepts(&ty, by_reference) {
                 let given = if by_reference {
-                    format!("`byref` of {}", argument.ty.with_article())
+                    format!("`byref` of {}", ty.with_article())
                 } else {
-                    argument.ty.with_article()
+                    ty.with_article()
                 };
                 self.diagnostics.push(
                     Diagnostic::new(

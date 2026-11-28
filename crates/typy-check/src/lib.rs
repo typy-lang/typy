@@ -44,7 +44,9 @@ pub use check::TypeChecker;
 pub use check::builtin_iterators::built_in_class;
 pub use check::decorators::python_name;
 pub use class_type::{InstanceClass, Operators};
-pub use ctypes::{CData, CType, ForeignFunction, ForeignLibrary, StructureClass, StructureField};
+pub use ctypes::{
+    CData, CType, CtypesFunction, ForeignFunction, ForeignLibrary, StructureClass, StructureField,
+};
 pub use exception::{BuiltinException, ExceptionClass, ProgramException};
 pub use exports::{Export, RUNTIME_C_FUNCTIONS};
 pub use generic::TypeParameter;

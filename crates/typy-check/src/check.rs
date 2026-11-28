@@ -62,6 +62,8 @@ pub(crate) struct ImportedNames {
     pub(crate) aliases: AliasTable,
     pub(crate) names: BTreeMap<String, AnnotationName>,
     pub(crate) standard: BTreeMap<String, String>,
+    /// The `ctypes` structure classes the module binds, which annotations name (FFI-10).
+    pub(crate) structures: BTreeMap<String, crate::ctypes::CData>,
 }
 pub(crate) use annotation::{AliasTable, ClassVarAnnotation, ExportedAlias, final_type};
 pub(crate) use class::{ClassInfo, Frozen, class_alias_name, class_value_variable, class_values};
@@ -91,6 +93,7 @@ impl ImportedNames {
             aliases: imports.aliases.clone(),
             names: imports.annotations.clone(),
             standard: imports.standard.clone(),
+            structures: imports.structures.clone(),
         }
     }
 }
@@ -819,6 +822,7 @@ fn note_module_generics(
             imported_aliases: &annotations.aliases,
             names: &annotations.names,
             standard: &annotations.standard,
+            structures: &annotations.structures,
             parameters: &annotation::NO_PARAMETERS,
             copies: &program.class_copies,
             bound: u32::MAX,
@@ -870,6 +874,7 @@ fn derive_module_bases(
             imported_aliases: &annotations.aliases,
             names: &annotations.names,
             standard: &annotations.standard,
+            structures: &annotations.structures,
             parameters: &annotation::NO_PARAMETERS,
             copies: &program.class_copies,
             bound: u32::MAX,

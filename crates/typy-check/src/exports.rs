@@ -30,8 +30,9 @@ pub struct Export {
 /// calendar and the zone of the C library, and the system's random bytes from `getrandom` on
 /// Linux and `getentropy` on macOS (ADR-0130), and for `os.path` the status of paths, the
 /// working directory, links, the environment and the users' home directories (ADR-0149), and
-/// for `pathlib` the entries of directories.
-pub const RUNTIME_C_FUNCTIONS: [&str; 98] = [
+/// for `pathlib` the entries of directories. The compiler turns the runtime's loop over a
+/// `wchar_t` string of `ctypes` into `wcslen` (FFI-10).
+pub const RUNTIME_C_FUNCTIONS: [&str; 99] = [
     "__error",
     "abort",
     "acos",
@@ -129,6 +130,7 @@ pub const RUNTIME_C_FUNCTIONS: [&str; 98] = [
     "tzset",
     "unlink",
     "utimes",
+    "wcslen",
     "write",
 ];
 

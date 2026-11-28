@@ -28,8 +28,8 @@ enum Kind {
     Bytearray,
     /// A set, read slot by slot in its table's order.
     Set,
-    /// A `ctypes` array, whose items are of the class at this index of the module's classes
-    /// (FFI-03).
+    /// A `ctypes` array, whose items are of the class `CDataClasses::remember` gave this
+    /// index (FFI-03).
     CData(u32),
 }
 
@@ -527,7 +527,7 @@ impl FunctionLowerer<'_> {
         let (kind, item) = match (&sequence.ty, sequence.ty.sequence_item()) {
             (typy_check::Type::CData(_), _) => {
                 let item = crate::cdata::item_class(&sequence.ty);
-                let index = self.cdata_classes.intern(item);
+                let index = self.cdata_classes.remember(item);
                 (Kind::CData(index), self.lowered_type(&item.result_type()))
             }
             (_, Some(item)) => (Kind::List, self.lowered_type(item)),
@@ -1045,7 +1045,7 @@ impl FunctionLowerer<'_> {
             ),
             Kind::List => self.list_item(value, index, item, span),
             Kind::CData(class) => {
-                let item = self.cdata_classes.class(class).clone();
+                let item = self.cdata_classes.remembered(class).clone();
                 self.cdata_item_value(value.value, index.value, &item, span)
             }
             Kind::Set => unreachable!("a set is read by its own iterator"),

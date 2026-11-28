@@ -8,6 +8,22 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- More of `ctypes`, with CPython's results and messages (FFI-10,
+  ADR-0162): the character types `c_char`, `c_wchar` and `c_wchar_p`,
+  `ctypes.ArgumentError`, `create_string_buffer`, `cast`, `addressof`,
+  `byref` held as a value and with an offset, and assigning a pointer's
+  `contents`. Pointers to and arrays of pointers and arrays, and arrays
+  whose length the program knows only when it runs, which are the same
+  class as one written with that length. Slices of arrays and pointers.
+  A `c_char_p` or `c_wchar_p` parameter takes an array of its characters.
+  A structure's field of `c_char` or `c_wchar` items reads and takes
+  `bytes` or a `str`, and the length of an array in a declaration may be
+  a name declared `Final`. `ctypes` classes are values, `type()` gives
+  them, `isinstance` tests them and annotations name them, and `sizeof`,
+  `pointer`, `cast`, `CDLL` and the other functions are values. The other
+  names of `ctypes` and assigning a slice of an array are planned for 1.0
+  (FFI-16); `pythonapi` and the other names that reach CPython's C API
+  are E0202.
 - `binascii.b2a_uu`, `a2b_uu`, `b2a_qp`, `a2b_qp` and `crc_hqx`, the
   uuencode and quoted-printable codecs and the CRC-CCITT, with CPython's
   results (LIB-31).

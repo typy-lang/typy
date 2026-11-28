@@ -24,6 +24,7 @@ pub(crate) struct ModuleContext {
     type_aliases: BTreeSet<String>,
     annotation_names: BTreeMap<String, crate::check::AnnotationName>,
     annotation_modules: BTreeMap<String, String>,
+    annotation_structures: BTreeMap<String, crate::ctypes::CData>,
     module_functions: BTreeMap<String, super::builtin_module::ModuleFunction>,
     lazy_modules: BTreeSet<String>,
     rebound: BTreeMap<String, super::rebound::Rebound>,
@@ -48,6 +49,7 @@ impl Program {
             type_aliases: self.type_aliases.clone(),
             annotation_names: self.annotation_names.clone(),
             annotation_modules: self.annotation_modules.clone(),
+            annotation_structures: self.annotation_structures.clone(),
             module_functions: self.module_functions.clone(),
             lazy_modules: self.lazy_modules.clone(),
             rebound: self.rebound.clone(),
@@ -73,6 +75,7 @@ impl Program {
             type_aliases: BTreeSet::new(),
             annotation_names: BTreeMap::new(),
             annotation_modules: BTreeMap::new(),
+            annotation_structures: BTreeMap::new(),
             module_functions: BTreeMap::new(),
             lazy_modules: BTreeSet::new(),
             rebound: BTreeMap::new(),
@@ -101,6 +104,10 @@ impl Program {
         std::mem::swap(
             &mut self.annotation_modules,
             &mut context.annotation_modules,
+        );
+        std::mem::swap(
+            &mut self.annotation_structures,
+            &mut context.annotation_structures,
         );
         std::mem::swap(&mut self.module_functions, &mut context.module_functions);
         std::mem::swap(&mut self.lazy_modules, &mut context.lazy_modules);

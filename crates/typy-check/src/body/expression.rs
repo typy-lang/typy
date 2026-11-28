@@ -9,14 +9,9 @@ use crate::typed::{SpreadKind, TypedConstant, TypedExpr, TypedExprKind};
 use crate::types::Type;
 
 impl BodyChecker<'_> {
-    /// Checks an expression; a `ctypes` class is refused unless the caller allowed it.
+    /// Checks an expression, which may be a `ctypes` class, a value of type `type` (FFI-10).
     pub(super) fn expression(&mut self, expression: &Expr) -> TypedExpr {
-        let allowed = std::mem::take(&mut self.class_allowed);
-        let typed = self.expression_or_class(expression);
-        if allowed {
-            return typed;
-        }
-        self.refuse_class(typed)
+        self.expression_or_class(expression)
     }
 
     /// Checks an expression that may be a `ctypes` class, which a call, a `*`, `POINTER`
@@ -106,15 +101,13 @@ impl BodyChecker<'_> {
                 let right = self.expression_or_class(right);
                 // `T * length` and `length * T` make an array class (FFI-03).
                 if *operator == typy_source::syntax::BinaryOperator::Mult {
-                    if let Type::CDataClass(class) = left.ty.clone() {
-                        return self.cdata_array_class(class, right, span);
+                    if let Type::CDataClass(_) = left.ty {
+                        return self.cdata_array_class(left, right, span);
                     }
-                    if let Type::CDataClass(class) = right.ty.clone() {
-                        return self.cdata_array_class(class, left, span);
+                    if let Type::CDataClass(_) = right.ty {
+                        return self.cdata_array_class(right, left, span);
                     }
                 }
-                let left = self.refuse_class(left);
-                let right = self.refuse_class(right);
                 // Text formatted with `%` and values held as `Any` reads each conversion's
                 // value when the program runs, as a format that is not a literal does (TYP-25).
                 if right.ty.holds_any()

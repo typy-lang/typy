@@ -64,11 +64,14 @@ pub enum BuiltinException {
     BytesWarning,
     ResourceWarning,
     EncodingWarning,
+    /// `ctypes.ArgumentError`, an argument a C function's declared type does not take, which
+    /// only `ctypes` names (FFI-03, FFI-10).
+    ArgumentError,
 }
 
 impl BuiltinException {
     /// Every built-in exception class.
-    pub const ALL: [Self; 52] = [
+    pub const ALL: [Self; 53] = [
         Self::BaseException,
         Self::SystemExit,
         Self::GeneratorExit,
@@ -121,6 +124,7 @@ impl BuiltinException {
         Self::BytesWarning,
         Self::ResourceWarning,
         Self::EncodingWarning,
+        Self::ArgumentError,
     ];
 
     /// Returns the class a built-in name names, such as `ValueError`; `IOError` and
@@ -130,7 +134,10 @@ impl BuiltinException {
         if matches!(name, "IOError" | "EnvironmentError") {
             return Some(Self::OSError);
         }
-        Self::ALL.into_iter().find(|class| class.name() == name)
+        // `ArgumentError` is a name of `ctypes`, not a built-in one.
+        Self::ALL
+            .into_iter()
+            .find(|class| class.name() == name && *class != Self::ArgumentError)
     }
 
     /// Returns the class's name, which is also the runtime's symbol suffix.
@@ -138,6 +145,7 @@ impl BuiltinException {
     pub const fn name(self) -> &'static str {
         match self {
             Self::BaseException => "BaseException",
+            Self::ArgumentError => "ArgumentError",
             Self::SystemExit => "SystemExit",
             Self::GeneratorExit => "GeneratorExit",
             Self::EOFError => "EOFError",
@@ -210,7 +218,8 @@ impl BuiltinException {
             | Self::TypeError
             | Self::ValueError
             | Self::OSError
-            | Self::Warning => Self::Exception,
+            | Self::Warning
+            | Self::ArgumentError => Self::Exception,
             Self::IndexError | Self::KeyError => Self::LookupError,
             Self::OverflowError | Self::ZeroDivisionError => Self::ArithmeticError,
             Self::NotImplementedError | Self::RecursionError => Self::RuntimeError,

@@ -1356,7 +1356,10 @@ read that way:
 - `argtypes` assigned something other than a list or tuple of `ctypes`
   types, `restype` something other than a `ctypes` type or `None`, or
   either assigned twice;
-- a `ctypes` type TyPy does not compile, such as `c_char`;
+- a `ctypes` type TyPy does not compile, such as `c_longdouble`;
+- an array length in a declaration that is not known when the program is
+  compiled: write an integer literal, or a name declared `Final` at
+  module level before it;
 - a function called without both its `argtypes` and its `restype`, or
   called at module level before them.
 

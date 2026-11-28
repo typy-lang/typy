@@ -222,11 +222,10 @@ impl BodyChecker<'_> {
         {
             return Some(self.loop_only(builtin, span));
         }
-        // Each other function a module gives, which `from` imports, is of `ctypes`.
-        if !self.program.module_functions.contains_key(id) {
-            return None;
-        }
-        Some(self.ctypes_value(id, span, span))
+        // Each other function a module gives, which `from` imports, is of `ctypes` (FFI-10),
+        // but for those of `_typy`, which only the standard library calls.
+        let function = self.program.module_functions.get(id).copied()?;
+        Some(self.ctypes_function_value(function, id, span))
     }
 
     /// Reads a module variable from a function: its value as it is now, which may be unbound
@@ -368,7 +367,13 @@ impl BodyChecker<'_> {
         if let Some(alias) = self.type_alias_value(id, span) {
             return Some(alias);
         }
-        let message = if let Some(module) = self.program.annotation_modules.get(id) {
+        // A name of `ctypes` is a value as well as a class annotations name (FFI-10).
+        let module = self
+            .program
+            .annotation_modules
+            .get(id)
+            .filter(|module| module.as_str() != "ctypes" && !module.starts_with("ctypes."));
+        let message = if let Some(module) = module {
             format!(
                 "the module `{module}` is read through its names, such as `{id}.Optional`, \
                  and is no value itself"

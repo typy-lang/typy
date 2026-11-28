@@ -2,11 +2,11 @@
 //! one entry of the module's table, and each use a call of the runtime's `cdata` functions
 //! with the class's address (FFI-03, ADR-0048).
 
-use typy_check::{CData, CDataExpr, CDataPlace, CType, Type, TypedExpr};
+use typy_check::{CData, CDataExpr, CDataPlace, CType, CtypesFunction, Type, TypedExpr};
 use typy_diagnostics::Span;
 use typy_tyir::{
-    CDataShape, Constant, OptionalBase, RuntimeFunction, TyirCDataClass, TyirField, TyirType,
-    TypeId, ValueId,
+    CDataShape, Constant, CtypesValue, OptionalBase, RuntimeFunction, TyirCDataClass, TyirField,
+    TyirType, TypeId, ValueId,
 };
 
 use crate::foreign_call::c_type;
@@ -17,6 +17,9 @@ use crate::ownership::Lowered;
 #[derive(Default)]
 pub(crate) struct CDataClasses {
     classes: Vec<(CData, TyirCDataClass)>,
+    /// The item classes of the arrays loops read, which may be made only when the program
+    /// runs, so they are kept apart from the classes emitted (FFI-10).
+    items: Vec<CData>,
 }
 
 impl CDataClasses {
@@ -25,13 +28,21 @@ impl CDataClasses {
         if let Some(index) = self.classes.iter().position(|(each, _)| each == class) {
             return u32::try_from(index).unwrap_or(u32::MAX);
         }
+        let (type_name, module) = match class {
+            CData::Structure(structure) => (structure.name.clone(), structure.module.clone()),
+            // CPython names an array's module as the one that made the class; one class of a
+            // shape serves the whole program, so its module is the program's main one.
+            CData::Array(..) => (class.class_name(), "__main__".to_owned()),
+            _ => (class.class_name(), "ctypes".to_owned()),
+        };
         let (shape, name) = match class {
             CData::Scalar(scalar) => (CDataShape::Scalar(c_type(*scalar)), class.class_name()),
             CData::Pointer(target) => {
                 (CDataShape::Pointer(self.intern(target)), class.class_name())
             }
+            // Only a class known when the program compiles is interned.
             CData::Array(item, length) => (
-                CDataShape::Array(self.intern(item), u64::from(*length)),
+                CDataShape::Array(self.intern(item), u64::from(length.unwrap_or(0))),
                 class.class_name(),
             ),
             // A structure's `repr` names its module.
@@ -54,6 +65,8 @@ impl CDataClasses {
             class.clone(),
             TyirCDataClass {
                 name,
+                type_name,
+                module,
                 shape,
                 size: class.size(),
                 align: class.align(),
@@ -62,9 +75,23 @@ impl CDataClasses {
         u32::try_from(self.classes.len() - 1).unwrap_or(u32::MAX)
     }
 
-    /// Returns the class at `index`.
-    pub(crate) fn class(&self, index: u32) -> &CData {
-        &self.classes[index as usize].0
+    /// Returns the index of `item`, the item class of an array a loop reads, adding it when
+    /// new.
+    pub(crate) fn remember(&mut self, item: &CData) -> u32 {
+        let index = self
+            .items
+            .iter()
+            .position(|each| each == item)
+            .unwrap_or_else(|| {
+                self.items.push(item.clone());
+                self.items.len() - 1
+            });
+        u32::try_from(index).unwrap_or(u32::MAX)
+    }
+
+    /// Returns the item class at `index` that `remember` gave.
+    pub(crate) fn remembered(&self, index: u32) -> &CData {
+        &self.items[index as usize]
     }
 
     /// Returns the table of the module.
@@ -95,6 +122,45 @@ pub(crate) fn item_class(ty: &Type) -> &CData {
         .unwrap_or_else(|| unreachable!("the checker indexes a pointer or an array only"))
 }
 
+/// Returns how a function of `ctypes` held as a value is written: as a built-in function, as a
+/// function written in Python, as `CDLL`'s class or as the loader, as CPython writes each.
+pub(crate) const fn ctypes_value(function: CtypesFunction) -> CtypesValue {
+    match function {
+        CtypesFunction::Size | CtypesFunction::Reference | CtypesFunction::AddressOf => {
+            CtypesValue::Builtin(function.name())
+        }
+        CtypesFunction::Pointer
+        | CtypesFunction::PointerType
+        | CtypesFunction::Cast
+        | CtypesFunction::StringBuffer => CtypesValue::Function(function.name()),
+        CtypesFunction::Library => CtypesValue::Library,
+        CtypesFunction::Loader => CtypesValue::Loader,
+    }
+}
+
+/// Returns the class a value of type `ty`, a `ctypes` class, is.
+fn class_of_class(ty: &Type) -> &CData {
+    match ty {
+        Type::CDataClass(class) => class,
+        _ => unreachable!("the checker gives a class expression the type of its class"),
+    }
+}
+
+/// Returns the runtime function that reads, or with `write` writes, a structure's field of
+/// class `class` as its text: an array of `c_char` or `c_wchar`; `None` for any other class.
+fn field_text_function(class: &CData, write: bool) -> Option<RuntimeFunction> {
+    let CData::Array(item, _) = class else {
+        return None;
+    };
+    Some(match (item.as_ref(), write) {
+        (CData::Scalar(CType::Char), false) => RuntimeFunction::CdataCharsValue,
+        (CData::Scalar(CType::Char), true) => RuntimeFunction::CdataSetCharsField,
+        (CData::Scalar(CType::WideChar), false) => RuntimeFunction::CdataWideCharsValue,
+        (CData::Scalar(CType::WideChar), true) => RuntimeFunction::CdataSetWideCharsField,
+        _ => return None,
+    })
+}
+
 /// Returns the class of field `field` of a structure of type `ty`, with its offset.
 fn field_of(ty: &Type, field: usize) -> (&CData, u64) {
     match class_of(ty) {
@@ -116,9 +182,27 @@ impl FunctionLowerer<'_> {
     /// Lowers an expression on a `ctypes` class or object, whose result has type `ty`.
     pub(crate) fn cdata_expression(&mut self, cdata: &CDataExpr, ty: &Type, span: Span) -> Lowered {
         match cdata {
-            CDataExpr::Class => Self::borrowed(self.constant(Constant::Unit, span), TyirType::Unit),
+            CDataExpr::Function(function) => {
+                let value = ctypes_value(*function);
+                Self::borrowed(
+                    self.constant(Constant::CtypesValue(value), span),
+                    value.ty(),
+                )
+            }
+            CDataExpr::Class => {
+                let index = self.cdata_classes.intern(class_of_class(ty));
+                Self::borrowed(
+                    self.constant(Constant::CDataType(index), span),
+                    TyirType::TYPE,
+                )
+            }
             CDataExpr::New(arguments) => self.new_cdata(ty, arguments, span),
             CDataExpr::NewStructure(fields) => self.new_structure(ty, fields, span),
+            // The class of pointers to a class the program makes as it runs is made then
+            // too (FFI-10).
+            CDataExpr::Pointer(target) if !class_of(ty).is_static() => {
+                self.cdata_call(RuntimeFunction::CdataPointerTo, &[target], span)
+            }
             CDataExpr::Pointer(target) => {
                 let class = class_of(ty);
                 let target = self.expression(target);
@@ -142,7 +226,15 @@ impl FunctionLowerer<'_> {
                 let (class, offset) = field_of(&object.ty, *field);
                 let object = self.expression(object);
                 let view = self.field_view(object.value, (class, offset), span);
-                let value = self.read_place(view, class, span);
+                // A field of `c_char` or `c_wchar` items reads as their text (FFI-10).
+                let value = match field_text_function(class, false) {
+                    Some(function) => {
+                        let text = self.call_runtime(function, vec![view.value], span);
+                        self.release(view, span);
+                        text
+                    }
+                    None => self.read_place(view, class, span),
+                };
                 self.release(object, span);
                 value
             }
@@ -163,6 +255,23 @@ impl FunctionLowerer<'_> {
             }
             CDataExpr::Size(object) => self.cdata_unary(RuntimeFunction::CdataSize, object, span),
             CDataExpr::Reference(object) => self.expression(object),
+            CDataExpr::Text { object, raw } => {
+                let function = match (item_class(&object.ty), raw) {
+                    (CData::Scalar(CType::Char), false) => RuntimeFunction::CdataCharsValue,
+                    (CData::Scalar(CType::Char), true) => RuntimeFunction::CdataCharsRaw,
+                    _ => RuntimeFunction::CdataWideCharsValue,
+                };
+                self.cdata_unary(function, object, span)
+            }
+            made @ (CDataExpr::ArrayClass { .. }
+            | CDataExpr::PointerClass(_)
+            | CDataExpr::ClassSize(_)
+            | CDataExpr::NewOf { .. }
+            | CDataExpr::ReferenceValue { .. }
+            | CDataExpr::Cast { .. }
+            | CDataExpr::Address(_)
+            | CDataExpr::StringBuffer { .. }
+            | CDataExpr::Slice { .. }) => self.made_expression(made, ty, span),
         }
     }
 
@@ -190,6 +299,19 @@ impl FunctionLowerer<'_> {
             .collect();
         let address = self.class_address(class, span);
         let object = self.call_runtime(RuntimeFunction::CdataNew, vec![address], span);
+        self.fill_cdata(ty, &object, values, span);
+        object
+    }
+
+    /// Gives `object`, a new object of class `ty`, its value, or its items in order.
+    pub(crate) fn fill_cdata(
+        &mut self,
+        ty: &Type,
+        object: &Lowered,
+        values: Vec<Lowered>,
+        span: Span,
+    ) {
+        let class = class_of(ty);
         if let CData::Array(item, _) = class {
             for (position, value) in values.into_iter().enumerate() {
                 let index = self.constant(Constant::Int(position.to_string()), span);
@@ -197,12 +319,11 @@ impl FunctionLowerer<'_> {
                     self.call_runtime(RuntimeFunction::CdataItem, vec![object.value, index], span);
                 self.write_place(place, item, value, span);
             }
-            return object;
+            return;
         }
         for value in values {
             self.write_place(Self::borrowed(object.value, object.ty), class, value, span);
         }
-        object
     }
 
     /// Makes a structure of class `ty`, every byte zero, after evaluating the values given
@@ -217,9 +338,21 @@ impl FunctionLowerer<'_> {
         for (field, value) in values {
             let (class, offset) = field_of(ty, field);
             let view = self.field_view(object.value, (class, offset), span);
-            self.write_place(view, class, value, span);
+            self.write_field(view, class, value, span);
         }
         object
+    }
+
+    /// Writes `value` into `view`, a structure's field of class `class`, and releases both:
+    /// the text of a field of `c_char` or `c_wchar` items, and as `write_place` writes it
+    /// otherwise (FFI-10).
+    fn write_field(&mut self, view: Lowered, class: &CData, value: Lowered, span: Span) {
+        let Some(function) = field_text_function(class, true) else {
+            return self.write_place(view, class, value, span);
+        };
+        self.call_runtime(function, vec![view.value, value.value], span);
+        self.release(value, span);
+        self.release(view, span);
     }
 
     /// Returns a new object of `class` over the field at `offset` of the structure `object`.
@@ -268,11 +401,13 @@ impl FunctionLowerer<'_> {
     fn write_place(&mut self, place: Lowered, class: &CData, value: Lowered, span: Span) {
         match class {
             CData::Scalar(scalar) => self.write_scalar(place.value, *scalar, value, span),
+            // A class the program makes as it runs may differ from the place's in length, which
+            // the write checks (FFI-10).
             CData::Pointer(_) => {
                 let ty = TyirType::Optional(OptionalBase::Object(TypeId::CDATA));
                 let pointer = self.optional_of(value, ty, span);
                 self.call_runtime(
-                    RuntimeFunction::CdataSetPointer,
+                    RuntimeFunction::CdataSetPointerChecked,
                     vec![place.value, pointer.value],
                     span,
                 );
@@ -280,7 +415,7 @@ impl FunctionLowerer<'_> {
             }
             CData::Array(..) | CData::Structure(_) => {
                 self.call_runtime(
-                    RuntimeFunction::CdataCopy,
+                    RuntimeFunction::CdataCopyChecked,
                     vec![place.value, value.value],
                     span,
                 );
@@ -297,6 +432,9 @@ impl FunctionLowerer<'_> {
             CType::Bool => RuntimeFunction::CdataGetBool,
             CType::CharPointer => RuntimeFunction::CdataGetBytes,
             CType::VoidPointer => RuntimeFunction::CdataGetAddress,
+            CType::Char => RuntimeFunction::CdataGetChar,
+            CType::WideChar => RuntimeFunction::CdataGetWideChar,
+            CType::WideCharPointer => RuntimeFunction::CdataGetWideText,
             _ => RuntimeFunction::CdataGetInt,
         };
         self.call_runtime(function, vec![object], span)
@@ -341,6 +479,32 @@ impl FunctionLowerer<'_> {
                     self.optional_of(number, ty, span),
                 )
             }
+            // A `c_char` takes one byte of `bytes`, or an `int` in `range(256)` (FFI-10).
+            CType::Char if value.ty == TyirType::BYTES => (
+                RuntimeFunction::CdataSetCharBytes,
+                Self::borrowed(value.value, value.ty),
+            ),
+            CType::Char => (RuntimeFunction::CdataSetCharInt, self.int_of(value, span)),
+            CType::WideChar => (
+                RuntimeFunction::CdataSetWideChar,
+                Self::borrowed(value.value, value.ty),
+            ),
+            // A `c_wchar_p` takes a `str` or `None`, or an `int` address as a `c_void_p` does.
+            CType::WideCharPointer if matches!(value.ty, TyirType::Int | TyirType::Bool) => {
+                let ty = TyirType::Optional(OptionalBase::Int);
+                let number = self.int_of(value, span);
+                (
+                    RuntimeFunction::CdataSetAddress,
+                    self.optional_of(number, ty, span),
+                )
+            }
+            CType::WideCharPointer => {
+                let ty = TyirType::Optional(OptionalBase::Object(typy_tyir::TypeId::STR));
+                (
+                    RuntimeFunction::CdataSetWideText,
+                    self.optional_of(value, ty, span),
+                )
+            }
             _ => (RuntimeFunction::CdataSetInt, self.int_of(value, span)),
         };
         self.call_runtime(function, vec![object, converted.value], span);
@@ -353,7 +517,7 @@ impl FunctionLowerer<'_> {
 
     /// Returns `value` as the optional type `ty`: `None` of it for `None`, the value borrowed
     /// as it is when it already is one, and the value wrapped otherwise, borrowing it.
-    fn optional_of(&mut self, value: Lowered, ty: TyirType, span: Span) -> Lowered {
+    pub(crate) fn optional_of(&mut self, value: Lowered, ty: TyirType, span: Span) -> Lowered {
         if value.ty == TyirType::Unit {
             return Self::borrowed(self.none_of(ty, span), ty);
         }
@@ -400,7 +564,24 @@ impl FunctionLowerer<'_> {
             CDataPlace::Field(field) => {
                 let (class, offset) = field_of(&ty, *field);
                 let view = self.field_view(object.value, (class, offset), span);
-                self.write_place(view, class, value, span);
+                self.write_field(view, class, value, span);
+            }
+            CDataPlace::Text { raw } => {
+                let function = match (item_class(&ty), raw) {
+                    (CData::Scalar(CType::Char), false) => RuntimeFunction::CdataSetCharsValue,
+                    (CData::Scalar(CType::Char), true) => RuntimeFunction::CdataSetCharsRaw,
+                    _ => RuntimeFunction::CdataSetWideCharsValue,
+                };
+                self.call_runtime(function, vec![object.value, value.value], span);
+                self.release(value, span);
+            }
+            CDataPlace::Contents => {
+                self.call_runtime(
+                    RuntimeFunction::CdataSetContents,
+                    vec![object.value, value.value],
+                    span,
+                );
+                self.release(value, span);
             }
         }
         self.release(object, span);

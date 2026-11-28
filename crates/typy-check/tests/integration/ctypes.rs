@@ -132,20 +132,12 @@ fn each_call_ctypes_would_refuse_is_an_error_where_it_is_compiled() {
             "E0201 the library `libc` used other than to call its functions is planned for TyPy 0.13 (FFI-09)",
         ),
         (
-            "print(c_int)\n",
-            "E0201 the class `c_int` used as a value is planned for TyPy 0.13 (FFI-10)",
+            "ctypes.memmove(None, None, 0)\n",
+            "E0201 `ctypes.memmove` is planned for TyPy 1.0 (FFI-16)",
         ),
         (
-            "x = ctypes.POINTER\n",
-            "E0201 using `ctypes.POINTER` as a value is planned for TyPy 0.13 (FFI-10)",
-        ),
-        (
-            "keep = [ctypes.sizeof, ctypes.cdll]\n",
-            "E0201 using `ctypes.sizeof` as a value is planned for TyPy 0.13 (FFI-10)",
-        ),
-        (
-            "from ctypes import byref\nx = byref\n",
-            "E0201 using `byref` as a value is planned for TyPy 0.13 (FFI-10)",
+            "x = ctypes.pythonapi\n",
+            "E0202 `ctypes.pythonapi` reaches CPython's C API, which a TyPy program does not have",
         ),
         (
             "def load() -> None:\n    other = ctypes.CDLL(\"libm.so.6\")\n",
@@ -253,40 +245,72 @@ fn each_use_of_a_ctypes_object_ctypes_would_refuse_is_an_error_where_it_is_compi
             "E0412 a `LP_c_int` has no attribute `size` in TyPy",
         ),
         (
-            "p = ctypes.pointer(c_int(1))\np.contents = c_int(2)\n",
-            "E0201 assigning a pointer's `contents` is planned for TyPy 0.13 (FFI-10)",
+            "p = ctypes.pointer(c_int(1))\np.contents = 5\n",
+            "E0402 the `contents` of `LP_c_int` takes a `ctypes` object, and this is an int",
         ),
         (
-            "a = (c_int * 2)()\nprint(a[0:1])\n",
-            "E0201 a slice of a `ctypes` array or pointer is planned for TyPy 0.13 (FFI-10)",
+            "x = c_int(1)\nprint(x[0:1])\n",
+            "E0401 a `c_int` cannot be sliced",
         ),
         (
             "a = (c_int * 2)()\na[0:1] = [1]\n",
-            "E0201 a slice of a `ctypes` array or pointer is planned for TyPy 0.13 (FFI-10)",
+            "E0201 assigning a slice of a `ctypes` array is planned for TyPy 1.0 (FFI-16)",
         ),
         (
-            "n = 2\nA = c_int * n\n",
-            "E0201 an array whose length is not an integer literal is planned for TyPy 0.13",
+            "A = c_int * 'two'\n",
+            "E0404 the length of an array must be an int, and this is a str",
         ),
         (
-            "A = c_int * 5000000000\n",
-            "E0404 an array of 5000000000 items is too large for TyPy",
+            "ctypes.byref(5)\n",
+            "E0404 `ctypes.byref` takes a `ctypes` object, and an int is given",
         ),
         (
-            "A = (c_int * 2) * 3\n",
-            "E0201 an array of pointers or arrays is planned for TyPy 0.13 (FFI-10)",
+            "ctypes.byref(c_int(1), offset=2)\n",
+            "E0404 `ctypes.byref` takes an object and an offset, by position only",
         ),
         (
-            "ctypes.pointer(ctypes.pointer(c_int(1)))\n",
-            "E0201 a pointer to a pointer or to an array is planned for TyPy 0.13 (FFI-10)",
+            "ctypes.sizeof(ctypes.byref(c_int(1)))\n",
+            "E0404 `ctypes.sizeof` takes a `ctypes` class or object, and a CArgObject has no size",
         ),
         (
-            "ctypes.POINTER(c_int * 2)\n",
-            "E0201 a pointer to a pointer or to an array is planned for TyPy 0.13 (FFI-10)",
+            "ctypes.cast(c_int(1), ctypes.c_void_p)\n",
+            "E0404 `ctypes.cast` takes a pointer, an array, a `c_void_p`",
         ),
         (
-            "ctypes.byref(c_int(1))\n",
-            "E0201 `ctypes.byref` other than as a C function's argument is planned for TyPy 0.13",
+            "ctypes.cast(None, c_int)\n",
+            "E0404 `ctypes.cast` casts to a pointer class, `c_void_p`, `c_char_p` or `c_wchar_p`",
+        ),
+        (
+            "ctypes.cast(None, typ=ctypes.c_void_p, obj=None)\n",
+            "E0404 `ctypes.cast` is given `obj` twice",
+        ),
+        (
+            "ctypes.cast(None)\n",
+            "E0404 `ctypes.cast` needs its argument `typ`",
+        ),
+        (
+            "ctypes.cast(None, ctypes.c_void_p, 1)\n",
+            "E0404 `ctypes.cast` takes at most 2 arguments, and 3 are given",
+        ),
+        (
+            "ctypes.cast(None, ctypes.c_void_p, kind=1)\n",
+            "E0404 `ctypes.cast` has no parameter `kind`",
+        ),
+        (
+            "ctypes.addressof(5)\n",
+            "E0404 `ctypes.addressof` takes a `ctypes` object, and an int is given",
+        ),
+        (
+            "ctypes.addressof()\n",
+            "E0404 `ctypes.addressof` takes one object, by position",
+        ),
+        (
+            "ctypes.create_string_buffer('text')\n",
+            "E0404 `ctypes.create_string_buffer` takes `bytes` or an `int`, and a str is given",
+        ),
+        (
+            "ctypes.create_string_buffer(b'x', 'two')\n",
+            "E0404 the `size` of `ctypes.create_string_buffer` is an `int` or `None`, and a str",
         ),
         (
             "ctypes.sizeof(5)\n",
@@ -313,8 +337,8 @@ fn each_use_of_a_ctypes_object_ctypes_would_refuse_is_an_error_where_it_is_compi
             "E0404 `LP_c_int` takes 0 or 1 positional arguments, and 2 are given",
         ),
         (
-            "x = ctypes.c_char(1)\n",
-            "E0201 `ctypes.c_char` is planned for TyPy 0.13 (FFI-10)",
+            "x = ctypes.c_char(1.5)\n",
+            "E0404 the value of `c_char` is a float",
         ),
         (
             "x = ctypes.CFUNCTYPE(None)\n",
@@ -325,14 +349,7 @@ fn each_use_of_a_ctypes_object_ctypes_would_refuse_is_an_error_where_it_is_compi
             "E0201 `ctypes.Structure` other than as the one base of a class at module level",
         ),
         ("s = {c_int(1)}\n", "E0413"),
-        (
-            "if c_int:\n    pass\n",
-            "E0201 the class `c_int` used as a value",
-        ),
-        (
-            "A = c_int * c_int\n",
-            "E0201 the class `c_int` used as a value",
-        ),
+        ("if c_int:\n    pass\n", "E0304"),
         (
             "ctypes.sizeof(x=c_int)\n",
             "E0404 `ctypes.sizeof` takes 1 positional argument, and 1 is given",
@@ -397,8 +414,8 @@ fn a_c_function_takes_an_object_by_reference_as_ctypes_does() {
             "E0404 argument 1 of `libc.abs` is `byref` of a c_int, where its `argtypes` take",
         ),
         (
-            "libc.abs(ctypes.byref(ctypes.pointer(c_int(1))))\n",
-            "E0201 `byref` of a pointer is planned for TyPy 0.13 (FFI-10)",
+            "libc.frexp(1.0, ctypes.byref(ctypes.pointer(c_int(1))))\n",
+            "E0404 argument 2 of `libc.frexp` is `byref` of a LP_c_int, where",
         ),
         (
             "libc.abs(ctypes.byref(5))\n",
@@ -406,7 +423,11 @@ fn a_c_function_takes_an_object_by_reference_as_ctypes_does() {
         ),
         (
             "libc.abs(ctypes.byref())\n",
-            "E0404 `ctypes.byref` takes 1 positional argument, and 0 are given",
+            "E0404 `ctypes.byref` takes an object and an offset, by position only",
+        ),
+        (
+            "kept = ctypes.byref(ctypes.c_long(1))\nlibc.frexp(1.0, kept)\n",
+            "E0404 argument 2 of `libc.frexp` is `byref` of a c_long, where",
         ),
         (
             "def f() -> int:\n    byref = c_int\n    return libc.abs(byref(5))\n",
@@ -519,10 +540,6 @@ fn each_use_of_a_structure_ctypes_would_refuse_is_an_error_where_it_is_compiled(
         (
             "class U(ctypes.Union):\n    pass\n",
             "E0201 a `ctypes.Union` subclass is planned for TyPy 0.13 (FFI-11)",
-        ),
-        (
-            "print(Point)\n",
-            "E0201 the class `Point` used as a value is planned for TyPy 0.13 (FFI-10)",
         ),
     ] {
         let found = refused(&format!("{SHAPES}{source}"));

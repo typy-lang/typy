@@ -13,6 +13,28 @@ use crate::typed::{Argument, FunctionId, Passed, TypedConstant, TypedExpr, Typed
 use crate::types::Type;
 
 impl BodyChecker<'_> {
+    /// Returns the call of `read`, a variable's value, when it holds what `ctypes` calls: a
+    /// class the program makes as it runs, which the call reads from the value, or a function
+    /// of `ctypes`, called as the function (FFI-10); otherwise gives `read` back.
+    fn held_ctypes_call(
+        &mut self,
+        read: TypedExpr,
+        arguments: &[Expr],
+        keywords: &[Keyword],
+        span: Span,
+    ) -> Result<TypedExpr, TypedExpr> {
+        match &read.ty {
+            Type::CDataClass(class) if !class.is_static() => {
+                Ok(self.cdata_new_value(read, arguments, keywords, span))
+            }
+            Type::CtypesFunction(function) => {
+                let function = *function;
+                Ok(self.ctypes_call(function, arguments, keywords, span))
+            }
+            _ => Err(read),
+        }
+    }
+
     /// Returns the call of a variable that holds a class: a variable of `type[C]` holds the
     /// type object of `C` itself, such as `cls` in a copy of a class method, so calling it
     /// makes an instance of `C` (ADR-0025); one bound to a `ctypes` class makes an object of
@@ -169,6 +191,10 @@ impl BodyChecker<'_> {
         // a class's type object; CPython raises `TypeError` for an `int` or a `str`.
         if self.in_function() && self.program.module_variables.contains(name) {
             let read = self.name(name, name_span);
+            let read = match self.held_ctypes_call(read, arguments, keywords, span) {
+                Ok(made) => return made,
+                Err(read) => read,
+            };
             let held = (&read.ty, false);
             if let Some(made) = self.call_class_value(held, arguments, keywords, span) {
                 return made;
@@ -217,6 +243,14 @@ impl BodyChecker<'_> {
         // `cls` of a class method holds its class exactly, as each class has its own copy
         // of the method (ADR-0025).
         let exact = self.is_class_method_class(symbol);
+        if matches!(&ty, Type::CDataClass(class) if !class.is_static())
+            || matches!(ty, Type::CtypesFunction(_))
+        {
+            let read = self.name(name, name_span);
+            if let Ok(made) = self.held_ctypes_call(read, arguments, keywords, span) {
+                return made;
+            }
+        }
         if let Some(made) = self.call_class_value((&ty, exact), arguments, keywords, span) {
             return made;
         }

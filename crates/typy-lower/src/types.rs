@@ -22,12 +22,11 @@ pub(crate) fn tyir_type(ty: &Type, tuples: &mut TupleTypes) -> TyirType {
         Type::Str => TyirType::STR,
         Type::Bytes => TyirType::BYTES,
         Type::Bytearray => TyirType::BYTEARRAY,
-        // A library is linked when the program is built and holds no value (FFI-01), and a
-        // `ctypes` class is known from its type (FFI-03).
-        Type::NoneType | Type::Error | Type::ForeignLibrary(_) | Type::CDataClass(_) => {
-            TyirType::Unit
-        }
-        Type::CData(_) => TyirType::CDATA,
+        // A library is linked when the program is built and holds no value (FFI-01).
+        Type::NoneType | Type::Error | Type::ForeignLibrary(_) => TyirType::Unit,
+        // A function of `ctypes` as a value is its object (FFI-10).
+        Type::CtypesFunction(function) => crate::cdata::ctypes_value(*function).ty(),
+        Type::CData(_) | Type::CtypesReference(_) => TyirType::CDATA,
         Type::Callable { .. } | Type::SignedCallable { .. } => TyirType::FUNCTION,
         // A `tuple[T, ...]` is a list object with the tuple type ID, so every list function
         // of the runtime reads it (DAT-14).
@@ -42,7 +41,8 @@ pub(crate) fn tyir_type(ty: &Type, tuples: &mut TupleTypes) -> TyirType {
         Type::Object | Type::Any => TyirType::OPEN,
         Type::Typing(_) => TyirType::UNION,
         Type::Instance(class) => TyirType::Object(TypeId::class(class.id.0)),
-        Type::TypeObject(_) => TyirType::TYPE,
+        // A `ctypes` class is its type object too (FFI-10).
+        Type::TypeObject(_) | Type::CDataClass(_) => TyirType::TYPE,
         Type::Exception(_) => TyirType::EXCEPTION,
         Type::Iterator(_) => TyirType::ITERATOR,
         Type::Generator { .. } => TyirType::GENERATOR,

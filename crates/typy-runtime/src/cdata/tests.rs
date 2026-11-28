@@ -11,8 +11,12 @@ use super::{
 use crate::int::value::Integer;
 use crate::word::inline;
 
-const fn class(name: &'static str, kind: u32, ctype: u32, size: u64) -> CDataClass {
+/// Returns a class of `name`, in the module CPython gives it: the program's for an array and
+/// `ctypes` for any other.
+pub(super) const fn class(name: &'static str, kind: u32, ctype: u32, size: u64) -> CDataClass {
+    let module = if kind == ARRAY { "__main__" } else { "ctypes" };
     CDataClass {
+        type_object: super::class_type(name, module),
         name: name.as_ptr(),
         name_length: name.len() as u64,
         kind,
@@ -25,21 +29,24 @@ const fn class(name: &'static str, kind: u32, ctype: u32, size: u64) -> CDataCla
     }
 }
 
-static INT: CDataClass = class("c_int", SCALAR, ctype::INT32, 4);
-static UBYTE: CDataClass = class("c_ubyte", SCALAR, ctype::UINT8, 1);
-static ULONG: CDataClass = class("c_ulong", SCALAR, ctype::UINT64, 8);
-static FLOAT: CDataClass = class("c_float", SCALAR, ctype::FLOAT, 4);
-static BOOL: CDataClass = class("c_bool", SCALAR, ctype::BOOL, 1);
-static TEXT: CDataClass = class("c_char_p", SCALAR, ctype::CHAR_POINTER, 8);
-static ADDRESS: CDataClass = class("c_void_p", SCALAR, ctype::VOID_POINTER, 8);
+pub(super) static INT: CDataClass = class("c_int", SCALAR, ctype::INT32, 4);
+pub(super) static UBYTE: CDataClass = class("c_ubyte", SCALAR, ctype::UINT8, 1);
+pub(super) static ULONG: CDataClass = class("c_ulong", SCALAR, ctype::UINT64, 8);
+pub(super) static FLOAT: CDataClass = class("c_float", SCALAR, ctype::FLOAT, 4);
+pub(super) static BOOL: CDataClass = class("c_bool", SCALAR, ctype::BOOL, 1);
+pub(super) static TEXT: CDataClass = class("c_char_p", SCALAR, ctype::CHAR_POINTER, 8);
+pub(super) static ADDRESS: CDataClass = class("c_void_p", SCALAR, ctype::VOID_POINTER, 8);
+pub(super) static CHAR: CDataClass = class("c_char", SCALAR, ctype::CHAR, 1);
+pub(super) static WIDE: CDataClass = class("c_wchar", SCALAR, ctype::WIDE_CHAR, 4);
+pub(super) static WIDE_TEXT: CDataClass = class("c_wchar_p", SCALAR, ctype::WIDE_CHAR_POINTER, 8);
 
 /// Classes whose item is a static, made once for each test and not moved after.
-struct Classes {
-    pointer: CDataClass,
-    array: CDataClass,
+pub(super) struct Classes {
+    pub(super) pointer: CDataClass,
+    pub(super) array: CDataClass,
 }
 
-fn classes() -> Classes {
+pub(super) fn classes() -> Classes {
     Classes {
         pointer: CDataClass {
             item: &raw const INT,
@@ -53,11 +60,11 @@ fn classes() -> Classes {
     }
 }
 
-fn int_word(value: i128) -> i64 {
+pub(super) fn int_word(value: i128) -> i64 {
     Integer::from_i128(value).into_word()
 }
 
-fn int_of(word: i64) -> i128 {
+pub(super) fn int_of(word: i64) -> i128 {
     // SAFETY: the word is live and dropped here.
     unsafe {
         let value = Integer::from_word(word).to_i128().unwrap();
@@ -66,12 +73,12 @@ fn int_of(word: i64) -> i128 {
     }
 }
 
-fn drop_object(object: *mut CDataObject) {
+pub(super) fn drop_object(object: *mut CDataObject) {
     // SAFETY: the object is the test's own.
     unsafe { crate::refcount::typy_rt_decrement(object.cast()) };
 }
 
-fn text(string: *mut crate::string::StrObject) -> String {
+pub(super) fn text(string: *mut crate::string::StrObject) -> String {
     // SAFETY: the string is live and dropped here.
     unsafe {
         let shown = (0..crate::string::length(string))
@@ -82,14 +89,38 @@ fn text(string: *mut crate::string::StrObject) -> String {
     }
 }
 
-fn repr(object: *mut CDataObject) -> String {
-    // SAFETY: the object is live.
-    text(unsafe { super::cdata_repr(object.cast()).value })
+/// Returns the text of `exception`, which it releases.
+pub(super) fn message(exception: *mut crate::ExceptionObject) -> String {
+    assert!(!exception.is_null(), "no exception was raised");
+    // SAFETY: the exception is live; its text is a new string.
+    let shown = text(unsafe { crate::exception::typy_rt_exception_str(exception.cast()).value });
+    // SAFETY: the test owns the exception.
+    unsafe { crate::refcount::typy_rt_decrement(exception.cast()) };
+    shown
 }
 
-fn truth(object: *mut CDataObject) -> bool {
+/// Returns the bytes of `bytes`, which it releases.
+pub(super) fn bytes_of(bytes: *mut crate::string::StrObject) -> Vec<u8> {
+    // SAFETY: the `bytes` is live and dropped here.
+    unsafe {
+        let data = core::slice::from_raw_parts(
+            crate::string::typy_rt_bytes_data(bytes),
+            crate::string::length(bytes),
+        )
+        .to_vec();
+        crate::refcount::typy_rt_decrement(bytes.cast());
+        data
+    }
+}
+
+pub(super) fn repr(object: *mut CDataObject) -> String {
     // SAFETY: the object is live.
-    unsafe { super::cdata_truth(object.cast()) }
+    text(unsafe { super::typy_rt_cdata_repr(object.cast()).value })
+}
+
+pub(super) fn truth(object: *mut CDataObject) -> bool {
+    // SAFETY: the object is live.
+    unsafe { super::typy_rt_cdata_truth(object.cast()) }
 }
 
 #[test]
@@ -267,7 +298,7 @@ fn bytes_written_through_an_item_or_a_pointer_live_as_long_as_the_memory_owner()
     }
 }
 
-static DOUBLE: CDataClass = class("c_double", SCALAR, ctype::DOUBLE, 8);
+pub(super) static DOUBLE: CDataClass = class("c_double", SCALAR, ctype::DOUBLE, 8);
 
 #[test]
 fn a_double_a_true_bool_and_an_index_too_large_for_a_word_read_as_cpython_reads_them() {
@@ -375,7 +406,7 @@ fn none_written_where_nothing_was_kept_leaves_the_kept_bytes_alone() {
 fn a_structure_reads_its_fields_copies_structures_and_writes_pointers() {
     let classes = classes();
     let point = CDataClass {
-        length: 0,
+        type_object: super::class_type("Point", "shapes"),
         ..class("shapes.Point", super::STRUCTURE, 0, 8)
     };
     // SAFETY: each object is made, used and dropped here.
@@ -387,13 +418,13 @@ fn a_structure_reads_its_fields_copies_structures_and_writes_pointers() {
         typy_rt_cdata_set_int(y, inline(7).unwrap());
         drop_object(y);
         let second = typy_rt_cdata_new(&raw const point);
-        super::typy_rt_cdata_copy(second, first);
+        super::copy_into(second, first);
         drop_object(first);
         let y = super::typy_rt_cdata_field(second, &raw const INT, inline(4).unwrap());
         assert_eq!(int_of(typy_rt_cdata_get_int(y)), 7);
         // A structure copied onto its own memory keeps nothing more.
         let whole = super::typy_rt_cdata_field(second, &raw const point, inline(0).unwrap());
-        super::typy_rt_cdata_copy(second, whole);
+        super::copy_into(second, whole);
         drop_object(whole);
         assert_eq!(int_of(typy_rt_cdata_get_int(y)), 7);
         drop_object(y);
@@ -402,12 +433,12 @@ fn a_structure_reads_its_fields_copies_structures_and_writes_pointers() {
         typy_rt_cdata_set_int(target, inline(3).unwrap());
         let to_target = typy_rt_cdata_pointer(&raw const classes.pointer, target);
         drop_object(target);
-        super::typy_rt_cdata_set_pointer(holder, to_target);
+        super::point_into(holder, to_target);
         drop_object(to_target);
         let read = typy_rt_cdata_contents(holder).value;
         assert_eq!(int_of(typy_rt_cdata_get_int(read)), 3);
         drop_object(read);
-        super::typy_rt_cdata_set_pointer(holder, core::ptr::null_mut());
+        super::point_into(holder, core::ptr::null_mut());
         assert!(!truth(holder));
         drop_object(holder);
         drop_object(second);

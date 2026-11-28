@@ -151,7 +151,7 @@ impl BodyChecker<'_> {
             _ => {
                 let class = self.expression_or_class(function);
                 match class.ty {
-                    Type::CDataClass(class) => self.cdata_new(&class, arguments, keywords, span),
+                    Type::CDataClass(_) => self.cdata_new_value(class, arguments, keywords, span),
                     Type::Error => {
                         for argument in arguments {
                             self.expression(argument);

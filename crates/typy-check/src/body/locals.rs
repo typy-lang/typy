@@ -481,6 +481,14 @@ impl BodyChecker<'_> {
         if let Type::CData(class) = list.ty.clone() {
             if matches!(index, Expr::Slice { .. }) {
                 self.cdata_item((list, &class), index, span);
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        DiagnosticCode::error(201),
+                        span,
+                        "assigning a slice of a `ctypes` array is planned for TyPy 1.0 (FFI-16)",
+                    )
+                    .with_rule(RuleId::FFI_16),
+                );
                 return None;
             }
             let index = self.expression(index);
@@ -945,6 +953,7 @@ pub(super) fn annotation_scope(program: &super::Program) -> AnnotationScope<'_> 
         copies: &program.class_copies,
         names: &program.annotation_names,
         standard: &program.annotation_modules,
+        structures: &program.annotation_structures,
         bound: u32::MAX,
     }
 }

@@ -627,6 +627,9 @@ fn has_identity(ty: &Type) -> bool {
                 | Type::BinaryFile(_)
                 | Type::DescriptorFile(_)
                 | Type::CData(_)
+                | Type::CDataClass(_)
+                | Type::CtypesFunction(_)
+                | Type::CtypesReference(_)
                 | Type::Callable { .. }
                 | Type::TypeObject(_)
         ),

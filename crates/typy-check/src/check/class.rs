@@ -1034,6 +1034,7 @@ fn class_scope<'known>(
         copies: known.copies,
         names: &names.names,
         standard: &names.standard,
+        structures: &names.structures,
         bound: if floor_defers { u32::MAX } else { class.0 },
     }
 }
@@ -1188,6 +1189,7 @@ impl<'tree> ClassMethodCopies<'tree> {
                     imported_aliases: &names.aliases,
                     names: &names.names,
                     standard: &names.standard,
+                    structures: &names.structures,
                     bound: u32::MAX,
                     ..class_scope(known, names, true, info.id, scope.parameters)
                 },

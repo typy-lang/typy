@@ -22,16 +22,18 @@ use structure_call::CallParts;
 /// Returns the LLVM type a C type passes as: a `bool` as a byte.
 pub(crate) fn c_type(context: &Context, ty: CType) -> BasicTypeEnum<'_> {
     match ty {
-        CType::Int8 | CType::UInt8 | CType::Bool => context.i8_type().into(),
+        CType::Int8 | CType::UInt8 | CType::Bool | CType::Char => context.i8_type().into(),
         CType::Int16 | CType::UInt16 => context.i16_type().into(),
-        CType::Int32 | CType::UInt32 => context.i32_type().into(),
+        CType::Int32 | CType::UInt32 | CType::WideChar => context.i32_type().into(),
         CType::Int64 | CType::UInt64 => context.i64_type().into(),
         CType::Float => context.f32_type().into(),
         CType::Double => context.f64_type().into(),
         // A structure passes as its pieces, which `structure_call` gives.
-        CType::CharPointer | CType::VoidPointer | CType::Pointer(_) | CType::Structure(_) => {
-            context.ptr_type(AddressSpace::default()).into()
-        }
+        CType::CharPointer
+        | CType::VoidPointer
+        | CType::WideCharPointer
+        | CType::Pointer(_)
+        | CType::Structure(_) => context.ptr_type(AddressSpace::default()).into(),
     }
 }
 
@@ -215,11 +217,12 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
                     .build_int_to_ptr(low.into_int_value(), pointer, "")?
                     .into()
             }
-            CType::CharPointer | CType::VoidPointer => self.runtime_value(
-                "typy_rt_bytes_data",
-                pointer.fn_type(&[pointer.into()], false),
-                &[lowered.into()],
-            )?,
+            CType::CharPointer | CType::VoidPointer | CType::WideCharPointer => self
+                .runtime_value(
+                    "typy_rt_bytes_data",
+                    pointer.fn_type(&[pointer.into()], false),
+                    &[lowered.into()],
+                )?,
             _ => lowered,
         })
     }
@@ -239,6 +242,32 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
             .try_as_basic_value()
             .basic()
             .ok_or_else(|| CodegenError("a C function of a result returns one".to_owned()))?;
+        // A character is `bytes` or a `str` of it, and a string of them a `str` (FFI-10).
+        match ty {
+            CType::Char | CType::WideChar => {
+                let wide = self
+                    .builder
+                    .build_int_z_extend(result.into_int_value(), word, "")?;
+                let name = if ty == CType::Char {
+                    "typy_rt_bytes_from_char"
+                } else {
+                    "typy_rt_str_from_wide_char"
+                };
+                return self.runtime_value(
+                    name,
+                    pointer.fn_type(&[word.into()], false),
+                    &[wide.into()],
+                );
+            }
+            CType::WideCharPointer => {
+                return self.runtime_value(
+                    "typy_rt_str_from_wide_string",
+                    pointer.fn_type(&[pointer.into()], false),
+                    &[result.into()],
+                );
+            }
+            _ => {}
+        }
         if let Some((bits, signed)) = ty.integer() {
             if bits < 64 {
                 // A value of 32 bits or fewer is an inline `int`: shifted left by one, with

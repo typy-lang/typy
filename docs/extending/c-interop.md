@@ -21,6 +21,7 @@ C library (FFI-01 to FFI-05, CLI-09).
 | A C function whose `argtypes` and `restype` are assigned at module level is called directly, with the conversions `ctypes` defines | FFI-02, FFI-03 |
 | `ctypes` objects, pointers and arrays hold C memory as in CPython, and a C function writes them through `byref` and `POINTER` parameters | FFI-03 |
 | `ctypes.Structure` subclasses with a literal `_fields_` list are laid out as C lays out a struct, and pass to C by pointer or by value | FFI-03 |
+| `c_char`, `c_wchar` and `c_wchar_p`, `create_string_buffer`, `cast` and `addressof`, pointers to and arrays of pointers and arrays, arrays sized when the program runs, slices, `byref` as a value, assigning `contents`, and `ctypes` classes and functions as values | FFI-10 |
 | `typy.toml` says whether each library is linked statically or dynamically, and where the linker looks | FFI-04 |
 
 ## Building a library
@@ -193,11 +194,15 @@ program is compiled. Each value converts as `ctypes` converts it:
 | `c_bool` | Any value, by its truth | A `bool` |
 | `c_char_p` | `bytes`, whose own buffer C reads, or `None` | `bytes`, or `None` for null |
 | `c_void_p` | An `int`, `bytes` or `None` | An `int`, or `None` for null |
+| `c_char` | `bytes` of one byte, or an `int` in `range(256)` | `bytes` of one byte |
+| `c_wchar` | A `str` of one character | A `str` of one character |
+| `c_wchar_p` | A `str`, whose characters C reads as `wchar_t`, an `int` address, or `None` | A `str`, or `None` for null |
 
-An `int` too large for a `float` raises `ctypes.ArgumentError`, as in
-CPython. A library or a function the linker cannot find stops the build
-with E0702, where CPython raises `OSError` or `AttributeError` when the
-program runs.
+An `int` too large for a `float`, `bytes` of another length than one for
+a `c_char`, or an `int` outside `range(256)`, raises
+`ctypes.ArgumentError`, as in CPython. A library or a function the linker
+cannot find stops the build with E0702, where CPython raises `OSError` or
+`AttributeError` when the program runs.
 
 ## Objects, pointers and arrays
 
@@ -232,16 +237,57 @@ print(exponent.value, pointer.contents)
 | --- | --- |
 | `T(value)`, `T()` | An object of a scalar type holding the value converted as an argument is, or zero, `None` or `False` |
 | `x.value`, `x.value = v` | The value as a result of type `T` is, and a new value converted and wrapped to the type's width |
-| `ctypes.pointer(x)`, `POINTER(T)(x)`, `POINTER(T)()` | A pointer that keeps `x` alive, or a null pointer |
+| `ctypes.pointer(x)`, `POINTER(T)(x)`, `POINTER(T)()` | A pointer that keeps `x` alive, or a null pointer, for any class `T`, a pointer or an array too |
 | `p.contents`, `p[i]`, `p[i] = v` | The object pointed to, and the value of an item; a null pointer raises `ValueError` |
-| `T * n`, `(T * n)(items)` | An array class of `n` items, `n` an integer literal, and an array, the rest zero |
+| `p.contents = x` | The pointer points at `x`, which it keeps alive |
+| `T * n`, `(T * n)(items)` | An array class of `n` items of any class, and an array, the rest zero; a negative `n` raises `ValueError` |
 | `a[i]`, `a[i] = v`, `len(a)`, `for v in a`, `v in a` | Items counted from the end when negative; one outside raises `IndexError` |
+| `a[i:j:k]`, `p[i:j:k]` | A list of the items' values, `bytes` of `c_char` items or a `str` of `c_wchar` items; a pointer's slice needs its stop |
+| `a.value`, `a.raw` | Of an array of `c_char`, its bytes up to the first zero one, and all of them; of an array of `c_wchar`, its text up to the first zero |
 | `ctypes.sizeof(T)`, `ctypes.sizeof(x)` | The bytes of the class on 64-bit Linux |
+| `ctypes.byref(x)`, `ctypes.byref(x, n)` | A `CArgObject` of the address of `x`, moved on `n` bytes, which a pointer parameter takes |
+| `ctypes.addressof(x)` | The address of the object's memory, an `int` |
+| `ctypes.cast(x, T)` | An object of the pointer class `T`, `c_void_p`, `c_char_p` or `c_wchar_p` holding the address `x` stands for, which keeps `x` alive |
+| `ctypes.create_string_buffer(init, size)` | An array of `c_char` holding `init`, in `size` bytes or one more than `init` has; of an `int`, that many zero bytes |
 | `repr(x)`, `bool(x)`, `x == y` | As in CPython: `c_long(7)` for a `c_int64`, the value's truth, and identity |
 
 A `POINTER(T)` result is a new pointer over memory the C library owns.
-A class is bound to a name, called, multiplied into an array class or
-named in a declaration; using it any other way is E0201 under FFI-10.
+A `ctypes` class is a value as in CPython: a name holds it, `type(x)`
+gives it, `isinstance` tests it and an annotation names its objects, and
+`sizeof`, `pointer`, `cast` and the other functions of `ctypes` are values
+a call reaches through (FFI-10).
+
+## Text buffers and addresses
+
+A buffer whose size the program knows only when it runs is an array made
+then, such as one `create_string_buffer` gives. A C function writes it
+through a `c_char_p`, `c_void_p` or pointer parameter, which takes the
+array's memory, and the program reads its `value` or a slice of it:
+
+<!-- typy-expect: accepted -->
+```python
+import ctypes
+
+libc = ctypes.CDLL(None)
+libc.strncpy.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
+libc.strncpy.restype = ctypes.c_char_p
+
+size = 16
+buffer = ctypes.create_string_buffer(size)
+libc.strncpy(buffer, b"typed python", size - 1)
+print(buffer.value, buffer[0:5], len(buffer))
+
+numbers = (ctypes.c_double * size)()
+numbers[2] = 1.5
+start = ctypes.cast(numbers, ctypes.POINTER(ctypes.c_double))
+print(start[1:3], ctypes.addressof(numbers) == ctypes.addressof(start.contents))
+```
+
+An array class made while the program runs is the same class as one
+written with a literal length, so `(c_int * n) is (c_int * 3)` when `n`
+is 3, as in CPython. Writing an array into an item or a field whose class
+was made while the program runs checks the length then, and raises
+`TypeError` when they differ.
 
 ## Structures
 
@@ -277,12 +323,36 @@ print(segment.start.quotient, list(segment.ends), ctypes.sizeof(Segment))
 
 `S(...)` takes the fields in order, then by name; too many values, a name
 that is not a field, or a field given twice is E0404. A scalar field reads
-and assigns as `value` does. A structure, array or pointer field reads as
+and assigns as `value` does. A field of `c_char` or `c_wchar` items reads
+as its text up to the first zero, and takes `bytes` or a `str` that fits,
+as in CPython. A structure, array or pointer field reads as
 an object over the field's memory, so a change through it changes the
 structure, and assigning one copies it. A structure passed to or returned
 from a C function by value follows the target's C calling convention:
 System V on x86_64 Linux, AAPCS64 on AArch64 Linux, and Apple's arm64
 convention on macOS (FFI-12, FFI-13).
+
+A structure's layout is fixed when the program is compiled, so the
+length of an array in `_fields_` is an integer literal, or a name
+declared `Final` at module level before the class, or `+`, `-`, `*` and
+`//` of those; any other length is E0430 (FFI-10, ADR-0162):
+
+<!-- typy-expect: accepted -->
+```python
+import ctypes
+from typing import Final
+
+NAME_SIZE: Final = 8
+
+
+class Entry(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_char * NAME_SIZE),
+                ("scores", ctypes.c_int * (NAME_SIZE // 2))]
+
+
+entry = Entry(b"ada", (ctypes.c_int * 4)(3, 1, 4, 1))
+print(entry.name, list(entry.scores), ctypes.sizeof(Entry))
+```
 
 ## Linking a library
 
@@ -305,19 +375,21 @@ the `libtools.a` of the first library path that holds it. A TyPy library's bindi
 imports the binding calls the library directly, linked as `typy.toml`
 says, and CPython runs the same program through `ctypes`.
 
+## Differences from CPython
+
+CPython names an array class after the module whose code made it first.
+TyPy makes a class written with a literal length when it compiles the
+program, and names it after `__main__`. A program that both calls
+`create_string_buffer(3)` and writes `ctypes.c_char * 3` has one class,
+which TyPy names `__main__.c_char_Array_3`, where CPython, having run
+`create_string_buffer` first, names it `ctypes.c_char_Array_3`
+(ADR-0162).
+
 ## Planned
 
 Planned for 0.13 are methods and class attributes other than `_fields_`
 in a structure, `_fields_` assigned after the class statement, bit
-fields, a subclass of a structure, and `ctypes.Union` (FFI-11); and
-`c_char`, `c_wchar`, `c_wchar_p`, `create_string_buffer`, `cast` and
-`addressof`, pointers to and arrays of pointers and arrays, arrays whose
-length is not an integer literal, array slices, `byref` other than as a C
-function's argument, assigning a pointer's `contents`, `ctypes` classes
-as values, in annotations, `isinstance` and `type`, and `POINTER`,
-`pointer`, `byref`, `sizeof`, `CDLL` and `cdll` as values, such as
-`size = ctypes.sizeof` (FFI-10), so a function takes and returns the
-values of an object rather than the object.
+fields, a subclass of a structure, and `ctypes.Union` (FFI-11).
 A library or a C function used as a value, stored, passed or printed, is
 planned for 0.13 too (FFI-09):
 
@@ -328,3 +400,10 @@ import ctypes
 libc = ctypes.CDLL("libc.so.6")
 print(libc)
 ```
+
+The other names of `ctypes`, such as `memmove`, `memset`, `string_at`,
+`create_unicode_buffer`, `get_errno` and `c_longdouble`, the module
+`ctypes.util`, and assigning a slice of an array are planned for 1.0
+(FFI-16). `pydll`, `PyDLL`, `pythonapi`, `py_object` and `PYFUNCTYPE`
+reach CPython's own C API, which a TyPy program does not have, so they
+are E0202.

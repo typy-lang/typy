@@ -25,6 +25,9 @@ pub(super) struct ModuleImports {
     pub(super) annotations: BTreeMap<String, crate::check::AnnotationName>,
     /// For each name bound to one of those modules, the module.
     pub(super) standard: BTreeMap<String, String>,
+    /// The `ctypes` structure classes the module's own class statements bind, which
+    /// annotations name (FFI-10).
+    pub(super) structures: BTreeMap<String, crate::ctypes::CData>,
     /// The functions of built-in modules imported by name.
     pub(super) module_functions: BTreeMap<String, crate::body::ModuleFunction>,
     /// The type aliases of other modules imported by name (SMT-12).
@@ -47,6 +50,14 @@ pub(super) fn module_imports(program: &Program, statements: &[Stmt]) -> ModuleIm
 fn collect(program: &Program, statements: &[Stmt], found: &mut ModuleImports, in_block: bool) {
     for statement in statements {
         match statement {
+            // A structure class statement became `NAME = <structure N>` (FFI-10).
+            Stmt::Assign { targets, value, .. }
+                if let ([Expr::Name { id, .. }], Expr::Name { id: hidden, .. }) =
+                    (targets.as_slice(), value)
+                    && let Some(class) = program.foreign.structure_named(hidden.as_str()) =>
+            {
+                found.structures.insert(id.clone(), class);
+            }
             Stmt::Import { .. } | Stmt::ImportFrom { .. } => {
                 let Ok(resolved) = program.resolve_import(statement) else {
                     continue;
@@ -64,6 +75,10 @@ fn collect(program: &Program, statements: &[Stmt], found: &mut ModuleImports, in
                         }
                         Imported::Module(module) => {
                             found.variables.entry(name.clone()).or_insert(span);
+                            // An annotation names a `ctypes` class through the module (FFI-10).
+                            if module.as_str() == "ctypes" {
+                                found.standard.insert(name.clone(), "ctypes".to_owned());
+                            }
                             found.modules.insert(name, module.as_str().to_owned());
                         }
                         Imported::Variable { .. } | Imported::ModuleValue(_) => {
@@ -76,6 +91,12 @@ fn collect(program: &Program, statements: &[Stmt], found: &mut ModuleImports, in
                             found.standard.insert(name, module);
                         }
                         Imported::ModuleFunction(function) => {
+                            // An annotation names a `ctypes` class imported by name (FFI-10).
+                            if let crate::body::ModuleFunction::CtypesType(ty) = function {
+                                found
+                                    .standard
+                                    .insert(name.clone(), format!("ctypes.{}", ty.class_name()));
+                            }
                             found.bind(
                                 &name,
                                 Bound::ModuleFunction(function),

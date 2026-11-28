@@ -28,7 +28,7 @@ fn each_field_sits_at_the_offset_c_gives_it_and_the_size_rounds_to_the_alignment
     assert_eq!((offsets, mixed.size), (vec![0, 8, 16, 24], 32));
     let boxed = structure(&[
         ("corner", CData::Structure(std::sync::Arc::new(point))),
-        ("size", CData::Array(Box::new(int.clone()), 2)),
+        ("size", CData::Array(Box::new(int.clone()), Some(2))),
         ("tag", CData::Scalar(CType::CharPointer)),
         ("next", CData::Pointer(Box::new(double))),
     ]);

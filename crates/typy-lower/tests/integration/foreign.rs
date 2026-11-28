@@ -90,18 +90,24 @@ numbers[0] += 1
     let module = lower(source);
     let int = TyirCDataClass {
         name: "c_int".to_owned(),
+        type_name: "c_int".to_owned(),
+        module: "ctypes".to_owned(),
         shape: CDataShape::Scalar(CType::Int32),
         size: 4,
         align: 4,
     };
     let pointer = TyirCDataClass {
         name: "LP_c_int".to_owned(),
+        type_name: "LP_c_int".to_owned(),
+        module: "ctypes".to_owned(),
         shape: CDataShape::Pointer(0),
         size: 8,
         align: 8,
     };
     let array = TyirCDataClass {
         name: "c_int_Array_3".to_owned(),
+        type_name: "c_int_Array_3".to_owned(),
+        module: "__main__".to_owned(),
         shape: CDataShape::Array(0, 3),
         size: 12,
         align: 4,

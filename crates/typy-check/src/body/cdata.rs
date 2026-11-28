@@ -8,20 +8,9 @@ use typy_source::syntax::{Expr, Identifier, Keyword};
 
 use super::BodyChecker;
 use super::builtin_module::{BuiltinName, ModuleFunction};
-use crate::check::ctypes_declarations::pointer_of_pointer;
 use crate::ctypes::{CData, CType, CtypesFunction, StructureClass};
 use crate::typed::{AssignTarget, CDataExpr, CDataPlace, TypedConstant, TypedExpr, TypedExprKind};
 use crate::types::Type;
-
-/// Returns the error for a use TyPy plans for 0.13 (FFI-10).
-fn planned(span: Span, what: &str) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        span,
-        format!("{what} is planned for TyPy 0.13 (FFI-10)"),
-    )
-    .with_rule(RuleId::FFI_10)
-}
 
 /// Returns the error for a `ctypes` use whose types do not fit, as CPython's `TypeError`.
 fn mismatch(code: u16, span: Span, message: String) -> Diagnostic {
@@ -36,16 +25,6 @@ impl BodyChecker<'_> {
             Type::CDataClass(class),
             span,
         )
-    }
-
-    /// Returns `value` unless it is a `ctypes` class, which a program calls, multiplies,
-    /// binds to a name or names in a declaration, and uses no other way until 1.0.
-    pub(super) fn refuse_class(&mut self, value: TypedExpr) -> TypedExpr {
-        if let Type::CDataClass(class) = &value.ty {
-            let what = format!("the class `{}` used as a value", class.class_name());
-            return self.error(planned(value.span, &what), value.span);
-        }
-        value
     }
 
     /// Returns the function of `ctypes` that `function` names, as `ctypes.byref` or an
@@ -87,21 +66,19 @@ impl BodyChecker<'_> {
         if self.ctypes_function_of(function) != Some(CtypesFunction::Reference) {
             return self.expression(argument);
         }
+        // `byref` with an offset is the value a C function takes as a pointer (FFI-10).
         let ([object], []) = (arguments.as_slice(), keywords.as_slice()) else {
-            return self.ctypes_arity("ctypes.byref", "1", arguments, keywords, *span);
+            return self.reference_value(arguments, keywords, *span);
         };
         let object = self.expression(object);
         match &object.ty {
-            Type::CData(CData::Scalar(_) | CData::Array(..) | CData::Structure(_)) => {
+            Type::CData(_) => {
                 let ty = object.ty.clone();
                 Self::typed(
                     TypedExprKind::CData(CDataExpr::Reference(Box::new(object))),
                     ty,
                     *span,
                 )
-            }
-            Type::CData(CData::Pointer(_)) => {
-                self.error(planned(*span, "`byref` of a pointer"), *span)
             }
             Type::Error => object,
             other => {
@@ -136,8 +113,9 @@ impl BodyChecker<'_> {
         self.error(mismatch(404, span, message), span)
     }
 
-    /// Checks a call of `ctypes.POINTER`, `ctypes.pointer`, `ctypes.byref` or
-    /// `ctypes.sizeof`.
+    /// Checks a call of a function of `ctypes`: `POINTER`, `pointer` and `sizeof` of one
+    /// argument, `byref`, `cast`, `addressof` and `create_string_buffer`, and `CDLL` or `cdll`
+    /// reached through a value, which declares no library.
     pub(super) fn ctypes_call(
         &mut self,
         function: CtypesFunction,
@@ -145,6 +123,16 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        match function {
+            CtypesFunction::Cast => return self.ctypes_cast(arguments, keywords, span),
+            CtypesFunction::AddressOf => return self.ctypes_address(arguments, keywords, span),
+            CtypesFunction::StringBuffer => return self.string_buffer(arguments, keywords, span),
+            CtypesFunction::Reference => return self.reference_value(arguments, keywords, span),
+            CtypesFunction::Library | CtypesFunction::Loader => {
+                return self.misplaced_library(arguments, span);
+            }
+            _ => {}
+        }
         let name = function.name();
         let ([argument], []) = (arguments, keywords) else {
             return self.ctypes_arity(&format!("ctypes.{name}"), "1", arguments, keywords, span);
@@ -154,11 +142,17 @@ impl BodyChecker<'_> {
             return argument;
         }
         match function {
-            CtypesFunction::PointerType => match argument.ty {
-                Type::CDataClass(target) if target.is_item() => {
+            CtypesFunction::PointerType => match argument.ty.clone() {
+                Type::CDataClass(target) if target.is_static() => {
                     Self::cdata_class(CData::Pointer(Box::new(target)), span)
                 }
-                Type::CDataClass(_) => self.error(pointer_of_pointer(span), span),
+                // The class of pointers to a class the program makes when it runs is made
+                // then too (FFI-10).
+                Type::CDataClass(target) => Self::typed(
+                    TypedExprKind::CData(CDataExpr::PointerClass(Box::new(argument))),
+                    Type::CDataClass(CData::Pointer(Box::new(target))),
+                    span,
+                ),
                 other => {
                     let message = format!(
                         "`ctypes.POINTER` takes a `ctypes` class, and {} is given",
@@ -167,20 +161,15 @@ impl BodyChecker<'_> {
                     self.error(mismatch(404, span, message), span)
                 }
             },
-            CtypesFunction::Pointer => {
-                let argument = self.refuse_class(argument);
-                self.pointer_to(argument, span)
-            }
-            CtypesFunction::Reference => {
-                self.refuse_class(argument);
-                self.error(
-                    planned(span, "`ctypes.byref` other than as a C function's argument"),
-                    span,
-                )
-            }
-            CtypesFunction::Size => match argument.ty {
-                Type::CDataClass(class) => Self::typed(
+            CtypesFunction::Pointer => self.pointer_to(argument, span),
+            CtypesFunction::Size => match argument.ty.clone() {
+                Type::CDataClass(class) if class.is_static() => Self::typed(
                     TypedExprKind::Constant(TypedConstant::Int(class.size().to_string())),
+                    Type::Int,
+                    span,
+                ),
+                Type::CDataClass(_) => Self::typed(
+                    TypedExprKind::CData(CDataExpr::ClassSize(Box::new(argument))),
                     Type::Int,
                     span,
                 ),
@@ -197,13 +186,19 @@ impl BodyChecker<'_> {
                     self.error(mismatch(404, span, message), span)
                 }
             },
+            CtypesFunction::Cast
+            | CtypesFunction::AddressOf
+            | CtypesFunction::StringBuffer
+            | CtypesFunction::Reference
+            | CtypesFunction::Library
+            | CtypesFunction::Loader => unreachable!("checked above"),
         }
     }
 
     /// Returns a new pointer to `target`, as `ctypes.pointer(target)` makes it.
     fn pointer_to(&mut self, target: TypedExpr, span: Span) -> TypedExpr {
         match &target.ty {
-            Type::CData(class) if class.is_item() => {
+            Type::CData(class) => {
                 let ty = Type::CData(CData::Pointer(Box::new(class.clone())));
                 Self::typed(
                     TypedExprKind::CData(CDataExpr::Pointer(Box::new(target))),
@@ -211,7 +206,6 @@ impl BodyChecker<'_> {
                     span,
                 )
             }
-            Type::CData(_) => self.error(pointer_of_pointer(span), span),
             Type::Error => target,
             other => {
                 let message = format!(
@@ -220,6 +214,35 @@ impl BodyChecker<'_> {
                 );
                 self.error(mismatch(404, target.span, message), span)
             }
+        }
+    }
+
+    /// Checks `class(arguments)` of `class`, a class value: as `cdata_new` does, reading the
+    /// class from the value when the program makes it as it runs (FFI-10).
+    pub(super) fn cdata_new_value(
+        &mut self,
+        class: TypedExpr,
+        arguments: &[Expr],
+        keywords: &[Keyword],
+        span: Span,
+    ) -> TypedExpr {
+        let Type::CDataClass(of) = class.ty.clone() else {
+            unreachable!("the caller gives a class value")
+        };
+        let made = self.cdata_new(&of, arguments, keywords, span);
+        if of.is_static() {
+            return made;
+        }
+        match made.kind {
+            TypedExprKind::CData(CDataExpr::New(values)) => Self::typed(
+                TypedExprKind::CData(CDataExpr::NewOf {
+                    class: Box::new(class),
+                    arguments: values,
+                }),
+                made.ty,
+                span,
+            ),
+            _ => made,
         }
     }
 
@@ -317,7 +340,7 @@ impl BodyChecker<'_> {
                 continue;
             };
             let what = format!("the field `{}` of `{name}` is", field.name);
-            self.check_value(&field.class, &value.ty, (404, value.span), &what);
+            self.check_field(&field.class, &value.ty, (404, value.span), &what);
             given.push((position, value));
         }
         for keyword in keywords {
@@ -338,7 +361,7 @@ impl BodyChecker<'_> {
                 continue;
             }
             let what = format!("the field `{}` of `{name}` is", field.name);
-            self.check_value(&field.class, &value.ty, (404, value.span), &what);
+            self.check_field(&field.class, &value.ty, (404, value.span), &what);
             given.push((position, value));
         }
         let ty = Type::CData(CData::Structure(std::sync::Arc::new(structure.clone())));
@@ -347,6 +370,23 @@ impl BodyChecker<'_> {
             ty,
             span,
         )
+    }
+
+    /// Reports a value of type `ty` that a structure's field of class `class` does not take:
+    /// `bytes` for an array of `c_char`, a `str` for an array of `c_wchar`, and for any other
+    /// class what `check_value` takes (FFI-10).
+    fn check_field(&mut self, class: &CData, ty: &Type, (code, span): (u16, Span), what: &str) {
+        let Some(wanted) = class.field_text() else {
+            return self.check_value(class, ty, (code, span), what);
+        };
+        if !ty.has_error() && !ty.is_assignable_to(&wanted) {
+            let message = format!(
+                "{what} {}, where it takes {}",
+                ty.with_article(),
+                wanted.with_article()
+            );
+            self.diagnostics.push(mismatch(code, span, message));
+        }
     }
 
     /// Reports a value of type `ty` that a place of class `class` does not take, with `code`
@@ -376,13 +416,14 @@ impl BodyChecker<'_> {
                 scalar.stored_types().to_owned()
             }
             CData::Pointer(_) => {
-                if *ty == Type::CData(class.clone()) || *ty == Type::NoneType {
+                if *ty == Type::NoneType || matches!(ty, Type::CData(given) if class.may_be(given))
+                {
                     return;
                 }
                 format!("a `{}` or `None`", class.class_name())
             }
             CData::Array(..) | CData::Structure(_) => {
-                if *ty == Type::CData(class.clone()) {
+                if matches!(ty, Type::CData(given) if class.may_be(given)) {
                     return;
                 }
                 format!("a `{}`", class.class_name())
@@ -392,35 +433,39 @@ impl BodyChecker<'_> {
         self.diagnostics.push(mismatch(code, span, message));
     }
 
-    /// Checks `class * length` or `length * class`: the length is an integer literal, so the
-    /// array's class is known when the program compiles.
+    /// Checks `class * length` or `length * class`: of an item class and an integer literal
+    /// known when the program compiles, the class is too; of any other, the program makes the
+    /// class when it runs, and a negative length raises `ValueError` then (FFI-10).
     pub(super) fn cdata_array_class(
         &mut self,
-        class: CData,
+        class: TypedExpr,
         length: TypedExpr,
         span: Span,
     ) -> TypedExpr {
         if length.ty.has_error() {
             return length;
         }
-        if !class.is_item() {
-            return self.error(planned(span, "an array of pointers or arrays"), span);
+        let Type::CDataClass(item) = class.ty.clone() else {
+            unreachable!("the caller gives an item class")
+        };
+        let literal = match &length.kind {
+            TypedExprKind::Constant(TypedConstant::Int(digits)) => digits.parse::<u32>().ok(),
+            _ => None,
+        };
+        if let Some(count) = literal
+            && item.is_static()
+        {
+            return Self::cdata_class(CData::Array(Box::new(item), Some(count)), span);
         }
-        let TypedExprKind::Constant(TypedConstant::Int(digits)) = &length.kind else {
-            let length = self.refuse_class(length);
-            if length.ty.has_error() {
-                return length;
-            }
-            return self.error(
-                planned(span, "an array whose length is not an integer literal"),
-                span,
-            );
-        };
-        let Ok(count) = digits.parse::<u32>() else {
-            let message = format!("an array of {digits} items is too large for TyPy");
-            return self.error(mismatch(404, length.span, message), span);
-        };
-        Self::cdata_class(CData::Array(Box::new(class), count), span)
+        let length = self.expected(length, &Type::Int, "the length of an array");
+        Self::typed(
+            TypedExprKind::CData(CDataExpr::ArrayClass {
+                class: Box::new(class),
+                length: Box::new(length),
+            }),
+            Type::CDataClass(CData::Array(Box::new(item), literal)),
+            span,
+        )
     }
 
     /// Checks `object.value`, `pointer.contents` and `structure.field`, where `object` is of
@@ -442,15 +487,32 @@ impl BodyChecker<'_> {
                 Type::CData(*target.clone()),
                 span,
             ),
+            (name @ ("value" | "raw"), CData::Array(item, _))
+                if let Some(ty) = text_type(item, name == "raw") =>
+            {
+                let raw = name == "raw";
+                Self::typed(
+                    TypedExprKind::CData(CDataExpr::Text {
+                        object: Box::new(object),
+                        raw,
+                    }),
+                    ty,
+                    span,
+                )
+            }
             (name, CData::Structure(structure))
                 if let Some((field, found)) = structure.field(name) =>
             {
+                let ty = found
+                    .class
+                    .field_text()
+                    .unwrap_or_else(|| found.class.result_type());
                 Self::typed(
                     TypedExprKind::CData(CDataExpr::Field {
                         object: Box::new(object),
                         field,
                     }),
-                    found.class.result_type(),
+                    ty,
                     span,
                 )
             }
@@ -469,11 +531,11 @@ impl BodyChecker<'_> {
         index: &Expr,
         span: Span,
     ) -> TypedExpr {
-        if matches!(index, Expr::Slice { .. }) {
-            return self.error(
-                planned(span, "a slice of a `ctypes` array or pointer"),
-                span,
-            );
+        if let Expr::Slice {
+            lower, upper, step, ..
+        } = index
+        {
+            return self.cdata_slice((object, class), [lower, upper, step], span);
         }
         let index = self.expression(index);
         let index = self.expected(index, &Type::Int, "an index");
@@ -490,6 +552,40 @@ impl BodyChecker<'_> {
                 index: Box::new(index),
             }),
             item.result_type(),
+            span,
+        )
+    }
+
+    /// Checks `object[start:stop:step]` of a pointer or an array of class `class`: `bytes` of
+    /// `c_char` items, a `str` of `c_wchar` items, and a list of the values of other items
+    /// (FFI-10).
+    fn cdata_slice(
+        &mut self,
+        (object, class): (TypedExpr, &CData),
+        bounds: [&Option<Box<Expr>>; 3],
+        span: Span,
+    ) -> TypedExpr {
+        let bounds = bounds.map(|bound| {
+            bound.as_deref().map(|bound| {
+                let bound = self.expression(bound);
+                Box::new(self.slice_bound(bound))
+            })
+        });
+        let Some(item) = class.item() else {
+            let message = format!("a `{}` cannot be sliced", class.class_name());
+            return self.error(mismatch(401, span, message), span);
+        };
+        let ty = match item {
+            CData::Scalar(CType::Char) => Type::Bytes,
+            CData::Scalar(CType::WideChar) => Type::Str,
+            other => Type::List(Box::new(other.result_type())),
+        };
+        Self::typed(
+            TypedExprKind::CData(CDataExpr::Slice {
+                object: Box::new(object),
+                bounds,
+            }),
+            ty,
             span,
         )
     }
@@ -529,8 +625,8 @@ impl BodyChecker<'_> {
         })
     }
 
-    /// Checks `object.value = value` and `structure.field = value`, where `value` is of type
-    /// `ty`; a pointer's `contents` is not assigned until 1.0.
+    /// Checks `object.value = value`, `structure.field = value` and `pointer.contents = value`,
+    /// where `value` is of type `ty`.
     pub(super) fn cdata_attribute_target(
         &mut self,
         (object, class): (TypedExpr, CData),
@@ -548,13 +644,34 @@ impl BodyChecker<'_> {
                 if let Some((field, found)) = structure.field(name) =>
             {
                 let what = format!("the field `{name}` of `{}` is assigned", structure.name);
-                self.check_value(&found.class, ty, (402, span), &what);
+                self.check_field(&found.class, ty, (402, span), &what);
                 CDataPlace::Field(field)
             }
+            // CPython points the pointer at any `ctypes` object (FFI-10).
             ("contents", CData::Pointer(_)) => {
-                self.diagnostics
-                    .push(planned(span, "assigning a pointer's `contents`"));
-                return None;
+                if !ty.has_error() && !matches!(ty, Type::CData(_)) {
+                    let message = format!(
+                        "the `contents` of `{}` takes a `ctypes` object, and this is {}",
+                        class.class_name(),
+                        ty.with_article()
+                    );
+                    self.diagnostics.push(mismatch(402, span, message));
+                }
+                CDataPlace::Contents
+            }
+            (name @ ("value" | "raw"), CData::Array(item, _))
+                if let Some(wanted) = text_type(item, name == "raw") =>
+            {
+                if !ty.has_error() && !ty.is_assignable_to(&wanted) {
+                    let message = format!(
+                        "the `{name}` of `{}` takes {}, and this is {}",
+                        class.class_name(),
+                        wanted.with_article(),
+                        ty.with_article()
+                    );
+                    self.diagnostics.push(mismatch(402, span, message));
+                }
+                CDataPlace::Text { raw: name == "raw" }
             }
             (name, _) => {
                 self.diagnostics
@@ -566,6 +683,16 @@ impl BodyChecker<'_> {
             object: Box::new(object),
             place,
         })
+    }
+}
+
+/// Returns the type of the `value`, or with `raw` the `raw`, of an array of `item`: `bytes`
+/// of `c_char`, and a `str` for the `value` of `c_wchar`; `None` for an array with neither.
+fn text_type(item: &CData, raw: bool) -> Option<Type> {
+    match item {
+        CData::Scalar(CType::Char) => Some(Type::Bytes),
+        CData::Scalar(CType::WideChar) if !raw => Some(Type::Str),
+        _ => None,
     }
 }
 

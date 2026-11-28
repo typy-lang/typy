@@ -267,10 +267,12 @@ impl RuleId {
     pub const FFI_06: Self = Self("FFI-06");
     /// A library a `ctypes` declaration loads, and its functions, shall be values a program stores, passes and prints.
     pub const FFI_09: Self = Self("FFI-09");
-    /// The ctypes names `c_char`, `c_wchar`, `c_wchar_p`, `create_string_buffer`, `cast` and `addressof`, pointers to and arrays of pointers and arrays, arrays whose length is not an integer literal, array slices, `byref` other than as a C function's argument, assigning a pointer's `contents`, and ctypes classes as values, in annotations, `isinstance` and `type` shall be accepted.
+    /// The ctypes names `c_char`, `c_wchar`, `c_wchar_p`, `create_string_buffer`, `cast` and `addressof`, pointers to and arrays of pointers and arrays, arrays whose length is not an integer literal, array slices, `byref` other than as a C function's argument, assigning a pointer's `contents`, ctypes classes as values, in annotations, `isinstance` and `type`, and `POINTER`, `pointer`, `byref`, `sizeof`, `CDLL` and `cdll` as values shall be accepted.
     pub const FFI_10: Self = Self("FFI-10");
     /// Methods and class attributes other than one `_fields_` list in a `Structure` subclass, `_fields_` assigned after the class statement, bit fields, a subclass of a `Structure` subclass, and `ctypes.Union` shall be accepted.
     pub const FFI_11: Self = Self("FFI-11");
+    /// The other names of `ctypes`, such as `memmove`, `memset`, `string_at`, `wstring_at`, `create_unicode_buffer`, `resize`, `alignment`, `get_errno`, `set_errno`, `c_longdouble`, `LittleEndianStructure` and `BigEndianStructure`, the module `ctypes.util`, and assigning a slice of an array shall be accepted; `pydll`, `PyDLL`, `pythonapi`, `py_object` and `PYFUNCTYPE`, which reach CPython's C API, shall be rejected.
+    pub const FFI_16: Self = Self("FFI-16");
     /// Module-level function definitions shall be accepted.
     pub const FUN_01: Self = Self("FUN-01");
     /// Keyword-only and positional-only parameters shall be accepted.
@@ -711,6 +713,7 @@ impl RuleId {
         Self::FFI_09,
         Self::FFI_10,
         Self::FFI_11,
+        Self::FFI_16,
         Self::FUN_01,
         Self::FUN_03,
         Self::FUN_04,

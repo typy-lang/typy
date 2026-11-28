@@ -999,24 +999,39 @@ impl BodyChecker<'_> {
                 | super::builtin_module::ModuleFunction::GetRecursionLimit
                 | super::builtin_module::ModuleFunction::SetRecursionLimit,
             )) => self.module_function_without_context(&format!("{module}.{name}"), attribute.span),
-            Ok(BuiltinName::Function(_)) => {
-                self.ctypes_value(&format!("{module}.{name}"), attribute.span, span)
+            Ok(BuiltinName::Function(function)) => {
+                self.ctypes_function_value(function, &format!("{module}.{name}"), span)
             }
             Err(diagnostic) => self.error(*diagnostic, span),
         }
     }
 
-    /// Returns E0201 for a function of `ctypes`, or `ctypes.CDLL` or `ctypes.cdll`, read as a
-    /// value, which TyPy reads only where it compiles a declaration or a C call, so a value
-    /// of one is planned for 0.13 (FFI-10).
-    pub(super) fn ctypes_value(&mut self, shown: &str, at: Span, span: Span) -> TypedExpr {
-        self.error(
-            Diagnostic::new(
-                DiagnosticCode::error(201),
-                at,
-                format!("using `{shown}` as a value is planned for TyPy 0.13 (FFI-10)"),
-            )
-            .with_rule(RuleId::FFI_10),
+    /// Returns a function of `ctypes`, or `ctypes.CDLL` or `ctypes.cdll`, read as a value: its
+    /// immortal object, which a call through the value reaches as the function (FFI-10). A
+    /// function of `_typy`, `shown` as the program names it, is no value: only the standard
+    /// library calls it.
+    pub(super) fn ctypes_function_value(
+        &mut self,
+        function: super::builtin_module::ModuleFunction,
+        shown: &str,
+        span: Span,
+    ) -> TypedExpr {
+        let (super::builtin_module::ModuleFunction::Ctypes(function)
+        | super::builtin_module::ModuleFunction::LoadLibrary(function)) = function
+        else {
+            return self.error(
+                Diagnostic::new(
+                    DiagnosticCode::error(202),
+                    span,
+                    format!("`{shown}` is called by the standard library and is no value"),
+                )
+                .with_rule(RuleId::LIB_30),
+                span,
+            );
+        };
+        Self::typed(
+            TypedExprKind::CData(crate::typed::CDataExpr::Function(function)),
+            Type::CtypesFunction(function),
             span,
         )
     }
@@ -1131,8 +1146,8 @@ impl BodyChecker<'_> {
         }
         let read = self.module_attribute(module, &name.name, name.span);
         // A module variable bound to a `ctypes` class makes an object of it (FFI-03).
-        if let Type::CDataClass(class) = &read.ty {
-            return self.cdata_new(class, arguments, keywords, span);
+        if let Type::CDataClass(_) = &read.ty {
+            return self.cdata_new_value(read, arguments, keywords, span);
         }
         // A module variable that holds a function value is called through it (FUN-05).
         if let Type::Callable { .. } | Type::SignedCallable { .. } = read.ty {

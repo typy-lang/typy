@@ -30,6 +30,8 @@ pub(crate) struct AnnotationScope<'classes> {
     pub(crate) names: &'classes BTreeMap<String, AnnotationName>,
     /// For each name bound to one of those modules, the module.
     pub(crate) standard: &'classes BTreeMap<String, String>,
+    /// The `ctypes` structure classes the module binds, which annotations name (FFI-10).
+    pub(crate) structures: &'classes BTreeMap<String, crate::ctypes::CData>,
     /// The type each type parameter in scope stands for: its opaque type while a generic
     /// body is checked, and its argument while a copy is (GEN-01).
     pub(crate) parameters: &'classes BTreeMap<String, Type>,
@@ -245,13 +247,35 @@ pub(crate) fn standard_name(
     }
 }
 
+/// Returns the type of the objects of the `ctypes` class an annotation names: a structure
+/// class or a scalar class of `ctypes`; `None` for any other annotation (FFI-10).
+fn ctypes_annotation(annotation: &Expr, scope: &AnnotationScope<'_>) -> Option<Type> {
+    if let Expr::Name { id, .. } = annotation
+        && let Some(class) = scope.structures.get(id)
+    {
+        return Some(Type::CData(class.clone()));
+    }
+    if !matches!(annotation, Expr::Name { .. } | Expr::Attribute { .. }) {
+        return None;
+    }
+    standard_module(annotation, scope)
+        .as_deref()
+        .and_then(|name| name.strip_prefix("ctypes."))
+        .and_then(crate::ctypes::CType::from_name)
+        .map(|scalar| Type::CData(crate::ctypes::CData::Scalar(scalar)))
+}
+
 /// Returns the type a name of `typing`, `collections.abc` or `types` names, with its items
-/// for `Iterator[T]` and `Iterable[T]`, or `None` for any other annotation (TYP-15).
+/// for `Iterator[T]` and `Iterable[T]`, a `ctypes` class's objects, or `None` for any other
+/// annotation (TYP-15).
 fn standard_annotation(
     annotation: &Expr,
     scope: &AnnotationScope<'_>,
     diagnostics: &mut Diagnostics,
 ) -> Option<Type> {
+    if let Some(objects) = ctypes_annotation(annotation, scope) {
+        return Some(objects);
+    }
     Some(match annotation {
         Expr::Subscript { value, index, .. }
             if let Some(name @ (AnnotationName::Iterator(_) | AnnotationName::Iterable(_))) =
@@ -924,6 +948,7 @@ fn imported_alias_type(
         imported_aliases: &written.aliases,
         names: &written.names,
         standard: &written.standard,
+        structures: &written.structures,
         parameters: &parameters,
         copies: scope.copies,
         bound: u32::MAX,

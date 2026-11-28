@@ -162,6 +162,10 @@ impl Dump<'_> {
                 crate::typed::CDataPlace::Value => format!("value of {}", object.ty),
                 crate::typed::CDataPlace::Item(_) => format!("item of {}", object.ty),
                 crate::typed::CDataPlace::Field(field) => format!("field {field} of {}", object.ty),
+                crate::typed::CDataPlace::Text { raw } => {
+                    format!("{} of {}", if *raw { "raw" } else { "value" }, object.ty)
+                }
+                crate::typed::CDataPlace::Contents => format!("contents of {}", object.ty),
             },
             AssignTarget::Lazy { target, .. } => format!("lazy {}", self.target(target)),
             AssignTarget::Converted { value, target, .. } => {

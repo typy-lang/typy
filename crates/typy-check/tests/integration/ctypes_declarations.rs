@@ -30,8 +30,9 @@ fn a_declaration_ctypes_reads_otherwise_is_refused() {
         ),
         (
             "import ctypes\n\nlibc = ctypes.pydll.LoadLibrary(None)\n",
-            "E0201",
-            "`ctypes.pydll` is planned for TyPy 0.13 (FFI-10)",
+            "E0202",
+            "`ctypes.pydll` reaches CPython's C API, which a TyPy program does not have \
+             (FFI-16)",
         ),
     ];
     for (source, code, message) in refused {

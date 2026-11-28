@@ -145,20 +145,7 @@ impl BodyChecker<'_> {
                 };
                 let expected =
                     expected.or_else(|| empty.as_ref().map(super::first_add::EmptyLocal::ty));
-                // A name may be bound to a `ctypes` class, which the program then calls or
-                // names in a declaration (FFI-03).
-                self.class_allowed = targets
-                    .iter()
-                    .all(|target| matches!(target, Expr::Name { .. }))
-                    && matches!(
-                        value,
-                        Expr::Name { .. }
-                            | Expr::Attribute { .. }
-                            | Expr::Call { .. }
-                            | Expr::BinOp { .. }
-                    );
                 let value = self.expression_expecting(value, expected.as_ref());
-                self.class_allowed = false;
                 // Unpacking reads `sys.version_info` as the tuple of its items (LIB-16).
                 let value = if targets
                     .iter()

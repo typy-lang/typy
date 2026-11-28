@@ -2,9 +2,14 @@
 //! object over a C buffer it owns or shares with the object that owns it (FFI-03,
 //! ADR-0048).
 
+mod address;
 mod kept;
+mod made;
+mod slice;
 #[cfg(test)]
 mod tests;
+mod text;
+mod values;
 
 use crate::Raising;
 use crate::exception::{ExceptionKind, raise};
@@ -22,6 +27,9 @@ pub(crate) const POINTER: u32 = 1;
 pub(crate) const ARRAY: u32 = 2;
 /// A structure class, whose buffer holds its fields and whose name has its module.
 pub(crate) const STRUCTURE: u32 = 3;
+/// The class of what `byref` gives as a value, whose buffer holds the address it passes
+/// (FFI-10).
+pub(crate) const REFERENCE: u32 = 4;
 
 /// The C types of a scalar class, as `CDataClass::ctype` holds them; the compiler's
 /// `CType` numbers them alike.
@@ -39,17 +47,24 @@ mod ctype {
     pub(crate) const BOOL: u32 = 10;
     pub(crate) const CHAR_POINTER: u32 = 11;
     pub(crate) const VOID_POINTER: u32 = 12;
+    pub(crate) const CHAR: u32 = 13;
+    pub(crate) const WIDE_CHAR: u32 = 14;
+    pub(crate) const WIDE_CHAR_POINTER: u32 = 15;
 }
 
-/// A `ctypes` class, which the compiler emits once for each one a program uses.
+/// A `ctypes` class, which the compiler emits once for each one a program uses. It opens with
+/// its type object, so the class is a value of type `type`, its objects' type, as in CPython
+/// (FFI-10).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CDataClass {
+    /// The class as a type object, whose base is `CDATA` and whose slots are `CDATA`'s.
+    pub type_object: TypeObject,
     /// The UTF-8 bytes of CPython's name for it, such as `c_long` or `LP_c_int`.
     pub name: *const u8,
     /// The number of bytes of the name.
     pub name_length: u64,
-    /// `SCALAR`, `POINTER` or `ARRAY`.
+    /// `SCALAR`, `POINTER`, `ARRAY`, `STRUCTURE` or `REFERENCE`.
     pub kind: u32,
     /// The C type of a scalar class.
     pub ctype: u32,
@@ -65,7 +80,8 @@ pub struct CDataClass {
     pub pointers: u64,
 }
 
-// SAFETY: a class is a constant the compiler emits, which nothing writes.
+// SAFETY: a class is a constant the compiler emits, or one the runtime makes and publishes
+// whole, which nothing writes after.
 unsafe impl Sync for CDataClass {}
 
 impl CDataClass {
@@ -108,11 +124,36 @@ pub struct CDataObject {
 const PREFIX: usize = core::mem::size_of::<CDataObject>();
 
 /// The type object of every `ctypes` object, whose slots read the object's own class.
+#[unsafe(export_name = "typy_rt_cdata_type")]
 pub(crate) static CDATA: TypeObject = TypeObject {
-    truth: Some(cdata_truth),
-    repr: Some(cdata_repr),
+    truth: Some(typy_rt_cdata_truth),
+    repr: Some(typy_rt_cdata_repr),
     ..TypeObject::new("CData", &raw const OBJECT)
 };
+
+/// Returns the type object of the class `class` of the name `name` and the module `module`,
+/// as the compiler emits it: based on `CDATA`, with its slots.
+#[cfg(test)]
+#[must_use]
+pub(crate) const fn class_type(name: &'static str, module: &'static str) -> TypeObject {
+    TypeObject {
+        truth: Some(typy_rt_cdata_truth),
+        repr: Some(typy_rt_cdata_repr),
+        module: module.as_ptr(),
+        module_length: module.len() as u64,
+        ..TypeObject::new(name, &raw const CDATA)
+    }
+}
+
+/// Returns the type of `ctypes.cdll` (FFI-10).
+pub(crate) fn library_loader_type() -> &'static TypeObject {
+    &values::LIBRARY_LOADER
+}
+
+/// Returns the type object of a `ctypes` object's class, its type.
+pub(crate) fn type_of(object: *const ObjectHeader) -> &'static TypeObject {
+    &class_of(object.cast()).type_object
+}
 
 fn class_of(object: *const CDataObject) -> &'static CDataClass {
     // SAFETY: a live object's class is a static the compiler emitted.
@@ -142,6 +183,18 @@ pub unsafe extern "C" fn typy_rt_cdata_new(class: *const CDataClass) -> *mut CDa
         });
     }
     object
+}
+
+/// Returns a new object of `class`, a class value the program holds, as `typy_rt_cdata_new`
+/// does (FFI-10).
+///
+/// # Safety
+///
+/// `class` is a class the compiler emitted or the runtime made.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_cdata_new_of(class: *const CDataClass) -> *mut CDataObject {
+    // SAFETY: the caller's guarantee.
+    unsafe { typy_rt_cdata_new(class) }
 }
 
 /// Returns a new object of the class of `object` with its own buffer, holding a copy of the
@@ -257,11 +310,11 @@ unsafe fn read_integer(address: *const u8, ctype: u32) -> i128 {
     unsafe {
         match ctype {
             ctype::INT8 => i128::from(address.cast::<i8>().read_unaligned()),
-            ctype::UINT8 => i128::from(address.read_unaligned()),
+            ctype::UINT8 | ctype::CHAR => i128::from(address.read_unaligned()),
             ctype::INT16 => i128::from(address.cast::<i16>().read_unaligned()),
             ctype::UINT16 => i128::from(address.cast::<u16>().read_unaligned()),
             ctype::INT32 => i128::from(address.cast::<i32>().read_unaligned()),
-            ctype::UINT32 => i128::from(address.cast::<u32>().read_unaligned()),
+            ctype::UINT32 | ctype::WIDE_CHAR => i128::from(address.cast::<u32>().read_unaligned()),
             ctype::INT64 => i128::from(address.cast::<i64>().read_unaligned()),
             ctype::UINT64 => i128::from(address.cast::<u64>().read_unaligned()),
             // A scalar of no integer type has no integer value.
@@ -632,11 +685,7 @@ pub unsafe extern "C" fn typy_rt_cdata_field(
 /// # Safety
 ///
 /// Both are live objects of one class.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn typy_rt_cdata_copy(
-    destination: *mut CDataObject,
-    source: *mut CDataObject,
-) {
+pub(crate) unsafe fn copy_into(destination: *mut CDataObject, source: *mut CDataObject) {
     // SAFETY: the caller's guarantee; the two buffers are of one size, and an object's own
     // buffer is never another's, so they overlap only when they are the same.
     unsafe {
@@ -659,11 +708,7 @@ pub unsafe extern "C" fn typy_rt_cdata_copy(
 /// # Safety
 ///
 /// `destination` is a live pointer, and `pointer` null or a live pointer of its class.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn typy_rt_cdata_set_pointer(
-    destination: *mut CDataObject,
-    pointer: *mut CDataObject,
-) {
+pub(crate) unsafe fn point_into(destination: *mut CDataObject, pointer: *mut CDataObject) {
     // SAFETY: the caller's guarantee.
     unsafe {
         let held = if pointer.is_null() {
@@ -700,7 +745,7 @@ pub unsafe extern "C" fn typy_rt_cdata_argument(object: *mut CDataObject) -> *mu
     }
     // SAFETY: the caller's guarantee.
     unsafe {
-        if class_of(object).kind == POINTER {
+        if matches!(class_of(object).kind, POINTER | REFERENCE) {
             held_address(object)
         } else {
             (*object).address
@@ -710,15 +755,17 @@ pub unsafe extern "C" fn typy_rt_cdata_argument(object: *mut CDataObject) -> *mu
 
 /// The truth of an object: a scalar's value's, a pointer's not being null, and an array's
 /// having items.
-unsafe extern "C" fn cdata_truth(object: *mut ObjectHeader) -> bool {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_cdata_truth(object: *mut ObjectHeader) -> bool {
     let object = as_cdata(object);
     let class = class_of(object);
     // SAFETY: the object is live and its buffer holds a value of its class.
     unsafe {
         match (class.kind, class.ctype) {
-            (STRUCTURE, _) => true,
+            (STRUCTURE | REFERENCE, _) => true,
             (ARRAY, _) => class.length > 0,
-            (POINTER, _) | (_, ctype::CHAR_POINTER | ctype::VOID_POINTER) => {
+            (POINTER, _)
+            | (_, ctype::CHAR_POINTER | ctype::VOID_POINTER | ctype::WIDE_CHAR_POINTER) => {
                 !held_address(object).is_null()
             }
             (_, ctype::FLOAT | ctype::DOUBLE) => typy_rt_cdata_get_float(object) != 0.0,
@@ -730,18 +777,23 @@ unsafe extern "C" fn cdata_truth(object: *mut ObjectHeader) -> bool {
 
 /// Returns `repr(object)` as CPython 3.15 writes it: `c_long(7)` for a scalar, and the
 /// class and the address for a pointer or an array.
-unsafe extern "C" fn cdata_repr(object: *mut ObjectHeader) -> Raising<*mut StrObject> {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_cdata_repr(object: *mut ObjectHeader) -> Raising<*mut StrObject> {
     let object = as_cdata(object);
     let class = class_of(object);
     let mut text = MessageBuffer::new();
+    if class.kind == REFERENCE {
+        text.push_str("<cparam 'P' (0x");
+        // SAFETY: the object is live and its buffer holds an address.
+        push_address(&mut text, unsafe { held_address(object) }.addr());
+        text.push_str(")>");
+        return Raising::ok(text.text());
+    }
     if class.kind != SCALAR {
         text.push_str("<");
-        match class.kind {
-            POINTER => text.push_str("ctypes."),
-            ARRAY => text.push_str("__main__."),
-            _ => {}
-        }
-        text.push_str(class.name());
+        text.push_str(class.type_object.module());
+        text.push_str(".");
+        text.push_str(class.type_object.name());
         text.push_str(" object at 0x");
         push_address(&mut text, object.addr());
         text.push_str(">");
@@ -763,13 +815,29 @@ unsafe extern "C" fn cdata_repr(object: *mut ObjectHeader) -> Raising<*mut StrOb
             } else {
                 "False"
             }),
-            ctype::CHAR_POINTER | ctype::VOID_POINTER => {
+            ctype::CHAR_POINTER | ctype::VOID_POINTER | ctype::WIDE_CHAR_POINTER => {
                 let address = held_address(object);
                 if address.is_null() {
                     text.push_str("None");
                 } else {
                     push_decimal(&mut text, i128::from(address.addr() as u64));
                 }
+            }
+            // The value is written as its `repr` is: `c_char(b'a')`, `c_wchar('x')`.
+            ctype::CHAR | ctype::WIDE_CHAR => {
+                let value = if class.ctype == ctype::CHAR {
+                    text::typy_rt_cdata_get_char(object)
+                } else {
+                    text::typy_rt_cdata_get_wide_char(object)
+                };
+                let shown = if class.ctype == ctype::CHAR {
+                    crate::bytes::typy_rt_bytes_repr(value)
+                } else {
+                    crate::string::typy_rt_str_repr(value)
+                };
+                text.push_text(shown);
+                crate::refcount::typy_rt_decrement(shown.cast());
+                crate::refcount::typy_rt_decrement(value.cast());
             }
             other => push_decimal(&mut text, read_integer((*object).address, other)),
         }

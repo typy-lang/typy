@@ -3,4 +3,4 @@
 import ctypes
 
 libc = ctypes.CDLL("libc.so.6")
-libc.toupper.argtypes = [ctypes.c_char]
+libc.toupper.argtypes = [ctypes.c_longdouble]

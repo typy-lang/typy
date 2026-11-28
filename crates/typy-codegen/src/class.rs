@@ -46,7 +46,7 @@ pub(crate) fn runtime_global<'ctx>(shared: &Shared<'_, 'ctx>, name: &str) -> Poi
 
 /// Returns the type of the functions that write an object for `repr`: the object in, then a
 /// string and an exception out.
-fn repr_type<'ctx>(shared: &Shared<'_, 'ctx>) -> inkwell::types::FunctionType<'ctx> {
+pub(crate) fn repr_type<'ctx>(shared: &Shared<'_, 'ctx>) -> inkwell::types::FunctionType<'ctx> {
     function_type(
         shared.context,
         &shared.tyir.tuple_types,
@@ -763,7 +763,7 @@ fn constructor_descriptor<'ctx>(
 }
 
 /// Returns the layout of a runtime `TypeObject`, which the runtime reads.
-fn type_object_type(context: &inkwell::context::Context) -> StructType<'_> {
+pub(crate) fn type_object_type(context: &inkwell::context::Context) -> StructType<'_> {
     let (half, word) = (context.i32_type(), context.i64_type());
     let pointer = context.ptr_type(AddressSpace::default());
     let header = context.struct_type(&[half.into(), half.into()], false);

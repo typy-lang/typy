@@ -142,7 +142,7 @@ fn each_declaration_ctypes_would_not_run_alike_is_e0430() {
             "or by `None`, the C library every program links",
         ),
         (
-            "lib = ctypes.CDLL(\"a\")\nlib.f.argtypes = [ctypes.c_char]\n",
+            "lib = ctypes.CDLL(\"a\")\nlib.f.argtypes = [ctypes.c_longdouble]\n",
             "this is not one of the `ctypes` types TyPy compiles",
         ),
         (
@@ -198,7 +198,7 @@ fn a_declaration_whose_value_is_refused_still_counts_as_made() {
     let (found, messages, _) = declarations(
         "import ctypes\n\
          lib = ctypes.CDLL(\"libc.so.6\")\n\
-         lib.f.argtypes = [ctypes.c_wchar_p]\n\
+         lib.f.argtypes = [ctypes.py_object]\n\
          lib.f.restype = ctypes.c_longdouble\n",
     );
     assert_eq!(messages.len(), 2, "{messages:?}");
@@ -241,15 +241,11 @@ fn a_pointer_type_is_read_by_pointer_or_by_a_name_bound_to_one_before() {
 fn a_pointer_type_ctypes_has_that_typy_does_not_compile_is_refused() {
     for (source, message) in [
         (
-            "lib.f.argtypes = [ctypes.POINTER(ctypes.POINTER(ctypes.c_int))]\n",
-            "E0201 a pointer to a pointer or to an array is planned for TyPy 0.13 (FFI-10)",
-        ),
-        (
             "lib.f.argtypes = [ctypes.POINTER(ctypes.c_int, 2)]\n",
             "E0430 `POINTER` takes one `ctypes` type",
         ),
         (
-            "lib.f.argtypes = [ctypes.POINTER(ctypes.c_char)]\n",
+            "lib.f.argtypes = [ctypes.POINTER(ctypes.c_longdouble)]\n",
             "E0430 this is not one of the `ctypes` types TyPy compiles",
         ),
         (
@@ -304,7 +300,7 @@ fn a_structure_class_is_laid_out_and_its_statement_binds_its_name_to_it() {
     );
     assert_eq!(
         boxed.fields[4].class,
-        CData::Array(Box::new(point.clone()), 2)
+        CData::Array(Box::new(point.clone()), Some(2))
     );
     assert_eq!(structures[2].size, 0);
     let declared = found.function("lib", "f").unwrap();
@@ -318,6 +314,46 @@ fn a_structure_class_is_laid_out_and_its_statement_binds_its_name_to_it() {
     assert!(bound, "{body:?}");
     assert_eq!(super::hidden_id("<structure x>"), None);
     assert_eq!(super::hidden_id("Box"), None);
+}
+
+#[test]
+fn ffi_10_pointers_and_arrays_nest_and_a_final_name_gives_a_length() {
+    let mut structures = Vec::new();
+    let (found, messages, _) = read_module(
+        "app",
+        "import ctypes\nfrom typing import Final\n\
+         SIZE: Final = 3\n\
+         WIDE: Final[int] = SIZE * 2 + 1\n\
+         class Grid(ctypes.Structure):\n    _fields_ = [(\"name\", ctypes.c_char * WIDE), \
+         (\"cells\", (ctypes.c_int * 2) * SIZE), \
+         (\"rows\", ctypes.POINTER(ctypes.c_int * 2)), \
+         (\"next\", ctypes.POINTER(ctypes.POINTER(ctypes.c_int)))]\n\
+         lib = ctypes.CDLL(\"lib.so\")\n\
+         lib.f.argtypes = [ctypes.POINTER(ctypes.POINTER(ctypes.c_char))]\n\
+         lib.f.restype = ctypes.POINTER(ctypes.c_wchar_p)\n",
+        &mut structures,
+    );
+    assert_eq!(messages, Vec::<String>::new());
+    let int = CData::Scalar(CType::Int32);
+    let pair = CData::Array(Box::new(int.clone()), Some(2));
+    let grid = &structures[0];
+    let classes: Vec<&CData> = grid.fields.iter().map(|field| &field.class).collect();
+    assert_eq!(
+        classes,
+        [
+            &CData::Array(Box::new(CData::Scalar(CType::Char)), Some(7)),
+            &CData::Array(Box::new(pair.clone()), Some(3)),
+            &CData::Pointer(Box::new(pair)),
+            &CData::Pointer(Box::new(CData::Pointer(Box::new(int)))),
+        ]
+    );
+    assert_eq!(grid.size, 48);
+    let declared = found.function("lib", "f").unwrap();
+    let char_pointer = CData::Pointer(Box::new(CData::Scalar(CType::Char)));
+    assert_eq!(
+        declared.parameters.as_deref(),
+        Some(&[CData::Pointer(Box::new(char_pointer))][..])
+    );
 }
 
 #[test]
@@ -352,16 +388,8 @@ fn each_part_of_a_structure_class_typy_does_not_compile_is_refused() {
             "E0430 a field is named by a string literal",
         ),
         (
-            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_char)]\n",
+            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_longdouble)]\n",
             "E0430 this is not one of the `ctypes` types TyPy compiles",
-        ),
-        (
-            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int * n)]\n",
-            "E0201 an array whose length is not an integer literal is planned for TyPy 0.13",
-        ),
-        (
-            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", (ctypes.c_int * 2) * 2)]\n",
-            "E0201 an array of pointers or arrays is planned for TyPy 0.13 (FFI-10)",
         ),
         (
             "class S(ctypes.Structure):\n    pass\nclass T(S):\n    pass\n",
@@ -396,8 +424,13 @@ fn each_part_of_a_structure_class_typy_does_not_compile_is_refused() {
             "E0430 this is not one of the `ctypes` types TyPy compiles",
         ),
         (
-            "lib = ctypes.CDLL(\"lib.so\")\nlib.f.argtypes = [ctypes.POINTER(ctypes.c_int * 2)]\n",
-            "E0201 a pointer to a pointer or to an array is planned for TyPy 0.13 (FFI-10)",
+            "size = 2\nclass S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int * size)]\n",
+            "E0430 the length of an array in a declaration is an integer known when the program \
+             compiles",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int * 5000000000)]\n",
+            "E0430 an array of 5000000000 items is not one TyPy lays out",
         ),
         (
             "lib = ctypes.CDLL(\"lib.so\")\nlib.f.argtypes = [ctypes.POINTER(type=ctypes.c_int)]\n",

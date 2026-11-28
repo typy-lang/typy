@@ -61,6 +61,12 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
             Constant::TypeObject(typy_tyir::TypeObjectRef::Class(index)) => {
                 Some(crate::class::type_object(self.shared, *index)?.into())
             }
+            Constant::CDataType(index) => {
+                Some(crate::cdata::cdata_class(self.shared, *index)?.into())
+            }
+            Constant::CtypesValue(value) => {
+                Some(crate::function_object::ctypes_value(self.shared, *value).into())
+            }
             Constant::Function(_)
             | Constant::MethodDescriptor(_)
             | Constant::TupleDescriptor(_)

@@ -472,9 +472,12 @@ impl BodyChecker<'_> {
             TypedExprKind::TypeObject(of) => Ok(Named::Class(*of)),
             _ if typed.ty == Type::Error => Err(None),
             // A class held in a value is tested when the program runs (CLS-18), and so are the
-            // classes an `Any` value holds (TYP-25).
-            _ if matches!(typed.ty, Type::TypeObject(_) | Type::Any)
-                || holds_classes(&typed.ty) =>
+            // classes an `Any` value holds (TYP-25) and a `ctypes` class, whose type object an
+            // object's type is (FFI-10).
+            _ if matches!(
+                typed.ty,
+                Type::TypeObject(_) | Type::Any | Type::CDataClass(_)
+            ) || holds_classes(&typed.ty) =>
             {
                 Ok(Named::Held(typed))
             }

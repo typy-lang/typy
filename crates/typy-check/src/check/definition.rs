@@ -173,6 +173,7 @@ pub(super) fn collect_functions<'tree>(
             imported_aliases: &names.aliases,
             names: &names.names,
             standard: &names.standard,
+            structures: &names.structures,
             parameters: &super::annotation::NO_PARAMETERS,
             copies,
             bound: if floor_defers {

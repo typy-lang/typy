@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.197 |
+| Version | 2.198 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -3925,12 +3925,16 @@ declare a `DeclaredFunction`, whose
 `argtypes` and `restype` then leave the module. Each type is a `CData`
 (section 7.5): `CType::from_name` maps each scalar name of `ctypes` to a
 `CType`, with the sizes of 64-bit Linux, so `c_long` is `Int64`;
-`POINTER(T)` of a scalar is `CData::Pointer`; and a name an earlier
-module-level assignment binds to either stands for it, while the
-assignment stays in the module. A library named other than by one
+`POINTER(T)` of any class is `CData::Pointer`; `T * n` is
+`CData::Array`; and a name an earlier module-level assignment binds to a
+class stands for it, while the assignment stays in the module. A
+declaration fixes a layout, so an array's length is one
+`length::Lengths` knows when compiling: an integer literal, a name an
+earlier statement declares `Final` with such a length, or `+`, `-`, `*`
+and `//` of them (FFI-10, ADR-0162). A library named other than by one
 literal, a value that is not a list or tuple of types or a type or
-`None`, a type `ctypes` has but TyPy does not compile, and a declaration
-made twice are E0430; a pointer to a pointer is E0201 under FFI-10.
+`None`, a type `ctypes` has but TyPy does not compile, any other length,
+and a declaration made twice are E0430.
 
 A class statement whose one base is `ctypes.Structure` is read by
 `structure::fields` (ADR-0049): a docstring, `pass` and one `_fields_`
@@ -3961,44 +3965,72 @@ count, or an argument `CData::accepts` refuses, and a truth test for a
 ### 7.5 ctypes objects
 
 `CData` is a `ctypes` class (ADR-0048): `Scalar(CType)`, `Pointer` of a
-class, or `Array` of a class and a length. `class_name` gives CPython's
-name, `size` the bytes of an object's buffer on 64-bit Linux, and
-`accepts` what a C function's argument of the class takes. A class read as
-a value, such as `ctypes.c_int`, `POINTER(T)` or `T * 3`, is
-`CDataExpr::Class` of type `Type::CDataClass`, which lowers to nothing.
-`BodyChecker::expression` refuses such a value with E0201 under FFI-10,
-unless `class_allowed` is set, which an assignment to names sets for its
-value; a call's callee, the operands of `*`, and the argument of
-`POINTER` and `sizeof` are checked with `expression_or_class`, which takes
-one. `POINTER`, `pointer`, `byref`, `sizeof`, `CDLL` and `cdll` themselves
-read as values are E0201 under FFI-10 (`BodyChecker::ctypes_value`), and
-so are `enumerate`, `zip` and `reversed` outside a loop, a comprehension
-or an iterable argument, as their calls are (`BodyChecker::loop_only`).
+class, `Array` of a class and a length, or `Structure`. The length is
+`None` for an array known only when the program runs, and `is_static`
+is false for a class that holds such an array (ADR-0162). `class_name`
+gives CPython's name, `size` the bytes of an object's buffer on 64-bit
+Linux, `accepts` what a C function's argument of the class takes,
+`may_be` whether an object of another class may stand where this one is
+written, the same class or one that differs only in a length known when
+running, and `field_text` the type a structure's field of `c_char` or
+`c_wchar` items reads and takes: `bytes` or a `str`.
+
+A class read as a value, such as `ctypes.c_int`, `POINTER(T)` or `T * 3`,
+has type `Type::CDataClass` and lowers to its type object: a static class
+is `CDataExpr::Class`, the constant of the class's address, and one made
+when running is `CDataExpr::ArrayClass` or `CDataExpr::PointerClass`,
+which make it then. `type(x)` of an object is its class, `__name__` reads
+the class's name, `isinstance` with a class tests the object's class when
+the program runs, and an annotation `ctypes.c_int`, `c_int` imported from
+`ctypes` or a structure class names `Type::CData` of the class.
+`POINTER`, `pointer`, `byref`, `sizeof`, `cast`, `addressof`,
+`create_string_buffer`, `CDLL` and `cdll` read as values have type
+`Type::CtypesFunction` and are `CDataExpr::Function`, an immortal object;
+a call through such a value is checked as the function's own call.
 
 An object has type `Type::CData`, which lowers to the runtime's `CDATA`
-objects; it has identity, no hash and a truth. `TypedExprKind::CData`
-holds each `CDataExpr`:
+objects; it has identity, no hash and a truth. `byref(x)` as a value has
+type `Type::CtypesReference`, CPython's `CArgObject`, which is also a
+`CDATA` object and which a C function's pointer parameter takes as
+`byref(x)` written in the call. `TypedExprKind::CData` holds each
+`CDataExpr`:
 
 | `CDataExpr` | Source | Checks |
 | --- | --- | --- |
 | `New(arguments)` | `T(...)` | A scalar takes 0 or 1 value it stores, an array its items, a pointer class 0 or 1 object of its target; E0404 for a keyword, a count or a type |
-| `Pointer(target)` | `pointer(x)`, `POINTER(T)(x)` | A scalar object; a pointer or an array is E0201 under FFI-10 |
+| `NewOf { class, arguments }` | `T(...)` of a class made when running | As `New`, with the class read from the value |
+| `Pointer(target)` | `pointer(x)`, `POINTER(T)(x)` | Any object; the pointer class of a class made when running is made then |
 | `Value(object)` | `x.value` | A scalar; its type is `CType::result_type` |
 | `Contents(pointer)` | `p.contents` | A pointer; E0412 for any other attribute |
-| `Item { object, index }` | `p[i]`, `a[i]` | A pointer or an array of scalars and an `int` index; a slice is E0201 under FFI-10 |
+| `Item { object, index }` | `p[i]`, `a[i]` | A pointer or an array and an `int` index |
+| `Slice { object, bounds }` | `p[i:j:k]`, `a[i:j:k]` | A pointer or an array: `bytes` of `c_char`, a `str` of `c_wchar`, a list of the values of other items |
 | `Length(array)` | `len(a)` | An array |
-| `Size(object)` | `sizeof(x)` | An object; `sizeof(T)` is a constant |
+| `Size(object)`, `ClassSize(class)` | `sizeof(x)`, `sizeof(T)` | An object; `sizeof(T)` of a static class is a constant |
 | `NewStructure(fields)` | `S(...)` | Positional values in field order, keywords by name, each field once; E0404 otherwise |
-| `Field { object, field }` | `s.name` | A field of the structure: a scalar's value, or a new object over the field |
-| `Reference(object)` | `byref(x)` | Only as a C function's argument; elsewhere E0201 under FFI-10 |
+| `Field { object, field }` | `s.name` | A field of the structure: a scalar's value, the text of `c_char` or `c_wchar` items, or a new object over the field |
+| `Text { object, raw }` | `a.value`, `a.raw` | An array of `c_char`, or the `value` of an array of `c_wchar` |
+| `Reference(object)` | `byref(x)` | As a C function's argument: the object's address |
+| `ReferenceValue { object, offset }` | `byref(x, n)` | Elsewhere, or with an offset: a `CArgObject` |
+| `Cast { object, class }` | `cast(x, T)` | A pointer, an array, `c_void_p`, `c_char_p`, `c_wchar_p`, `byref`, `bytes`, `int` or `None`, cast to a pointer class or one of those three scalars; E0404 otherwise |
+| `Address(object)` | `addressof(x)` | An object; E0404 otherwise |
+| `StringBuffer { init, size }` | `create_string_buffer(init, size)` | `bytes` with an `int` or `None` size, or an `int`; E0404 otherwise |
 
-`AssignTarget::CData` writes `CDataPlace::Value`, `Item(index)` or
-`Field(position)` of an object, after `check_value` accepts the value's
-type, E0402 otherwise: a scalar takes what `CType::stores` accepts and a
-`c_bool` any value with a truth, a structure or an array an object of its
-class, and a pointer one of its class or `None`. An augmented assignment to a value
-or an item is checked as the assignment of the combined value, with the
-object held in a hidden variable as for a property. A `for` loop, a
+`ctypes_address::bound_arguments` binds the arguments of `cast` and
+`create_string_buffer` by position or by name, as their Python
+definitions take them. Any other name of `ctypes` is E0201 under FFI-16,
+planned for 1.0, and `pydll`, `PyDLL`, `pythonapi`, `py_object` and
+`PYFUNCTYPE`, which reach CPython's C API, are E0202.
+
+`AssignTarget::CData` writes `CDataPlace::Value`, `Item(index)`,
+`Field(position)`, `Text { raw }` or `Contents` of an object, after the
+value's type is accepted, E0402 otherwise: a scalar takes what
+`CType::stores` accepts and a `c_bool` any value with a truth, a
+structure or an array an object `may_be` accepts, a pointer one of those
+or `None`, a field of `c_char` or `c_wchar` items `bytes` or a `str`, and
+`contents` any object, as CPython's takes it. Assigning a slice of an
+array is E0201 under FFI-16. An augmented assignment to a value or an
+item is checked as the assignment of the combined value, with the object
+held in a hidden variable as for a property. A `for` loop, a
 comprehension, `in` and the iterable built-ins read an array's items as
 `LoopSource::Items`, each of its item's value type.
 
@@ -4549,7 +4581,11 @@ code.
 and `foreign_functions` holds each `TyirForeignFunction`: its symbol, its
 library and the `CType` of each parameter and of the result, from
 `Int8` to `UInt64`, `Float`, `Double`, `Bool`, `CharPointer`,
-`VoidPointer` and `Pointer` of a class of `cdata_classes`. Lowering gives
+`VoidPointer`, `Char`, `WideChar`, `WideCharPointer` and `Pointer` of a
+class of `cdata_classes`. A `c_char` argument passes the byte of `bytes`
+or an `int` in `range(256)`, a `c_wchar` the code point of a `str` of one
+character, each raising `ctypes.ArgumentError` otherwise, and a
+`c_wchar_p` a buffer of the code points of a `str`. Lowering gives
 each argument the type its C type takes: a `bool` becomes an `int` for an
 integer type, an `int` becomes a `float` through `CtypesFloatArgument`,
 which raises `ctypes.ArgumentError` for one too large, any value becomes
@@ -4577,18 +4613,27 @@ results go through `typy_rt_int_from_int64`, `typy_rt_int_from_uint64`,
 `typy_rt_cdata_argument`, and a `Pointer` result becomes a new pointer
 object through `typy_rt_cdata_from_address`.
 
-`TyirModule::cdata_classes` holds each `TyirCDataClass` a program uses,
-which lowering's `CDataClasses` adds the first time it meets one, the
-class of its item first: its name, its `CDataShape` (`Scalar`, `Pointer`
-or `Array` of another entry, or `Structure` with each field's offset and
-class), its size and its alignment. `Constant::CDataClass(index)` is the
-class's address, of type `bits`, which `cdata::cdata_class` emits
-once as the private constant `typy.cdata.N` in the layout of the runtime's
-`CDataClass`, whose last word, `pointers`, is 1 when a value of the class
-holds a pointer, which `copy` refuses (LIB-33). Each `CDataExpr` and
-`AssignTarget::CData` lowers to calls of the `Cdata*` runtime functions:
-a read of an item takes a short-lived object over it from `CdataItem`,
-reads it with the getter of its type and releases it.
+`TyirModule::cdata_classes` holds each static `TyirCDataClass` a program
+uses, which lowering's `CDataClasses` adds the first time it meets one,
+the class of its item first: its name, its `__name__` and module, its
+`CDataShape` (`Scalar`, `Pointer` or `Array` of another entry, or
+`Structure` with each field's offset and class), its size and its
+alignment. The item class of an array a loop reads is kept apart by
+`CDataClasses::remember`, since it may be made only when running.
+`Constant::CDataClass(index)` is the class's address, of type `bits`, and
+`Constant::CDataType(index)` the same address as a type object, which
+`cdata::cdata_class` emits once as the private constant `typy.cdata.N`:
+a type object based on `typy_rt_cdata_type`, then the fields of the
+runtime's `CDataClass`, whose last word, `pointers`, is 1 when a value of
+the class holds a pointer, which `copy` refuses (LIB-33). When the module
+has array or pointer classes, `cdata::register_classes` passes the list
+of them to `typy_rt_cdata_register` as the entry function starts, so a
+class made while running is the emitted one when they agree (ADR-0162).
+Each `CDataExpr` and `AssignTarget::CData` lowers to calls of the `Cdata*`
+and `Ctypes*` runtime functions: a read of an item takes a short-lived
+object over it from `CdataItem`, reads it with the getter of its type and
+releases it, and the expressions on classes made while running and on
+addresses lower in `cdata_made`.
 
 A `CType::Structure` parameter or result passes by value as the target's
 C calling convention passes a C struct (ADR-0052), which
@@ -4859,7 +4904,7 @@ and a `typy` in `<target>/debug/` finds the archives `make runtime` stages.
 | Module | Behaviour |
 | --- | --- |
 | `entry` | `main` keeps its arguments for `sys.argv`, records the stack limit, calls `__typy_main`, reports an uncaught exception, releases it and closes the generators it kept, through the hook making a generator installs, calls `__typy_finish`, closes the open files, flushes standard output and returns the exit status `sys::exit_status` gives |
-| `cdata` | `typy_rt_cdata_new(class)` makes an object, every byte zero; the getters and setters read and write a scalar of each C type, wrapping an `int` to its width; `typy_rt_cdata_pointer(class, target)` points to an object and keeps it; `typy_rt_cdata_from_address` makes a pointer of a C result; `typy_rt_cdata_contents` and `typy_rt_cdata_item` give an object over the target or an item, `ValueError: NULL pointer access` for a null pointer and `IndexError: invalid index` outside an array, which counts from its end when negative; `typy_rt_cdata_argument` gives the address a C function takes; `typy_rt_cdata_field` gives an object over a structure's field, `typy_rt_cdata_copy` copies an object's bytes into another of its class and keeps the source, and `typy_rt_cdata_set_pointer` writes a pointer field or item. The type object's slots give CPython's truth and `repr` (FFI-03, ADR-0048) |
+| `cdata` | `typy_rt_cdata_new(class)` makes an object, every byte zero; the getters and setters read and write a scalar of each C type, wrapping an `int` to its width; `typy_rt_cdata_pointer(class, target)` points to an object and keeps it; `typy_rt_cdata_from_address` makes a pointer of a C result; `typy_rt_cdata_contents` and `typy_rt_cdata_item` give an object over the target or an item, `ValueError: NULL pointer access` for a null pointer and `IndexError: invalid index` outside an array, which counts from its end when negative; `typy_rt_cdata_argument` gives the address a C function takes; `typy_rt_cdata_field` gives an object over a structure's field, `typy_rt_cdata_copy_checked` copies an object's bytes into another of its shape and keeps the source, and `typy_rt_cdata_set_pointer_checked` writes a pointer field or item, each raising `TypeError` for classes of another shape. `made` makes and keeps the array and pointer classes known only when running, after the emitted ones `typy_rt_cdata_register` lists; `address` gives `byref` values of the class `CArgObject`, `cast`, `addressof`, `contents` assignment and `create_string_buffer`; `slice` gives slices; `text` reads and writes `c_char` and `c_wchar` values, arrays and fields. Each class opens with its type object, whose slots give CPython's truth and `repr` (FFI-03, FFI-10, ADR-0048, ADR-0162) |
 | `foreign` | `typy_rt_int_low_bits(word)` gives the low 64 bits of an `int` word in two's complement, and 0 for the word 0; `typy_rt_int_from_uint64`, `typy_rt_int_from_address` and `typy_rt_bytes_from_c_string` make a C result a TyPy value, null giving `None`; `typy_rt_ctypes_float_argument(word, position)` converts an `int` for a `c_double`, raising `ctypes.ArgumentError`, a class whose module is `ctypes`, with CPython's text for one too large (FFI-03, ADR-0047) |
 | `library` | `typy_rt_library_load(module)` records the stack limit, keeps `['']` for `sys.argv`, runs the module bodies and flushes standard output; `_unload` flushes it and closes the files; `_enter` records the stack limit for the calling thread, `_leave` flushes standard output; `_raised(exception)` exits with a `SystemExit`'s status, or reports any other exception as uncaught and aborts (ADR-0044). `stack::record_limit` reads `getrlimit` once and measures from the current stack pointer |
 | `allocator` | `allocate`, `reallocate` and `free` over the program object's hooks `typy_rt_heap_allocate`, `typy_rt_heap_reallocate` and `typy_rt_heap_free` (section 10.5), asking for at least one byte. Running out of memory prints `MemoryError` and aborts. The unit tests define the hooks over `malloc`, `realloc` and `free`, since they link no program object |

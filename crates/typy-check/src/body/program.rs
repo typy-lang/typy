@@ -141,6 +141,8 @@ pub(crate) struct Program {
     /// names bound to those modules, which annotations read (TYP-15).
     pub(super) annotation_names: BTreeMap<String, crate::check::AnnotationName>,
     pub(super) annotation_modules: BTreeMap<String, String>,
+    /// The `ctypes` structure classes the module binds, which annotations name (FFI-10).
+    pub(super) annotation_structures: BTreeMap<String, crate::ctypes::CData>,
     /// The functions of built-in modules the module imports by name, each under its name
     /// (ADR-0018).
     pub(super) module_functions: BTreeMap<String, super::builtin_module::ModuleFunction>,
@@ -324,6 +326,7 @@ impl Program {
             class_copies: std::cell::RefCell::default(),
             annotation_names: BTreeMap::new(),
             annotation_modules: BTreeMap::new(),
+            annotation_structures: BTreeMap::new(),
             module_functions: BTreeMap::new(),
             builtin_modules: BTreeSet::new(),
             closes_text_files: false,
@@ -782,6 +785,7 @@ impl Program {
         self.imported_aliases = annotations.aliases;
         self.annotation_names = annotations.names;
         self.annotation_modules = annotations.standard;
+        self.annotation_structures = annotations.structures;
     }
 
     /// Starts the module body `body` by initialising `packages`, outermost first, as CPython

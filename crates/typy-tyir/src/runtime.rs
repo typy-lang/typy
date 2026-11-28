@@ -691,10 +691,85 @@ pub enum RuntimeFunction {
     CdataSize,
     /// An object over a structure's field, of a class, at an offset.
     CdataField,
-    /// Copies an object's bytes into another of its class, which keeps the source alive.
-    CdataCopy,
-    /// Writes a pointer's address, or null for `None`, into a pointer field or item.
-    CdataSetPointer,
+    /// The `value` of a `c_char`: `bytes` of its byte (FFI-10).
+    CdataGetChar,
+    /// Sets a `c_char` to the byte of `bytes`; `TypeError` for another length.
+    CdataSetCharBytes,
+    /// Sets a `c_char` to a byte given as an `int`; `TypeError` outside `range(256)`.
+    CdataSetCharInt,
+    /// The `value` of a `c_wchar`: a `str` of its character.
+    CdataGetWideChar,
+    /// Sets a `c_wchar`; `TypeError` for a `str` of another length than one.
+    CdataSetWideChar,
+    /// The `value` of a `c_wchar_p`: a `str`, or `None` for null.
+    CdataGetWideText,
+    /// Sets a `c_wchar_p`, which keeps a buffer of the code points alive.
+    CdataSetWideText,
+    /// The `value` of an array of `c_char`: its bytes to the first zero one.
+    CdataCharsValue,
+    /// The `raw` of an array of `c_char`: all its bytes.
+    CdataCharsRaw,
+    /// Assigns the `value` of an array of `c_char`; `ValueError` when too long.
+    CdataSetCharsValue,
+    /// Assigns the `raw` of an array of `c_char`; `ValueError` when too long.
+    CdataSetCharsRaw,
+    /// The `value` of an array of `c_wchar`: its characters to the first zero one.
+    CdataWideCharsValue,
+    /// Assigns the `value` of an array of `c_wchar`; `ValueError` when too long.
+    CdataSetWideCharsValue,
+    /// The buffer of `wchar_t` a `c_wchar_p` argument passes, as `bytes`.
+    CtypesWideText,
+    /// The byte of `bytes` for a `c_char` argument; `ctypes.ArgumentError` for another length.
+    CtypesCharArgument,
+    /// An `int` for a `c_char` argument; `ctypes.ArgumentError` outside `range(256)`.
+    CtypesCharIntArgument,
+    /// The code point of a `str` for a `c_wchar` argument; `ctypes.ArgumentError` for another length.
+    CtypesWideCharArgument,
+    /// The class `T * length` of a length known only when the program runs, made at its first
+    /// use; `ValueError` for a negative length (FFI-10).
+    CdataArrayClass,
+    /// The class `POINTER(T)` of a class made while the program runs.
+    CdataPointerClass,
+    /// `ctypes.sizeof` of a class value.
+    CdataClassSize,
+    /// `T()` of a class value: a new object, every byte zero.
+    CdataNewOf,
+    /// `pointer(x)` of an object whose pointer class is made while the program runs.
+    CdataPointerTo,
+    /// Assigns `p.contents`, which keeps the new target alive.
+    CdataSetContents,
+    /// Copies an object's bytes into another, after checking they are of one shape; `TypeError`
+    /// otherwise.
+    CdataCopyChecked,
+    /// Writes a pointer into a pointer item or field, after checking they are of one shape;
+    /// `TypeError` otherwise.
+    CdataSetPointerChecked,
+    /// A slice of an array or a pointer: a list of its items' values.
+    CdataSlice,
+    /// A slice of an array or a pointer of `c_char`: `bytes`.
+    CdataSliceBytes,
+    /// A slice of an array or a pointer of `c_wchar`: a `str`.
+    CdataSliceStr,
+    /// `byref(x, offset)` as a value: a `CArgObject` that keeps `x` alive.
+    CtypesByref,
+    /// `cast(x, T)` of a `ctypes` object or `None`.
+    CtypesCast,
+    /// `cast(x, T)` of `bytes` or `None`.
+    CtypesCastBytes,
+    /// `cast(x, T)` of an `int` or `None`.
+    CtypesCastAddress,
+    /// `addressof(x)`: the address of the object's buffer.
+    CtypesAddressOf,
+    /// `create_string_buffer(init, size)` of `bytes`; `ValueError` when it does not fit.
+    CtypesStringBuffer,
+    /// `create_string_buffer(size)`: an array of `size` zero bytes.
+    CtypesStringBufferSized,
+    /// Assigns a structure's field that is an array of `c_char` from `bytes`; `ValueError`
+    /// when they do not fit.
+    CdataSetCharsField,
+    /// Assigns a structure's field that is an array of `c_wchar` from a `str`; `ValueError`
+    /// when it does not fit.
+    CdataSetWideCharsField,
 }
 
 /// The parameter types, result type and raising behaviour of a runtime function.
@@ -753,7 +828,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 502] = [
+    pub const ALL: [Self; 537] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -1254,8 +1329,43 @@ impl RuntimeFunction {
         Self::CdataLength,
         Self::CdataSize,
         Self::CdataField,
-        Self::CdataCopy,
-        Self::CdataSetPointer,
+        Self::CdataGetChar,
+        Self::CdataSetCharBytes,
+        Self::CdataSetCharInt,
+        Self::CdataGetWideChar,
+        Self::CdataSetWideChar,
+        Self::CdataGetWideText,
+        Self::CdataSetWideText,
+        Self::CdataCharsValue,
+        Self::CdataCharsRaw,
+        Self::CdataSetCharsValue,
+        Self::CdataSetCharsRaw,
+        Self::CdataWideCharsValue,
+        Self::CdataSetWideCharsValue,
+        Self::CtypesWideText,
+        Self::CtypesCharArgument,
+        Self::CtypesCharIntArgument,
+        Self::CtypesWideCharArgument,
+        Self::CdataArrayClass,
+        Self::CdataPointerClass,
+        Self::CdataClassSize,
+        Self::CdataNewOf,
+        Self::CdataPointerTo,
+        Self::CdataSetContents,
+        Self::CdataCopyChecked,
+        Self::CdataSetPointerChecked,
+        Self::CdataSlice,
+        Self::CdataSliceBytes,
+        Self::CdataSliceStr,
+        Self::CtypesByref,
+        Self::CtypesCast,
+        Self::CtypesCastBytes,
+        Self::CtypesCastAddress,
+        Self::CtypesAddressOf,
+        Self::CtypesStringBuffer,
+        Self::CtypesStringBufferSized,
+        Self::CdataSetCharsField,
+        Self::CdataSetWideCharsField,
     ];
 
     /// Returns true when the function may call a type object's `equal`, `order`, `hash` or
@@ -1315,7 +1425,9 @@ impl RuntimeFunction {
             // CPython refuses to convert an int of more than 4300 digits (sys.int_info), and
             // `chr` refuses a code point outside Unicode.
             Self::IntToStr | Self::Chr => signature(&[Int], STR, true),
-            Self::IntFromStr | Self::SystemMkdir => signature(&[STR, Int], Int, true),
+            Self::IntFromStr | Self::SystemMkdir | Self::CtypesWideCharArgument => {
+                signature(&[STR, Int], Int, true)
+            }
             Self::CompareIntFloat => signature(&[Int, Float, Int], Bool, false),
             Self::FloatDivide | Self::FloatFloorDivide | Self::FloatModulo | Self::FloatPower => {
                 signature(FLOAT_FLOAT, Float, true)
@@ -1356,10 +1468,43 @@ impl RuntimeFunction {
             Self::CdataSetAddress => signature(&[CDATA, OPTIONAL_INT], Unit, false),
             Self::CdataPointer => signature(&[Bits, CDATA], CDATA, false),
             Self::CdataField => signature(&[CDATA, Bits, Int], CDATA, false),
-            Self::CdataCopy => signature(&[CDATA, CDATA], Unit, false),
-            Self::CdataSetPointer => signature(&[CDATA, OPTIONAL_CDATA], Unit, false),
             Self::CdataContents => signature(&[CDATA], CDATA, true),
             Self::CdataItem => signature(&[CDATA, Int], CDATA, true),
+            Self::CdataGetChar | Self::CdataCharsValue | Self::CdataCharsRaw => {
+                signature(&[CDATA], BYTES, false)
+            }
+            Self::CdataSetCharBytes
+            | Self::CdataSetCharsValue
+            | Self::CdataSetCharsRaw
+            | Self::CdataSetCharsField => signature(&[CDATA, BYTES], Unit, true),
+            Self::CdataSetCharInt => signature(&[CDATA, Int], Unit, true),
+            Self::CdataGetWideChar | Self::CdataWideCharsValue => signature(&[CDATA], STR, false),
+            Self::CdataSetWideChar
+            | Self::CdataSetWideCharsValue
+            | Self::CdataSetWideCharsField => signature(&[CDATA, STR], Unit, true),
+            Self::CdataGetWideText => signature(&[CDATA], OPTIONAL_STR, false),
+            Self::CdataSetWideText => signature(&[CDATA, OPTIONAL_STR], Unit, false),
+            Self::CtypesWideText => signature(&[STR], BYTES, false),
+            Self::CtypesCharArgument | Self::BytesGet => signature(&[BYTES, Int], Int, true),
+            Self::CtypesCharIntArgument => signature(&[Int, Int], Int, true),
+            Self::CdataArrayClass => signature(&[TYPE, Int], TYPE, true),
+            Self::CdataPointerClass => signature(&[TYPE], TYPE, false),
+            Self::CdataClassSize => signature(&[TYPE], Int, false),
+            Self::CdataNewOf => signature(&[TYPE], CDATA, false),
+            Self::CdataPointerTo => signature(&[CDATA], CDATA, false),
+            Self::CdataSetContents => signature(&[CDATA, CDATA], Unit, false),
+            Self::CdataCopyChecked => signature(&[CDATA, CDATA], Unit, true),
+            Self::CdataSetPointerChecked => signature(&[CDATA, OPTIONAL_CDATA], Unit, true),
+            Self::CdataSlice => signature(&[CDATA, Int, Int, Int, Int], LIST, true),
+            Self::CdataSliceBytes => signature(&[CDATA, Int, Int, Int, Int], BYTES, true),
+            Self::CdataSliceStr => signature(&[CDATA, Int, Int, Int, Int], STR, true),
+            Self::CtypesByref => signature(&[CDATA, Int], CDATA, false),
+            Self::CtypesCast => signature(&[TYPE, OPTIONAL_CDATA], CDATA, false),
+            Self::CtypesCastBytes => signature(&[TYPE, OPTIONAL_BYTES], CDATA, false),
+            Self::CtypesCastAddress => signature(&[TYPE, OPTIONAL_INT], CDATA, false),
+            Self::CtypesAddressOf => signature(&[CDATA], Int, false),
+            Self::CtypesStringBuffer => signature(&[TYPE, BYTES, OPTIONAL_INT], CDATA, true),
+            Self::CtypesStringBufferSized => signature(&[TYPE, Int], CDATA, true),
             Self::Ord | Self::SystemRmdir | Self::SystemUnlink => signature(&[STR], Int, true),
             Self::WriteStdout => signature(&[STR], Unit, false),
             Self::CheckStack | Self::SlotRaised => signature(&[], Unit, true),
@@ -1441,7 +1586,6 @@ impl RuntimeFunction {
             Self::BytesConcat => signature(&[BYTES, BYTES], BYTES, false),
             Self::BytesRepeat => signature(&[BYTES, Int], BYTES, true),
             Self::BytesSlice => signature(&[BYTES, Int, Int, Int, Int], BYTES, true),
-            Self::BytesGet => signature(&[BYTES, Int], Int, true),
             Self::BytesLength => signature(&[BYTES], Int, false),
             Self::BytesCompare => signature(&[BYTES, BYTES, Int], Bool, false),
             Self::BytesContains => signature(&[BYTES, BYTES], Bool, false),
@@ -2354,8 +2498,43 @@ impl RuntimeFunction {
             Self::CdataLength => "cdata_length",
             Self::CdataSize => "cdata_size",
             Self::CdataField => "cdata_field",
-            Self::CdataCopy => "cdata_copy",
-            Self::CdataSetPointer => "cdata_set_pointer",
+            Self::CdataGetChar => "cdata_get_char",
+            Self::CdataSetCharBytes => "cdata_set_char_bytes",
+            Self::CdataSetCharInt => "cdata_set_char_int",
+            Self::CdataGetWideChar => "cdata_get_wide_char",
+            Self::CdataSetWideChar => "cdata_set_wide_char",
+            Self::CdataGetWideText => "cdata_get_wide_text",
+            Self::CdataSetWideText => "cdata_set_wide_text",
+            Self::CdataCharsValue => "cdata_chars_value",
+            Self::CdataCharsRaw => "cdata_chars_raw",
+            Self::CdataSetCharsValue => "cdata_set_chars_value",
+            Self::CdataSetCharsRaw => "cdata_set_chars_raw",
+            Self::CdataWideCharsValue => "cdata_wide_chars_value",
+            Self::CdataSetWideCharsValue => "cdata_set_wide_chars_value",
+            Self::CtypesWideText => "ctypes_wide_text",
+            Self::CtypesCharArgument => "ctypes_char_argument",
+            Self::CtypesCharIntArgument => "ctypes_char_int_argument",
+            Self::CtypesWideCharArgument => "ctypes_wide_char_argument",
+            Self::CdataArrayClass => "cdata_array_class",
+            Self::CdataPointerClass => "cdata_pointer_class",
+            Self::CdataClassSize => "cdata_class_size",
+            Self::CdataNewOf => "cdata_new_of",
+            Self::CdataPointerTo => "cdata_pointer_to",
+            Self::CdataSetContents => "cdata_set_contents",
+            Self::CdataCopyChecked => "cdata_copy_checked",
+            Self::CdataSetPointerChecked => "cdata_set_pointer_checked",
+            Self::CdataSlice => "cdata_slice",
+            Self::CdataSliceBytes => "cdata_slice_bytes",
+            Self::CdataSliceStr => "cdata_slice_str",
+            Self::CtypesByref => "ctypes_byref",
+            Self::CtypesCast => "ctypes_cast",
+            Self::CtypesCastBytes => "ctypes_cast_bytes",
+            Self::CtypesCastAddress => "ctypes_cast_address",
+            Self::CtypesAddressOf => "ctypes_address_of",
+            Self::CtypesStringBuffer => "ctypes_string_buffer",
+            Self::CtypesStringBufferSized => "ctypes_string_buffer_sized",
+            Self::CdataSetCharsField => "cdata_set_chars_field",
+            Self::CdataSetWideCharsField => "cdata_set_wide_chars_field",
         }
     }
 }

@@ -21,7 +21,7 @@ mod verify;
 
 pub use block::{BasicBlock, BlockId};
 pub use builder::FunctionBuilder;
-pub use constant::{Constant, StringId};
+pub use constant::{Constant, CtypesValue, StringId};
 pub use escape::place_instances;
 pub use function::{FunctionId, GeneratorFrame, StandsFor, TyirFunction};
 pub use instruction::Instruction;

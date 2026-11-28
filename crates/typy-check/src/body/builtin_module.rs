@@ -38,8 +38,9 @@ pub(crate) enum ModuleFunction {
     GetRecursionLimit,
     /// `sys.setrecursionlimit`.
     SetRecursionLimit,
-    /// `ctypes.CDLL` and `ctypes.cdll`, whose calls declare a library (FFI-01).
-    LoadLibrary,
+    /// `ctypes.CDLL` or `ctypes.cdll`, as `CtypesFunction::Library` or `Loader` says, whose
+    /// calls declare a library (FFI-01).
+    LoadLibrary(crate::ctypes::CtypesFunction),
     /// A scalar class of `ctypes`, which a program calls and a declaration names (FFI-03).
     CtypesType(crate::ctypes::CType),
     /// `ctypes.POINTER`, `ctypes.pointer`, `ctypes.byref` and `ctypes.sizeof` (FFI-03).
@@ -57,6 +58,8 @@ pub(crate) enum BuiltinValue {
     Sys(SysValue),
     /// A constant of `sys`.
     SysConstant(SysConstant),
+    /// An exception class a module names, such as `ctypes.ArgumentError`.
+    Exception(crate::exception::BuiltinException),
 }
 
 impl BuiltinValue {
@@ -83,6 +86,13 @@ impl BuiltinValue {
                 TypedExprKind::Constant(TypedConstant::Str(text.to_owned())),
                 Type::Str,
             ),
+            Self::Exception(class) => {
+                let of = crate::types::TypeObjectOf::Exception(
+                    crate::exception::ExceptionClass::Builtin(class),
+                );
+                let ty = crate::types::TypeObjectOf::type_of(Some(of.clone()));
+                (TypedExprKind::TypeObject(Box::new(of)), ty)
+            }
         };
         TypedExpr { kind, ty, span }
     }
@@ -170,8 +180,17 @@ impl Program {
     /// and `POINTER`, `pointer`, `byref` and `sizeof` work on objects (FFI-03), and the rest
     /// is planned.
     fn ctypes_lookup(name: &str, span: Span) -> Result<BuiltinName, Box<Diagnostic>> {
-        if matches!(name, "CDLL" | "cdll") {
-            return Ok(BuiltinName::Function(ModuleFunction::LoadLibrary));
+        if name == "CDLL" {
+            let library = crate::ctypes::CtypesFunction::Library;
+            return Ok(BuiltinName::Function(ModuleFunction::LoadLibrary(library)));
+        }
+        if name == "ArgumentError" {
+            let class = crate::exception::BuiltinException::ArgumentError;
+            return Ok(BuiltinName::Value(BuiltinValue::Exception(class)));
+        }
+        if name == "cdll" {
+            let loader = crate::ctypes::CtypesFunction::Loader;
+            return Ok(BuiltinName::Function(ModuleFunction::LoadLibrary(loader)));
         }
         if let Some(ty) = crate::ctypes::CType::from_name(name) {
             return Ok(BuiltinName::Function(ModuleFunction::CtypesType(ty)));
@@ -179,26 +198,42 @@ impl Program {
         if let Some(function) = crate::ctypes::CtypesFunction::from_name(name) {
             return Ok(BuiltinName::Function(ModuleFunction::Ctypes(function)));
         }
-        let (what, rule) = match name {
+        // These reach CPython's own C API, which a TyPy program does not have.
+        if matches!(
+            name,
+            "pydll" | "PyDLL" | "pythonapi" | "py_object" | "PYFUNCTYPE"
+        ) {
+            return Err(error(
+                202,
+                span,
+                format!(
+                    "`ctypes.{name}` reaches CPython's C API, which a TyPy program does not \
+                     have (FFI-16)"
+                ),
+                RuleId::FFI_16,
+            ));
+        }
+        let (message, rule) = match name {
             "Structure" => (
-                "`ctypes.Structure` other than as the one base of a class at module level",
+                "`ctypes.Structure` other than as the one base of a class at module level is \
+                 planned for TyPy 0.13 (FFI-11)"
+                    .to_owned(),
                 RuleId::FFI_11,
             ),
-            "Union" => ("`ctypes.Union`", RuleId::FFI_11),
-            "CFUNCTYPE" => ("`ctypes.CFUNCTYPE`", RuleId::FFI_06),
-            _ => ("", RuleId::FFI_10),
+            "Union" => (
+                "`ctypes.Union` is planned for TyPy 0.13 (FFI-11)".to_owned(),
+                RuleId::FFI_11,
+            ),
+            "CFUNCTYPE" => (
+                "`ctypes.CFUNCTYPE` is planned for TyPy 0.13 (FFI-06)".to_owned(),
+                RuleId::FFI_06,
+            ),
+            _ => (
+                format!("`ctypes.{name}` is planned for TyPy 1.0 (FFI-16)"),
+                RuleId::FFI_16,
+            ),
         };
-        let what = if what.is_empty() {
-            format!("`ctypes.{name}`")
-        } else {
-            what.to_owned()
-        };
-        Err(error(
-            201,
-            span,
-            format!("{what} is planned for TyPy 0.13 ({})", rule.as_str()),
-            rule,
-        ))
+        Err(error(201, span, message, rule))
     }
 
     fn sys_lookup(&self, name: &str, span: Span) -> Result<BuiltinName, Box<Diagnostic>> {
