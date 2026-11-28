@@ -515,15 +515,15 @@ fn not_given(module: &ModuleName, alias: &Alias) -> Diagnostic {
         )
         .with_rule(rule);
     }
-    // The other names of `enum`, such as `unique` and `member`, come with the forms of enum
-    // class they serve (CLS-47).
+    // The other names of `enum`, such as `member` and `verify`, come with the forms of enum
+    // class they serve (CLS-64).
     if module.as_str() == "enum" {
         return Diagnostic::new(
             DiagnosticCode::error(201),
             alias.name.span,
-            format!("`enum.{name}` is planned for TyPy 0.13 (CLS-47)"),
+            format!("`enum.{name}` is planned for TyPy 1.0 (CLS-64)"),
         )
-        .with_rule(RuleId::CLS_47);
+        .with_rule(RuleId::CLS_64);
     }
     let rule = if module.as_str() == "abc" {
         RuleId::CLS_45

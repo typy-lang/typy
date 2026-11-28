@@ -1311,7 +1311,7 @@ warning and 3.13 raises `TypeError`. Members of other values, such as a
 `float`, members named `name` or `value`, `__init__`, `__new__`, other
 bases than one mixin, decorators other than `@unique`, and classes
 derived from a flag without members, or from an enum class without
-members and another base, are planned for 0.13 (CLS-47).
+members and another base, are planned for 1.0 (CLS-64).
 
 ## Attributes are declared
 

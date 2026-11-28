@@ -1093,12 +1093,12 @@ fn class_error(span: Span, text: &str) -> Diagnostic {
     .with_rule(RuleId::CLS_44)
 }
 
-/// Returns the error for a form of enum class TyPy takes from 0.13 (CLS-47).
+/// Returns the error for a form of enum class TyPy takes from 1.0 (CLS-64).
 fn planned(span: Span, what: &str) -> Diagnostic {
     Diagnostic::new(
         DiagnosticCode::error(201),
         span,
-        format!("{what} is planned for TyPy 0.13 (CLS-47)"),
+        format!("{what} is planned for TyPy 1.0 (CLS-64)"),
     )
-    .with_rule(RuleId::CLS_47)
+    .with_rule(RuleId::CLS_64)
 }

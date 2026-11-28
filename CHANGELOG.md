@@ -336,6 +336,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- The forms of enum classes TyPy does not give yet, such as members of a
+  `float` or with `__init__`, are planned for 1.0 (CLS-64), where they
+  were planned for 0.13.
 - A string inside an annotation, such as `"Node" | None`, which is planned,
   now says to write the whole annotation as one string, `"Node | None"`,
   and that CPython 3.12 and 3.13 raise `TypeError` for a string beside `|`

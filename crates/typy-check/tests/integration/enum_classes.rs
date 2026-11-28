@@ -96,26 +96,26 @@ fn what_cpython_refuses_when_the_class_statement_runs_is_reported() {
 #[test]
 fn forms_of_a_later_release_are_planned() {
     let cases = [
-        ("class C(Enum):\n    X = 1.5\n", "CLS-47"),
-        ("class C(Enum):\n    name = 1\n", "CLS-47"),
+        ("class C(Enum):\n    X = 1.5\n", "CLS-64"),
+        ("class C(Enum):\n    name = 1\n", "CLS-64"),
         (
             "class C(Enum):\n    X = 1\n    def __init__(self, value: int) -> None:\n        pass\n",
-            "CLS-47",
+            "CLS-64",
         ),
         (
             "class C(Enum):\n    X = 1\n    def value(self) -> int:\n        return 1\n",
-            "CLS-47",
+            "CLS-64",
         ),
-        ("class C[T](Enum):\n    X = 1\n", "CLS-47"),
-        ("class C(bytes, Enum):\n    X = b'x'\n", "CLS-47"),
+        ("class C[T](Enum):\n    X = 1\n", "CLS-64"),
+        ("class C(bytes, Enum):\n    X = b'x'\n", "CLS-64"),
         (
             "from enum import Flag\nclass B(Flag):\n    pass\nclass C(B):\n    X = 1\n",
-            "CLS-47",
+            "CLS-64",
         ),
-        ("from enum import member\n", "CLS-47"),
+        ("from enum import member\n", "CLS-64"),
         (
             "from enum import Flag\nclass C(Flag):\n    X = 'x'\n",
-            "CLS-47",
+            "CLS-64",
         ),
     ];
     for (body, rule) in cases {
@@ -265,7 +265,7 @@ fn rare_forms_of_members_have_their_answers() {
         assert!(
             found
                 .iter()
-                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-47"),
+                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-64"),
             "{source}\n{found:?}"
         );
     }
@@ -292,7 +292,7 @@ fn members_of_every_written_form_are_read_or_planned() {
         assert!(
             found
                 .iter()
-                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-47"),
+                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-64"),
             "{source}\n{found:?}"
         );
     }

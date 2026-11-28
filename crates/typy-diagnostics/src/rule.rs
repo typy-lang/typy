@@ -101,7 +101,7 @@ impl RuleId {
     pub const CLS_45: Self = Self("CLS-45");
     /// A class method called through `super()` shall run with the class of the instance as `cls` also when a class derived from the class of the enclosing method defines the class method again.
     pub const CLS_46: Self = Self("CLS-46");
-    /// An enum class with other bases, keywords, decorators or type parameters, derived from an enum class without members, with a member annotated, assigned with several targets or a tuple of names, named `name`, `value` or a `_sunder_` name, of a value other than an `int`, `str`, `bytes` or `bool` constant or `auto()`, or, for a flag, of other than one bit, or defining `__init__`, `__new__`, `_missing_` or `_generate_next_value_`, shall be accepted as CPython gives it.
+    /// An enum class with a member annotated, assigned with several targets or a tuple of names, or of `auto(value)`, an `IntEnum` member of a `str` `int()` reads, `_ignore_` and `_order_`, a flag member of several bits or of `0`, a class derived from `str` or `int` and `Enum`, `@unique`, `_missing_`, and a class derived from an enum class without members that is no flag shall be accepted as CPython gives it, and a `_sunder_` member name refused with CPython's error.
     pub const CLS_47: Self = Self("CLS-47");
     /// A class shall be accepted with `dict[K, V]` or `list[T]` as its base, its instances dicts or lists with the base's methods, held where the base is declared unless the class defines a method of the base again (CLS-49); it shall define `__missing__`, `__init__` and methods of its own (ADR-0145).
     pub const CLS_48: Self = Self("CLS-48");
@@ -129,6 +129,8 @@ impl RuleId {
     pub const CLS_61: Self = Self("CLS-61");
     /// A metaclass, the keywords of a class statement, a class decorator that returns another object than the class it is given, and `type()` with three arguments shall be accepted, each class made as CPython makes it (OI-34).
     pub const CLS_63: Self = Self("CLS-63");
+    /// An enum class with members of other values than constants, such as a `float` or a computed value, with `__init__`, `__new__` or `_generate_next_value_`, with members named `name` or `value`, with other decorators than `@unique` or with type parameters, derived from `ReprEnum`, with the `boundary` keyword, with other bases than one `str` or `int` mixin, or derived from a flag without members, and the names `member`, `nonmember` and `verify` of `enum`, shall be accepted as CPython gives them.
+    pub const CLS_64: Self = Self("CLS-64");
     /// `for` shall iterate over `range`, `str`, `bytes`, `list`, `tuple`, `dict`, `set` and any class with `__iter__` and `__next__`.
     pub const CST_03: Self = Self("CST-03");
     /// `try` with `except`, `else` and `finally` clauses shall be accepted, and `finally` shall run on `return`, `break`, `continue` and exceptions.
@@ -632,6 +634,7 @@ impl RuleId {
         Self::CLS_60,
         Self::CLS_61,
         Self::CLS_63,
+        Self::CLS_64,
         Self::CST_03,
         Self::CST_04,
         Self::CST_05,
