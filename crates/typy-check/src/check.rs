@@ -67,7 +67,7 @@ pub(crate) use annotation::{AliasTable, ClassVarAnnotation, ExportedAlias, final
 pub(crate) use class::{ClassInfo, Frozen, class_alias_name, class_value_variable, class_values};
 pub(crate) use definition::{
     Definition, FunctionParts, factory_call, function_definition, function_overload_signatures,
-    resolve_type_parameters,
+    missing_result, resolve_type_parameters,
 };
 pub(crate) use generic_body::combinations;
 

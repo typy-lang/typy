@@ -10,6 +10,7 @@ value.
 | --- | --- |
 | Annotations on every function parameter, except `self`, and on every return TYP-26 does not infer | TYP-01 |
 | A module function or an instance method without a return annotation returns what its `return` statements give | TYP-26 |
+| A nested function without a return annotation returns what its `return` statements give where its `def` runs | TYP-33 |
 | A variable without an annotation takes the type of its first assignment | TYP-02 |
 | Assigning a value of another type to a variable is refused | TYP-03 |
 | Inference stays inside one function | TYP-04 |
@@ -811,9 +812,9 @@ as a value is E0202, and so is the module `typing` itself. An annotation
 for typing values, calling one, and reading one through `type()`,
 `__origin__` or `__args__` are planned for 1.0 (TYP-22).
 
-A function defined at module level, and an instance method, returns what
-its `return` statements give when it has no return annotation (TYP-26).
-A nested function needs the annotation until 0.13 (TYP-33).
+A function defined at module level, an instance method and a nested
+function return what their `return` statements give when they have no
+return annotation (TYP-26, TYP-33).
 
 A variable of a function assigned an empty `[]`, `{}`, `set()`, `list()`
 or `dict()` without an annotation takes its types from the first statement

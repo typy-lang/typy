@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.102 |
+| Version | 1.103 |
 | Status | Draft |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-27 |
+| Last updated | 2026-11-28 |
 
 ## 1. Purpose
 
@@ -366,7 +366,7 @@ that the specification does not define.
 | TYP-30 | 0.12 | UT, IT | `crates/typy-check/src/self_type/tests.rs` for reading `Self` as a class; `crates/typy-check/tests/integration/self_type.rs` for `Self` through a base and a derived class, as a parameter, an optional result and a class method's, and an instance of the own class refused, E0433; `tests/conformance/typ/TYP-30_*.py` |
 | TYP-31 | 0.12 | UT, IT | `crates/typy-check/src/guard_type/tests.rs` for the guard's text and value; `crates/typy-check/tests/integration/guards.rs` for narrowing after a `TypeGuard` and a `TypeIs` call, `TypeIs`'s narrowing in the `else` branch, and guards written elsewhere, E0408; `crates/typy-runtime/src/not_implemented/tests.rs` for the `TypeError`; `tests/conformance/typ/TYP-31_*.py` |
 | TYP-32 | 0.13 | IT | `tests/conformance/typ/TYP-32_*` for values made by keyword and by display, keys read, written, deleted and given by `get`, `pop`, `setdefault` and `copy`, `total`, `Required`, `NotRequired` and `ReadOnly`, a class derived from one of another module, and each refusal: an unknown key, `isinstance`, a required key deleted and a `ReadOnly` key assigned |
-| TYP-33 | 0.13 | IT | `crates/typy-check/tests/integration/result_inference.rs` for a nested function's result inferred from its `return` statements, and E0204 while it is planned; `tests/conformance/typ/TYP-33_*.py` |
+| TYP-33 | 0.13 | IT | `crates/typy-check/tests/integration/result_inference.rs` for the nested functions that keep the annotation, each with its reason, and an error in a nested body reported once; `tests/conformance/typ/TYP-33_*.py` |
 | TYP-34 | 0.12 | IT | `crates/typy-check/tests/integration/unreachable_code.rs` for statements after `return`, `raise`, `break` and `continue`, branches `isinstance`, also of a class not related to the value's, `assert`, `True` and an `is None` test the types decide rule out, patterns that never match, W0402, and code that can run still checked, also under `is None` of an optional value or a type parameter; `tests/conformance/typ/TYP-34_*.py` |
 | TYP-35 | 0.13 | IT | `crates/typy-check/tests/integration/overloads.rs` for each form accepted, a generic implementation run as a copy with each overload's parameter types, an `__init__` overload whose `self` names the copy its calls make, a constructor overload solved with the class's type parameters, and an overload with another decorator refused; `tests/conformance/typ/TYP-35_*.py` comparing each form with CPython |
 | TYP-36 | 0.13 | IT | `crates/typy-check/tests/integration/self_type.rs` for each form E0201 while it is planned |

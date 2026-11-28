@@ -917,12 +917,34 @@ def first(values: list[int]):
 print(label(20).upper(), first([]))
 ```
 
+A nested function without the annotation returns what its `return`
+statements give too. TyPy looks at its body where its `def` runs, so the
+names it captures have the types they hold there (TYP-33):
+
+<!-- typy-expect: accepted -->
+```python
+def tally(words: list[str]):
+    seen = 0
+
+    def shout(word: str):
+        nonlocal seen
+        seen += 1
+        return word.upper() + "!"
+
+    return [shout(word) for word in words], seen
+
+
+print(tally(["a", "b"]))
+```
+
 A static or class method, a special method such as `__len__`, a property,
-a method that overrides another or that another overrides, a nested
-function, a generator, a function that calls itself, directly or through
-others, and a function a library exports need the annotation, `-> None`
-when they return nothing, E0204 otherwise (ADR-0109). A nested function's
-result is inferred from 0.13 on (TYP-33):
+a method that overrides another or that another overrides, a generator, a
+function that calls itself, directly or through others, and a function a
+library exports need the annotation, `-> None` when they return nothing,
+E0204 otherwise (ADR-0109). So does a nested function with type
+parameters of its own, and one that reads a variable the function around
+it assigns only after the `def`, or a function defined after it, since
+that name has no type where the `def` runs:
 
 <!-- typy-expect: rejected E0204 at 1:5 -->
 ```python

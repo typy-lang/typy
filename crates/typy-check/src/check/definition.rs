@@ -388,20 +388,14 @@ fn instance_parameter(
     instance
 }
 
-/// Returns the definition of a nested function, its annotations read in `scope` (FUN-04). Its
-/// result is not inferred until 0.13, so a missing result annotation is E0204 (TYP-33).
+/// Returns the definition of a nested function, its annotations read in `scope` (FUN-04). A
+/// missing result annotation leaves the error type, which the result its body gives replaces
+/// (TYP-33).
 pub(crate) fn function_definition<'tree>(
     parts: &FunctionParts<'tree>,
     scope: &AnnotationScope<'_>,
     diagnostics: &mut Diagnostics,
 ) -> Definition<'tree> {
-    if parts.returns.is_none() {
-        let reason = (
-            "the result of a nested function is inferred from TyPy 0.13 on (TYP-33)",
-            "write its result type, such as `-> int`",
-        );
-        missing_result(&parts.name.name, parts.name.span, Some(reason), diagnostics);
-    }
     definition(parts, (None, true), scope, diagnostics)
 }
 
@@ -633,7 +627,7 @@ pub(crate) fn exit_parameter(index: usize) -> Type {
 /// Returns the error type after reporting a function without a result annotation whose
 /// result is not inferred, with the reason and the help when one is given (TYP-26,
 /// ADR-0092).
-pub(super) fn missing_result(
+pub(crate) fn missing_result(
     name: &str,
     span: Span,
     reason: Option<(&str, &str)>,

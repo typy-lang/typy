@@ -176,6 +176,18 @@ impl BodyChecker<'_> {
             None => self.capture_values(name, function, &names, parts.span),
         };
         closure.group = group;
+        // A function without a result annotation returns what its body gives (TYP-33).
+        if parts.returns.is_none() {
+            let result = self.nested_result((&parts, &found), function, &closure);
+            found.signature.returns = result.clone();
+            self.program.signatures[function.0 as usize].returns = result;
+            let value_type = if signed {
+                signed_callable(&found.signature)
+            } else {
+                callable_of(&found.signature)
+            };
+            self.types.insert(symbol, value_type);
+        }
         if let Some(facts) = &mut self.assigned {
             facts.insert(super::flow::Fact::Assigned(symbol));
         }

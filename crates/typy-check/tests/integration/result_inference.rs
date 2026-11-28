@@ -1,5 +1,6 @@
-//! A function of the module without a result annotation takes the result its `return`
-//! statements give, and keeps the annotation where it must (TYP-26, ADR-0092).
+//! A function of the module, or a nested function, without a result annotation takes the
+//! result its `return` statements give, and keeps the annotation where it must (TYP-26,
+//! TYP-33, ADR-0092).
 
 use crate::common::{app, messages};
 
@@ -83,9 +84,26 @@ fn typ_26_a_function_that_must_keep_its_annotation_is_e0204_with_the_reason() {
             "function `__len__` has no return annotation",
         ),
         (
-            "def outer() -> int:\n    def inner():\n        return 1\n\n    return inner()\n",
-            "function `inner` has no return annotation, and the result of a nested function \
-             is inferred from TyPy 0.13 on (TYP-33)",
+            "def outer() -> int:\n    def down(k: int):\n        \
+             return 0 if k == 0 else down(k - 1)\n\n    return down(3)\n",
+            "function `down` has no return annotation, and it calls or names itself",
+        ),
+        (
+            "def outer() -> int:\n    def make():\n        yield 1\n\n    \
+             return len(list(make()))\n",
+            "function `make` has no return annotation, and a generator's type depends on what \
+             it yields and is sent",
+        ),
+        (
+            "def outer() -> int:\n    def first[T](values: list[T]):\n        \
+             return values[0]\n\n    return first([1])\n",
+            "function `first` has no return annotation, and it has type parameters of its own",
+        ),
+        (
+            "def outer() -> int:\n    def read():\n        return value\n\n    \
+             value = 2\n    return read()\n",
+            "function `read` has no return annotation, and its body reads a name with no type \
+             yet where it is defined, such as a variable assigned after it",
         ),
         (
             "class Loop:\n    def forever(self):\n        return self.forever()\n",
@@ -109,6 +127,25 @@ fn typ_26_an_error_in_the_body_is_reported_once() {
     let found = messages("def broken(n: int):\n    return n + missing\n\n\nprint(broken(1))\n");
     let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
     assert_eq!(codes, ["E0205"], "{found:?}");
+}
+
+#[test]
+fn typ_33_an_error_in_a_nested_body_is_reported_once() {
+    let found = messages(
+        "def outer(n: int) -> int:\n    def broken():\n        return n + missing\n\n    \
+         return broken()\n\n\nprint(outer(1))\n",
+    );
+    let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
+    assert_eq!(codes, ["E0205"], "{found:?}");
+}
+
+#[test]
+fn typ_33_a_nested_function_returns_what_its_return_statements_give() {
+    let found = messages(
+        "def outer(n: int) -> str:\n    def label():\n        return str(n) + \"!\"\n\n    \
+         return label().upper()\n\n\nprint(outer(1))\n",
+    );
+    assert!(found.is_empty(), "{found:?}");
 }
 
 #[test]

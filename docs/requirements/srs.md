@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.165 |
+| Version | 1.166 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-27 |
+| Last updated | 2026-11-28 |
 
 ## 1. Introduction
 
@@ -237,7 +237,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | TYP-30 | `typing.Self` shall be accepted in the parameters and the result of an instance or a class method as the class the method is called through (ADR-0113). | S | 0.12 | |
 | TYP-31 | A module function annotated to return `typing.TypeGuard[T]` or `typing.TypeIs[T]`, of a `T` a test of the value's class tells apart, shall narrow its first argument, a variable, where a call of it is tested, as CPython's type system reads them, and a result the argument's class does not bear out shall raise `TypeError`; `TypeIs` from the Python floor 3.13 (ADR-0114). | S | 0.12 | |
 | TYP-32 | A class derived from `typing.TypedDict` shall be accepted, its instances being dicts whose keys it names and whose values it types, with `total`, `Required`, `NotRequired` and `ReadOnly`. | S | 0.13 | |
-| TYP-33 | A nested function without a result annotation, other than a generator function and one that calls itself, shall return the type its `return` statements give (ADR-0109). | S | 0.13 | 8.7 |
+| TYP-33 | A nested function without a result annotation shall return the type its `return` statements give where its `def` runs, unless it is a generator function, calls itself, has type parameters of its own or reads a name assigned only after its `def` (ADR-0109). | S | 0.13 | 8.7 |
 | TYP-34 | A statement that cannot run, because one before it in its block leaves the block or because a test of `True`, `False`, `isinstance` or a class pattern that the static types decide rules it out, shall be neither checked nor compiled, as CPython runs the program (ADR-0111); from 0.13, so shall a branch that a test `is None` or `is not None` the static types decide rules out (ADR-0138). | S | 0.12 | 8.7 |
 | TYP-35 | `typing.overload` shall be accepted on static, class and special methods, inside functions and blocks, with decorated or generic implementations, in generic and protocol classes, on a method a derived class overrides, and in calls that unpack with `*` or `**` (ADR-0112). | S | 0.13 | |
 | TYP-36 | `typing.Self` shall be accepted in a static method, in a generic or a protocol class, in an attribute's annotation, and inside another type such as `list[Self]` (ADR-0113). | S | 0.13 | |

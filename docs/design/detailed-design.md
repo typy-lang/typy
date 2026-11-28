@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.187 |
+| Version | 2.188 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-27 |
+| Last updated | 2026-11-28 |
 
 ## 1. Purpose and scope
 
@@ -3741,10 +3741,27 @@ waits, and one still waiting when no look makes progress calls itself.
 When any method's result was inferred, the module variables take their
 types from before the first look again, so the module body types them
 from the inferred results. The body check takes an inferred result from
-`Program::result_of`. A static or class method, a special method, a
-property and a nested function keep their annotations (ADR-0109);
-`function_definition` gives a nested function's E0204 the release that
-infers it (TYP-33). Parallel checking
+`Program::result_of`. A static or class method, a special method and a
+property keep their annotations (ADR-0109).
+
+A nested function without a result annotation gets the error type from
+`function_definition`, and `nested_def` replaces it with what
+`body/nested_result.rs` finds when the outer body reaches the `def`
+(TYP-33). `nested_result` keeps the annotation, E0204 with the reason, of
+a generator, of a function whose body reads its own name
+(`names_itself`) and of one with type parameters of its own.
+`look_at_nested` checks each other body with the closure the `def`
+built, so a captured name has the type it holds there, while
+`Program::inferring` notes the returned types and the diagnostics are
+dropped; `Program::undo`, `forget_function` and the removal of the
+function's cells undo the look, and the body is checked again with the
+other nested functions after the outer body. A look whose result holds
+the error type, without an error of its own, read a name with no type
+yet, such as a variable assigned after the `def` or a function defined
+after it, and gives E0204. A look that found an error reports it, and the
+check that follows finds the same one, which `Diagnostics` keeps once.
+
+Parallel checking
 (architecture section 7.5) is added when the build-time benchmarks of
 NFR-04 call for it.
 
