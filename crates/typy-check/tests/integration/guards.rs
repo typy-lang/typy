@@ -1,5 +1,7 @@
 //! `TypeGuard[T]` and `TypeIs[T]`: a test of a call narrows its first argument, a variable,
-//! to `T` where it holds, and for `TypeIs` to the rest where it fails (TYP-31, ADR-0114).
+//! to `T` where it holds, and for `TypeIs` to the rest where it fails (TYP-31, ADR-0114); a
+//! method's guard narrows its first argument after the instance, and a container `T` narrows
+//! by a test of its items (TYP-37, ADR-0159).
 
 use crate::common::{messages, messages_at};
 use typy_source::PythonFloor;
@@ -49,25 +51,41 @@ fn typ_31_a_type_guard_narrows_nothing_where_it_fails() {
 }
 
 #[test]
-fn typ_31_forms_a_later_release_gives_are_planned() {
+fn typ_37_a_method_s_guard_and_a_guard_of_a_container_are_accepted() {
     let cases = [
         "from typing import TypeGuard\n\n\ndef f(value: object) -> TypeGuard[list[int]]:\n    \
-         return True\n",
+         return True\n\n\nheld: object = [1]\nif f(held):\n    print(sum(held))\n",
         "from typing import TypeIs\n\n\nclass C:\n    def f(self, value: object) -> TypeIs[int]:\n        \
-         return True\n",
-        // A guard of a protocol or of a copy of a generic class, which no test of a class
-        // tells apart.
+         return True\n\n\nheld: object = 1\nif C().f(held):\n    print(held + 1)\n",
+        "from typing import Any, TypeGuard\n\n\ndef f(value: Any) -> TypeGuard[dict[str, str]]:\n    \
+         return True\n\n\nheld: Any = {}\nif f(held):\n    held['a'] = 'b'\n",
+    ];
+    for source in cases {
+        let found = at_3_13(source);
+        assert!(found.is_empty(), "{source}\n{found:?}");
+    }
+}
+
+#[test]
+fn typ_37_a_guard_no_test_tells_apart_is_refused() {
+    let cases = [
+        // A protocol and a copy of a generic class, which no test of a value tells apart.
         "from typing import Protocol, TypeGuard\n\n\nclass P(Protocol):\n    def f(self) -> int: ...\n\n\n\
          def g(value: object) -> TypeGuard[P]:\n    return True\n",
         "from typing import TypeGuard\n\n\nclass Box[T]:\n    def __init__(self, item: T) -> None:\n        \
          self.item = item\n\n\ndef g(value: object) -> TypeGuard[Box[int]]:\n    return True\n",
+        // A parameter that never holds the target's items as the target does.
+        "from typing import TypeGuard\n\n\ndef g(values: list[object]) -> TypeGuard[list[int]]:\n    \
+         return True\n",
+        "from typing import TypeGuard\n\n\nclass C:\n    \
+         def g(self, values: set[str]) -> TypeGuard[set[int]]:\n        return True\n",
     ];
     for source in cases {
         let found = at_3_13(source);
         assert!(
             found
                 .iter()
-                .any(|(code, _, rule)| code == "E0201" && rule == "TYP-37"),
+                .any(|(code, _, rule)| code == "E0202" && rule == "TYP-37"),
             "{source}\n{found:?}"
         );
     }

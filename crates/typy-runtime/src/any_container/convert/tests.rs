@@ -371,3 +371,31 @@ fn typ_25_a_dict_of_other_kinds_or_keys_and_an_optional_list_take_their_own_path
     }
     assert_eq!(converted(optional.cast(), "Los", &[]), "same [None, 'a']");
 }
+
+/// Returns whether `object` is the container `shape` describes, then releases it.
+fn is(object: *mut ObjectHeader, shape: &str) -> bool {
+    let classes = list_of(ItemKind::Object as u32, &[]);
+    let shape_text = crate::string::from_str(shape);
+    // SAFETY: each object is live, and each is released.
+    unsafe {
+        let found = super::typy_rt_container_is(object, shape_text, classes);
+        for held in [object, shape_text.cast(), classes.cast()] {
+            typy_rt_decrement(held);
+        }
+        found
+    }
+}
+
+#[test]
+fn typ_37_a_container_is_its_type_only_when_it_holds_its_items_as_declared() {
+    let ints = || list_of(ItemKind::Int as u32, &[int(1), int(2)]).cast();
+    assert!(is(ints(), "Li"));
+    assert!(!is(ints(), "Lf"));
+    assert!(!is(ints(), "Si"));
+    assert!(!is(open(&[int(1), int(2)]), "Li"));
+    assert!(is(open(&[int(1), text("a")]), "La"));
+    assert!(!is(int(3), "Li"));
+    assert!(!is(ints(), ""));
+    let words = list_of(ItemKind::Object as u32, &[text("a")]);
+    assert!(is(words.cast(), "Ls"));
+}

@@ -496,6 +496,9 @@ pub enum RuntimeFunction {
     /// An `Any` value converted to a container of declared item types, which its shape text
     /// describes, with the classes it names (TYP-25, ADR-0127).
     AnyToContainer,
+    /// Whether an object is the container a shape text describes, holding its items as
+    /// declared, with the classes it names, as a guard narrows it (TYP-37, ADR-0159).
+    ContainerIs,
     /// The iterator `next` steps for an `Any` value, which gives each item as an object
     /// (TYP-25).
     AnyAsIterator,
@@ -750,7 +753,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 501] = [
+    pub const ALL: [Self; 502] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -1106,6 +1109,7 @@ impl RuntimeFunction {
         Self::AnyReversed,
         Self::AnySortKeyed,
         Self::AnyToContainer,
+        Self::ContainerIs,
         Self::AnyAsIterator,
         Self::AnyCall,
         Self::AnyBind,
@@ -1675,6 +1679,7 @@ impl RuntimeFunction {
                 TyirType::UNION,
                 true,
             ),
+            Self::ContainerIs => signature(&[Bits, STR, TyirType::LIST], Bool, false),
             Self::AnySortKeyed => signature(
                 &[TyirType::UNION, TyirType::UNION, TyirType::LIST],
                 TyirType::UNION,
@@ -2204,6 +2209,7 @@ impl RuntimeFunction {
             Self::AnyReversed => "any_reversed",
             Self::AnySortKeyed => "any_sort_keyed",
             Self::AnyToContainer => "any_to_container",
+            Self::ContainerIs => "container_is",
             Self::AnyAsIterator => "any_as_iterator",
             Self::AnyCall => "any_call",
             Self::AnyBind => "any_bind",

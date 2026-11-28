@@ -408,6 +408,24 @@ pub(super) fn definition<'tree>(
     scope: &AnnotationScope<'_>,
     diagnostics: &mut Diagnostics,
 ) -> Definition<'tree> {
+    let made = signed_definition(parts, (owner, infers), scope, diagnostics);
+    let signature = &made.signature;
+    refuse_unheld_target(
+        (&signature.returns, owner),
+        (&signature.parameters, parts),
+        diagnostics,
+    );
+    made
+}
+
+/// Returns the definition `definition` gives, without the checks that read its signature
+/// whole.
+fn signed_definition<'tree>(
+    parts: &FunctionParts<'tree>,
+    (owner, infers): (Option<&Owner>, bool),
+    scope: &AnnotationScope<'_>,
+    diagnostics: &mut Diagnostics,
+) -> Definition<'tree> {
     let name = &parts.name.name;
     let mut signature_parameters = Vec::new();
     let mut parameter_names = Vec::new();
@@ -512,6 +530,26 @@ pub(super) fn definition<'tree>(
         parameters: parameter_names,
         body: parts.body,
         span: parts.span,
+    }
+}
+
+/// Reports a guard whose narrowed parameter, the first after a method's instance, never
+/// holds the guard's container as the same object (TYP-37, ADR-0159).
+fn refuse_unheld_target(
+    (returns, owner): (&Type, Option<&Owner>),
+    (parameters, parts): (&[SignatureParameter], &FunctionParts<'_>),
+    diagnostics: &mut Diagnostics,
+) {
+    let Type::Guard(guard) = returns else {
+        return;
+    };
+    let narrowed = usize::from(owner.is_some_and(|owner| owner.takes_instance));
+    if let (Some(parameter), Some(given)) =
+        (parameters.get(narrowed), parts.parameters.get(narrowed))
+        && let Some(refused) =
+            crate::guard_type::never_the_same(&guard.target, &parameter.ty, given.name.span)
+    {
+        diagnostics.push(refused);
     }
 }
 

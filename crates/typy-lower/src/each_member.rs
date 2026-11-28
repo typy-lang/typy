@@ -91,6 +91,20 @@ impl FunctionLowerer<'_> {
                 self.call_runtime(RuntimeFunction::ObjectHasTypeId, vec![object, id], span)
                     .value
             }
+            // A container holding its items as declared (TYP-37, ADR-0159).
+            typy_check::MemberTest::Container { shape, classes } => {
+                let shape = self.string(shape, span);
+                let classes = self.expression(classes);
+                let found = self
+                    .call_runtime(
+                        RuntimeFunction::ContainerIs,
+                        vec![object, shape, classes.value],
+                        span,
+                    )
+                    .value;
+                self.release(classes, span);
+                found
+            }
         }
     }
 

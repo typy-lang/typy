@@ -15,6 +15,12 @@ All notable changes to TyPy are recorded here. The format follows
   literal reads and takes a value of its own type (TYP-32, ADR-0157). The
   functional form, generic `TypedDict` classes and `**` in a call of one
   are planned for 1.0 (TYP-41).
+- `TypeGuard[T]` and `TypeIs[T]` of a list, a set, a dict or a
+  `tuple[T, ...]`, which narrow an `object` or `Any` variable by a test of
+  its items, and as the result of a method, which narrows its first
+  argument after `self` or `cls` (TYP-37, ADR-0159). A guard's parameter
+  that never holds the container as the same object, such as
+  `list[object]` for `list[str]`, and a guard of a protocol are E0202.
 - `typing.Self` in a static method, in a generic or a protocol class, in
   the annotation of an attribute or a variable, and inside another type,
   such as `list[Self]`. A plain `Self` read through a derived class gives

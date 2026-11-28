@@ -84,8 +84,17 @@ fn item_shape(item: &Type, shape: &mut String, classes: &mut Vec<TypeObjectOf>) 
     true
 }
 
+/// Returns the shape of `target`, a list, a set, a dict or a `tuple[T, ...]` whose item types
+/// the runtime can test, with the classes it names; `None` for any other type. A guard of
+/// such a type narrows a value the shape's test finds it to be (TYP-37, ADR-0159).
+pub(crate) fn shape_of(target: &Type) -> Option<(String, Vec<TypeObjectOf>)> {
+    let mut shape = String::new();
+    let mut classes = Vec::new();
+    container(target, &mut shape, &mut classes).then_some((shape, classes))
+}
+
 /// Returns a list display of the type objects a shape names.
-fn class_list(classes: Vec<TypeObjectOf>, span: Span) -> TypedExpr {
+pub(super) fn class_list(classes: Vec<TypeObjectOf>, span: Span) -> TypedExpr {
     let items = classes
         .into_iter()
         .map(|of| TypedExpr {

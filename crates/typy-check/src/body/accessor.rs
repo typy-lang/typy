@@ -438,15 +438,17 @@ impl BodyChecker<'_> {
             Ok(bound) => bound,
             Err(error) => return error,
         };
-        Self::typed(
+        let call = Self::typed(
             TypedExprKind::Call {
                 function: target,
                 arguments: bound,
                 dispatch: false,
             },
-            signature.returns,
+            signature.returns.clone(),
             span,
-        )
+        );
+        // A static method's guard narrows its first argument (TYP-37).
+        self.guarded_call(call, (&qualified, 0), &signature.returns)
     }
 
     /// Reads the property `name` of an instance: a call of its getter, which runs the getter
@@ -725,10 +727,12 @@ impl BodyChecker<'_> {
             self.program.signatures[runs.0 as usize].returns.clone(),
             span,
         );
-        Some(match result {
-            Some(result) => Self::overload_result(call, &result),
-            None => call,
-        })
+        if let Some(result) = result {
+            return Some(Self::overload_result(call, &result));
+        }
+        // A class method's guard narrows its first argument after the class (TYP-37).
+        let returns = self.program.signatures[runs.0 as usize].returns.clone();
+        Some(self.guarded_call(call, (&name.name, 1), &returns))
     }
 
     /// Returns the type arguments of the copy of a generic class `class`, when `function` is

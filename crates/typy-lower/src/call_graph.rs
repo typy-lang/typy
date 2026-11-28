@@ -351,6 +351,9 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
         TypedExprKind::IsInstance(test) => {
             if let Some(guard) = &test.guard {
                 expression(&guard.call, callees);
+                if let Some(converts) = &guard.converts {
+                    expression(converts, callees);
+                }
             }
             expression(&test.value, callees);
             for class in &test.held {

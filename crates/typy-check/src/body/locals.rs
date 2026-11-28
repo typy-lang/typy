@@ -361,8 +361,8 @@ impl BodyChecker<'_> {
         } = target
         {
             // An item of an `Any` container is assigned as the container's type takes it
-            // (TYP-25, ADR-0126).
-            if self.peek_type(list) == Some(Type::Any) {
+            // (TYP-25, ADR-0126), unless a test narrowed the container (TYP-37).
+            if self.peek_narrowed(list) == Some(Type::Any) {
                 return Some(self.any_item_target(list, index, &ty, *span));
             }
             return self.item_target(list, index, &ty, *span);
@@ -394,8 +394,8 @@ impl BodyChecker<'_> {
                 };
             }
             // An attribute of an `Any` object is assigned as the object's type has it (TYP-25,
-            // ADR-0125).
-            if self.peek_type(object) == Some(Type::Any) {
+            // ADR-0125), unless a test narrowed the object.
+            if self.peek_narrowed(object) == Some(Type::Any) {
                 return Some(self.any_attribute_target(object, attribute, &ty, *span));
             }
             let ty = self.assigned_type(value, ty);
@@ -906,6 +906,17 @@ impl BodyChecker<'_> {
             value: Box::new(converted),
             target: Box::new(target),
         }
+    }
+
+    /// Returns the type of a variable as a test narrowed it, or as `peek_type` gives it.
+    fn peek_narrowed(&self, expression: &Expr) -> Option<Type> {
+        if let Expr::Name { id, .. } = expression
+            && let Some(symbol) = self.locals.get(id)
+            && let Some(narrowed) = self.narrowed_type(*symbol, id)
+        {
+            return Some(narrowed);
+        }
+        self.peek_type(expression)
     }
 
     /// Returns whether a value of type `ty` changes its form to be held as `declared`.

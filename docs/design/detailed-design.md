@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.189 |
+| Version | 2.190 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -1331,14 +1331,26 @@ abstract: `BodyChecker::typed` gives every expression the type
 `without_abstract` makes, a variable's current type is its members while
 `declared` keeps the collection, and lowering maps it to its members.
 `TypeGuard[T]` and `TypeIs[T]` name `AnnotationName::Guard`, read as
-`Type::Guard` of a `GuardType` when `guard_type::tested_by_class` takes `T`
-(TYP-31, ADR-0114); it stands in declared results only, a `bool` as a value.
-`guarded_call`, from `call_function`, makes a call of a guard whose first
-argument is a variable the `isinstance` test of that variable against `T`,
-with the call as its `GuardCall`, and drops the test's `otherwise` for
-`TypeGuard`. Lowering runs the call, then the test, and calls
-`typy_rt_guard_failed` when a `TypeGuard` call is true and the test false,
-or a `TypeIs` call and the test differ; the call's result is the test's.
+`Type::Guard` of a `GuardType` when `guard_type::tested_by_class` takes `T`,
+or `any_shape::shape_of` writes a shape for it, and E0202 otherwise (TYP-31,
+TYP-37, ADR-0114, ADR-0159); it stands in declared results only, a `bool`
+as a value. `definition` refuses with E0202, through
+`guard_type::never_the_same`, a guard whose narrowed parameter, the first
+after the instance for a method, never holds a container `T` as the same
+object. `guarded_call`, from `call_function`, an instance or a class
+method's call (`(name, 1)`) and `static_call` (`(name, 0)`), makes a call
+of a guard whose narrowed argument is a variable the `isinstance` test of
+that variable against `T`, with the call as its `GuardCall`, and drops the
+test's `otherwise` for `TypeGuard`. For a container `T` and an `object` or
+`Any` variable, the test's check is `MemberTest::Container`, its shape and
+class list, its narrowed type `T`, and `GuardCall::converts` the store of
+the variable's value converted by `AnyToContainer`. Lowering runs the
+call, then, where it is true, the store, then the test, whose container
+check calls `typy_rt_container_is`, and calls `typy_rt_guard_failed` when
+a `TypeGuard` call is true and the test false, or a `TypeIs` call and the
+test differ; the call's result is the test's. An item or an attribute
+assignment reads its object's type through `peek_narrowed`, so a variable
+a test narrowed is written as its narrowed type.
 `typing.Self` names `AnnotationName::SelfType`, which reads the type
 `self_type::SELF_PARAMETER` gives in the annotation scope (TYP-30, TYP-36,
 ADR-0113, ADR-0158); anywhere it gives none, `self_annotation` reports

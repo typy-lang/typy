@@ -475,9 +475,9 @@ fn guard_form(kind: GuardKind, annotation: &Expr, diagnostics: &mut Diagnostics)
     Type::Error
 }
 
-/// Returns the type `TypeGuard[T]` or `TypeIs[T]` names, or the error type, reported, for a
-/// `T` whose values no test of their class tells apart, such as `list[int]`, which TyPy
-/// gives in 0.13 (TYP-37).
+/// Returns the type `TypeGuard[T]` or `TypeIs[T]` names: `T` a type a test of the class
+/// tells apart (TYP-31), or a container whose items a test checks (TYP-37); the error type,
+/// reported, for any other `T`.
 fn guard_annotation(
     kind: GuardKind,
     index: &Expr,
@@ -488,19 +488,23 @@ fn guard_annotation(
     if target.has_error() {
         return Type::Error;
     }
-    if !crate::guard_type::tested_by_class(&target) {
+    // A container narrows by a test of the items it holds as declared, as the same object
+    // (TYP-37, ADR-0159); no test tells the values of any other such type apart.
+    if !crate::guard_type::tested_by_class(&target) && crate::body::shape_of(&target).is_none() {
         diagnostics.push(
             Diagnostic::new(
-                DiagnosticCode::error(201),
+                DiagnosticCode::error(202),
                 index.span(),
                 format!(
-                    "`{}` of {}, whose values a test of their class does not tell apart, is \
-                     planned for TyPy 0.13 (TYP-37)",
+                    "`{}` of {} cannot be checked when the program runs: no test of a value \
+                     tells whether it is one, and TyPy does not read a value as a type it is \
+                     not",
                     kind.name(),
                     target.with_article()
                 ),
             )
-            .with_rule(RuleId::TYP_37),
+            .with_rule(RuleId::TYP_37)
+            .with_help("narrow to a class, or to a list, a set or a dict of classes and of `int`, `float`, `bool`, `str` or `bytes`"),
         );
         return Type::Error;
     }

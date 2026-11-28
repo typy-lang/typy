@@ -836,6 +836,10 @@ pub struct GuardCall {
     pub exact: bool,
     /// The function as a message names it, such as `the TypeIs[int] function is_int`.
     pub shown: String,
+    /// Where the call is true, the store of the variable's container converted to the
+    /// guard's type, as an `Any` value converts (ADR-0127), before the test reads it: the same
+    /// object when it holds its items as declared, a new one otherwise (TYP-37, ADR-0159).
+    pub converts: Option<TypedExpr>,
 }
 
 /// `isinstance(value, classes)`, with what the checker could decide when the program is
@@ -996,6 +1000,15 @@ pub enum MemberTest {
     /// The object's header says it is of this kind of the runtime's own objects, which have
     /// no type object to test against.
     Kind(RuntimeKind),
+    /// The object is the container `shape` describes, holding its items as declared, so it is
+    /// read as that type as the same object (TYP-37, ADR-0159); `classes` is the list of the
+    /// type objects the shape names.
+    Container {
+        /// The shape the runtime reads, as an `Any` value's conversion writes it (ADR-0127).
+        shape: String,
+        /// A list display of the type objects the shape names.
+        classes: Box<TypedExpr>,
+    },
 }
 
 /// A kind of the runtime's own objects, told apart by the type ID in their header.

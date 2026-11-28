@@ -35,6 +35,25 @@ impl FunctionLowerer<'_> {
     /// function, so a narrowed read never takes a value of another type (TYP-31, ADR-0114).
     fn guarded(&mut self, guard: &GuardCall, test: &IsInstanceTest, span: Span) -> Lowered {
         let returned = self.expression(&guard.call);
+        // Where the call is true, the variable takes its container converted to the guard's
+        // type before the test reads it (TYP-37, ADR-0159).
+        if let Some(converts) = &guard.converts {
+            let convert = self.builder.create_block();
+            let join = self.builder.create_block();
+            self.builder.terminate(typy_tyir::Terminator::Branch {
+                condition: returned.value,
+                then: convert,
+                otherwise: join,
+            });
+            self.builder.switch_to(convert);
+            let stored = self.expression(converts);
+            self.release(stored, span);
+            self.builder.terminate(typy_tyir::Terminator::Jump {
+                target: join,
+                arguments: Vec::new(),
+            });
+            self.builder.switch_to(join);
+        }
         let lowered = self.expression(&test.value);
         let holds = self.tested(Self::borrowed(lowered.value, lowered.ty), test, span);
         let name = self.string(&guard.shown, span);

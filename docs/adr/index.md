@@ -164,3 +164,4 @@ supersedes it.
 | [ADR-0156](0156-pass-the-place-of-a-call-to-a-function-that-warns-for-its-caller.md) | Pass the place of a call to a function that warns for its caller | Accepted | 2026-11-28 |
 | [ADR-0157](0157-hold-a-typeddict-value-as-a-dict-typed-by-its-keys.md) | Hold a TypedDict value as a dict typed by its keys | Accepted | 2026-11-28 |
 | [ADR-0158](0158-read-self-inside-another-type-as-the-class-that-declares-it.md) | Read Self inside another type as the class that declares it | Accepted | 2026-11-28 |
+| [ADR-0159](0159-narrow-a-container-by-a-test-of-its-items-as-a-guard-declares-it.md) | Narrow a container by a test of its items as a guard declares it | Accepted | 2026-11-28 |

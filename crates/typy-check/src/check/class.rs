@@ -1332,30 +1332,6 @@ fn class_method_definition<'tree>(
     method
 }
 
-/// Reports a method whose result is `TypeGuard[T]` or `TypeIs[T]`, which TyPy gives in 0.13
-/// (TYP-37), and gives it a `bool` result.
-fn refuse_method_guard(
-    method: &mut Definition<'_>,
-    name: &Identifier,
-    diagnostics: &mut Diagnostics,
-) {
-    let Type::Guard(guard) = &method.signature.returns else {
-        return;
-    };
-    diagnostics.push(
-        Diagnostic::new(
-            DiagnosticCode::error(201),
-            name.span,
-            format!(
-                "a method whose result is `{}` is planned for TyPy 0.13 (TYP-37)",
-                guard.kind.name()
-            ),
-        )
-        .with_rule(RuleId::TYP_37),
-    );
-    method.signature.returns = Type::Bool;
-}
-
 /// Widens the return type of a method that may return `NotImplemented`, as the scan of the
 /// program found, to take it (CLS-21).
 fn give_way(
@@ -1474,7 +1450,6 @@ fn method_definition<'tree>(
         info.inferred_methods.push((id, parts.name.span));
     }
     method.type_parameters = type_parameters;
-    refuse_method_guard(&mut method, parts.name, diagnostics);
     // A parameter that names a protocol makes the method generic; a special method or a
     // property has one body, so its parameter takes protocol values (ADR-0041).
     super::protocol::protocol_parameters(&mut method, special || !plain);

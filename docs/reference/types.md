@@ -582,9 +582,11 @@ its keys. The functional form `TypedDict("Movie", {...})`, a generic
 
 ## Type guards
 
-A module function whose result is `TypeGuard[T]` or `TypeIs[T]` returns a
+A function whose result is `TypeGuard[T]` or `TypeIs[T]` returns a
 `bool`, and a test of a call of it narrows its first argument, when that
-is a variable, to `T` where the call is true (TYP-31, ADR-0114). For
+is a variable, to `T` where the call is true (TYP-31, ADR-0114). A
+method's guard narrows its first argument after `self` or `cls`, and a
+static method's its first argument (TYP-37). For
 `TypeIs` the variable narrows to the rest of its type where the call is
 false; a false `TypeGuard` call shows nothing.
 
@@ -617,8 +619,47 @@ differs from the test, raise `TypeError` that names the function, where
 CPython goes on with the value. `T` is a type a test of the value's class
 tells apart: a number, `str`, `bytes`, `None`, a range, a slice, an
 instance of a class that is neither generic nor a protocol, or a union of
-these. A guard of another type, such as `list[int]`, and a method whose
-result is a guard are planned for 0.13 (TYP-37).
+these.
+
+`T` may also be a list, a set, a dict or a `tuple[T, ...]` of those types
+(TYP-37, ADR-0159). An `object` or `Any` argument is then tested by its
+items, and where the call is true the variable takes the container as
+`T` holds it: the same object when it was built with those item types,
+and a new container of its items otherwise, such as one built through
+`Any`:
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any, TypeGuard
+
+
+def all_numbers(value: object) -> TypeGuard[list[int]]:
+    return isinstance(value, list) and all(
+        isinstance(item, int) for item in value
+    )
+
+
+def names(value: Any) -> TypeGuard[dict[str, str]]:
+    return isinstance(value, dict)
+
+
+held: object = [1, 2]
+if all_numbers(held):
+    held.append(3)
+    print(sum(held))
+data: Any = {"a": "x"}
+if names(data):
+    data["b"] = "y"
+print(data)
+```
+
+The guard's parameter must be able to hold a `T` as the same object:
+`object`, `Any`, or a union with `T` among its members. A parameter such
+as `list[object]` for a `TypeGuard[list[str]]` is E0202, as TyPy holds
+the two lists' items differently and CPython narrows the same list;
+declare the parameter `object`, or build a new list from the items that
+pass the test. A guard of a protocol or of a copy of a generic class is
+E0202, since no test of a value tells whether it is one.
 
 ## Casts
 

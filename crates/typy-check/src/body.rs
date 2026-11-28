@@ -159,6 +159,7 @@ mod version_info;
 mod view_operator;
 mod yield_from;
 
+pub(crate) use any_shape::shape_of;
 pub(crate) use builtin_module::ModuleFunction;
 pub(crate) use cast_call::can_test;
 pub(crate) use class_copy::{ClassCopies, GenericClass};

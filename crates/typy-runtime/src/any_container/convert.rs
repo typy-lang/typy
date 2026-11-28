@@ -59,6 +59,26 @@ pub unsafe extern "C" fn typy_rt_any_to_container(
     }
 }
 
+/// Returns true when `object` is the container `shape` describes, holding its items as
+/// declared, so a guard narrows it to that type as the same object (TYP-37, ADR-0159).
+///
+/// # Safety
+///
+/// `object` points to a live object, `shape` to a live `str` the compiler wrote, and
+/// `classes` to a live list of the type objects the shape names.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_container_is(
+    object: *mut ObjectHeader,
+    shape: *const StrObject,
+    classes: *const ListObject,
+) -> bool {
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        let shape = crate::string::ascii_bytes(shape).unwrap_or_default();
+        !shape.is_empty() && conforms(object, shape, &*classes)
+    }
+}
+
 /// Returns `object` as the container `shape` describes, with a reference of its own.
 ///
 /// # Safety

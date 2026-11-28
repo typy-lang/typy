@@ -864,7 +864,7 @@ impl BodyChecker<'_> {
             Ok(arguments) => bound.extend(arguments),
             Err(error) => return error,
         }
-        Self::typed(
+        let call = Self::typed(
             TypedExprKind::Call {
                 function: target,
                 arguments: bound,
@@ -872,9 +872,11 @@ impl BodyChecker<'_> {
                 // its class defines the method again, which lowering finds (GEN-09).
                 dispatch: true,
             },
-            signature.returns,
+            signature.returns.clone(),
             span,
-        )
+        );
+        // A method's guard narrows its first argument after the instance (TYP-37).
+        self.guarded_call(call, (&qualified, 1), &signature.returns)
     }
 
     /// Checks `receiver.name(arguments)` of a static method through an instance.

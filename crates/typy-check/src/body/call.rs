@@ -348,7 +348,7 @@ impl BodyChecker<'_> {
                     span,
                 );
                 // A guard's call narrows its first argument where it is tested (TYP-31).
-                self.guarded_call(call, name, &returns)
+                self.guarded_call(call, (name, 0), &returns)
             }
             Err(error) => error,
         }
