@@ -19,7 +19,7 @@ mod version;
 
 pub use lazy::{is_lazy, lazy_modules};
 pub use line_index::LineIndex;
-pub use loader::{ANNOTATION_MODULES, Import, absolute_name};
+pub use loader::{ANNOTATION_MODULES, Import, absolute_name, is_embedded_path, name_added_in};
 pub use main_source::{CODE_PATH, MainSource};
 pub use module::{Module, ModuleName, ModuleNameError};
 pub use parse::{MAX_DEPTH, Parsed, parse, parse_with_warnings};

@@ -409,6 +409,9 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> Result<Vec<Argument>, TypedExpr> {
+        if let Some(added) = self.added_arguments(function, skip, (arguments, keywords), span) {
+            return Err(added);
+        }
         let signature = self.program.signatures[function.0 as usize].clone();
         // A call of `warnings.warn` may name another place than its own (LIB-38).
         let place = self.warn_place(function, arguments, keywords)?;

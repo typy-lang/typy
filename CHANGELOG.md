@@ -8,6 +8,13 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- The functions, methods and parameters Python 3.13 and 3.14 add to the
+  modules written in Python, each from the Python floor that adds it:
+  `base64.z85encode` and `z85decode`; `heapq.heapify_max`,
+  `heappush_max`, `heappop_max`, `heappushpop_max` and `heapreplace_max`;
+  `date.strptime` and `time.strptime`; `strict` of `itertools.batched`;
+  `os.path.isdevdrive`; and `re.PatternError`. Under an earlier floor
+  each is E0425, which names the floor that adds it (LIB-32).
 - Template strings, `t"Hi {name}!"`, from the Python floor 3.14, which
   make a `string.templatelib.Template` with CPython's `strings`,
   `interpolations`, `values`, iteration and `+`, and the module
@@ -341,6 +348,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- A pattern that does not compile raises `re.PatternError`, as CPython
+  3.13 and later name the class; `re.error` names the same class
+  (LIB-32).
 - The forms of enum classes TyPy does not give yet, such as members of a
   `float` or with `__init__`, are planned for 1.0 (CLS-64), where they
   were planned for 0.13.

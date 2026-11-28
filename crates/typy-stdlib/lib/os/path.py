@@ -54,6 +54,7 @@ __all__ = [
     "relpath",
     "commonpath",
     "isjunction",
+    "isdevdrive",
     "ALLOW_MISSING",
 ]
 
@@ -347,6 +348,14 @@ def islink[S: (str, bytes)](path: S | PathLike[S]) -> bool:
 def isjunction[S: (str, bytes)](path: S | PathLike[S]) -> bool:
     """Test whether a path is a junction
     Junctions are not supported on the current platform"""
+    fspath(path)
+    return False
+
+
+def isdevdrive[S: (str, bytes)](path: S | PathLike[S]) -> bool:
+    """Determines whether the specified path is on a Windows Dev Drive.
+    Dev Drives are not supported on the current platform"""
+    # Python 3.13's, which a program reads from that floor (LIB-32).
     fspath(path)
     return False
 

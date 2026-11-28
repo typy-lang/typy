@@ -4,6 +4,10 @@
 //! the program's modules (LIB-27).
 #![forbid(unsafe_code)]
 
+mod added;
+
+pub use added::{additions, name_added_in};
+
 /// Each module TyPy gives, by its name, with its source.
 const MODULES: [(&str, &str); 29] = [
     ("_frozendict", include_str!("../lib/_frozendict.py")),

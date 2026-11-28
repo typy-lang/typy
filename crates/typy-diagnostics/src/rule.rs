@@ -420,6 +420,8 @@ impl RuleId {
     pub const LIB_29: Self = Self("LIB-29");
     /// `statistics`, `time` and `random` shall be available, written in typed Python that CPython also runs, with the operating system reached through the private module `_typy` and signatures a test compares with typeshed's (ADR-0007, ADR-0119).
     pub const LIB_30: Self = Self("LIB-30");
+    /// A standard library module written in typed Python shall give the functions, classes, methods and parameters Python 3.13 and 3.14 add to it, such as `base64.z85encode` from 3.13 and `heapq.heapify_max` from 3.14, but for the methods of `pathlib` LIB-43 gives, and a program shall read each only under that Python floor or a later one, as LIB-05 does for `math`.
+    pub const LIB_32: Self = Self("LIB-32");
     /// `copy.copy` and `copy.deepcopy` shall be available for a value of any type, with the `memo` of `deepcopy` and a class's own `__copy__` and `__deepcopy__`, given by the compiler since they read each object's class (ADR-0121).
     pub const LIB_33: Self = Self("LIB-33");
     /// `hash` shall be available for a value of every type that has a hash, giving the hash a set or a dict keeps it by, CPython's for an `int`, a `float`, a `bool`, `None` and tuples of them and what `__hash__` returns for an instance, and shall refuse a value of a type that has none (ADR-0122).
@@ -778,6 +780,7 @@ impl RuleId {
         Self::LIB_28,
         Self::LIB_29,
         Self::LIB_30,
+        Self::LIB_32,
         Self::LIB_33,
         Self::LIB_34,
         Self::LIB_35,

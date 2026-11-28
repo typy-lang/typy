@@ -53,6 +53,7 @@ from _re_constants import (
     SRE_FLAG_DOTALL,
     SUBPATTERN,
     SUCCESS,
+    PatternError,
     error,
 )
 
@@ -446,7 +447,7 @@ class Tokenizer:
         self.index = index
         self._advance()
 
-    def error(self, msg: str, offset: int = 0) -> error:
+    def error(self, msg: str, offset: int = 0) -> PatternError:
         if not self.istext:
             msg = msg.encode("ascii", "backslashreplace").decode("ascii")
         return error(msg, self.string, self.tell() - offset)

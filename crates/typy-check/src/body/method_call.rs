@@ -180,6 +180,16 @@ impl BodyChecker<'_> {
         let receiver = self.built_in_receiver(receiver, &name.name);
         // `count` and `index` of a fixed tuple read it as a `tuple[T, ...]` (LIB-37).
         let receiver = Self::tuple_receiver(receiver, &name.name);
+        // A method a later Python adds to a class of the standard library (LIB-32).
+        if let Some(added) = self.added_member_of(&receiver.ty, &name.name, name.span) {
+            for argument in arguments {
+                self.expression(argument);
+            }
+            for keyword in keywords {
+                self.expression(&keyword.value);
+            }
+            return self.error(added, span);
+        }
         if name.name == "from_bytes"
             && let Type::TypeObject(Some(of)) = &receiver.ty
             && **of == crate::types::TypeObjectOf::Int

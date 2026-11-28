@@ -24,6 +24,7 @@ from _re_constants import (
     SRE_FLAG_MULTILINE,
     SRE_FLAG_UNICODE,
     SRE_FLAG_VERBOSE,
+    PatternError,
     error,
 )
 from _re_parser import parse_template
@@ -59,6 +60,7 @@ __all__ = [
     "UNICODE",
     "NOFLAG",
     "RegexFlag",
+    "PatternError",
 ]
 
 

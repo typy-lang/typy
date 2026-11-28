@@ -191,12 +191,16 @@ class batched[T]:
     """Batch data into tuples of length n. The last batch may be shorter than n."""
 
     @overload
-    def __init__[A](self: "batched[tuple[A, ...]]", iterable: Iterable[A], n: int) -> None: ...
-    def __init__(self, iterable: Any, n: int) -> None:
+    def __init__[A](
+        self: "batched[tuple[A, ...]]", iterable: Iterable[A], n: int, *, strict: bool = False
+    ) -> None: ...
+    def __init__(self, iterable: Any, n: int, *, strict: bool = False) -> None:
         if n < 1:
             raise ValueError("n must be at least one")
         self._source: Any = iter(iterable)
         self._size = n
+        # `strict` is Python 3.13's, which a program passes from that floor (LIB-32).
+        self._strict = strict
 
     def __iter__(self) -> "batched[T]":
         return self
@@ -209,6 +213,11 @@ class batched[T]:
                 break
         if not batch:
             raise StopIteration
+        if self._strict and len(batch) < self._size:
+            # The iterator ends with the error, as CPython's does.
+            ended: list[Any] = []
+            self._source = iter(ended)
+            raise ValueError("batched(): incomplete batch")
         made: Any = tuple(batch)
         return made
 

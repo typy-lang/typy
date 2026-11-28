@@ -192,6 +192,10 @@ pub(crate) struct Program {
     /// the import for it. Its IDs are the same in the first look and in the final check of a
     /// module body, since only module bodies add functions while checking.
     pub(super) lazy_names: BTreeMap<(String, String), FunctionId>,
+    /// The parameters a Python after 3.12 adds to each function of a standard library module
+    /// TyPy gives in Python, with their positions and the minor version that adds each, which
+    /// a call of the program refuses under an earlier floor (LIB-32).
+    pub(super) added_parameters: BTreeMap<FunctionId, Vec<super::added_name::AddedParameter>>,
     /// The module variables some other module assigns through its module object, such as
     /// `settings.debug = True`, which a test cannot narrow either.
     pub(super) assigned_elsewhere: BTreeSet<(String, String)>,
@@ -339,6 +343,7 @@ impl Program {
             lazy_modules: BTreeSet::new(),
             lazy_imports: BTreeMap::new(),
             lazy_names: BTreeMap::new(),
+            added_parameters: BTreeMap::new(),
             assigned_elsewhere: BTreeSet::new(),
             creations: crate::exception_arguments::Creations::default(),
             known_creations: None,
@@ -443,6 +448,9 @@ impl Program {
                 .iter()
                 .map(|definition| definition.signature.clone()),
         );
+        if typy_source::is_embedded_path(path) {
+            self.note_added_parameters(module.name.as_str(), first, definitions);
+        }
         module.name.as_str().clone_into(&mut self.module);
         path.clone_into(&mut self.path);
         self.package = module.package();

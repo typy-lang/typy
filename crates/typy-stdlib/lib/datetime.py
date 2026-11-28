@@ -660,6 +660,16 @@ class date:
         y, m, d = _isoweek_to_gregorian(year, week, day)
         return cls(y, m, d)
 
+    @classmethod
+    def strptime(cls, date_string: str, format: str, /) -> "date":
+        """Parse string according to the given date format (like time.strptime())."""
+        # Python 3.14's, which a program reads from that floor (LIB-32). `_strptime`
+        # computes dates with this module, so it is imported here.
+        import _strptime
+
+        parsed = _strptime.strptime(date_string, format)
+        return cls(parsed.year, parsed.month, parsed.day)
+
     def __repr__(self) -> str:
         """Convert to formal string, for repr().
 
@@ -1240,6 +1250,21 @@ class time:
             raise ValueError(parsed.error)
         fields = parsed.fields
         return cls._made((fields[0], fields[1], fields[2], fields[3]), parsed.zone, 0)
+
+    @classmethod
+    def strptime(cls, date_string: str, format: str, /) -> "time":
+        """Parse string according to the given time format (like time.strptime())."""
+        # Python 3.14's, which a program reads from that floor (LIB-32).
+        import _strptime
+
+        parsed = _strptime.strptime(date_string, format)
+        zone: timezone | None = None
+        offset = parsed.gmtoff
+        if offset is not None:
+            delta = timedelta(seconds=offset, microseconds=parsed.gmtoff_fraction)
+            name = parsed.tzname
+            zone = timezone(delta) if name is None else timezone(delta, name)
+        return cls._made((parsed.hour, parsed.minute, parsed.second, parsed.fraction), zone, 0)
 
     def strftime(self, format: str) -> str:
         """Format using strftime().  The date part of the timestamp passed

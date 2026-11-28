@@ -370,7 +370,9 @@ print(heapq.nlargest(2, words, key=lambda word: len(word)))
 print(list(heapq.merge(["fig"], ["kiwi", "melon"], key=len)))
 ```
 
-The `heapify_max` family Python 3.14 adds is planned for 0.13 (LIB-32).
+`heapify_max`, `heappush_max`, `heappop_max`, `heappushpop_max` and
+`heapreplace_max` keep a heap with its largest item first. Python 3.14
+adds them, so a program reads them from the Python floor 3.14 (LIB-32).
 
 ## The itertools module
 
@@ -412,7 +414,9 @@ print(next(steps), next(steps), list(itertools.islice("abcdef", 1, 5, 2)))
 one type: `chain([1], ["a"])` is E0404, as a parameter of type
 `Iterable[T]` takes no list of another item type. `chain()`,
 `product()` and `zip_longest()` without an input give no type to their
-items, so they are E0404 too.
+items, so they are E0404 too. `batched(items, n, strict=True)` raises
+`ValueError` for a last batch shorter than `n`; Python 3.13 adds
+`strict`, so a program passes it from the Python floor 3.13 (LIB-32).
 
 ## The collections module
 
@@ -638,8 +642,9 @@ print(date.fromisoformat("2024-W10-7"), datetime.fromtimestamp(0, UTC))
 
 `datetime.strptime` reads a datetime from text by a format, as CPython's
 `_strptime` does in the C locale, with a `timezone` for `%z`;
-`date.strptime` and `time.strptime`, which Python 3.14 adds, come with
-the names of later versions in 0.13 (LIB-32). `datetime.utcnow` and
+`date.strptime` and `time.strptime`, which Python 3.14 adds, read a date
+and a time the same way from the Python floor 3.14 (LIB-32).
+`datetime.utcnow` and
 `datetime.utcfromtimestamp`, deprecated since Python 3.12, give their
 `DeprecationWarning` for the line that calls them (LIB-38).
 `timezone(timedelta(0))` equals `timezone.utc` and is written as it,
@@ -655,7 +660,8 @@ separators `os.sep`, `os.altsep`, `os.extsep`, `os.pathsep`,
 with E0201 as planned for 1.0 (LIB-07).
 
 `os.path` gives CPython's functions of POSIX paths, written in typed
-Python that CPython also runs (LIB-35). Each takes a `str`, a `bytes`
+Python that CPython also runs (LIB-35), with `isdevdrive`, which Python
+3.13 adds and which is false off Windows (LIB-32). Each takes a `str`, a `bytes`
 or a path object and gives a path of the same kind, as CPython 3.15
 does. A path object is an instance of a class with `__fspath__`, which
 returns a `str` or a `bytes` (CLS-53); `os.fspath`, the functions of
@@ -779,14 +785,16 @@ A group may not take part in a match, so `group`, `groups`,
 variable is checked when the program runs, which raises `TypeError` for
 a group that did not match, where CPython assigns `None`.
 
-`re.error` is the class's name in Python 3.12; `re.PatternError` and
-`re.prefixmatch`, which Python 3.13 and 3.15 add, come with the names of
-later versions in 0.13 (LIB-32). `re.NOFLAG` and `RegexFlag.NOFLAG` are
-the flag of value 0.
+A pattern that does not compile raises `re.PatternError`, as CPython
+3.13 and later name the class, and `re.error` names the same class. A
+program reads the name `re.PatternError` from the Python floor 3.13
+(LIB-32); `re.prefixmatch`, which Python 3.15 adds, is planned for 1.0
+(LIB-51). `re.NOFLAG` and `RegexFlag.NOFLAG` are the flag of value 0.
 A `\N{name}` escape in a pattern raises `re.error` and is planned for
 0.14 (LIB-44). `re.template` and `re.TEMPLATE`, which Python 3.13
-removed, are not given. An uncaught `re.error` names its class
-`_re_constants.error`. `sub`, `subn` and `split` give the
+removed, are not given. An uncaught `re.PatternError` names its class
+`_re_constants.PatternError`, where CPython names it `re.PatternError`.
+`sub`, `subn` and `split` give the
 `DeprecationWarning` Python 3.13 and later give for `count`, `maxsplit`
 and `flags` passed by position (LIB-38); the `FutureWarning` CPython
 gives for a doubtful set in a pattern, such as `[[a]`, is planned for 1.0
@@ -872,9 +880,11 @@ except binascii.Error as error:
     print(error)
 ```
 
-The parameters Python 3.13 to 3.15 add, such as `padded`, `wrapcol` and
-`ignorechars`, and `z85encode` and `z85decode` are planned for 0.13
-(LIB-32). `encode` and `decode`, which read and write binary files, need
+`z85encode` and `z85decode` write and read Z85, the Base85 alphabet of
+ZeroMQ. Python 3.13 adds them, so a program reads them from the Python
+floor 3.13 (LIB-32). The parameters Python 3.15 adds, such as `padded`,
+`wrapcol` and `ignorechars`, are planned for 1.0 (LIB-51). `encode` and
+`decode`, which read and write binary files, need
 `typing.BinaryIO`, planned for 1.0 (LIB-19). CPython 3.15 also writes a
 `FutureWarning` when URL-safe data, or data decoded with `altchars`,
 holds `+` or `/`; TyPy decodes the same bytes and writes no warning.

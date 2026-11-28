@@ -21,7 +21,21 @@ item = heapreplace(heap, item) # pops and returns smallest item, and adds
 from collections.abc import Callable, Iterable, Iterator
 from typing import overload
 
-__all__ = ["heappush", "heappop", "heapify", "heapreplace", "merge", "nlargest", "nsmallest", "heappushpop"]
+__all__ = [
+    "heappush",
+    "heappop",
+    "heapify",
+    "heapreplace",
+    "heappushpop",
+    "heappush_max",
+    "heappop_max",
+    "heapify_max",
+    "heapreplace_max",
+    "heappushpop_max",
+    "nlargest",
+    "nsmallest",
+    "merge",
+]
 
 
 def heappush[T](heap: list[T], item: T, /) -> None:
@@ -68,8 +82,19 @@ def heapify[T](heap: list[T], /) -> None:
         _siftup(heap, i)
 
 
-def _heappop_max[T](heap: list[T]) -> T:
-    """Maxheap version of a heappop."""
+# The max-heap functions are Python 3.14's, which a program reads from that floor (LIB-32).
+
+
+def heappush_max[T](heap: list[T], item: T, /) -> None:
+    """Push item onto max heap, maintaining the heap invariant."""
+    heap.append(item)
+    _siftdown_max(heap, 0, len(heap) - 1)
+
+
+def heappop_max[T](heap: list[T], /) -> T:
+    """Maxheap variant of heappop."""
+    if not heap:
+        raise IndexError("index out of range")
     lastelt = heap.pop()
     if heap:
         returnitem = heap[0]
@@ -79,16 +104,29 @@ def _heappop_max[T](heap: list[T]) -> T:
     return lastelt
 
 
-def _heapreplace_max[T](heap: list[T], item: T) -> T:
-    """Maxheap version of a heappop followed by a heappush."""
+def heapreplace_max[T](heap: list[T], item: T, /) -> T:
+    """Maxheap variant of heapreplace."""
+    if not heap:
+        raise IndexError("index out of range")
     returnitem = heap[0]
     heap[0] = item
     _siftup_max(heap, 0)
     return returnitem
 
 
-def _heapify_max[T](heap: list[T]) -> None:
-    """Transform list into a maxheap, in-place, in O(len(x)) time."""
+def heappushpop_max[T](heap: list[T], item: T, /) -> T:
+    """Maxheap variant of heappushpop.
+
+    The combined action runs more efficiently than heappush_max()
+    followed by a separate call to heappop_max()."""
+    if len(heap) > 0 and item < heap[0]:
+        item, heap[0] = heap[0], item
+        _siftup_max(heap, 0)
+    return item
+
+
+def heapify_max[T](heap: list[T], /) -> None:
+    """Maxheap variant of heapify."""
     n = len(heap)
     for i in reversed(range(n // 2)):
         _siftup_max(heap, i)
@@ -184,7 +222,7 @@ def merge[T, K](
                 sources[order * direction] = source
                 break
         if reverse:
-            _heapify_max(heap)
+            heapify_max(heap)
         else:
             heapify(heap)
         while len(heap) > 1:
@@ -193,14 +231,14 @@ def merge[T, K](
             advanced = False
             for following in sources[order]:
                 if reverse:
-                    _heapreplace_max(heap, (following, order))
+                    heapreplace_max(heap, (following, order))
                 else:
                     heapreplace(heap, (following, order))
                 advanced = True
                 break
             if not advanced:
                 if reverse:
-                    _heappop_max(heap)
+                    heappop_max(heap)
                 else:
                     heappop(heap)
         if heap:
@@ -220,7 +258,7 @@ def merge[T, K](
             sources[order * direction] = source
             break
     if reverse:
-        _heapify_max(keyed)
+        heapify_max(keyed)
     else:
         heapify(keyed)
     while len(keyed) > 1:
@@ -230,14 +268,14 @@ def merge[T, K](
         for following in sources[order]:
             values[order] = following
             if reverse:
-                _heapreplace_max(keyed, (key(following), order))
+                heapreplace_max(keyed, (key(following), order))
             else:
                 heapreplace(keyed, (key(following), order))
             advanced = True
             break
         if not advanced:
             if reverse:
-                _heappop_max(keyed)
+                heappop_max(keyed)
             else:
                 heappop(keyed)
     if keyed:
@@ -262,12 +300,12 @@ def nsmallest[T, K](
         result = [(elem, i) for i, elem in zip(range(n), source)]
         if not result:
             return []
-        _heapify_max(result)
+        heapify_max(result)
         top = result[0][0]
         order = n
         for elem in source:
             if elem < top:
-                _heapreplace_max(result, (elem, order))
+                heapreplace_max(result, (elem, order))
                 top = result[0][0]
                 order += 1
         result.sort()
@@ -281,14 +319,14 @@ def nsmallest[T, K](
         values[i] = elem
     if not keyed:
         return []
-    _heapify_max(keyed)
+    heapify_max(keyed)
     top_key = keyed[0][0]
     order = n
     for elem in source:
         found = key(elem)
         if found < top_key:
             del values[keyed[0][1]]
-            _heapreplace_max(keyed, (found, order))
+            heapreplace_max(keyed, (found, order))
             values[order] = elem
             top_key = keyed[0][0]
             order += 1

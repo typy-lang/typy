@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.196 |
+| Version | 2.197 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -354,7 +354,7 @@ it enforces and its status. `typy explain` reads the same table.
 | E0421 | `del` of something other than a list item, a list slice or a dict key | SMT-05 |
 | E0423 | `global` of a name the module does not bind | SMT-08 |
 | E0424 | Module variable an `__init__` reads before the module's code gives it a type | SMT-08 |
-| E0425 | Import of a name its module does not define | SMT-07 |
+| E0425 | Import of a name its module does not define, or that a later Python than the floor adds | SMT-07, LIB-05, LIB-32 |
 | E0426 | Import inside `__init__` of a module that the imported module imports | MOD-15 |
 | E0427 | `%` format that does not fit its values | LIB-10 |
 | E0428 | Copies of a generic function without end | GEN-03 |
@@ -617,8 +617,10 @@ resumes at is a mode of the loop, and each context an `_Context` on the list
 regular expression of the C locale's names and reads the groups of its match;
 each imports it in the function, since `_strptime` imports both. A module
 gives the results and messages of CPython 3.15, as ADR-0029 says, with
-the parameters Python 3.12 has; what later versions add is planned for
-0.13 (LIB-32). After a module of the Python floor 3.15 is parsed,
+the names and parameters Python 3.13 and 3.14 add to it, which
+`typy-stdlib`'s `added.rs` lists with the version that adds each
+(LIB-32); what Python 3.15 adds is planned for 1.0 (LIB-51). After a
+module of the Python floor 3.15 is parsed,
 `built_in_import::add_built_in_imports` gives it `from _frozendict import
 frozendict` when its text holds that word and its module level binds no
 such name; the checker's `body/frozendict.rs` reads a `frozendict` as its
@@ -632,7 +634,13 @@ its docstring, `add_template_import`'s `from string.templatelib import
 Template as <template>, Interpolation as <interpolation>`. The project
 refuses an import of a module that `typy_stdlib::added_in` gives a later
 Python than the floor, such as `string.templatelib` before 3.14, with
-E0206. The loader
+E0206. `added.rs` lists each name, member and parameter Python 3.13 or
+3.14 adds to a module: `name`, `Class.member`, `function(parameter)`,
+`Class.method(parameter)` or `Class(parameter)` of the constructor, with
+the minor version, and `name_added_in(module, name)` reads it; a test
+checks that each names a definition of its module, and
+`scripts/check-stdlib-signatures.py` that typeshed's stub has it at that
+version and not at the one before (LIB-32). The loader
 looks for an imported module in the program's directories first, as
 CPython looks in the script's directory first, then asks `embedded`,
 which returns a `Location` holding the text under the path
@@ -716,6 +724,16 @@ subset cannot declare. `crates/typy-check/src/math.rs` lists each name:
 a constant with its value, or a function with its `MathShape`, which
 gives the types of its arguments and its result, and the Python version
 that added it, so a name newer than the program's floor is E0425.
+A module written in Python is read the same way (LIB-32):
+`body/added_name.rs` refuses, in a module of the program and not in one
+of `<typy-stdlib>`, a name `name_added_in` gives a version above the
+floor, where an import, `module.name` or `module.name()` reads it; a
+member, where a read or a call of an instance or a class finds it, the
+first class that defines the member deciding, so an override, such as
+`datetime.strptime` of `date.strptime`, is the class's own; and a
+parameter, by keyword or by position, where a call binds the arguments of
+a function `begin_module` noted in `Program::added_parameters`. Each is
+E0425, whose help names the floor that adds it.
 From the Python floor 3.15, `MATH_INTEGER` names the built-in module
 `math.integer`, whose names are the six functions `INTEGER_FUNCTIONS`
 lists, each the function of `math` (LIB-26); `has_math_integer` decides

@@ -106,6 +106,7 @@ __all__ = [
     "category_locale",
     "category_negated",
     "category_unicode",
+    "PatternError",
     "error",
 ]
 
@@ -116,7 +117,9 @@ MAXREPEAT = 4294967295
 MAXGROUPS = 1073741823
 
 
-class error(Exception):
+# The class is named `PatternError` from Python 3.13, which a program reads from that floor
+# (LIB-32); `error` names it in every version.
+class PatternError(Exception):
     """Raised for a pattern that does not compile, with the position of the problem.
 
     Attributes:
@@ -152,6 +155,8 @@ class error(Exception):
                 text = f"{text} (line {lineno}, column {colno})"
         super().__init__(text)
 
+
+error = PatternError
 
 OPCODES = [
     "FAILURE",

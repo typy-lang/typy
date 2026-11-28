@@ -11,6 +11,11 @@ reason: a parameter some functions leave out, names the module leaves out, a par
 names the module has and the stub has not, marked `added = true`, or a parameter the module
 takes by keyword only, marked `keyword_only = true`; any other difference, and a listed one
 that no longer exists, fails (ADR-0097, ADR-0119).
+
+The comparison reads the stubs as Python 3.12 has them, and leaves out the names and
+parameters crates/typy-stdlib/src/added.rs lists as added by a later Python. Each of those
+must be in the stub as the Python that adds it has it, and not as the Python before it has
+it (LIB-32).
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from __future__ import annotations
 import ast
 import os
 import pathlib
+import re
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -73,9 +79,10 @@ def parameters(function: ast.FunctionDef) -> list[Parameter]:
     return found
 
 
-def available(test: ast.expr) -> bool:
-    """Returns whether a `sys.version_info` test holds at TyPy's Python floor, 3.12, and a
-    `sys.platform` test on the systems TyPy builds for, none of which is Windows."""
+def available(test: ast.expr, floor: tuple[int, int] = FLOOR) -> bool:
+    """Returns whether a `sys.version_info` test holds at the Python floor `floor`, TyPy's
+    lowest, 3.12, unless given, and a `sys.platform` test on the systems TyPy builds for, none
+    of which is Windows."""
     if (
         isinstance(test, ast.Compare)
         and isinstance(test.left, ast.Attribute)
@@ -99,9 +106,9 @@ def available(test: ast.expr) -> bool:
         )
         operator = test.ops[0]
         if isinstance(operator, ast.GtE):
-            return FLOOR >= version
+            return floor >= version
         if isinstance(operator, ast.Lt):
-            return FLOOR < version
+            return floor < version
     return True
 
 
@@ -122,17 +129,19 @@ def imported_stub(
 
 # The names of each stub read so far; a stub being read is empty here, so stubs that import
 # each other, as `os` and `genericpath` do, end.
-STUB_NAMES: dict[pathlib.Path, dict[str, "Function | str"]] = {}
+STUB_NAMES: dict[tuple[pathlib.Path, tuple[int, int]], dict[str, "Function | str"]] = {}
 
 
-def stub_names(stub: pathlib.Path, stub_dir: pathlib.Path) -> dict[str, "Function | str"]:
-    """Returns the names the stub at `stub` defines and exports."""
-    if stub not in STUB_NAMES:
-        STUB_NAMES[stub] = {}
+def stub_names(
+    stub: pathlib.Path, stub_dir: pathlib.Path, floor: tuple[int, int] = FLOOR
+) -> dict[str, "Function | str"]:
+    """Returns the names the stub at `stub` defines and exports at the Python floor `floor`."""
+    if (stub, floor) not in STUB_NAMES:
+        STUB_NAMES[stub, floor] = {}
         found: dict[str, Function | str] = {}
-        collect(ast.parse(stub.read_text()).body, found, stub_dir, stub.parent)
-        STUB_NAMES[stub] = found
-    return STUB_NAMES[stub]
+        collect(ast.parse(stub.read_text()).body, found, stub_dir, stub.parent, floor)
+        STUB_NAMES[stub, floor] = found
+    return STUB_NAMES[stub, floor]
 
 
 def collect(
@@ -140,13 +149,14 @@ def collect(
     module: dict[str, Function | str],
     stub_dir: pathlib.Path | None,
     package: pathlib.Path | None = None,
+    floor: tuple[int, int] = FLOOR,
 ) -> None:
     """Adds the public names `statements` define to `module`, following `from X import *` and
     the names a stub imports `as` themselves, which it exports."""
     for statement in statements:
         if isinstance(statement, ast.If):
-            chosen = statement.body if available(statement.test) else statement.orelse
-            collect(chosen, module, stub_dir, package)
+            chosen = statement.body if available(statement.test, floor) else statement.orelse
+            collect(chosen, module, stub_dir, package, floor)
         elif isinstance(statement, ast.FunctionDef):
             entry = module.get(statement.name)
             function = entry if isinstance(entry, Function) else Function([], [])
@@ -169,7 +179,7 @@ def collect(
             other = imported_stub(statement, stub_dir, package)
             if other is None:
                 continue
-            found = stub_names(other, stub_dir)
+            found = stub_names(other, stub_dir, floor)
             if any(alias.name == "*" for alias in statement.names):
                 module.update(found)
                 continue
@@ -220,6 +230,118 @@ def plain(result: str) -> bool:
     return names <= BUILT_IN_TYPES
 
 
+ADDITION = re.compile(r'\("([\w.]+)", "([^"]+)", (\d+)\)')
+
+
+def additions() -> list[tuple[str, str, int]]:
+    """Returns the names and parameters crates/typy-stdlib/src/added.rs lists as added by a
+    Python after 3.12, with the module and the minor version of each."""
+    text = (STDLIB / "src" / "added.rs").read_text()
+    return [(module, name, int(minor)) for module, name, minor in ADDITION.findall(text)]
+
+
+def stub_of(parts: tuple[str, ...]) -> pathlib.Path:
+    """Returns typeshed's stub of the module whose dotted name has the parts `parts`."""
+    stub_path = STUBS / "stdlib" / pathlib.Path(*parts).with_suffix(".pyi")
+    if not stub_path.is_file():
+        stub_path = STUBS / "stdlib" / pathlib.Path(*parts) / "__init__.pyi"
+    return stub_path
+
+
+def class_members(
+    statements: list[ast.stmt], name: str, floor: tuple[int, int]
+) -> dict[str, list[list[Parameter]]] | None:
+    """Returns the members of the class `name` that `statements` define at the Python floor
+    `floor`, with the signatures of each method, or `None` when they define no such class."""
+    for statement in statements:
+        if isinstance(statement, ast.If):
+            chosen = statement.body if available(statement.test, floor) else statement.orelse
+            found = class_members(chosen, name, floor)
+            if found is not None:
+                return found
+        elif isinstance(statement, ast.ClassDef) and statement.name == name:
+            members: dict[str, list[list[Parameter]]] = {}
+            collect_members(statement.body, members, floor)
+            return members
+    return None
+
+
+def collect_members(
+    statements: list[ast.stmt], members: dict[str, list[list[Parameter]]], floor: tuple[int, int]
+) -> None:
+    """Adds the methods and the variables of a class body to `members`."""
+    for statement in statements:
+        if isinstance(statement, ast.If):
+            chosen = statement.body if available(statement.test, floor) else statement.orelse
+            collect_members(chosen, members, floor)
+        elif isinstance(statement, ast.FunctionDef):
+            members.setdefault(statement.name, []).append(parameters(statement))
+        elif isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
+            members.setdefault(statement.target.id, [])
+        elif isinstance(statement, ast.Assign):
+            for target in statement.targets:
+                if isinstance(target, ast.Name):
+                    members.setdefault(target.id, [])
+
+
+def has_addition(stub_path: pathlib.Path, name: str, floor: tuple[int, int]) -> bool:
+    """Returns whether the stub at `stub_path` has the addition `name`, written as added.rs
+    writes it, at the Python floor `floor`: a name, `function(parameter)`, `Class.member`,
+    `Class.method(parameter)`, or `Class(parameter)` of the class's constructor."""
+    path, _, rest = name.partition("(")
+    parameter = rest.removesuffix(")") or None
+    first, _, member = path.partition(".")
+    names = stub_names(stub_path, STUBS / "stdlib", floor)
+    entry = names.get(first)
+    if not member and entry != "class":
+        if parameter is None:
+            return entry is not None
+        return isinstance(entry, Function) and any(
+            each.name == parameter for signature in entry.signatures for each in signature
+        )
+    members = class_members(ast.parse(stub_path.read_text()).body, first, floor) or {}
+    wanted = [member] if member else ["__init__", "__new__"]
+    if parameter is None:
+        return any(each in members for each in wanted)
+    return any(
+        each.name == parameter
+        for method in wanted
+        for signature in members.get(method, [])
+        for each in signature
+    )
+
+
+def addition_problems() -> list[str]:
+    """Returns each addition of added.rs that typeshed's stubs do not give as added by the
+    Python it names."""
+    problems = []
+    for module_name, name, minor in additions():
+        stub_path = stub_of(tuple(module_name.split(".")))
+        if not has_addition(stub_path, name, (3, minor)):
+            problems.append(f"added.rs: {module_name}.{name} is not in the stub of Python 3.{minor}")
+        if has_addition(stub_path, name, (3, minor - 1)):
+            problems.append(f"added.rs: {module_name}.{name} is in the stub of Python 3.{minor - 1}")
+    return problems
+
+
+def without_additions(module_name: str, own: dict[str, Function | str]) -> dict[str, Function | str]:
+    """Returns the module's names and functions without the names and parameters a Python
+    after 3.12 adds, which the stubs of 3.12 have not; members of classes are not compared."""
+    kept = dict(own)
+    for each_module, name, _ in additions():
+        path, _, rest = name.partition("(")
+        if each_module != module_name or "." in path:
+            continue
+        entry = kept.get(path)
+        if not rest:
+            kept.pop(path, None)
+        elif isinstance(entry, Function):
+            parameter = rest.removesuffix(")")
+            signature = [each for each in entry.signatures[0] if each.name != parameter]
+            kept[path] = Function([signature, *entry.signatures[1:]], entry.results)
+    return kept
+
+
 def compare(name: str, own: Function, stub: Function, allowed: set[str]) -> list[str]:
     """Returns the differences of the function `name` from its stub, but for the parameters
     `allowed` lists."""
@@ -268,16 +390,14 @@ def main() -> int:
         # `builtins`; classes are compared by name only, so it has nothing to compare.
         if module_name.startswith("_"):
             continue
-        stub_path = STUBS / "stdlib" / pathlib.Path(*parts).with_suffix(".pyi")
-        if not stub_path.is_file():
-            stub_path = STUBS / "stdlib" / pathlib.Path(*parts) / "__init__.pyi"
+        stub_path = stub_of(parts)
         own: dict[str, Function | str] = {}
         tree = ast.parse(source.read_text())
         collect(tree.body, own, None)
         own.update(reexported(tree))
         stub: dict[str, Function | str] = {}
         collect(ast.parse(stub_path.read_text()).body, stub, STUBS / "stdlib", stub_path.parent)
-        own, stub = public(own), public(stub)
+        own, stub = without_additions(module_name, public(own)), public(stub)
         listed = [
             (index, difference)
             for index, difference in enumerate(differences)
@@ -324,6 +444,7 @@ def main() -> int:
                 used.add(added[name])
             elif name not in stub:
                 problems.append(f"{module_name}: a name `{name}` the stub has not")
+    problems.extend(addition_problems())
     for index, difference in enumerate(differences):
         if index not in used:
             problems.append(f"signature-differences.toml lists a difference that no longer exists: {difference}")

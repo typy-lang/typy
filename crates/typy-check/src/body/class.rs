@@ -230,6 +230,9 @@ impl BodyChecker<'_> {
         if let Some(refused) = self.refused_member(&object, attribute) {
             return refused;
         }
+        if let Some(added) = self.added_member_of(&object.ty, &attribute.name, attribute.span) {
+            return self.error(added, span);
+        }
         if let Type::CData(class) = object.ty.clone() {
             return self.cdata_attribute((object, class), attribute, span);
         }

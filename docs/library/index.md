@@ -48,3 +48,10 @@ naming the release: `warnings` (LIB-38) in 0.13; `json`, `functools`,
 (LIB-07) in 1.0; and `doctest` (LIB-48) in 2.0. Each other module is
 E0206. From the Python floor 3.15, `math` also gives `math.integer`
 (LIB-26).
+
+Each module gives the results and messages of CPython 3.15, whatever the
+Python floor (ADR-0029). A function, a class, a method or a parameter
+that Python 3.13 or 3.14 adds, such as `heapq.heapify_max` of Python
+3.14, is there from the floor that adds it. Under an earlier floor, a
+program that uses it is refused with E0425, which names the floor, since
+CPython of that version has no such name (LIB-32).

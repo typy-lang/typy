@@ -263,6 +263,21 @@ pub(crate) fn embedded(name: &ModuleName) -> Option<Location> {
     })
 }
 
+/// Returns true when `path`, the path of a module, is that of a standard library module TyPy
+/// gives in Python, under `<typy-stdlib>`.
+#[must_use]
+pub fn is_embedded_path(path: &str) -> bool {
+    path.strip_prefix(STDLIB_DIRECTORY)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Returns the minor version of the Python 3 that adds `name` to the standard library module
+/// `module` TyPy gives in Python, for a name a Python after 3.12 adds (LIB-32).
+#[must_use]
+pub fn name_added_in(module: &str, name: &str) -> Option<u8> {
+    typy_stdlib::name_added_in(module, name)
+}
+
 /// Finds a module in the root, then in each module path in order, as CPython searches the
 /// script's directory, then `PYTHONPATH` (MOD-01). In each directory the package
 /// `a/b/__init__.py` comes before the file `a/b.py`, as CPython's file finder prefers it.

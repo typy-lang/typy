@@ -1189,6 +1189,19 @@ Importing a name the module defines is correct:
 from shapes import area
 ```
 
+A name, a method or a parameter a later Python adds to a module of the
+standard library is E0425 under an earlier Python floor, since CPython
+of that version has none (LIB-05, LIB-32). The message names the version
+that adds it. Set `python-floor` to that version in `typy.toml`, or keep
+to what the floor has. Under the default floor 3.12, this gives E0425,
+since Python 3.14 adds `heapq.heapify_max`:
+
+```text
+import heapq
+
+heapq.heapify_max(tasks)
+```
+
 ## E0426: import inside `__init__` of a module that imports this one
 
 TyPy checks each module after the modules it imports at module level, and

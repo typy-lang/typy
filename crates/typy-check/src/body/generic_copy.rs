@@ -181,6 +181,10 @@ impl Program {
             class,
             narrowed,
         });
+        // A copy takes the parameters a later Python adds as its generic does (LIB-32).
+        if let Some(added) = self.added_parameters.get(&generic).cloned() {
+            self.added_parameters.insert(copy, added);
+        }
         copy
     }
 

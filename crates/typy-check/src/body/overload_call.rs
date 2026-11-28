@@ -31,6 +31,9 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Option<Result<OverloadedCall, TypedExpr>> {
         let overloads = self.program.overloads_of(function)?.clone();
+        if let Some(added) = self.added_arguments(function, skip, (arguments, keywords), span) {
+            return Some(Err(added));
+        }
         let unpacks = super::call_expression::unpacking(arguments, keywords).is_some();
         for (index, overload) in overloads.iter().enumerate() {
             // An overload with type parameters of its own takes the types the arguments give

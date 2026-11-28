@@ -3,7 +3,9 @@
 
 use camino::Utf8PathBuf;
 use typy_diagnostics::{Diagnostic, SourceLookup};
-use typy_source::{LoadFailure, MainSource, ModuleName, Project, ProjectSettings};
+use typy_source::{
+    LoadFailure, MainSource, ModuleName, Project, ProjectSettings, is_embedded_path, name_added_in,
+};
 
 /// Writes the files of a project and returns its directory, its root and the main file.
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, Utf8PathBuf) {
@@ -564,4 +566,18 @@ fn a_program_module_named_like_a_standard_module_written_in_python_serves_the_li
     .unwrap();
     let random = project.module(&ModuleName::new("random").unwrap()).unwrap();
     assert_eq!(project.file(random.file).unwrap().path(), "random.py");
+}
+
+#[test]
+fn only_a_module_typy_gives_in_python_has_an_embedded_path() {
+    assert!(is_embedded_path("<typy-stdlib>/heapq.py"));
+    assert!(is_embedded_path("<typy-stdlib>/os/__init__.py"));
+    assert!(!is_embedded_path("heapq.py"));
+    assert!(!is_embedded_path("<typy-stdlib>heapq.py"));
+}
+
+#[test]
+fn a_name_a_later_python_adds_names_its_version() {
+    assert_eq!(name_added_in("base64", "z85encode"), Some(13));
+    assert_eq!(name_added_in("base64", "b64encode"), None);
 }

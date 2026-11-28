@@ -346,6 +346,9 @@ impl Program {
         if base.as_str() == self.module && self.loaded.contains(child.as_str()) {
             return Ok(Imported::Module(child));
         }
+        if let Some(added) = self.added_name(base.as_str(), name, alias.name.span) {
+            return Err(Box::new(added));
+        }
         match self.named(base.as_str(), name) {
             None => return Err(Box::new(checked_later(span, base))),
             Some(Named::Function(function)) => return Ok(Imported::Function(function)),
@@ -891,6 +894,9 @@ impl BodyChecker<'_> {
 
     /// Reads `module.name` without running a lazy import of it.
     fn module_attribute_now(&mut self, module: &str, name: &str, span: Span) -> TypedExpr {
+        if let Some(added) = self.program.added_name(module, name, span) {
+            return self.error(added, span);
+        }
         let Some(found) = self.program.named(module, name) else {
             let module = ModuleName::new(module).unwrap_or_else(|_| ModuleName::main());
             return self.error(checked_later(span, &module), span);
@@ -1079,6 +1085,12 @@ impl BodyChecker<'_> {
         keywords: &[typy_source::syntax::Keyword],
         span: Span,
     ) -> TypedExpr {
+        if let Some(added) = self.program.added_name(module, &name.name, name.span) {
+            for argument in arguments {
+                self.expression(argument);
+            }
+            return self.error(added, span);
+        }
         match self.program.named(module, &name.name) {
             None => {
                 let module = ModuleName::new(module).unwrap_or_else(|_| ModuleName::main());
