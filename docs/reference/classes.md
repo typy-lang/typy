@@ -1268,16 +1268,50 @@ class Size(IntEnum):
 print(list(Shade), Shade.DIM is Shade.LIGHT, Size.SMALL + 1)
 ```
 
+A class derived from `str` or `int` and `Enum`, such as
+`class Color(str, Enum)`, is a mixin: its members compare, compute and
+call methods as their values, as an `IntEnum`'s or a `StrEnum`'s do, but
+show as `Color.RED`, also formatted with a specification, as CPython
+gives them. `@unique` refuses aliases, and a class method `_missing_`
+gives the member of a value no member has, or `None` for CPython's
+`ValueError`. An enum class without members may hold methods for the
+enum classes derived from it, which find them as CPython does (CLS-47):
+
+<!-- typy-expect: accepted -->
+```python
+from enum import Enum, unique
+
+
+class Labelled(Enum):
+    def label(self) -> str:
+        return self.name.title()
+
+
+class Shade(Labelled):
+    DARK = 1
+    LIGHT = 2
+
+
+@unique
+class Color(str, Enum):
+    RED = "red"
+    BLUE = "blue"
+
+
+print(Color.RED.upper(), f"{Color.BLUE}", Color("red"), Shade.DARK.label())
+```
+
 What CPython refuses when the class statement runs is E0404, such as a
 member defined twice, a `_sunder_` name such as `_hidden_`, an `_order_`
-that does not match, a class derived from an enum class with members, a
-`StrEnum` member whose value is not a `str`, or an `IntEnum` member whose
-value `int()` does not read. `auto()` after a value that is not an `int`
-is E0202, as CPython 3.12 gives `1` with a warning and 3.13 raises
-`TypeError`. Members of other values, such as a `float`, members named
-`name` or `value`, `__init__`, `__new__`, `_missing_`, other bases,
-decorators such as `@unique`, and classes derived from an enum class
-without members are planned for 0.13 (CLS-47).
+that does not match, an alias under `@unique`, a class derived from an
+enum class with members, a `StrEnum` member whose value is not a `str`,
+or an `IntEnum` member whose value `int()` does not read. `auto()` after
+a value that is not an `int` is E0202, as CPython 3.12 gives `1` with a
+warning and 3.13 raises `TypeError`. Members of other values, such as a
+`float`, members named `name` or `value`, `__init__`, `__new__`, other
+bases than one mixin, decorators other than `@unique`, and classes
+derived from a flag without members, or from an enum class without
+members and another base, are planned for 0.13 (CLS-47).
 
 ## Attributes are declared
 

@@ -227,7 +227,10 @@ pub(super) fn rename_hidden(methods: &mut [Stmt], class: &str) {
         ("_bits_", ENUM_BITS.to_owned()),
         ("_width_", ENUM_FLAG_WIDTH.to_owned()),
         ("_binary_", ENUM_FLAG_BINARY.to_owned()),
-        ("_lookup_", ENUM_LOOKUP.to_owned()),
+        (
+            "_lookup_",
+            crate::class_type::enum_static_name(ENUM_LOOKUP, class),
+        ),
         ("_value_of_", ENUM_VALUE.to_owned()),
         ("FLAGS_", format!("{ENUM_FLAGS}{class}")),
         ("MEMBER_", format!("{ENUM_MEMBER}{class}")),

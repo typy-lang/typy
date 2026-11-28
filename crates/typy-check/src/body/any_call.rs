@@ -330,9 +330,9 @@ impl BodyChecker<'_> {
                  abstract {noun} {}",
                 quoted.join(", ")
             ))
-        } else if let Some(lookup) = self
+        } else if let Some((lookup, _)) = self
             .program
-            .enum_method(class, crate::class_type::ENUM_LOOKUP)
+            .enum_static(class, crate::class_type::ENUM_LOOKUP)
         {
             self.enum_construction(class, lookup, write)
         } else if exception && init.is_none() {

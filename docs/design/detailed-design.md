@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.193 |
+| Version | 2.194 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-28 |
@@ -1493,7 +1493,18 @@ becomes the `int` `int_of_text` reads, and the member is an alias when
 its value `equals` an earlier member's. `ignored_names` drops the names
 `_ignore_` lists, `order_refused` checks `_order_`, and a `_sunder_` name
 or a `str` `int()` does not read is `value_error`, E0404 with CPython's
-text. It writes each
+text. `mixin_kind` reads `class C(str, Enum)` and `class C(int, Enum)` as
+a `StrEnum` or an `IntEnum` whose `__str__` shows `C.NAME` and whose
+hidden method `ENUM_MIXED` makes an f-string field or `format` with a
+specification format `str(member)`. `@unique` is checked by `duplicates`
+and taken off the class. A body that defines `_missing_` gets a lookup
+that calls it before CPython's `ValueError`. A class derived from an enum
+class without members (`Dataclasses::enums` holds each one's members,
+kind and mixin) keeps that class as its base, inherits its order, hash
+and truth methods, and reads its value back from the base's `_value_`,
+an `object`, by `type(found) is T`. Its hidden static methods are named
+after their class by `enum_static_name`, so none overrides its base's,
+and `check_override` leaves out every name with a space. It writes each
 member's class variable as a call of `ENUM_MEMBER` followed by the class
 name, or the class variable of the member an alias names, then the body
 the class wrote, then `__init__`, `name`, `value`, `__repr__`, `__str__`

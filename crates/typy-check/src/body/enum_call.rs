@@ -19,6 +19,14 @@ impl Program {
     pub(crate) fn enum_method(&self, class: ClassId, name: &str) -> Option<FunctionId> {
         self.classes[class.0 as usize].method(name)
     }
+
+    /// Returns the hidden static method `name` of the enum class `class`, with the name it is
+    /// held under, the class's own (CLS-47).
+    pub(crate) fn enum_static(&self, class: ClassId, name: &str) -> Option<(FunctionId, String)> {
+        let info = &self.classes[class.0 as usize];
+        let hidden = crate::class_type::enum_static_name(name, &info.name);
+        Some((info.method(&hidden)?, hidden))
+    }
 }
 
 impl BodyChecker<'_> {
@@ -47,7 +55,7 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> Option<TypedExpr> {
-        let lookup = self.program.enum_method(class, ENUM_LOOKUP)?;
+        let (lookup, hidden) = self.program.enum_static(class, ENUM_LOOKUP)?;
         let by_keyword = matches!(keywords, [keyword]
             if keyword.name.as_ref().is_some_and(|name| name.name == "value"));
         // One value, by its position or as the keyword `value`.
@@ -75,10 +83,7 @@ impl BodyChecker<'_> {
                 ),
             );
         }
-        let name = Identifier {
-            name: ENUM_LOOKUP.to_owned(),
-            span,
-        };
+        let name = Identifier { name: hidden, span };
         Some(self.static_call(lookup, class, &name, arguments, keywords, span))
     }
 
@@ -91,11 +96,8 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Option<TypedExpr> {
         let (class, _) = enum_class(self.program, &value.ty)?;
-        let named = self.program.enum_method(class, ENUM_NAMED)?;
-        let name = Identifier {
-            name: ENUM_NAMED.to_owned(),
-            span,
-        };
+        let (named, hidden) = self.program.enum_static(class, ENUM_NAMED)?;
+        let name = Identifier { name: hidden, span };
         Some(self.static_call(named, class, &name, std::slice::from_ref(index), &[], span))
     }
 
@@ -122,8 +124,12 @@ impl BodyChecker<'_> {
         let Some((class, members)) = enum_class(self.program, &value.ty) else {
             return value;
         };
+        let hidden = crate::class_type::enum_static_name(
+            ENUM_MEMBERS,
+            &self.program.classes[class.0 as usize].name,
+        );
         let name = Identifier {
-            name: ENUM_MEMBERS.to_owned(),
+            name: hidden,
             span: value.span,
         };
         self.static_call(members, class, &name, &[], &[], value.span)
@@ -212,6 +218,17 @@ impl BodyChecker<'_> {
         )
     }
 
+    /// Returns true when `value` is a member of a mixin, `class C(str, Enum)` or
+    /// `class C(int, Enum)`, which formats as the text `str()` gives it (CLS-47).
+    pub(super) fn enum_mixed(&self, value: &TypedExpr) -> bool {
+        let Type::Instance(instance) = &value.ty else {
+            return false;
+        };
+        self.program
+            .enum_method(instance.id, crate::class_type::ENUM_MIXED)
+            .is_some()
+    }
+
     /// Returns `value` as its member's value where `expected` takes the value and not the
     /// member, such as an `IntEnum` member passed for an `int`.
     pub(super) fn enum_value_for(&mut self, value: TypedExpr, expected: &Type) -> TypedExpr {
@@ -286,6 +303,6 @@ fn enum_class(program: &Program, ty: &Type) -> Option<(ClassId, FunctionId)> {
     };
     let class = BodyChecker::program_class(of)?;
     program
-        .enum_method(class, ENUM_MEMBERS)
-        .map(|members| (class, members))
+        .enum_static(class, ENUM_MEMBERS)
+        .map(|(members, _)| (class, members))
 }

@@ -1642,7 +1642,9 @@ fn check_override(
         solved: None,
         per_copy: false,
     };
-    if name.name == "__init__" {
+    // A hidden method of an enum class, whose name has a space, is called on its own class
+    // only, never through a base (CLS-47).
+    if name.name == "__init__" || name.name.starts_with(' ') {
         return Ok(none);
     }
     let Some((base_id, base_class, through)) = inherited_method(classes, info.base, &name.name)

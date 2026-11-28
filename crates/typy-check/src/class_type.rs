@@ -52,10 +52,21 @@ pub(crate) const ENUM_NAMED: &str = " (named)";
 /// left out, which a loop over the class, `len` and `in` read.
 pub(crate) const ENUM_MEMBERS: &str = " (members)";
 
+/// Returns the name of the hidden static method `name`, such as `ENUM_LOOKUP`, of the enum
+/// class `class`: each class has its own, so one derived from an enum class without members
+/// does not override its base's (CLS-47).
+pub(crate) fn enum_static_name(name: &str, class: &str) -> String {
+    format!("{name}{class}")
+}
+
 /// The hidden method of an `IntEnum` or a `StrEnum` that returns a member's value, which marks
 /// the class as one whose members the checker reads as their values where an `int` or a `str`
 /// is wanted.
 pub(crate) const ENUM_VALUE: &str = " (value)";
+
+/// The hidden method of an enum class derived from `str` or `int` and `Enum`, whose
+/// members show as `Class.NAME` and format as that text, as `Enum` gives them (CLS-47).
+pub(crate) const ENUM_MIXED: &str = " (mixed)";
 
 /// The hidden static method of a `Flag` or an `IntFlag` that returns the member or composite
 /// of a value, made once and kept, or raises CPython's `ValueError` (CLS-44, ADR-0118).

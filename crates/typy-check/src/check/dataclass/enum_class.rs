@@ -16,7 +16,9 @@ use typy_source::syntax::{Constant, Expr, Identifier, Stmt};
 use typy_source::{PythonFloor, SourceFile, parse};
 
 use super::{DataclassInfo, Dataclasses, Names};
-use crate::class_type::{ENUM_LOOKUP, ENUM_MEMBER, ENUM_MEMBERS, ENUM_NAMED, ENUM_VALUE};
+use crate::class_type::{
+    ENUM_LOOKUP, ENUM_MEMBER, ENUM_MEMBERS, ENUM_MIXED, ENUM_NAMED, ENUM_VALUE, enum_static_name,
+};
 use crate::literal_type::LiteralValue;
 
 mod flag;
@@ -30,7 +32,7 @@ const OVERRIDABLE: [&str; 4] = ["__repr__", "__str__", "__copy__", "__deepcopy__
 /// The kinds of enum class TyPy gives: `Enum`; `IntEnum` and `StrEnum`, whose members are also
 /// their `int` or `str` values; and `Flag` and `IntFlag`, whose members are bits that combine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     Plain,
     Int,
     Str,
@@ -91,40 +93,21 @@ impl Dataclasses {
         else {
             return None;
         };
-        if let Some((base, has_members)) = bases.iter().find_map(|base| {
-            let key = names.class_key(base, module)?;
-            Some((key.1.clone(), *self.enums.get(&key)?))
-        }) {
-            diagnostics.push(if has_members {
-                class_error(
-                    name.span,
-                    &format!("<enum '{}'> cannot extend <enum '{base}'>", name.name),
-                )
-            } else {
-                planned(
-                    name.span,
-                    "a class derived from an enum class without members",
-                )
-            });
-            bases.clear();
-            return None;
-        }
-        let kind = bases
-            .iter()
-            .find_map(|base| match names.class_key(base, module) {
-                Some((from, kind)) if from == "enum" => Some(kind),
-                _ => None,
-            })?;
         let at = name.span;
-        let Some(kind) = Kind::named(&kind) else {
-            diagnostics.push(planned(at, &format!("a class derived from `enum.{kind}`")));
-            bases.clear();
-            return None;
-        };
-        let refused = if bases.len() > 1 || !keywords.is_empty() {
+        let (kind, mixin, derived) =
+            self.enum_kind((&name.name, at), bases, (module, names), diagnostics)?;
+        let unique = !decorators.is_empty()
+            && decorators.iter().all(|decorator| {
+                names.class_key(decorator, module) == Some(("enum".to_owned(), "unique".to_owned()))
+            });
+        let refused = if (bases.len() > 1 && mixin.is_none() && derived.is_none())
+            || !keywords.is_empty()
+        {
             Some("an enum class with other bases or keywords".to_owned())
-        } else if !decorators.is_empty() || !type_parameters.is_empty() {
-            Some("an enum class with decorators or type parameters".to_owned())
+        } else if (!decorators.is_empty() && !unique) || !type_parameters.is_empty() {
+            Some(
+                "an enum class with decorators other than `@unique`, or type parameters".to_owned(),
+            )
         } else {
             None
         };
@@ -136,9 +119,23 @@ impl Dataclasses {
         }
         let members = members(body, (module, names, kind), diagnostics)?;
         bases.clear();
+        // A derived enum class keeps the class it derives from, whose methods it inherits.
+        let derived_base = derived.is_some();
+        bases.extend(derived);
+        // `@unique` refuses an alias as CPython's `unique` does when the class is made.
+        if unique {
+            decorators.clear();
+            if let Some(refused) = duplicates(&name.name, &members, at) {
+                diagnostics.push(refused);
+                return None;
+            }
+        }
+        let missing = defines_missing(body);
         let class = name.name.clone();
-        self.enums
-            .insert((module.to_owned(), class.clone()), !members.is_empty());
+        self.enums.insert(
+            (module.to_owned(), class.clone()),
+            (!members.is_empty(), kind, mixin.is_some()),
+        );
         let mut expanded: Vec<Stmt> = Vec::with_capacity(body.len() + members.len() + 8);
         expanded.extend(member_variables(&class, &members, at));
         // A `__repr__`, `__str__`, `__copy__` or `__deepcopy__` the class defines replaces
@@ -153,7 +150,13 @@ impl Dataclasses {
             })
             .collect();
         expanded.append(body);
-        expanded.extend(methods(&class, (&members, kind), at).into_iter().filter(
+        let shape = Shape {
+            mixed: mixin.is_some(),
+            missing,
+            derived: derived_base,
+        };
+        let written = methods(&class, (&members, kind), shape, at);
+        expanded.extend(written.into_iter().filter(
             |method| !matches!(method, Stmt::FunctionDef { name, .. } if own.contains(&name.name)),
         ));
         *body = expanded;
@@ -164,6 +167,68 @@ impl Dataclasses {
                 .extend(flag::named_composites(&class, &members, at));
         }
         Some((class, DataclassInfo::default()))
+    }
+}
+
+/// The kind of an enum class, its kind as a mixin, and the enum class without members it
+/// derives from, if any.
+type EnumKind = (Kind, Option<Kind>, Option<Expr>);
+
+impl Dataclasses {
+    /// Returns the kind of the enum class `class`, at `at`, from its `bases`: an enum class
+    /// derived from one without members takes its kind and its methods (CLS-47), and one with
+    /// members cannot be derived from, as CPython raises; `None` for a class that is no enum
+    /// class, or after a reported problem.
+    fn enum_kind(
+        &self,
+        (class, at): (&str, Span),
+        bases: &mut Vec<Expr>,
+        (module, names): (&str, &Names),
+        diagnostics: &mut Diagnostics,
+    ) -> Option<EnumKind> {
+        let inherited = bases.iter().find_map(|base| {
+            let key = names.class_key(base, module)?;
+            Some((key.1.clone(), *self.enums.get(&key)?, base.clone()))
+        });
+        match inherited {
+            Some((base, (true, ..), _)) => {
+                diagnostics.push(class_error(
+                    at,
+                    &format!("<enum '{class}'> cannot extend <enum '{base}'>"),
+                ));
+                bases.clear();
+                None
+            }
+            Some((_, (false, kind, mixed), base)) if bases.len() == 1 && !kind.is_flag() => {
+                Some((kind, mixed.then_some(kind), Some(base)))
+            }
+            Some(_) => {
+                diagnostics.push(planned(
+                    at,
+                    "an enum class derived from an enum class without members and other bases",
+                ));
+                bases.clear();
+                None
+            }
+            None => {
+                let enum_name =
+                    bases
+                        .iter()
+                        .find_map(|base| match names.class_key(base, module) {
+                            Some((from, kind)) if from == "enum" => Some(kind),
+                            _ => None,
+                        })?;
+                let Some(kind) = Kind::named(&enum_name) else {
+                    let what = format!("a class derived from `enum.{enum_name}`");
+                    diagnostics.push(planned(at, &what));
+                    bases.clear();
+                    return None;
+                };
+                // `class Color(str, Enum)` and `class Level(int, Enum)` are mixins (CLS-47).
+                let mixin = mixin_kind(bases, kind);
+                Some((mixin.unwrap_or(kind), mixin, None))
+            }
+        }
     }
 }
 
@@ -587,11 +652,7 @@ fn refused_statement(statement: &Stmt) -> Option<Diagnostic> {
         Stmt::FunctionDef { name, .. }
             if matches!(
                 name.name.as_str(),
-                "__init__"
-                    | "__new__"
-                    | "_missing_"
-                    | "_generate_next_value_"
-                    | "__init_subclass__"
+                "__init__" | "__new__" | "_generate_next_value_" | "__init_subclass__"
             ) =>
         {
             Some(planned(
@@ -683,8 +744,9 @@ fn value_annotation(members: &[Member]) -> String {
             types.push(name);
         }
     }
+    // An enum class without members holds the values of the classes derived from it.
     if types.is_empty() {
-        "int".to_owned()
+        "object".to_owned()
     } else {
         types.join(" | ")
     }
@@ -693,7 +755,19 @@ fn value_annotation(members: &[Member]) -> String {
 /// Returns the methods an enum class gets, as CPython's `Enum` and `EnumType` behave. A member
 /// of an `IntEnum` or a `StrEnum` shows, hashes and tests true as its value, and has the
 /// hidden method `ENUM_VALUE` that marks it as one the checker reads as its value.
-fn methods(class: &str, (members, kind): (&[Member], Kind), at: Span) -> Vec<Stmt> {
+/// What else than its members and kind decides the methods an enum class is written with.
+#[derive(Clone, Copy)]
+struct Shape {
+    /// A mixin, `class C(str, Enum)` or `class C(int, Enum)`.
+    mixed: bool,
+    /// The class defines `_missing_`.
+    missing: bool,
+    /// The class derives from an enum class without members, whose order, hash and truth
+    /// methods it inherits.
+    derived: bool,
+}
+
+fn methods(class: &str, (members, kind): (&[Member], Kind), shape: Shape, at: Span) -> Vec<Stmt> {
     let canonical: Vec<&Member> = members
         .iter()
         .filter(|member| member.alias_of.is_none() && !member.composite)
@@ -705,7 +779,7 @@ fn methods(class: &str, (members, kind): (&[Member], Kind), at: Span) -> Vec<Stm
     let mut source = if kind.is_flag() {
         flag::source(class, (&canonical, &named), kind == Kind::IntFlag)
     } else {
-        enum_source(class, (members, &canonical), kind)
+        enum_source(class, (members, &canonical), (kind, shape))
     };
     let _ = write!(
         source,
@@ -739,17 +813,18 @@ fn methods(class: &str, (members, kind): (&[Member], Kind), at: Span) -> Vec<Stm
         method.relocate(at);
         if let Stmt::FunctionDef { name, .. } = method {
             let hidden = match name.name.as_str() {
-                "_lookup_" => ENUM_LOOKUP,
-                "_named_" => ENUM_NAMED,
-                "_members_" => ENUM_MEMBERS,
-                "_value_of_" => ENUM_VALUE,
+                "_lookup_" => enum_static_name(ENUM_LOOKUP, class),
+                "_named_" => enum_static_name(ENUM_NAMED, class),
+                "_members_" => enum_static_name(ENUM_MEMBERS, class),
+                "_value_of_" => ENUM_VALUE.to_owned(),
+                "_mixed_" => ENUM_MIXED.to_owned(),
                 "__hash__" => {
                     hash_by_value(method);
                     continue;
                 }
                 _ => continue,
             };
-            hidden.clone_into(&mut name.name);
+            name.name = hidden;
         }
     }
     if kind.is_flag() {
@@ -761,22 +836,51 @@ fn methods(class: &str, (members, kind): (&[Member], Kind), at: Span) -> Vec<Stm
 /// Returns the source of the methods of an enum class that is no flag: `__init__`, `name`,
 /// `value`, `__repr__`, `__str__` and the lookup by value, with those of an `IntEnum` or a
 /// `StrEnum`.
-fn enum_source(class: &str, (members, canonical): (&[Member], &[&Member]), kind: Kind) -> String {
+fn enum_source(
+    class: &str,
+    (members, canonical): (&[Member], &[&Member]),
+    (kind, shape): (Kind, Shape),
+) -> String {
+    let Shape {
+        mixed,
+        missing,
+        derived,
+    } = shape;
     let value = match kind {
         Kind::Int => "int".to_owned(),
         Kind::Str => "str".to_owned(),
         _ => value_annotation(members),
     };
+    // A mixin shows as `Enum` shows a member, and `IntEnum` and `StrEnum` as the value.
     let shown = match kind {
-        Kind::Int => "str(self._value_)".to_owned(),
-        Kind::Str => "self._value_".to_owned(),
+        Kind::Int if !mixed => "str(self._value_)".to_owned(),
+        Kind::Str if !mixed => "self._value_".to_owned(),
         _ => format!("'{class}.' + self._name_"),
+    };
+    // A class derived from an enum class without members holds its value in the base's
+    // `_value_`, an `object`, and reads it back as its own type (CLS-47).
+    // `type(found) is T` and not `isinstance`, since a `bool` is also an `int`.
+    let read = if derived && kind == Kind::Plain {
+        let mut read = "found = self._value_\n".to_owned();
+        for each in value.split(" | ") {
+            let _ = write!(
+                read,
+                "    if type(found) is {each}:\n        return found\n"
+            );
+        }
+        let _ = write!(
+            read,
+            "    raise TypeError('the value of {class}.' + self._name_ + ' is not a {value}')"
+        );
+        read
+    } else {
+        "return self._value_".to_owned()
     };
     let mut source = format!(
         "def __init__(self, _name_: str, _value_: {value}) -> None:\n    \
          self._name_ = _name_\n    self._value_ = _value_\n\
          @property\ndef name(self) -> str:\n    return self._name_\n\
-         @property\ndef value(self) -> {value}:\n    return self._value_\n\
+         @property\ndef value(self) -> {value}:\n    {read}\n\
          def __repr__(self) -> str:\n    \
          return '<{class}.' + self._name_ + ': ' + repr(self._value_) + '>'\n\
          def __str__(self) -> str:\n    return {shown}\n\
@@ -798,8 +902,25 @@ fn enum_source(class: &str, (members, canonical): (&[Member], &[&Member]), kind:
     } else {
         format!("ValueError(repr(value) + ' is not a valid {class}')")
     };
-    let _ = writeln!(source, "    raise {refusal}");
-    if kind != Kind::Plain {
+    // `_missing_` gives the member of a value no member has, or `None` for CPython's error.
+    if missing && !canonical.is_empty() {
+        let _ = writeln!(
+            source,
+            "    found = {class}._missing_(value)\n    if found is None:\n        raise {refusal}\n    \
+             return found"
+        );
+    } else {
+        let _ = writeln!(source, "    raise {refusal}");
+    }
+    if mixed {
+        let _ = writeln!(source, "def _mixed_(self) -> bool:\n    return True");
+    }
+    if kind != Kind::Plain && derived {
+        let _ = writeln!(
+            source,
+            "def _value_of_(self) -> {value}:\n    return self._value_"
+        );
+    } else if kind != Kind::Plain {
         let _ = write!(
             source,
             "def __lt__(self, other: '{class}') -> bool:\n    return self._value_ < other._value_\n\
@@ -831,6 +952,50 @@ fn hash_by_value(method: &mut Stmt) {
 }
 
 /// Returns the error for what CPython raises when an enum class statement runs.
+/// Returns the kind of a mixin, `class C(str, Enum)` or `class C(int, Enum)`, whose members
+/// are also their values and show as `Enum` shows them; `None` for any other bases.
+fn mixin_kind(bases: &[Expr], kind: Kind) -> Option<Kind> {
+    let [Expr::Name { id, .. }, _] = bases else {
+        return None;
+    };
+    match (id.as_str(), kind) {
+        ("str", Kind::Plain) => Some(Kind::Str),
+        ("int", Kind::Plain) => Some(Kind::Int),
+        _ => None,
+    }
+}
+
+/// Returns CPython's `ValueError` of `@unique` for the aliases among `members`, if any.
+fn duplicates(class: &str, members: &[Member], at: Span) -> Option<Diagnostic> {
+    let pairs: Vec<String> = members
+        .iter()
+        .filter_map(|member| {
+            let canonical = member.alias_of?;
+            Some(format!(
+                "{} -> {}",
+                member.name.name, members[canonical].name.name
+            ))
+        })
+        .collect();
+    (!pairs.is_empty()).then(|| {
+        value_error(
+            at,
+            &format!(
+                "duplicate values found in <enum '{class}'>: {}",
+                pairs.join(", ")
+            ),
+        )
+    })
+}
+
+/// Returns true when the class body defines `_missing_`, which a lookup of a value no member
+/// has calls, as CPython's `EnumType` does.
+fn defines_missing(body: &[Stmt]) -> bool {
+    body.iter().any(
+        |statement| matches!(statement, Stmt::FunctionDef { name, .. } if name.name == "_missing_"),
+    )
+}
+
 /// Returns true for a `_sunder_` name, which CPython reserves in an enum class body.
 fn is_sunder(name: &str) -> bool {
     let bytes = name.as_bytes();

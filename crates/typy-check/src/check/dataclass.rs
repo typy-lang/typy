@@ -67,8 +67,9 @@ pub(crate) struct Dataclasses {
     /// The fields of each named tuple and each class derived from one, by module and class
     /// (CLS-27).
     named_tuples: BTreeMap<(String, String), Vec<Field>>,
-    /// Whether each enum class has members, by module and class (CLS-44).
-    enums: BTreeMap<(String, String), bool>,
+    /// Whether each enum class has members, with its kind and whether it is a mixin, by
+    /// module and class (CLS-44, CLS-47).
+    enums: BTreeMap<(String, String), (bool, enum_class::Kind, bool)>,
     /// The statements of the module being expanded that follow the class just expanded, such
     /// as the variable of a flag's composites.
     following: Vec<Stmt>,

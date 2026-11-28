@@ -565,7 +565,9 @@ fn given_names(module: &str) -> &'static [&'static str] {
         ],
         "dataclasses" => &["dataclass", "field"],
         "abc" => &["ABC", "abstractmethod"],
-        "enum" => &["Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto"],
+        "enum" => &[
+            "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto", "unique",
+        ],
         _ => &[
             "Iterator",
             "Iterable",

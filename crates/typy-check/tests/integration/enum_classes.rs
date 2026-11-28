@@ -106,13 +106,13 @@ fn forms_of_a_later_release_are_planned() {
             "class C(Enum):\n    X = 1\n    def value(self) -> int:\n        return 1\n",
             "CLS-47",
         ),
-        ("class C(str, Enum):\n    X = 'x'\n", "CLS-47"),
         ("class C[T](Enum):\n    X = 1\n", "CLS-47"),
+        ("class C(bytes, Enum):\n    X = b'x'\n", "CLS-47"),
         (
-            "class B(Enum):\n    pass\nclass C(B):\n    X = 1\n",
+            "from enum import Flag\nclass B(Flag):\n    pass\nclass C(B):\n    X = 1\n",
             "CLS-47",
         ),
-        ("from enum import unique\n", "CLS-47"),
+        ("from enum import member\n", "CLS-47"),
         (
             "from enum import Flag\nclass C(Flag):\n    X = 'x'\n",
             "CLS-47",
@@ -349,6 +349,31 @@ fn cls_47_a_flag_member_of_several_bits_or_of_zero_is_named_and_not_listed() {
                   RW = 3\n    NONE = 0\nclass N(IntFlag):\n    ZERO = 0\n    ONE = 1\n\
                   print(list(P), P.R | P.W is P.RW, P(0) is P.NONE, list(N), N.ZERO + 1)\n";
     assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn cls_47_mixins_unique_missing_and_derived_enum_classes_are_read() {
+    let source = "from enum import Enum, unique\nclass S(str, Enum):\n    A = 'a'\n\
+                  class N(int, Enum):\n    A = 1\n@unique\nclass U(Enum):\n    A = 1\n    B = 2\n\
+                  class M(Enum):\n    A = 1\n    @classmethod\n    \
+                  def _missing_(cls, value: object) -> 'M | None':\n        return cls.A\n\
+                  class Base(Enum):\n    def shown(self) -> str:\n        return self.name\n\
+                  class D(Base):\n    A = 'x'\n\
+                  print(S.A.upper(), N.A + 1, list(U), M(9), D.A.shown(), D.A.value.upper())\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn cls_47_unique_reports_cpython_s_duplicates() {
+    let found =
+        messages("from enum import Enum, unique\n@unique\nclass U(Enum):\n    A = 1\n    B = 1\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0]
+            .1
+            .contains("duplicate values found in <enum 'U'>: B -> A"),
+        "{found:?}"
+    );
 }
 
 #[test]

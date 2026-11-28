@@ -26,6 +26,10 @@ All notable changes to TyPy are recorded here. The format follows
 - Flag members of several bits and of `0`, which `|` of their bits, `~`
   and a call of the class give, and which a loop over the class does not
   list; `re.RegexFlag.NOFLAG` is the member of value `0` (CLS-47).
+- Enum classes derived from `str` or `int` and `Enum`, which compute as
+  their values and show as `Class.NAME`; `@unique`, which refuses aliases
+  with CPython's `ValueError`; `_missing_`; and enum classes derived from
+  an enum class without members, which inherit its methods (CLS-47).
 - `TypeGuard[T]` and `TypeIs[T]` of a list, a set, a dict or a
   `tuple[T, ...]`, which narrow an `object` or `Any` variable by a test of
   its items, and as the result of a method, which narrows its first

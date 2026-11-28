@@ -42,8 +42,20 @@ impl BodyChecker<'_> {
         let values: Vec<TypedExpr> = arguments
             .iter()
             .map(|argument| {
-                // A member of an `IntEnum` is its value here (CLS-44).
                 let value = self.expression(argument);
+                // A member of a mixin formats as the text `str()` gives it (CLS-47).
+                if builtin == Builtin::Format && self.enum_mixed(&value) {
+                    let span = value.span;
+                    return Self::typed(
+                        TypedExprKind::Builtin {
+                            builtin: Builtin::Str,
+                            arguments: vec![value],
+                        },
+                        Type::Str,
+                        span,
+                    );
+                }
+                // A member of an `IntEnum` is its value here (CLS-44).
                 self.enum_value(value)
             })
             .collect();

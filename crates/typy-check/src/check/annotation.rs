@@ -189,7 +189,7 @@ pub(crate) fn annotation_name(module: &str, name: &str) -> Option<AnnotationName
         ("typing", "Type") => Some(AnnotationName::Builtin("type")),
         ("dataclasses", "dataclass" | "field") => Some(AnnotationName::Dataclasses),
         ("abc", "ABC" | "abstractmethod") => Some(AnnotationName::AbstractClasses),
-        ("enum", "Enum" | "IntEnum" | "StrEnum" | "Flag" | "IntFlag" | "auto") => {
+        ("enum", "Enum" | "IntEnum" | "StrEnum" | "Flag" | "IntFlag" | "auto" | "unique") => {
             Some(AnnotationName::EnumClasses)
         }
         ("typing" | "collections.abc", _) => AbstractCollection::named(module, name)
