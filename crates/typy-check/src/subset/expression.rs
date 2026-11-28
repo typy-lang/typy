@@ -284,13 +284,20 @@ impl Walker {
                 self.annotation(left);
                 self.annotation(right);
             }
+            // A whole annotation written as a string is read now; a string inside one is not
+            // yet, and beside `|` CPython raises `TypeError` before Python 3.14 where it
+            // evaluates the annotation, in a signature or a class body.
             Expr::Constant {
                 value: Constant::Str(_),
                 span,
             } => {
-                self.report(
+                let help = "write the whole annotation as one string, such as \
+                            `\"Node | None\"`; before Python 3.14, CPython raises `TypeError` \
+                            for a string beside `|` in a signature or a class body";
+                self.report_with_help(
                     *span,
                     planned("strings inside annotations", "1.0", RuleId::TYP_39),
+                    help,
                 );
             }
             other => self.expression(other),

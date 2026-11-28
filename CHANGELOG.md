@@ -332,6 +332,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- A string inside an annotation, such as `"Node" | None`, which is planned,
+  now says to write the whole annotation as one string, `"Node | None"`,
+  and that CPython 3.12 and 3.13 raise `TypeError` for a string beside `|`
+  in a signature or a class body (TYP-39).
 - `and` and `or` take operands of different types where only the result's
   truth is read, in a condition or under `not`, as in
   `if node and values:`; each operand is tested in turn. As a value, they

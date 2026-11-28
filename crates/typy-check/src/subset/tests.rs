@@ -471,3 +471,18 @@ fn a_keyword_repeated_in_a_call_is_a_syntax_error() {
         );
     }
 }
+
+#[test]
+fn a_string_inside_an_annotation_names_the_whole_string_form_and_cpython_s_error() {
+    let file = SourceFile::from_text(
+        FileId(0),
+        "app.py".into(),
+        "class Node:\n    next: 'Node' | None = None\n",
+    );
+    let tree = parse(&file, PythonFloor::V3_12).expect("the source parses");
+    let found = check(&tree).into_sorted(&Lookup(&file));
+    assert_eq!(found.len(), 1);
+    let help = found[0].help().unwrap_or_default();
+    assert!(help.contains("`\"Node | None\"`"), "{help}");
+    assert!(help.contains("before Python 3.14"), "{help}");
+}
