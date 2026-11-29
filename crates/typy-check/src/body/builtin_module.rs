@@ -21,6 +21,13 @@ pub(crate) const MATH_INTEGER: &str = "math.integer";
 /// The functions `math.integer` gives, each also a function of `math`.
 const INTEGER_FUNCTIONS: [&str; 6] = ["comb", "factorial", "gcd", "isqrt", "lcm", "perm"];
 
+/// Returns the built-in modules a program imports, without the private `_typy`.
+pub(crate) fn public_builtin_modules() -> impl Iterator<Item = &'static str> {
+    BUILTIN_MODULES
+        .into_iter()
+        .filter(|module| !module.starts_with('_'))
+}
+
 /// Returns whether `module` is a built-in module of TyPy; a program reads `math.integer` only
 /// where its Python floor gives it, which its imports check.
 pub(crate) fn is_builtin_module(module: &str) -> bool {

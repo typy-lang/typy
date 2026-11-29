@@ -5,7 +5,9 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::{Alias, Expr, Identifier, Stmt};
 use typy_source::{ModuleName, absolute_name};
 
-use super::builtin_module::{BuiltinName, MATH_INTEGER, ModuleFunction, is_builtin_module};
+use super::builtin_module::{
+    BuiltinName, MATH_INTEGER, ModuleFunction, is_builtin_module, public_builtin_modules,
+};
 use crate::check::{ANNOTATION_MODULES, AnnotationName, annotation_name};
 
 use super::{BodyChecker, Program};
@@ -136,7 +138,7 @@ impl Program {
                 {
                     for alias in names {
                         let found = annotation_name(base.as_str(), &alias.name.name)
-                            .ok_or_else(|| Box::new(not_given(&base, alias)))?;
+                            .ok_or_else(|| Box::new(not_given(base.as_str(), &alias.name)))?;
                         if let Some(refused) = self.newer_than_floor(&base, alias) {
                             return Err(Box::new(refused));
                         }
@@ -200,7 +202,7 @@ impl Program {
             .iter()
             .filter_map(|alias| {
                 if annotation_name(base.as_str(), &alias.name.name).is_none() {
-                    return Some(not_given(&base, alias));
+                    return Some(not_given(base.as_str(), &alias.name));
                 }
                 self.newer_than_floor(&base, alias)
             })
@@ -404,9 +406,14 @@ impl Program {
         if !self.standard.contains(top) {
             return Ok(());
         }
-        // The modules a later release gives (ADR-0093, ADR-0097).
+        // The modules a later release gives (ADR-0093, ADR-0097, ADR-0161).
         let planned = match top {
             "json" | "functools" | "argparse" | "logging" | "csv" => Some(("0.14", RuleId::LIB_36)),
+            "unittest" => Some(("1.0", RuleId::LIB_49)),
+            "weakref" => Some(("1.0", RuleId::MEM_07)),
+            "cmath" => Some(("1.0", RuleId::LEX_13)),
+            "threading" | "queue" | "concurrent" => Some(("1.1", RuleId::LIB_46)),
+            "asyncio" => Some(("1.1", RuleId::FUN_21)),
             _ => None,
         };
         Err(Box::new(match planned {
@@ -429,12 +436,23 @@ impl Program {
                 format!("TyPy does not provide the standard library module `{module}`"),
             )
             .with_rule(RuleId::LIB_08)
-            .with_help(
-                "TyPy provides `math`, `sys`, `dataclasses`, `abc`, `enum`, `typing`, \
-                 `collections.abc` and `types`",
-            ),
+            .with_help(provided_modules()),
         }))
     }
+}
+
+/// Returns the help that lists every standard library module TyPy provides (LIB-08): its
+/// built-in modules, the modules annotations read, and those it gives in Python.
+fn provided_modules() -> String {
+    let mut modules: Vec<&str> = public_builtin_modules()
+        .chain(ANNOTATION_MODULES)
+        .chain(typy_source::stdlib_modules())
+        .collect();
+    modules.sort_unstable();
+    modules.dedup();
+    let mut quoted: Vec<String> = modules.iter().map(|module| format!("`{module}`")).collect();
+    let last = quoted.pop().unwrap_or_default();
+    format!("TyPy provides {} and {last}", quoted.join(", "))
 }
 
 /// The names of `collections` a later release gives (LIB-41).
@@ -506,21 +524,21 @@ fn not_a_package(module: &ModuleName, span: Span) -> Diagnostic {
 /// Returns the error for a name of `typing`, `collections.abc`, `types` or `dataclasses` that
 /// TyPy does not give: one a later release gives, such as `Any`, `TypedDict` or some
 /// abstract collections, names that release, and any other name is not given (LIB-17).
-fn not_given(module: &ModuleName, alias: &Alias) -> Diagnostic {
-    let name = &alias.name.name;
-    if module.as_str() == "types" {
+pub(super) fn not_given(module: &str, given: &Identifier) -> Diagnostic {
+    let name = &given.name;
+    if module == "types" {
         return Diagnostic::new(
             DiagnosticCode::error(425),
-            alias.name.span,
+            given.span,
             format!("TyPy's `types` gives `TracebackType` and `ModuleType`, not `{name}`"),
         )
         .with_rule(RuleId::TYP_15);
     }
     // A generic is written with a type parameter list, which needs no `TypeVar` (GEN-01).
-    if module.as_str() == "typing" && matches!(name.as_str(), "TypeVar" | "Generic") {
+    if module == "typing" && matches!(name.as_str(), "TypeVar" | "Generic") {
         return Diagnostic::new(
             DiagnosticCode::error(201),
-            alias.name.span,
+            given.span,
             format!("`typing.{name}` is planned for TyPy 0.14 (GEN-21)"),
         )
         .with_rule(RuleId::GEN_21)
@@ -535,39 +553,48 @@ fn not_given(module: &ModuleName, alias: &Alias) -> Diagnostic {
     if let Some((release, rule)) = planned {
         return Diagnostic::new(
             DiagnosticCode::error(201),
-            alias.name.span,
+            given.span,
             format!("`{module}.{name}` is planned for TyPy {release} ({rule})"),
         )
         .with_rule(rule);
     }
     // The other names of `enum`, such as `member` and `verify`, come with the forms of enum
     // class they serve (CLS-64).
-    if module.as_str() == "enum" {
+    if module == "enum" {
         return Diagnostic::new(
             DiagnosticCode::error(201),
-            alias.name.span,
+            given.span,
             format!("`enum.{name}` is planned for TyPy 1.0 (CLS-64)"),
         )
         .with_rule(RuleId::CLS_64);
     }
-    let rule = if module.as_str() == "abc" {
+    let rule = if module == "abc" {
         RuleId::CLS_45
     } else {
         RuleId::LIB_17
     };
     Diagnostic::new(
         DiagnosticCode::error(425),
-        alias.name.span,
+        given.span,
         format!(
             "TyPy's `{module}` gives {}, not `{name}`",
-            listed(given_names(module.as_str()))
+            listed(given_names(module))
         ),
     )
     .with_rule(rule)
 }
 
-/// Returns the names TyPy gives of `typing`, `collections.abc` or `dataclasses`, each of
-/// which `annotation_name` resolves.
+/// Returns the first name TyPy gives of `module`, one of the modules annotations read, which
+/// a message shows as an example; `None` for any other module.
+pub(super) fn first_given(module: &str) -> Option<&'static str> {
+    ANNOTATION_MODULES
+        .contains(&module)
+        .then(|| given_names(module).first().copied())
+        .flatten()
+}
+
+/// Returns the names TyPy gives of a module that annotations read, which a refusal of
+/// another name of the module lists.
 fn given_names(module: &str) -> &'static [&'static str] {
     match module {
         "collections.abc" => &[
@@ -588,6 +615,7 @@ fn given_names(module: &str) -> &'static [&'static str] {
             "ValuesView",
             "ItemsView",
         ],
+        "types" => &["TracebackType", "ModuleType"],
         "dataclasses" => &["dataclass", "field"],
         "abc" => &["ABC", "abstractmethod"],
         "enum" => &[

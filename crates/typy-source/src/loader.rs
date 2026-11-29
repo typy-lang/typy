@@ -271,6 +271,11 @@ pub fn is_embedded_path(path: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// Returns the public standard library modules TyPy gives in Python, in order.
+pub fn stdlib_modules() -> impl Iterator<Item = &'static str> {
+    typy_stdlib::names().filter(|module| !module.starts_with('_'))
+}
+
 /// Returns the minor version of the Python 3 that adds `name` to the standard library module
 /// `module` TyPy gives in Python, for a name a Python after 3.12 adds (LIB-32).
 #[must_use]

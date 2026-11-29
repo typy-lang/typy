@@ -43,11 +43,13 @@ TyPy 0.12 provides these modules of the standard library:
 | `ctypes` | Calls into C libraries, with C objects, pointers, arrays and structures | [C interoperability](../extending/c-interop.md) |
 
 A module or name planned for a later release is refused with E0201,
-naming the release: `warnings` (LIB-38) in 0.13; `json`, `functools`,
-`argparse`, `logging` and `csv` (LIB-36) in 0.14; the rest of `os`
-(LIB-07) in 1.0; and `doctest` (LIB-48) in 2.0. Each other module is
-E0206. From the Python floor 3.15, `math` also gives `math.integer`
-(LIB-26).
+naming the release: `json`, `functools`, `argparse`, `logging` and `csv`
+(LIB-36) in 0.14; the rest of `os` (LIB-07), `unittest` (LIB-49),
+`weakref` (MEM-07) and `cmath` (LEX-13) in 1.0; `threading`, `queue`,
+`concurrent.futures` (LIB-46) and `asyncio` (FUN-21) in 1.1; and
+`doctest` (LIB-48) in 2.0. Each other module is E0206, whose help lists
+every module TyPy provides. From the Python floor 3.15, `math` also gives
+`math.integer` (LIB-26).
 
 Each module gives the results and messages of CPython 3.15, whatever the
 Python floor (ADR-0029). A function, a class, a method or a parameter

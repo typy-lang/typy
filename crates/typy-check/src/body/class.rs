@@ -108,6 +108,9 @@ impl BodyChecker<'_> {
         if let Some(refused) = self.declaration_read(value, attribute, span) {
             return Err(refused);
         }
+        if let Some(refused) = self.name_not_given(value, attribute) {
+            return Err(self.error(refused, span));
+        }
         let object = self.instance_object(value);
         // A narrowed attribute read from a path a call reset raises CPython's error (TYP-38).
         let object = Self::checked_for_attribute(object, &attribute.name);
@@ -115,6 +118,40 @@ impl BodyChecker<'_> {
             return Err(self.any_attribute(object, attribute, span));
         }
         Ok(object)
+    }
+
+    /// Returns the error for `module.name` of `typing`, `collections.abc`, `types`,
+    /// `dataclasses`, `abc` or `enum` where TyPy gives no such name, as `from module import
+    /// name` reports it, since such a module is read only through the names it gives.
+    pub(super) fn name_not_given(
+        &self,
+        value: &Expr,
+        attribute: &Identifier,
+    ) -> Option<Diagnostic> {
+        // `collections.abc.name` reads the module `collections.abc` through `collections`.
+        let (id, submodule) = match value {
+            Expr::Name { id, .. } => (id, None),
+            Expr::Attribute {
+                value: inner,
+                attribute: submodule,
+                ..
+            } => match inner.as_ref() {
+                Expr::Name { id, .. } => (id, Some(&submodule.name)),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        if self.locals.contains_key(id) {
+            return None;
+        }
+        let bound = self.program.annotation_modules.get(id)?;
+        let module = submodule.map_or_else(|| bound.clone(), |name| format!("{bound}.{name}"));
+        if !crate::check::ANNOTATION_MODULES.contains(&module.as_str())
+            || crate::check::annotation_name(&module, &attribute.name).is_some()
+        {
+            return None;
+        }
+        Some(super::import::not_given(&module, attribute))
     }
 
     /// Returns `object.name` read through a dispatcher: of a protocol value, the member of the

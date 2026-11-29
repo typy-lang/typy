@@ -136,6 +136,12 @@ impl BodyChecker<'_> {
                 id,
                 span: name_span,
             } => self.call(id, *name_span, arguments, keywords, span),
+            // A name `typing`, `types` or the other modules read by their names do not give.
+            Expr::Attribute {
+                value, attribute, ..
+            } if let Some(refused) = self.name_not_given(value, attribute) => {
+                self.error(refused, span)
+            }
             Expr::Attribute {
                 value, attribute, ..
             } => self.method_call(value, attribute, arguments, keywords, span),

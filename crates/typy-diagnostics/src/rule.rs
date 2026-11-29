@@ -374,6 +374,8 @@ impl RuleId {
     pub const LEX_11: Self = Self("LEX-11");
     /// A template string (PEP 750) shall evaluate to a `string.templatelib.Template` whose `strings`, `interpolations` and `values`, iteration and `+` are CPython's, under a Python floor of 3.14 or later.
     pub const LEX_12: Self = Self("LEX-12");
+    /// An imaginary literal shall be a `complex` value, and `complex` shall be accepted with CPython's arithmetic, comparisons, `abs`, `repr`, `complex()` and the `cmath` module, in place of the rejection LEX-08 gives up to then.
+    pub const LEX_13: Self = Self("LEX-13");
     /// `print` with `sep` and `end`, `len`, `range`, `abs`, `min`, `max`, `int`, `float`, `str`, `bool`, `repr`, `ord` and `chr` shall be available.
     pub const LIB_01: Self = Self("LIB-01");
     /// `list`, `dict`, `set`, `tuple`, `sorted`, `reversed`, `enumerate`, `zip`, `sum`, `any`, `all` and `round` shall be available.
@@ -454,14 +456,20 @@ impl RuleId {
     pub const LIB_43: Self = Self("LIB-43");
     /// `enumerate`, `zip` and `reversed` objects shall be values a program stores, passes and steps with `next`, of CPython's types, as well as in a loop, a comprehension or an argument.
     pub const LIB_45: Self = Self("LIB-45");
+    /// `threading`, `queue` and `concurrent.futures` shall run threads in parallel over shared objects, with biased reference counts (MEM-12, ADR-0096).
+    pub const LIB_46: Self = Self("LIB-46");
     /// `doctest` shall run the examples of a module's docstrings as CPython runs them (OI-43, OI-54).
     pub const LIB_48: Self = Self("LIB-48");
+    /// `unittest` shall find and run a module's test cases, their test methods and their results as CPython's `unittest` does.
+    pub const LIB_49: Self = Self("LIB-49");
     /// A `stacklevel` of `warnings.warn` of 3 or more, or computed when the program runs, its `skip_file_prefixes`, a call of it with `stacklevel=2` inside a `lambda`, and a function that warns for its caller read as a value shall be accepted, naming the place CPython names, and `re` shall give the `FutureWarning` CPython gives for a doubtful set in a pattern, such as `[[a]`, at the program's call.
     pub const LIB_50: Self = Self("LIB-50");
     /// A standard library module written in typed Python shall give the names and parameters Python 3.15 adds to it, such as `padded` and `wrapcol` of `base64.b64encode`, the alphabets and the base 32 and base 85 functions of `binascii`, `re.prefixmatch` and `^` of `collections.Counter`, and shall give `warnings.deprecated` of Python 3.13, which is a class with `__call__` (CLS-57), and `copy.replace` of Python 3.13, with the `__replace__` of dataclasses, named tuples and the classes of `datetime`.
     pub const LIB_51: Self = Self("LIB-51");
     /// Codecs and error handlers held in variables (1.0).
     pub const LIB_52: Self = Self("LIB-52");
+    /// `weakref.ref` shall be available.
+    pub const MEM_07: Self = Self("MEM-07");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
     pub const MEM_08: Self = Self("MEM-08");
     /// A program shall be built from several `.py` files, found from the main file's directory and from paths set in `typy.toml`.
@@ -775,6 +783,7 @@ impl RuleId {
         Self::LEX_10,
         Self::LEX_11,
         Self::LEX_12,
+        Self::LEX_13,
         Self::LIB_01,
         Self::LIB_02,
         Self::LIB_03,
@@ -815,10 +824,13 @@ impl RuleId {
         Self::LIB_42,
         Self::LIB_43,
         Self::LIB_45,
+        Self::LIB_46,
         Self::LIB_48,
+        Self::LIB_49,
         Self::LIB_50,
         Self::LIB_51,
         Self::LIB_52,
+        Self::MEM_07,
         Self::MEM_08,
         Self::MOD_01,
         Self::MOD_02,

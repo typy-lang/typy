@@ -20,7 +20,9 @@ mod version;
 pub use built_in_import::WARNINGS;
 pub use lazy::{is_lazy, lazy_modules};
 pub use line_index::LineIndex;
-pub use loader::{ANNOTATION_MODULES, Import, absolute_name, is_embedded_path, name_added_in};
+pub use loader::{
+    ANNOTATION_MODULES, Import, absolute_name, is_embedded_path, name_added_in, stdlib_modules,
+};
 pub use main_source::{CODE_PATH, MainSource};
 pub use module::{Module, ModuleName, ModuleNameError};
 pub use parse::{MAX_DEPTH, Parsed, parse, parse_with_warnings};

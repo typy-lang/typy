@@ -142,7 +142,7 @@ fn typ_18_what_no_typing_value_gives_is_refused_with_the_reason() {
         (
             "import typing\nprint(typing)\n",
             "E0202",
-            "the module `typing` is read through its names, such as `typing.Optional`, and is \
+            "the module `typing` is read through its names, such as `typing.Iterator`, and is \
              no value itself",
         ),
         (

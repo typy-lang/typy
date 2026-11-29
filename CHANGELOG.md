@@ -424,6 +424,18 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- `import unittest`, `weakref` and `cmath` are refused with E0201 naming
+  1.0 (LIB-49, MEM-07, LEX-13), and `import threading`, `queue`,
+  `concurrent.futures` and `asyncio` naming 1.1 (LIB-46, FUN-21), where
+  they were E0206. The help of E0206 lists every module TyPy provides,
+  where it listed eight of them (LIB-08).
+- A name that `typing`, `collections.abc`, `types`, `dataclasses`, `abc`
+  or `enum` does not give in TyPy, read through the module, such as
+  `types.SimpleNamespace(a=1)`, is refused as `from types import
+  SimpleNamespace` is: E0425, listing the names the module gives, or
+  E0201 for a planned name. Before, it said the module is no value. A
+  module read as a value is shown with a name it gives, such as
+  `typing.Iterator`, where every module was shown with `Optional`.
 - `typing.TypeVar` and `Generic`, `int ** int` with an exponent that is not
   a literal, `del` of a variable, and a codec or error handler held in a
   variable are refused naming the release that brings them: 0.14 for the

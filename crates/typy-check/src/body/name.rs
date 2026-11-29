@@ -381,10 +381,15 @@ impl BodyChecker<'_> {
             .get(id)
             .filter(|module| module.as_str() != "ctypes" && !module.starts_with("ctypes."));
         let message = if let Some(module) = module {
-            format!(
-                "the module `{module}` is read through its names, such as `{id}.Optional`, \
-                 and is no value itself"
-            )
+            match super::import::first_given(module) {
+                Some(name) => format!(
+                    "the module `{module}` is read through its names, such as \
+                     `{module}.{name}`, and is no value itself"
+                ),
+                None => format!(
+                    "the module `{module}` is read through its names and is no value itself"
+                ),
+            }
         } else if self.program.annotation_names.contains_key(id) {
             format!("`{id}` is read only in annotations, `isinstance` and class patterns")
         } else {
