@@ -268,6 +268,7 @@ fn big(text: &str) -> *mut ObjectHeader {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Miri cannot call the C maths library's `pow`")]
 fn typ_25_two_ints_raise_to_an_int_or_for_a_negative_exponent_a_float() {
     let (two, ten, minus_one, zero) = (int(2), int(10), int(-1), int(0));
     let truth = crate::boxed::typy_rt_box_bool(true);

@@ -354,7 +354,11 @@ fn a_float_is_in_a_range_as_the_whole_number_it_holds() {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(!super::typy_rt_range_contains_float(evens, value));
         }
-        assert!(super::typy_rt_range_contains_float(huge, 2.0_f64.powi(70)));
+        // 2 ** 70, written as its bits, since Miri's `powi` is not exact.
+        assert!(super::typy_rt_range_contains_float(
+            huge,
+            f64::from_bits(0x4450_0000_0000_0000)
+        ));
         assert!(!super::typy_rt_range_contains_float(huge, 1e300));
     }
     release(evens);

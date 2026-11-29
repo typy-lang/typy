@@ -118,6 +118,7 @@ fn listed(path: &str) -> Result<Vec<String>, String> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Miri does not open files without disabling isolation")]
 fn lib_35_entries_are_made_listed_renamed_and_removed() {
     let scratch = Scratch::new("cycle");
     assert_eq!(mkdir(&scratch.path("sub"), 0o755), 0);

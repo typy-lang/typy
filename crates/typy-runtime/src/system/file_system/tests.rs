@@ -108,6 +108,7 @@ fn raised(exception: *mut crate::exception::ExceptionObject) -> String {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Miri does not open files without disabling isolation")]
 fn lib_35_stat_gives_the_fields_of_a_file_and_of_a_link() {
     let scratch = Scratch::new("stat");
     std::fs::write(scratch.0.join("data.txt"), b"12345").unwrap();
@@ -129,6 +130,7 @@ fn lib_35_stat_gives_the_fields_of_a_file_and_of_a_link() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Miri does not open files without disabling isolation")]
 fn lib_35_stat_of_a_missing_path_gives_its_error_number_and_a_null_byte_raises() {
     let scratch = Scratch::new("missing");
     let missing = ints(stat(&scratch.path("none"), true).value);
@@ -139,6 +141,7 @@ fn lib_35_stat_of_a_missing_path_gives_its_error_number_and_a_null_byte_raises()
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Miri does not open files without disabling isolation")]
 fn lib_35_fstat_names_the_descriptor_only_when_asked() {
     let open = typy_rt_system_fstat(inline(0).unwrap(), true);
     assert_eq!(ints(open.value).len(), 13);
@@ -150,6 +153,10 @@ fn lib_35_fstat_names_the_descriptor_only_when_asked() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "Miri does not read the working directory without disabling isolation"
+)]
 fn lib_35_the_working_directory_and_a_link_target_are_bytes() {
     let directory = bytes(typy_rt_system_getcwd().value);
     assert_eq!(
@@ -180,6 +187,10 @@ fn lib_35_strerror_gives_the_text_of_an_error_number() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "Miri hides the environment without disabling isolation"
+)]
 fn lib_35_getenv_and_home_give_a_value_or_nothing() {
     let path = byte_items(with_text("PATH", typy_rt_system_getenv).value);
     assert_eq!(path, [std::env::var("PATH").unwrap().into_bytes()]);

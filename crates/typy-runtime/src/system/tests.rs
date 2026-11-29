@@ -92,6 +92,10 @@ fn lib_30_urandom_gives_bytes_and_refuses_a_negative_count() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "Miri does not read the real-time clock without disabling isolation"
+)]
 fn lib_30_clocks_move_forward_and_sleep_refuses_a_negative_time() {
     let (first, later) = (typy_rt_system_clock(word(1)), typy_rt_system_clock(word(1)));
     assert!(later >= first);
