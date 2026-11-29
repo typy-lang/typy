@@ -1,5 +1,7 @@
 //! Reference counting of heap objects (ADR-0001, MEM-01).
 
+mod deferred;
+
 use crate::header::{
     BIG_INT_TYPE_ID, BYTES_TYPE_ID, DICT_TYPE_ID, DICT_VIEW_TYPE_ID, EXCEPTION_TYPE_ID, IMMORTAL,
     INSTANCE_TYPE_ID, ITERATOR_TYPE_ID, LIST_TYPE_ID, ObjectHeader, RANGE_TYPE_ID, SET_TYPE_ID,
@@ -46,14 +48,39 @@ pub unsafe extern "C" fn typy_rt_decrement(object: *mut ObjectHeader) {
     unsafe {
         match (*object).reference_count {
             IMMORTAL => {}
-            1 => {
-                let type_id = (*object).type_id;
-                // This was the last reference, so nothing else uses the object.
-                destroy(object, type_id);
-            }
+            // This was the last reference, so nothing else uses the object.
+            1 => release(object),
             count => (*object).reference_count = count - 1,
         }
     }
+}
+
+/// Frees an object whose last reference went, with at most `deferred::DEPTH` releases nested:
+/// an object reached deeper waits, and the outermost release frees what waits one at a time,
+/// so a chain of any length is freed on a stack of bounded depth (MEM-01).
+///
+/// # Safety
+///
+/// `object` points to a live object that nothing else refers to.
+unsafe fn release(object: *mut ObjectHeader) {
+    let outermost = match deferred::enter(object) {
+        deferred::Turn::Waits => return,
+        deferred::Turn::Outermost => true,
+        deferred::Turn::Nested => false,
+    };
+    // SAFETY: the caller's guarantee.
+    unsafe { destroy(object, (*object).type_id) };
+    if outermost {
+        loop {
+            let waiting = deferred::next();
+            if waiting.is_null() {
+                break;
+            }
+            // SAFETY: an object waits only once its last reference went, and is freed once.
+            unsafe { destroy(waiting, (*waiting).type_id) };
+        }
+    }
+    deferred::leave();
 }
 
 /// Adds a reference to an `int` word when it points to a large integer.

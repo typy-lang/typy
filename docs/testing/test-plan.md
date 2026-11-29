@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.125 |
+| Version | 1.126 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -642,7 +642,7 @@ that the specification does not define.
 | LIB-49 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-49_*.py` comparing the report of a test run with CPython once given |
 | LIB-50 | 1.0 | IT | `tests/conformance/lib/LIB-50_*` for each refusal while it is planned; the same programs compared with CPython once given |
 | LIB-51 | 1.0 | UT, IT | the typeshed comparison of each addition, as for LIB-32; `tests/conformance/lib/LIB-51_*.py` for the refusal while it is planned, then at the floor 3.15, and for `warnings.deprecated` and `copy.replace` at 3.13 |
-| MEM-01 | 0.1 | UT, IT | `typy-runtime` unit tests; `tests/conformance/mem/MEM-01_*.py` under sanitizers |
+| MEM-01 | 0.1 | UT, IT | `typy-runtime` unit tests, `crates/typy-runtime/src/refcount/deferred/tests.rs` for a chain of a million lists; `tests/conformance/mem/MEM-01_*.py` under sanitizers, among them chains of 300000 instances, lists, dicts and tuples |
 | MEM-02 | 0.2 | UT, IT | `typy-runtime` list unit tests; `tests/conformance/dat/DAT-07_*.py`, which name MEM-02, also under the sanitizers |
 | MEM-03 | 0.5 | UT, IT | `crates/typy-tyir/src/escape/tests.rs` for each way an instance escapes; `crates/typy-runtime/src/instance/tests.rs` for a frame block made, reused and released; `crates/typy-lower/tests/integration/frames.rs` for the instances programs hold in frames; `crates/typy-codegen/tests/codegen.rs` for the block and the release before each return; `tests/conformance/mem/MEM-03_*.py` under sanitizers |
 | MEM-04 | 0.2 | UT, IT | `typy-lower` lowering tests of the counting; `tests/conformance/mem/MEM-04_*.py` under sanitizers |

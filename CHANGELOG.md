@@ -500,6 +500,10 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- Releasing the last reference to a long chain of objects, such as 100000
+  instances linked through an attribute or 300000 nested lists, no longer
+  ends the program with a segmentation fault: the runtime frees the chain
+  on a stack of bounded depth, as CPython does (MEM-01, ADR-0170).
 - An override may name a parameter the base method takes by position only
   as it likes, as CPython and type checkers allow, where it was refused
   with E0404 (CLS-04).
