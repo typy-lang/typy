@@ -218,3 +218,33 @@ fn each_c_type_takes_the_values_ctypes_converts() {
     assert_eq!(CType::CharPointer.result_type(), optional_bytes);
     assert_eq!(CType::UInt64.result_type(), Type::Int);
 }
+
+#[test]
+fn ffi_11_an_object_of_a_derived_structure_may_stand_where_its_base_is() {
+    let int = CData::Scalar(CType::Int32);
+    let base = std::sync::Arc::new(super::StructureClass::new(
+        0,
+        "Point",
+        "__main__",
+        vec![("x".to_owned(), int.clone())],
+    ));
+    let derived = std::sync::Arc::new(super::StructureClass::declared(
+        (1, "Point3", "__main__"),
+        false,
+        Some(std::sync::Arc::clone(&base)),
+        (super::LayoutOptions::default(), Vec::new()),
+    ));
+    let (base, derived) = (CData::Structure(base), CData::Structure(derived));
+    assert!(base.may_be(&derived) && !derived.may_be(&base));
+    let three = CData::Array(Box::new(int.clone()), Some(3));
+    let four = CData::Array(Box::new(int.clone()), Some(4));
+    let some = CData::Array(Box::new(int.clone()), None);
+    let doubles = CData::Array(Box::new(CData::Scalar(CType::Double)), None);
+    assert!(!three.may_be(&four) && three.may_be(&some) && some.may_be(&three));
+    assert!(!some.may_be(&doubles));
+    let to_base = CData::Pointer(Box::new(base.clone()));
+    assert!(to_base.accepts(&Type::CData(derived.clone()), true));
+    assert!(CData::Pointer(Box::new(int.clone())).accepts(&Type::CData(int.clone()), true));
+    assert!(!CData::Pointer(Box::new(int)).accepts(&Type::CData(derived.clone()), true));
+    assert!(base.accepts(&Type::CData(derived), false));
+}

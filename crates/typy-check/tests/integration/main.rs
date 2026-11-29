@@ -60,6 +60,7 @@ mod self_type;
 mod sys;
 mod type_aliases;
 mod type_objects;
+mod typed_dicts;
 mod typing_names;
 mod typing_values;
 mod unions;

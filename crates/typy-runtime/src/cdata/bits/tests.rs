@@ -44,6 +44,7 @@ fn a_bit_field_wraps_to_its_width_and_reads_by_its_sign() {
     assert_eq!(written(object, &UINT, (0, 0, 3), 9), 1);
     assert_eq!(written(object, &INT, (0, 3, 4), 8), -8);
     assert_eq!(written(object, &INT, (0, 3, 4), -3), -3);
+    assert_eq!(written(object, &INT, (4, 0, 4), 3), 3);
     // The field beside it kept its bits.
     assert_eq!(written(object, &UINT, (0, 0, 3), 5), 5);
     // SAFETY: the object is live.

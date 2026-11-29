@@ -83,7 +83,9 @@ pub unsafe extern "C" fn typy_rt_cdata_get_bits(
         read_unit(address, width)
     };
     let bits = stored.checked_shr(shift).unwrap_or(0) & mask(size);
-    let value = if signed(class) && size > 0 && bits >> (size - 1) & 1 == 1 {
+    // A layout gives a bit field one bit or more, so its top bit is bit `size - 1`.
+    let top = size.checked_sub(1).map_or(0, |top| bits >> top & 1);
+    let value = if signed(class) && top == 1 {
         i128::from(bits) - (1_i128 << size)
     } else {
         i128::from(bits)

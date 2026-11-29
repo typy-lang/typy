@@ -69,16 +69,13 @@ pub unsafe extern "C" fn typy_rt_cdata_get_char(object: *mut CDataObject) -> *mu
     byte_bytes(unsafe { (*object).address.read() })
 }
 
-/// Returns CPython's `TypeError` text for a value `c_char` does not take, whose description
-/// is `given`.
-fn char_expected(given: &str, length: usize) -> MessageBuffer {
+/// Returns CPython's `TypeError` text for `bytes` of `length` bytes given where `c_char`
+/// takes one.
+fn char_expected(length: usize) -> MessageBuffer {
     let mut message = MessageBuffer::new();
     message.push_str("one character bytes, bytearray, or an integer in range(256) expected, not ");
-    message.push_str(given);
-    if given == "bytes" {
-        message.push_str(" of length ");
-        message.push_number(i64::try_from(length).unwrap_or(i64::MAX));
-    }
+    message.push_str("bytes of length ");
+    message.push_number(i64::try_from(length).unwrap_or(i64::MAX));
     message
 }
 
@@ -107,7 +104,7 @@ pub unsafe extern "C" fn typy_rt_cdata_set_char_bytes(
         unsafe { (*object).address.write(*byte) };
         return core::ptr::null_mut();
     }
-    char_expected("bytes", data.len()).raise(ExceptionKind::TypeError)
+    char_expected(data.len()).raise(ExceptionKind::TypeError)
 }
 
 /// Sets a `c_char` to the byte an `int` word stands for, raising `TypeError` outside
@@ -499,10 +496,7 @@ pub unsafe extern "C" fn typy_rt_ctypes_char_argument(
     let data = unsafe { bytes_of(bytes) };
     match data {
         [byte] => Raising::ok(inline(i64::from(*byte)).unwrap_or(0)),
-        _ => Raising::error(
-            0,
-            argument_error(position, &char_expected("bytes", data.len())),
-        ),
+        _ => Raising::error(0, argument_error(position, &char_expected(data.len()))),
     }
 }
 

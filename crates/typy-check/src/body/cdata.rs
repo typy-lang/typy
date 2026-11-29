@@ -252,9 +252,9 @@ impl BodyChecker<'_> {
         }
     }
 
-    /// Checks `class(arguments)`: a scalar takes its value, or none for zero; an array its
-    /// items, the rest zero; a pointer class the object it points to, or none for null; a
-    /// structure its fields' values.
+    /// Checks `class(arguments)` of a class other than a structure, which `structure_new`
+    /// makes: a scalar takes its value, or none for zero; an array its items, the rest zero;
+    /// a pointer class the object it points to, or none for null.
     pub(super) fn cdata_new(
         &mut self,
         class: &CData,
@@ -263,9 +263,6 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> TypedExpr {
         let name = class.class_name();
-        if let CData::Structure(structure) = class {
-            return self.new_structure(structure, arguments, keywords, span);
-        }
         if let Some(keyword) = keywords.first() {
             for argument in arguments {
                 self.expression(argument);
@@ -320,20 +317,6 @@ impl BodyChecker<'_> {
             }
             _ => self.ctypes_arity(name, "0 or 1", arguments, &[], span),
         }
-    }
-
-    /// Checks `S(arguments)` of a structure class: positional arguments give the fields in
-    /// order, and keywords give fields by name, each once.
-    fn new_structure(
-        &mut self,
-        structure: &StructureClass,
-        arguments: &[Expr],
-        keywords: &[Keyword],
-        span: Span,
-    ) -> TypedExpr {
-        let structure = Arc::new(structure.clone());
-        let class = Self::cdata_class(CData::Structure(Arc::clone(&structure)), span);
-        self.structure_new(class, &structure, (arguments, keywords), span)
     }
 
     /// Returns the values `arguments` and `keywords` give the fields of `structure`, each with

@@ -188,3 +188,36 @@ print(q.y, (Point * 2)(p)[0].x)
         assert!(text.contains(shown), "{shown} missing from\n{text}");
     }
 }
+
+#[test]
+fn ffi_10_casts_buffers_and_arguments_of_every_type_lower_to_verified_calls() {
+    let source = "\
+import ctypes
+
+libc = ctypes.CDLL(None)
+libc.toupper.argtypes = [ctypes.c_char]
+libc.toupper.restype = ctypes.c_char
+libc.wcslen.argtypes = [ctypes.c_wchar_p]
+libc.wcslen.restype = ctypes.c_size_t
+count = 3
+maybe = ctypes.pointer(ctypes.c_int(1)) if count else None
+data = b'abc' if count else None
+print(ctypes.cast(maybe, ctypes.c_void_p).value, ctypes.cast(data, ctypes.c_char_p).value)
+print(ctypes.cast(True, ctypes.c_void_p).value, ctypes.create_string_buffer(b'x', True).raw)
+rows = ctypes.pointer((ctypes.c_int * count)())
+wide = (ctypes.c_wchar * 4)('a', 'b')
+print(rows.contents[0], libc.toupper(True), libc.wcslen(wide))
+";
+    let module = lower(source);
+    typy_tyir::verify(&module).unwrap();
+    let text = print(&module);
+    for function in [
+        "ctypes_cast",
+        "ctypes_cast_bytes",
+        "ctypes_cast_address",
+        "ctypes_string_buffer",
+        "cdata_pointer_to",
+    ] {
+        assert!(text.contains(function), "{function} missing from\n{text}");
+    }
+}

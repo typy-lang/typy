@@ -84,7 +84,21 @@ fn a_registered_class_is_the_one_a_request_gives() {
         length: 7,
         ..class("c_int_Array_7", ARRAY, 0, 28)
     };
-    let list = [&raw const EMITTED, core::ptr::null()];
+    static POINTER_FIRST: CDataClass = CDataClass {
+        item: &raw const INT,
+        ..class("LP_c_int", POINTER, 0, 8)
+    };
+    static DOUBLES: CDataClass = CDataClass {
+        item: &raw const DOUBLE,
+        length: 7,
+        ..class("c_double_Array_7", ARRAY, 0, 56)
+    };
+    let list = [
+        &raw const POINTER_FIRST,
+        &raw const DOUBLES,
+        &raw const EMITTED,
+        core::ptr::null(),
+    ];
     // SAFETY: the list lives until it is replaced below.
     unsafe { typy_rt_cdata_register(list.as_ptr()) };
     let found = array_class(&INT, inline(7).unwrap(), PROGRAM_MODULE).unwrap();

@@ -214,17 +214,20 @@ fn hidden_statement(statement: &Stmt, (id, name, kind): (u32, &str, MemberKind))
                 first.annotation = Some(annotation);
             }
         }
-        Stmt::Assign { targets, .. } => {
-            if let Some(Expr::Name { id: target, .. }) = targets.first_mut() {
-                *target = hidden_name;
-            }
+        // `member_of` takes an assignment to one name only.
+        Stmt::Assign { targets, span, .. } => {
+            *targets = vec![Expr::Name {
+                id: hidden_name,
+                span: *span,
+            }];
         }
         Stmt::AnnAssign {
             target, annotation, ..
         } => {
-            if let Expr::Name { id: target, .. } = target {
-                *target = hidden_name;
-            }
+            *target = Expr::Name {
+                id: hidden_name,
+                span: target.span(),
+            };
             // `ClassVar[T]` of a class body is `T` at module level.
             if let Expr::Subscript { value, index, .. } = annotation
                 && (matches!(value.as_ref(), Expr::Name { id, .. } if id == "ClassVar")

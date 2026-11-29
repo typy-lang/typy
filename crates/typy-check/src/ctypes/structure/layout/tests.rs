@@ -29,6 +29,28 @@ fn requests(fields: &[(&'static str, CType, Option<u32>)]) -> Vec<FieldRequest> 
 fn each_layout_places_its_fields_where_cpython_does() {
     let cases: Vec<Case> = vec![
         (
+            "ms shared",
+            false,
+            LayoutOptions {
+                microsoft: Some(true),
+                ..LayoutOptions::default()
+            },
+            vec![("a", CType::Int32, Some(3)), ("b", CType::Int32, Some(4))],
+            (4, 4),
+            vec![(0, Some((0, 3))), (0, Some((3, 4)))],
+        ),
+        (
+            "pack alone",
+            false,
+            LayoutOptions {
+                pack: Some(1),
+                ..LayoutOptions::default()
+            },
+            vec![("a", CType::Char, None), ("b", CType::Int32, None)],
+            (5, 1),
+            vec![(0, None), (1, None)],
+        ),
+        (
             "gcc bits",
             false,
             LayoutOptions::default(),

@@ -268,3 +268,37 @@ fn an_object_of_a_derived_structure_is_written_where_its_base_is() {
         }
     }
 }
+
+#[test]
+fn classes_of_another_kind_length_type_or_item_are_of_another_shape() {
+    let classes = classes();
+    let longer = CDataClass {
+        item: &raw const INT,
+        length: 4,
+        ..class("c_int_Array_4", super::super::ARRAY, 0, 12)
+    };
+    let doubles = CDataClass {
+        item: &raw const DOUBLE,
+        length: 3,
+        ..class("c_double_Array_3", super::super::ARRAY, 0, 12)
+    };
+    let point = class("Point", STRUCTURE, 0, 12);
+    let to_int = CDataClass {
+        item: &raw const INT,
+        ..class("LP_c_int", POINTER, 0, 8)
+    };
+    assert!(!super::same_shape(&classes.array, &classes.pointer));
+    assert!(!super::same_shape(&classes.array, &longer));
+    assert!(!super::same_shape(&classes.array, &doubles));
+    assert!(!super::same_shape(&INT, &super::super::tests::ULONG));
+    assert!(!super::same_shape(&point, &classes.array));
+    assert!(super::same_shape(&classes.pointer, &to_int));
+    // SAFETY: each object is made, used and dropped here.
+    unsafe {
+        let holder = typy_rt_cdata_new(&raw const classes.pointer);
+        let alike = typy_rt_cdata_new(&raw const to_int);
+        assert!(typy_rt_cdata_set_pointer_checked(holder, alike).is_null());
+        drop_object(alike);
+        drop_object(holder);
+    }
+}

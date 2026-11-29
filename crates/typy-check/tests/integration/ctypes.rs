@@ -599,3 +599,112 @@ fn structures_of_two_other_modules_are_each_found_in_their_own_module() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn ffi_11_members_layout_attributes_and_casts_a_program_may_use_are_accepted() {
+    let source = "from typing import ClassVar\nimport typing\n\n\n\
+                  class Base(ctypes.Structure):\n    _fields_ = [(\"x\", c_int)]\n    \
+                  limit: ClassVar[int] = 3\n    other: typing.ClassVar[int] = 4\n    \
+                  values: list[int] = [1]\n\n    \
+                  def __init__(self, x: int) -> None:\n        super().__init__(x)\n\n    \
+                  def __doubled(self) -> int:\n        return self.x * 2\n\n    \
+                  @classmethod\n    def make(cls) -> \"Base\":\n        return cls(1)\n\n\n\
+                  class Derived(Base):\n    pass\n\n\n\
+                  made = Derived.make()\n\
+                  print(made.x, Base.limit + Base.other, Base.values)\n\n\n\
+                  class Gcc(ctypes.Structure):\n    _layout_ = \"gcc-sysv\"\n    \
+                  _fields_ = [(\"a\", c_int)]\n\n\n\
+                  class Unlaid(ctypes.Structure):\n    _layout_ = \"gcc-sysv\"\n    _pack_ = 1\n\n\n\
+                  class Packed(ctypes.Union):\n    _pack_ = 1\n    _fields_ = [(\"a\", c_int)]\n\n\n\
+                  class Plain:\n    _fields_ = 1\n\n\n\
+                  Plain._fields_ = 2\n\
+                  n = 2\n\
+                  Pointed = ctypes.POINTER(c_int * n)\n\
+                  maybe = ctypes.pointer(c_int(1)) if n else None\n\
+                  print(ctypes.cast(maybe, ctypes.c_void_p).value is not None, Pointed)\n";
+    assert_eq!(refused(source), Vec::<String>::new());
+}
+
+#[test]
+fn ffi_11_each_use_of_a_structure_member_ctypes_would_refuse_is_an_error() {
+    let members = "class Shape(ctypes.Structure):\n    _fields_ = [(\"x\", c_int)]\n    \
+                   count: int = 0\n\n    \
+                   def area(self) -> int:\n        return 1\n\n    \
+                   @property\n    def value(self) -> int:\n        return self.x\n\n    \
+                   @value.setter\n    def value(self, given: int) -> None:\n        \
+                   self.x = given\n\n\n\
+                   class Named(ctypes.Structure):\n    _fields_ = [(\"name\", ctypes.c_char * 3)]\n\n\n\
+                   shape = Shape()\n";
+    for (source, message) in [
+        ("shape.x()\n", "E04"),
+        ("shape.nothing()\n", "E04"),
+        (
+            "shape.value = 'x'\n",
+            "E0402 the property `Shape.value` takes an int",
+        ),
+        ("shape.value = missing\n", "E0205"),
+        (
+            "Shape.area = 5\n",
+            "E0201 assigning `area` of the structure class `Shape`",
+        ),
+        (
+            "Shape.count = 'x'\n",
+            "E0402 `Shape.count` was declared as int",
+        ),
+        ("Shape.count = missing\n", "E0205"),
+        ("Named(5)\n", "E0404 the field `name` of `Named` is an int"),
+        ("Named(missing)\n", "E0205"),
+        ("print((c_int * 2)().value)\n", "E0412"),
+        ("ctypes.pointer(c_int(1)).contents = missing\n", "E0205"),
+        ("numbers = (c_int * 2)()\nnumbers.value = 5\n", "E0412"),
+        (
+            "text = ctypes.create_string_buffer(2)\ntext.value = 5\n",
+            "E0402 the `value` of `c_char_Array` takes a bytes",
+        ),
+        (
+            "text = ctypes.create_string_buffer(2)\ntext.value = missing\n",
+            "E0205",
+        ),
+        ("print((ctypes.c_wchar * 2)().raw)\n", "E0412"),
+        (
+            "class Other(Shape):\n    def size(self) -> int:\n        return super().width()\n",
+            "E0201 `super().width` in a method of a structure class",
+        ),
+        (
+            "class Wrong(ctypes.Structure):\n    @value.setter\n    def size(self, v: int) -> None:\n        pass\n",
+            "E0201 a decorator other than",
+        ),
+        (
+            "class Twice(ctypes.Structure):\n    a = b = 1\n",
+            "E0201 a statement other than a `def` or an assignment to one name",
+        ),
+        ("ctypes.byref(missing)\n", "E0205"),
+        ("ctypes.cast(missing, ctypes.c_void_p)\n", "E0205"),
+        ("ctypes.cast(None, missing)\n", "E0205"),
+        (
+            "ctypes.cast(None, c_int * 2)\n",
+            "E0404 `ctypes.cast` casts to a pointer class",
+        ),
+        ("ctypes.create_string_buffer(b'x', missing)\n", "E0205"),
+    ] {
+        let found = refused(&format!("{members}{source}"));
+        assert!(
+            found.iter().any(|each| each.starts_with(message)),
+            "{source}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn ffi_11_a_structure_of_another_module_is_reached_through_its_names() {
+    let shapes = "import ctypes\n\n\nclass Point(ctypes.Structure):\n    \
+                  _fields_ = [(\"x\", ctypes.c_int)]\n    UNIT: int = 10\n\n    \
+                  def total(self) -> int:\n        return self.x + Point.UNIT\n";
+    let app = "import shapes\nfrom shapes import Point\n\n\
+               point = Point(1)\nprint(point.total(), Point.UNIT)\n\
+               Point.UNIT = 4\nshapes.Point.UNIT = 5\n";
+    assert_eq!(
+        crate::common::codes(&[("app.py", app), ("shapes.py", shapes)]),
+        Vec::<String>::new()
+    );
+}

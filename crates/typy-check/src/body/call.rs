@@ -67,7 +67,10 @@ impl BodyChecker<'_> {
                 let made = self.instance_made(class, arguments, keywords, span);
                 Some(self.abstract_made(class, made))
             }
-            Type::CDataClass(class) => Some(self.cdata_new(class, arguments, keywords, span)),
+            Type::CDataClass(class) => {
+                let class = Self::cdata_class(class.clone(), span);
+                Some(self.cdata_new_value(class, arguments, keywords, span))
+            }
             _ => None,
         }
     }

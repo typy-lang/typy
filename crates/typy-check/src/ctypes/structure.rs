@@ -181,9 +181,8 @@ impl StructureClass {
                 bits: None,
             })
             .collect();
-        if let Ok(layout) = lay_out(false, None, class.options, requests) {
-            class.lay_out(layout);
-        }
+        // Fields without bits always lay out.
+        class.lay_out(lay_out(false, None, class.options, requests).unwrap_or_default());
         class
     }
 
