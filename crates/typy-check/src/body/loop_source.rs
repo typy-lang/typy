@@ -285,8 +285,34 @@ impl BodyChecker<'_> {
                 span,
             ));
         }
+        if sequence.ty.class_id().is_some() {
+            return self.reversed_instance(&sequence, span);
+        }
         self.iterated_item(&sequence, "`reversed`");
         LoopSource::Reversed(sequence)
+    }
+
+    /// Refuses `reversed` of a class instance: CPython reverses one through its class's
+    /// `__reversed__`, which is planned, so `reversed` of a `deque`, which can be iterated
+    /// front first, waits for it too (CLS-57).
+    fn reversed_instance(&mut self, sequence: &TypedExpr, span: Span) -> LoopSource {
+        self.diagnostics.push(
+            Diagnostic::new(
+                DiagnosticCode::error(201),
+                sequence.span,
+                format!(
+                    "`reversed` of {}, which calls its class's `__reversed__`, is planned for \
+                     TyPy 1.0 (CLS-57)",
+                    sequence.ty.with_article()
+                ),
+            )
+            .with_rule(RuleId::CLS_57),
+        );
+        LoopSource::Reversed(Self::typed(
+            TypedExprKind::Constant(TypedConstant::None),
+            Type::Error,
+            span,
+        ))
     }
 
     /// Checks `range(stop)`, `range(start, stop)` or `range(start, stop, step)`, each an `int`,

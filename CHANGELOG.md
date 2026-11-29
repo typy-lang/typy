@@ -500,6 +500,15 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- `any` and `all` over a generator, or any iterable that is not a list,
+  read one item at a time and stop at the first that decides, as CPython
+  does: the items after it are never made, the generator is closed, and
+  `any(n > 5 for n in itertools.count())` ends. They read every item first
+  before (LIB-02).
+- `reversed` of a `deque`, or of another class instance, is refused with
+  E0201 as planned for 1.0 with `__reversed__` (CLS-57), where it said the
+  deque cannot be iterated over. A `deque` iterates front first by `for`,
+  `list`, `sum`, `in` and comprehensions.
 - Releasing the last reference to a long chain of objects, such as 100000
   instances linked through an attribute or 300000 nested lists, no longer
   ends the program with a segmentation fault: the runtime frees the chain

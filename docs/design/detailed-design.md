@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.206 |
+| Version | 2.207 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -851,7 +851,14 @@ and `max` take any number of arguments, which the 0.1 subset cannot declare
 needs generics (0.4), so ADR-0007's "written around it" applies: each
 builtin is a `Builtin` value that `typy-check` types from its own table and
 `typy-lower` lowers to runtime calls (section 7.3). A builtin moves to
-`builtins.py` when the features it needs arrive.
+`builtins.py` when the features it needs arrive. `sorted`, `sum`, `any` and
+`all` read an iterable other than a list into one first, through `ListOf`;
+`any` and `all` of a `ListOf` are lowered by `FunctionLowerer::any_or_all`
+instead, as a loop that tests each item with `truth` and leaves at the first
+true item, or the first false one for `all`, releasing the iterator on
+either way out, so a generator runs no further than CPython runs it
+(LIB-02). `reversed` of a class instance is refused with E0201 while
+`__reversed__` is planned (CLS-57).
 
 The builtins of LIB-28 follow the same path through `body/number_call.rs`.
 `pow(a, b)` is checked as the expression `a ** b`, so it keeps the rule of

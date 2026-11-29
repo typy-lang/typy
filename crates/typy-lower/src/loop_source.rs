@@ -291,6 +291,49 @@ impl FunctionLowerer<'_> {
         Self::borrowed(result, TyirType::Bool)
     }
 
+    /// Returns `any(source)`, or `all(source)` when `all` is true: each item is read and tested
+    /// in turn, and the first true item, or false one for `all`, decides without reading the
+    /// rest; what the iterator holds, such as a generator, is released on either way out.
+    pub(crate) fn any_or_all(&mut self, source: &LoopSource, all: bool, span: Span) -> Lowered {
+        let iterator = self.start_iterator(source, span);
+        let header = self.builder.create_block();
+        let (decided, exhausted, join) = (
+            self.builder.create_block(),
+            self.builder.create_block(),
+            self.builder.create_block(),
+        );
+        let result = self.builder.add_block_parameter(join, TyirType::Bool);
+        self.jump_to(header);
+        self.builder.switch_to(header);
+        let held = self.open_iterator(&iterator);
+        let item = self.next_value(&iterator, exhausted, span);
+        let holds = self.truth(item, span);
+        self.release(item, span);
+        let (then, otherwise) = if all {
+            (header, decided)
+        } else {
+            (decided, header)
+        };
+        self.builder.terminate(Terminator::Branch {
+            condition: holds,
+            then,
+            otherwise,
+        });
+        self.cleanups.pop();
+        // `any` decides true at a true item and false at the end; `all` the other way round.
+        for (block, answer) in [(decided, !all), (exhausted, all)] {
+            self.builder.switch_to(block);
+            let answer = self.constant(Constant::Bool(answer), span);
+            self.builder.terminate(Terminator::Jump {
+                target: join,
+                arguments: vec![answer],
+            });
+        }
+        self.builder.switch_to(join);
+        self.release_hidden(&held, span);
+        Self::borrowed(result, TyirType::Bool)
+    }
+
     /// Reads `source` as a `for` loop reads it and calls `visit` with each value, which is
     /// released after the call.
     pub(crate) fn each_value(
