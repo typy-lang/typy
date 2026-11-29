@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.127 |
+| Version | 1.128 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -168,8 +168,12 @@ programs are checked for leaks by the sanitizer run.
 
 The fuzz target `stages` (`fuzz/fuzz_targets/stages.rs`) feeds generated
 input to the source, checking and lowering stages in turn, starting from the
-conformance corpus. A crash, a hang over 10 seconds, or an internal error
-E9001, which a TyIR verifier failure becomes, is a defect. Each one found
+conformance corpus. A crash, a hang over 30 seconds, or an internal error
+E9001, which a TyIR verifier failure becomes, is a defect. The build
+carries AddressSanitizer and libFuzzer's coverage, so a program that
+imports `datetime` takes about 9 seconds to check and lower there, against
+0.7 seconds in the release compiler, and one that imports every standard
+library module written in typed Python takes about 19 seconds. Each one found
 becomes a regression test named for its behaviour. `make fuzz` runs it for
 `FUZZ_SECONDS` seconds, 60 by default, with libFuzzer and AddressSanitizer;
 the 30-minute run of NFR-09 is `FUZZ_SECONDS=1800 make fuzz`. The front end
