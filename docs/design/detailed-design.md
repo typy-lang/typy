@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.208 |
+| Version | 2.209 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -2049,7 +2049,12 @@ it as every instance shares it in CPython. A default whose annotation names a
 type parameter of the class is held as an `object` (GEN-11, ADR-0132):
 `class_values` writes its module variable with that annotation, and
 `Program::default_reads` reads it in each copy through `BodyChecker::from_any`,
-the checked conversion to the copy's attribute type.
+the checked conversion to the copy's attribute type. In every class,
+`class_names::read_class_names` rewrites each name a value of the body reads
+that an earlier statement gave a value to the module variable that holds it,
+so `b = a + 1` reads `Class.a`, as CPython reads the class's namespace first;
+a lambda's body and a comprehension, past its first iterable, keep their
+names (CLS-11).
 `check::class::refuse_shared_parameter` refuses a `ClassVar` that names a type
 parameter and a default that is not a constant of the declared type. A generic
 class may derive from a class of the program (GEN-08, ADR-0040): its

@@ -5,6 +5,7 @@ mod annotation;
 pub(crate) mod builtin_iterators;
 mod callable_annotation;
 mod class;
+mod class_names;
 pub(crate) mod ctypes_declarations;
 mod dataclass;
 pub(crate) mod decorators;

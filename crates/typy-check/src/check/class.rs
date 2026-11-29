@@ -2823,6 +2823,9 @@ pub(crate) fn class_values(
         .iter()
         .map(|parameter| parameter.name.name.as_str())
         .collect();
+    // The class variables the statements so far gave a value, by name, each with the hidden
+    // variable that holds it.
+    let mut earlier: BTreeMap<String, String> = BTreeMap::new();
     body.iter()
         .filter_map(|statement| match statement {
             Stmt::AnnAssign { value: None, .. } => {
@@ -2915,5 +2918,27 @@ pub(crate) fn class_values(
             },
             _ => None,
         })
+        .map(|mut value| {
+            read_earlier_values(&mut value, &mut earlier);
+            value
+        })
         .collect()
+}
+
+/// Rewrites the names of class variables given before it that the class value `value` reads,
+/// then records the variable it assigns for the statements after it (CLS-11).
+fn read_earlier_values(value: &mut ClassValue, earlier: &mut BTreeMap<String, String>) {
+    let (target, read) = match &mut value.assignment {
+        Stmt::Assign { targets, value, .. } => (targets.first(), Some(value)),
+        Stmt::AnnAssign { target, value, .. } => (Some(&*target), value.as_mut()),
+        _ => return,
+    };
+    let hidden = match target {
+        Some(Expr::Name { id, .. }) => id.clone(),
+        _ => return,
+    };
+    if let Some(read) = read {
+        super::class_names::read_class_names(read, earlier);
+    }
+    earlier.insert(value.name.clone(), hidden);
 }

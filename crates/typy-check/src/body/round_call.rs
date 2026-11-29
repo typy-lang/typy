@@ -12,30 +12,52 @@ impl BodyChecker<'_> {
     /// Checks a call of `round`. An `int` rounds to an `int`; a `float` rounds to an `int`
     /// without `ndigits` and to a `float` with it, as in CPython. `ndigits` may be given by
     /// position or keyword.
+    /// Refuses a call of `round` with `message` at `at`.
+    fn round_refused(&mut self, message: String, at: Span, span: Span) -> TypedExpr {
+        self.error(
+            Diagnostic::new(DiagnosticCode::error(404), at, message).with_rule(RuleId::LIB_02),
+            span,
+        )
+    }
+
     pub(super) fn call_round(
         &mut self,
         arguments: &[Expr],
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
-        let mut given: Vec<&Expr> = arguments.iter().collect();
+        // `round(number, ndigits)` takes either by keyword too, in any order, as CPython does.
+        let mut number = arguments.first();
+        let mut digits = arguments.get(1);
         for keyword in keywords {
-            match keyword.name.as_ref().map(|name| name.name.as_str()) {
-                Some("ndigits") if given.len() == 1 => given.push(&keyword.value),
-                name => {
-                    let message = match name {
-                        Some("ndigits") => "`ndigits` is given twice".to_owned(),
-                        Some(other) => format!("`round` has no parameter named `{other}`"),
-                        None => "`round` takes no `**` arguments".to_owned(),
-                    };
-                    return self.error(
-                        Diagnostic::new(DiagnosticCode::error(404), keyword.span, message)
-                            .with_rule(RuleId::LIB_02),
-                        span,
-                    );
+            let name = keyword.name.as_ref().map(|name| name.name.as_str());
+            let slot = match name {
+                Some("number") => &mut number,
+                Some("ndigits") => &mut digits,
+                Some(other) => {
+                    let message = format!("`round` has no parameter named `{other}`");
+                    return self.round_refused(message, keyword.span, span);
                 }
+                None => {
+                    let message = "`round` takes no `**` arguments".to_owned();
+                    return self.round_refused(message, keyword.span, span);
+                }
+            };
+            if slot.is_some() {
+                let message = format!("`{}` is given twice", name.unwrap_or_default());
+                return self.round_refused(message, keyword.span, span);
             }
+            *slot = Some(&keyword.value);
         }
+        let Some(number) = number else {
+            let message =
+                "`round` needs the number to round: CPython raises `TypeError`".to_owned();
+            return self.round_refused(message, span, span);
+        };
+        let given: Vec<&Expr> = core::iter::once(number)
+            .chain(digits)
+            .chain(arguments.iter().skip(2))
+            .collect();
         // `round` of an instance calls its class's `__round__`, with the digits it is given
         // (CLS-50).
         if let Some((number, digits)) = given.split_first()

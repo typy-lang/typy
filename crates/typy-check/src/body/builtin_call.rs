@@ -54,6 +54,11 @@ impl BodyChecker<'_> {
         if builtin == Builtin::Round {
             return self.call_round(arguments, keywords, span);
         }
+        if builtin == Builtin::Str
+            && let Some(call) = self.str_keywords(arguments, keywords, span)
+        {
+            return call;
+        }
         if builtin == Builtin::Hash {
             return self.hash_call(arguments, keywords, span);
         }
@@ -575,6 +580,46 @@ impl BodyChecker<'_> {
             result,
             span,
         )
+    }
+
+    /// Checks `str` with keywords: `str(object=value)` is `str(value)`, and `encoding` and
+    /// `errors`, which decode bytes, are refused with what to use instead. Returns `None`
+    /// for a call without keywords.
+    fn str_keywords(
+        &mut self,
+        arguments: &[Expr],
+        keywords: &[Keyword],
+        span: Span,
+    ) -> Option<TypedExpr> {
+        let named = |keyword: &Keyword, name: &str| {
+            keyword
+                .name
+                .as_ref()
+                .is_some_and(|given| given.name == name)
+        };
+        if let ([], [keyword]) = (arguments, keywords)
+            && named(keyword, "object")
+        {
+            return Some(self.call_builtin(
+                Builtin::Str,
+                core::slice::from_ref(&keyword.value),
+                &[],
+                span,
+            ));
+        }
+        let decoding = keywords
+            .iter()
+            .find(|keyword| named(keyword, "encoding") || named(keyword, "errors"))?;
+        Some(self.error(
+            Diagnostic::new(
+                DiagnosticCode::error(404),
+                decoding.span,
+                "`str` with `encoding` or `errors` decodes bytes, which TyPy does not do through \
+                 `str`; use `data.decode(encoding, errors)`",
+            )
+            .with_rule(RuleId::LIB_01),
+            span,
+        ))
     }
 
     pub(super) fn print(

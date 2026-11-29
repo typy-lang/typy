@@ -500,6 +500,13 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A class body reads a class variable an earlier statement gave a value by
+  its bare name, as in `b = a + 1` or `doubled = [v * 2 for v in values]`,
+  as CPython does, where it said the name is not defined (CLS-11).
+- `str(object=value)` is `str(value)`, and `round` takes `number` and
+  `ndigits` by keyword, in any order, as in CPython, where they were
+  refused; `str` with `encoding` or `errors` is refused with `bytes.decode`
+  as what to use, where the message said CPython refuses it (LIB-01).
 - A `bool` has every method of an `int`, such as `True.bit_length()` and
   `False.to_bytes(2, "big")`, as in CPython, where they were refused with
   E0412 (DAT-19).
