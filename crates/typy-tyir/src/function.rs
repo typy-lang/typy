@@ -64,6 +64,9 @@ pub enum StandsFor {
     /// The adapter of a nested function or a `lambda` captures the function object first and
     /// stands for it (FUN-19).
     Adapter(FunctionId),
+    /// A C function a `ctypes` declaration declares, held as a value: a `_FuncPtr` object
+    /// whose code makes the call (FFI-09, ADR-0164).
+    ForeignFunction,
 }
 
 /// What a generator's object holds between steps: the arguments its maker stores, then each

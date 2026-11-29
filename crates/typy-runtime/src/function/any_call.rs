@@ -51,6 +51,7 @@ pub unsafe extern "C" fn typy_rt_any_call(
                 | BUILTIN_METHOD_TYPE_ID
                 | METHOD_DESCRIPTOR_TYPE_ID
                 | BUILTIN_TYPE_FUNCTION_TYPE_ID
+                | crate::header::FOREIGN_FUNCTION_TYPE_ID
         );
         let boxed = if function {
             (*(*callee.cast::<FunctionObject>()).descriptor).boxed

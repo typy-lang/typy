@@ -116,6 +116,7 @@ unsafe fn identity_of(object: *mut ObjectHeader) -> *const core::ffi::c_void {
                 | crate::header::BUILTIN_FUNCTION_TYPE_ID
                 | crate::header::METHOD_DESCRIPTOR_TYPE_ID
                 | crate::header::BUILTIN_TYPE_FUNCTION_TYPE_ID
+                | crate::header::FOREIGN_FUNCTION_TYPE_ID
         ) {
             return object.cast_const().cast();
         }

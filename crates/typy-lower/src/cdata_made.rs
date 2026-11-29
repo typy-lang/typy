@@ -31,6 +31,10 @@ impl FunctionLowerer<'_> {
             CDataExpr::Address(object) => {
                 self.cdata_call(RuntimeFunction::CtypesAddressOf, &[object], span)
             }
+            // A library's name is immortal, and `None` is null (FFI-09).
+            CDataExpr::LibraryName(library) => {
+                self.cdata_call(RuntimeFunction::CtypesLibraryName, &[library], span)
+            }
             CDataExpr::StringBuffer { init, size } => {
                 self.string_buffer(init, size.as_deref(), span)
             }

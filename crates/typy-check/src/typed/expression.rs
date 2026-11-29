@@ -296,8 +296,8 @@ pub enum TypedExprKind {
     /// A value of `sys`: `argv`, `stdout` or `stderr` (LIB-04).
     SysValue(crate::sys::SysValue),
     /// The C library a `ctypes.CDLL` or `ctypes.cdll.LoadLibrary` call declares, by its index
-    /// in `TypedProgram::foreign_libraries`; the build links it, and it holds no value when
-    /// the program runs (FFI-01).
+    /// in `TypedProgram::foreign_libraries`: the build links it, and its value is one immortal
+    /// object (FFI-01, FFI-09).
     ForeignLibrary(u32),
     /// A call of a C function, by its index in `TypedProgram::foreign_functions`, with its
     /// arguments in order (FFI-02, FFI-03).

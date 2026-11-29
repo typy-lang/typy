@@ -105,6 +105,9 @@ impl BodyChecker<'_> {
         if let Some(read) = self.attribute_of_module(value, attribute, span) {
             return Err(read);
         }
+        if let Some(refused) = self.declaration_read(value, attribute, span) {
+            return Err(refused);
+        }
         let object = self.instance_object(value);
         // A narrowed attribute read from a path a call reset raises CPython's error (TYP-38).
         let object = Self::checked_for_attribute(object, &attribute.name);
@@ -441,6 +444,9 @@ impl BodyChecker<'_> {
         declared: Option<Type>,
         span: Span,
     ) -> Option<AssignTarget> {
+        if self.declaration_target(value, attribute) {
+            return None;
+        }
         let object = self.instance_object(value);
         // Assigning through a narrowed path a call reset raises CPython's error (TYP-38).
         let object = Self::checked_for_attribute(object, &attribute.name);

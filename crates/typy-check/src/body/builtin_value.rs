@@ -51,6 +51,13 @@ pub(super) enum Called<'name> {
         module: &'name str,
         name: &'name str,
     },
+    /// The C function `function` of the library a hidden name, `library`, reads, called with
+    /// every argument, which messages name as the program writes it (FFI-09).
+    Foreign {
+        library: &'name str,
+        function: &'name str,
+        written: &'name str,
+    },
 }
 
 impl<'name> Called<'name> {
@@ -64,6 +71,9 @@ impl<'name> Called<'name> {
             }
             Self::Method { class, method } => format!("{class}.{method}"),
             Self::Module { module, name, .. } => format!("{module}.{name}"),
+            Self::Foreign {
+                library, function, ..
+            } => format!("{library}.{function}"),
         }
     }
 
@@ -78,6 +88,15 @@ impl<'name> Called<'name> {
         }
     }
 
+    /// Returns the name a message gives the built-in: its `__qualname__`, or a C function as
+    /// the program writes it, `libc.abs`.
+    fn shown(self) -> String {
+        match self {
+            Self::Foreign { written, .. } => written.to_owned(),
+            other => other.qualified_name(),
+        }
+    }
+
     /// Returns the `__name__` CPython gives the built-in: `len`, `upper` or `sqrt`.
     const fn short_name(self) -> &'name str {
         match self {
@@ -85,7 +104,8 @@ impl<'name> Called<'name> {
             | Self::Type(name)
             | Self::Module { name, .. }
             | Self::Adapter { name, .. }
-            | Self::Direct { name, .. } => name,
+            | Self::Direct { name, .. }
+            | Self::Foreign { function: name, .. } => name,
             Self::Method { method, .. } => method,
         }
     }
@@ -99,6 +119,7 @@ impl<'name> Called<'name> {
                 BuiltinValue::Adapter(function)
             }
             Self::Function(_) | Self::Module { .. } => BuiltinValue::Function,
+            Self::Foreign { .. } => BuiltinValue::ForeignFunction,
         }
     }
 
@@ -107,6 +128,7 @@ impl<'name> Called<'name> {
         match self {
             Self::Adapter { .. } => RuleId::FUN_13,
             Self::Direct { .. } => RuleId::FUN_19,
+            Self::Foreign { .. } => RuleId::FFI_09,
             Self::Function(_) | Self::Type(_) | Self::Method { .. } | Self::Module { .. } => {
                 RuleId::FUN_08
             }
@@ -568,7 +590,7 @@ impl BodyChecker<'_> {
                     span,
                     format!(
                         "`{}` called with {} gives {}, and this `Callable` returns {wanted}",
-                        called.qualified_name(),
+                        called.shown(),
                         argument_types(parameters),
                         result.with_article()
                     ),
@@ -673,10 +695,18 @@ fn hidden_body(called: Called<'_>, names: &[String], span: Span) -> Vec<Stmt> {
             attribute(read(&names[0]), method),
             names[1..].iter().map(read).collect(),
         ),
-        Called::Module { module, name } => (
+        Called::Module {
+            module: value,
+            name,
+        }
+        | Called::Foreign {
+            library: value,
+            function: name,
+            ..
+        } => (
             attribute(
                 Expr::Name {
-                    id: module.to_owned(),
+                    id: value.to_owned(),
                     span,
                 },
                 name,
@@ -700,7 +730,8 @@ fn hidden_body(called: Called<'_>, names: &[String], span: Span) -> Vec<Stmt> {
         | Called::Type(_)
         | Called::Adapter { .. }
         | Called::Direct { .. }
-        | Called::Method { .. } => None,
+        | Called::Method { .. }
+        | Called::Foreign { .. } => None,
     };
     import
         .into_iter()

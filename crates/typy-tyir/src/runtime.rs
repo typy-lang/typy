@@ -775,6 +775,8 @@ pub enum RuntimeFunction {
     CdataGetBits,
     /// Writes a bit field's bits, wrapped to their width.
     CdataSetBits,
+    /// `library._name`: the name a library's declaration gives, or `None` (FFI-09).
+    CtypesLibraryName,
 }
 
 /// The parameter types, result type and raising behaviour of a runtime function.
@@ -833,7 +835,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 539] = [
+    pub const ALL: [Self; 540] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -1373,6 +1375,7 @@ impl RuntimeFunction {
         Self::CdataSetWideCharsField,
         Self::CdataGetBits,
         Self::CdataSetBits,
+        Self::CtypesLibraryName,
     ];
 
     /// Returns true when the function may call a type object's `equal`, `order`, `hash` or
@@ -1491,6 +1494,7 @@ impl RuntimeFunction {
             | Self::CdataSetWideCharsField => signature(&[CDATA, STR], Unit, true),
             Self::CdataGetBits => signature(&[CDATA, Bits, Int, Int, Int], Int, false),
             Self::CdataSetBits => signature(&[CDATA, Bits, Int, Int, Int, Int], Unit, false),
+            Self::CtypesLibraryName => signature(&[TyirType::OPEN], OPTIONAL_STR, false),
             Self::CdataGetWideText => signature(&[CDATA], OPTIONAL_STR, false),
             Self::CdataSetWideText => signature(&[CDATA, OPTIONAL_STR], Unit, false),
             Self::CtypesWideText => signature(&[STR], BYTES, false),
@@ -2546,6 +2550,7 @@ impl RuntimeFunction {
             Self::CdataSetWideCharsField => "cdata_set_wide_chars_field",
             Self::CdataGetBits => "cdata_get_bits",
             Self::CdataSetBits => "cdata_set_bits",
+            Self::CtypesLibraryName => "ctypes_library_name",
         }
     }
 }

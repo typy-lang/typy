@@ -22,8 +22,7 @@ pub(crate) fn tyir_type(ty: &Type, tuples: &mut TupleTypes) -> TyirType {
         Type::Str => TyirType::STR,
         Type::Bytes => TyirType::BYTES,
         Type::Bytearray => TyirType::BYTEARRAY,
-        // A library is linked when the program is built and holds no value (FFI-01).
-        Type::NoneType | Type::Error | Type::ForeignLibrary(_) => TyirType::Unit,
+        Type::NoneType | Type::Error => TyirType::Unit,
         // A function of `ctypes` as a value is its object (FFI-10).
         Type::CtypesFunction(function) => crate::cdata::ctypes_value(*function).ty(),
         Type::CData(_) | Type::CtypesReference(_) => TyirType::CDATA,
@@ -35,10 +34,11 @@ pub(crate) fn tyir_type(ty: &Type, tuples: &mut TupleTypes) -> TyirType {
         Type::Dict(..) => TyirType::DICT,
         Type::DictView(..) => TyirType::VIEW,
         // A protocol value is an instance of any class that satisfies it (ADR-0041), an
-        // `object` an object of any type, a value held by value boxed (ADR-0090), and a typing
-        // value an object whose header says what it is (TYP-18).
+        // `object` an object of any type, a value held by value boxed (ADR-0090), a library an
+        // immortal object (FFI-09), and a typing value an object whose header says what it is
+        // (TYP-18).
         Type::Instance(class) if class.protocol => TyirType::UNION,
-        Type::Object | Type::Any => TyirType::OPEN,
+        Type::Object | Type::Any | Type::ForeignLibrary(_) => TyirType::OPEN,
         Type::Typing(_) => TyirType::UNION,
         Type::Instance(class) => TyirType::Object(TypeId::class(class.id.0)),
         // A `ctypes` class is its type object too (FFI-10).

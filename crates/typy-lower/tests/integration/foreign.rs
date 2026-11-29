@@ -221,3 +221,28 @@ print(rows.contents[0], libc.toupper(True), libc.wcslen(wide))
         assert!(text.contains(function), "{function} missing from\n{text}");
     }
 }
+
+#[test]
+fn a_library_value_is_its_object_and_a_c_function_value_a_foreign_function() {
+    let source = "\
+import ctypes
+
+lib = ctypes.CDLL(None)
+lib.abs.argtypes = [ctypes.c_int]
+lib.abs.restype = ctypes.c_int
+held = lib
+absolute = lib.abs
+print(held._name, absolute(-2))
+";
+    let module = lower(source);
+    let text = print(&module);
+    assert!(text.contains("library l0"), "{text}");
+    assert!(text.contains("ctypes_library_name"), "{text}");
+    let hidden = module
+        .functions
+        .iter()
+        .find(|function| function.stands_for == typy_tyir::StandsFor::ForeignFunction)
+        .expect("the C function held as a value has a hidden function");
+    assert_eq!(hidden.name, "abs");
+    assert_eq!(hidden.qualified_name, "<library 0>.abs");
+}

@@ -39,6 +39,12 @@ pub(crate) const METHOD_DESCRIPTOR_TYPE_ID: u32 = 29;
 pub(crate) const BUILTIN_TYPE_FUNCTION_TYPE_ID: u32 = 31;
 /// The type ID of a typing value, such as `list[int]` read as a value (TYP-18).
 pub(crate) const TYPING_VALUE_TYPE_ID: u32 = 36;
+/// The type ID of a library a `ctypes` declaration loads: the header, then its name as a
+/// `str`, or null for `CDLL(None)` (FFI-09, ADR-0164).
+pub(crate) const FOREIGN_LIBRARY_TYPE_ID: u32 = 39;
+/// The type ID of a C function held as a value, laid out as a function object (FFI-09,
+/// ADR-0164).
+pub(crate) const FOREIGN_FUNCTION_TYPE_ID: u32 = 40;
 /// The smallest integer held inline: -2^62.
 pub const INLINE_MIN: i128 = -(1 << 62);
 /// The largest integer held inline: 2^62 - 1.

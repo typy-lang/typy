@@ -141,6 +141,11 @@ impl Deep {
                     )
                 }
                 CDATA_TYPE_ID => crate::cdata::copied(object),
+                // A library holds the functions it has read, each a pointer (FFI-09).
+                crate::header::FOREIGN_LIBRARY_TYPE_ID
+                | crate::header::FOREIGN_FUNCTION_TYPE_ID => {
+                    Err(crate::cdata::library::not_copied())
+                }
                 ITERATOR_TYPE_ID => crate::iterator::copied(object.cast(), Some(self)),
                 _ => super::uncopied(object),
             }

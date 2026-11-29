@@ -71,13 +71,7 @@ impl BodyChecker<'_> {
                 self.program.makes_surrogates |= constant.holds_unescapable_surrogate();
                 Self::typed(TypedExprKind::Constant(constant), ty, span)
             }
-            Expr::Name { id, .. } => {
-                let read = self.name(id, span);
-                if matches!(read.ty, Type::ForeignLibrary(_)) {
-                    return self.library_as_value(id, span);
-                }
-                read
-            }
+            Expr::Name { id, .. } => self.name(id, span),
             Expr::BinOp {
                 left,
                 operator: typy_source::syntax::BinaryOperator::Mod,

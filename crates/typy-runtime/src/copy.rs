@@ -123,6 +123,8 @@ pub(crate) unsafe fn shallow(object: *mut ObjectHeader) -> Copied {
                 crate::method::instance_of(object),
             )),
             CDATA_TYPE_ID => crate::cdata::copied(object),
+            crate::header::FOREIGN_LIBRARY_TYPE_ID => Ok(crate::cdata::library::copied(object)),
+            crate::header::FOREIGN_FUNCTION_TYPE_ID => Err(crate::cdata::library::not_copied()),
             ITERATOR_TYPE_ID => crate::iterator::copied(object.cast(), None),
             _ => uncopied(object),
         }

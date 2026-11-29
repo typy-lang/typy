@@ -8,6 +8,15 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- Libraries and C functions as values (FFI-09, ADR-0164). A library a
+  `ctypes` declaration loads can be stored, passed, compared, copied and
+  printed as CPython writes it, and `_name` reads its name. A parameter
+  annotated `ctypes.CDLL` takes any library, and calls a function that every
+  library of the program declares alike. `libc.abs` read without a call is a
+  `_FuncPtr` value, which you can pass where a `Callable` is expected; a
+  function whose parameters take values of several types, such as
+  `c_void_p`, needs the `Callable` type of its context (E0203).
+  `print(libc)` runs, where it was E0201.
 - The rest of `ctypes` structures, with CPython 3.15's layouts and results
   (FFI-11, ADR-0163): `ctypes.Union` subclasses; bit fields, laid out as GCC
   lays them out, or as Microsoft's compiler does with `_layout_ = "ms"`; a

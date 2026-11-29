@@ -23,6 +23,7 @@ C library (FFI-01 to FFI-05, CLI-09).
 | `ctypes.Structure` subclasses with a literal `_fields_` list are laid out as C lays out a struct, and pass to C by pointer or by value | FFI-03 |
 | `c_char`, `c_wchar` and `c_wchar_p`, `create_string_buffer`, `cast` and `addressof`, pointers to and arrays of pointers and arrays, arrays sized when the program runs, slices, `byref` as a value, assigning `contents`, and `ctypes` classes and functions as values | FFI-10 |
 | `ctypes.Union` subclasses, bit fields, structures derived from structures, `_fields_` assigned after the class, `_pack_`, `_align_`, `_layout_` and `_anonymous_`, and the methods, properties and class variables of a structure class | FFI-11 |
+| A library and the C functions it declares are values a program stores, passes, calls through and prints, and `ctypes.CDLL` annotates any library | FFI-09 |
 | `typy.toml` says whether each library is linked statically or dynamically, and where the linker looks | FFI-04 |
 
 ## Building a library
@@ -462,6 +463,85 @@ as a value are planned for 1.0 (FFI-16). An attribute assigned to an
 object that is no field, which CPython adds to the object, is planned for
 2.0 with attributes added to any object (CLS-62).
 
+## Libraries and C functions as values
+
+A library is a value: you can store it in a variable, a list or an
+attribute, pass it to a function, compare it with `is` and print it. A
+parameter annotated `ctypes.CDLL` takes any library, and a C function its
+declarations declare is a value too, which you can pass where a
+`Callable` is expected (FFI-09, ADR-0164):
+
+<!-- typy-expect: accepted -->
+```python
+import ctypes
+from typing import Callable
+
+libc = ctypes.CDLL(None)
+libc.abs.argtypes = [ctypes.c_int]
+libc.abs.restype = ctypes.c_int
+
+
+def distance(library: ctypes.CDLL, a: int, b: int) -> int:
+    return library.abs(a - b)
+
+
+def apply(function: Callable[[int], int], values: list[int]) -> list[int]:
+    return [function(value) for value in values]
+
+
+absolute = libc.abs
+print(distance(libc, 3, 10), apply(absolute, [-1, 2, -3]))
+print(sorted([-5, 2, -1], key=libc.abs), absolute is libc.abs)
+print(libc._name, type(libc).__name__, type(absolute).__name__)
+```
+
+A library is written as CPython writes it, `<CDLL 'None', handle ... at
+0x...>`; TyPy links the library when it builds the program, so the handle
+it writes is the address of the library's object. A C function is written
+`<_FuncPtr object at 0x...>`.
+
+Each call through a value is checked when the program is compiled. A value
+of one library calls the functions that library declares. A value of
+`ctypes.CDLL` may hold any library. It calls a function only when every
+library the program declares gives that function the same `argtypes` and
+`restype`; otherwise the call is E0430.
+
+A C function read without a `Callable` type takes the one type each
+`argtypes` entry takes:
+
+| `argtypes` entry | Parameter |
+| --- | --- |
+| An integer type | `int` |
+| `c_float`, `c_double` | `float` |
+| `c_char_p` | `bytes \| None` |
+| `c_wchar_p` | `str \| None` |
+| `c_char` | `bytes` |
+| `c_wchar` | `str` |
+| A structure | The structure's objects |
+
+A parameter of `c_bool`, `c_void_p`, a pointer or an array takes values of
+several types. Such a function needs the `Callable` type of the variable,
+or of the parameter it is passed to, and without one it is E0203:
+
+<!-- typy-expect: accepted -->
+```python
+import ctypes
+from typing import Callable
+
+libc = ctypes.CDLL(None)
+libc.memset.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t]
+libc.memset.restype = ctypes.c_void_p
+
+buffer = ctypes.create_string_buffer(b"abc")
+fill: Callable[[int, int, int], int | None] = libc.memset
+fill(ctypes.addressof(buffer), ord("z"), 2)
+print(buffer.value)
+```
+
+`copy.copy` of a library gives a new object of the same library, and
+`copy.copy` and `copy.deepcopy` of a C function raise `ValueError`, as in
+CPython.
+
 ## Linking a library
 
 A library is linked dynamically unless `typy.toml` says otherwise, and the
@@ -493,17 +573,27 @@ which TyPy names `__main__.c_char_Array_3`, where CPython, having run
 `create_string_buffer` first, names it `ctypes.c_char_Array_3`
 (ADR-0162).
 
+A C function held as a value hashes as any function does, where CPython
+raises `TypeError`, and its class is written `<class 'ctypes._FuncPtr'>`,
+where CPython writes `<class 'ctypes.CDLL.__init__.<locals>._FuncPtr'>`.
+`copy.deepcopy` of a library raises `ValueError`, as CPython does once a
+function of the library has been read, also when none was (ADR-0164).
+
 ## Planned
 
-A library or a C function used as a value, stored, passed or printed, is
-planned for 0.13 (FFI-09):
+These forms are planned for 1.0 (FFI-16): a C function read through a
+`ctypes.CDLL` value, a call through one that two libraries declare
+differently, and `argtypes`, `restype`, `errcheck` and `_handle` read as
+values:
 
-<!-- typy-expect: rejected E0201 at 4:7 -->
+<!-- typy-expect: rejected E0201 at 6:16 -->
 ```python
 import ctypes
 
-libc = ctypes.CDLL("libc.so.6")
-print(libc)
+libc = ctypes.CDLL(None)
+libc.abs.argtypes = [ctypes.c_int]
+libc.abs.restype = ctypes.c_int
+print(libc.abs.restype)
 ```
 
 The other names of `ctypes`, such as `memmove`, `memset`, `string_at`,

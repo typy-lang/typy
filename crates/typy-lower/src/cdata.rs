@@ -316,6 +316,7 @@ impl FunctionLowerer<'_> {
             | CDataExpr::ReferenceValue { .. }
             | CDataExpr::Cast { .. }
             | CDataExpr::Address(_)
+            | CDataExpr::LibraryName(_)
             | CDataExpr::StringBuffer { .. }
             | CDataExpr::Slice { .. }) => self.made_expression(made, ty, span),
         }

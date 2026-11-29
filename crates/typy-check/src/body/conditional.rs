@@ -40,6 +40,10 @@ impl BodyChecker<'_> {
             }
             (Type::Optional(_), _) => Some(body.ty.clone()),
             (_, Type::Optional(_)) => Some(orelse.ty.clone()),
+            // Two libraries are any library, `ctypes.CDLL` (FFI-09).
+            (Type::ForeignLibrary(own), Type::ForeignLibrary(other)) if own != other => {
+                Some(Type::ForeignLibrary(None))
+            }
             _ => None,
         };
         let (body, orelse) = match &joined {

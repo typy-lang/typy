@@ -5,6 +5,7 @@
 mod address;
 mod bits;
 mod kept;
+pub(crate) mod library;
 mod made;
 mod slice;
 #[cfg(test)]

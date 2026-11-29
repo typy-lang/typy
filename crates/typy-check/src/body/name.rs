@@ -28,6 +28,13 @@ impl BodyChecker<'_> {
         if let Some(class) = self.program.foreign.structure_named(id) {
             return Some(Self::cdata_class(class, span));
         }
+        if let Some(library) = self.program.foreign.library_read(id) {
+            return Some(Self::typed(
+                TypedExprKind::ForeignLibrary(library),
+                Type::ForeignLibrary(Some(library)),
+                span,
+            ));
+        }
         if !self.names_specification_part(id) {
             return None;
         }

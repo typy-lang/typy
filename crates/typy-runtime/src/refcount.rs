@@ -114,10 +114,16 @@ unsafe fn destroy(object: *mut ObjectHeader, type_id: u32) {
         TEXT_FILE_TYPE_ID => unsafe { crate::text_file::destroy(object) },
         // SAFETY: the type ID says the object is a `ctypes` object.
         crate::header::CDATA_TYPE_ID => unsafe { crate::cdata::destroy(object.cast()) },
+        // SAFETY: the type ID says the object is a library a copy made; the others are
+        // immortal.
+        crate::header::FOREIGN_LIBRARY_TYPE_ID => unsafe {
+            crate::cdata::library::destroy(object);
+        },
         crate::header::FUNCTION_TYPE_ID
         | crate::header::BUILTIN_FUNCTION_TYPE_ID
         | crate::header::METHOD_DESCRIPTOR_TYPE_ID
-        | crate::header::BUILTIN_TYPE_FUNCTION_TYPE_ID => {
+        | crate::header::BUILTIN_TYPE_FUNCTION_TYPE_ID
+        | crate::header::FOREIGN_FUNCTION_TYPE_ID => {
             // SAFETY: the type ID says the object is a function object a `def` made; the
             // immortal ones are never freed.
             unsafe { crate::function::destroy(object.cast()) };

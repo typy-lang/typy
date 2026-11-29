@@ -108,6 +108,8 @@ pub enum CDataExpr {
     },
     /// `ctypes.addressof(object)`: the address of the object's buffer.
     Address(Box<TypedExpr>),
+    /// `library._name`: the name a library's declaration gives, or `None` (FFI-09).
+    LibraryName(Box<TypedExpr>),
     /// `ctypes.create_string_buffer(init, size)`: a new array of `c_char`, of `size` zero
     /// bytes for an `int` `init`, or holding the bytes of `init`, in `size` bytes or one more
     /// than `init` has.
@@ -155,7 +157,8 @@ impl CDataExpr {
             | Self::Text { object, .. }
             | Self::PointerClass(object)
             | Self::ClassSize(object)
-            | Self::Address(object) => vec![object],
+            | Self::Address(object)
+            | Self::LibraryName(object) => vec![object],
             Self::Item { object, index } => vec![object, index],
             Self::ArrayClass { class, length } => vec![class, length],
             Self::Cast { object, class } => vec![object, class],

@@ -6,10 +6,12 @@ use crate::header::{IMMORTAL, LIBRARY_LOADER_TYPE_ID, ObjectHeader};
 use crate::string::StrObject;
 use crate::type_object::{OBJECT, TypeObject};
 
-/// `ctypes.CDLL`, written `<class 'ctypes.CDLL'>`.
+/// `ctypes.CDLL`, written `<class 'ctypes.CDLL'>`, the type of each library a declaration
+/// loads (FFI-09).
 #[unsafe(export_name = "typy_rt_ctypes_cdll")]
 pub(crate) static CDLL: TypeObject = TypeObject {
     hash: Some(crate::instance::typy_rt_identity_hash),
+    repr: Some(super::library::library_repr),
     module: "ctypes".as_ptr(),
     module_length: 6,
     ..TypeObject::new("CDLL", &raw const OBJECT)

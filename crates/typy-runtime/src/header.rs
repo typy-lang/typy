@@ -87,6 +87,12 @@ pub const BYTEARRAY_TYPE_ID: u32 = 37;
 /// The type ID of `ctypes.cdll`, the one loader of libraries, an object with only its header
 /// (FFI-10).
 pub const LIBRARY_LOADER_TYPE_ID: u32 = 38;
+/// The type ID of a library a `ctypes` declaration loads, a `CDLL` laid out as a
+/// `LibraryObject` (FFI-09, ADR-0164).
+pub const FOREIGN_LIBRARY_TYPE_ID: u32 = 39;
+/// The type ID of a C function held as a value, a `_FuncPtr` laid out as a function object
+/// (FFI-09, ADR-0164).
+pub const FOREIGN_FUNCTION_TYPE_ID: u32 = 40;
 
 /// The first 8 bytes of every heap object.
 #[repr(C)]

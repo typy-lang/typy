@@ -94,7 +94,8 @@ impl FunctionLowerer<'_> {
                 | Type::CData(_)
                 | Type::CDataClass(_)
                 | Type::CtypesFunction(_)
-                | Type::CtypesReference(_),
+                | Type::CtypesReference(_)
+                | Type::ForeignLibrary(_),
                 _,
             ) => {
                 let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);

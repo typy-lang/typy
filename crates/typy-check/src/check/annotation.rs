@@ -248,7 +248,8 @@ pub(crate) fn standard_name(
 }
 
 /// Returns the type of the objects of the `ctypes` class an annotation names: a structure
-/// class or a scalar class of `ctypes`; `None` for any other annotation (FFI-10).
+/// class, a scalar class of `ctypes`, or `ctypes.CDLL`, any library (FFI-09); `None` for any
+/// other annotation (FFI-10).
 fn ctypes_annotation(annotation: &Expr, scope: &AnnotationScope<'_>) -> Option<Type> {
     if let Expr::Name { id, .. } = annotation
         && let Some(class) = scope.structures.get(id)
@@ -267,10 +268,12 @@ fn ctypes_annotation(annotation: &Expr, scope: &AnnotationScope<'_>) -> Option<T
     if !matches!(annotation, Expr::Name { .. } | Expr::Attribute { .. }) {
         return None;
     }
-    standard_module(annotation, scope)
-        .as_deref()
-        .and_then(|name| name.strip_prefix("ctypes."))
-        .and_then(crate::ctypes::CType::from_name)
+    let name = standard_module(annotation, scope)?;
+    let name = name.strip_prefix("ctypes.")?;
+    if name == "CDLL" {
+        return Some(Type::ForeignLibrary(None));
+    }
+    crate::ctypes::CType::from_name(name)
         .map(|scalar| Type::CData(crate::ctypes::CData::Scalar(scalar)))
 }
 

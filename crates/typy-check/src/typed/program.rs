@@ -128,6 +128,8 @@ pub enum BuiltinValue {
     /// An adapter that fits a function of the program with defaults, `*args` or `**kwargs`
     /// to a `Callable`, and stands for that function (FUN-13, ADR-0080).
     Adapter(FunctionId),
+    /// A C function a `ctypes` declaration declares, held as a value (FFI-09, ADR-0164).
+    ForeignFunction,
 }
 
 /// One capture of a nested function: a copy of a variable's value, or the cell it lives in.

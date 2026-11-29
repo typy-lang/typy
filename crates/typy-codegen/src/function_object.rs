@@ -15,8 +15,8 @@ use crate::abi::{function_type, value_type};
 use crate::error::CodegenError;
 use crate::function::{FunctionEmitter, Shared};
 use crate::layout::{
-    BUILTIN_FUNCTION_TYPE_ID, BUILTIN_TYPE_FUNCTION_TYPE_ID, FUNCTION_TYPE_ID, IMMORTAL,
-    METHOD_DESCRIPTOR_TYPE_ID,
+    BUILTIN_FUNCTION_TYPE_ID, BUILTIN_TYPE_FUNCTION_TYPE_ID, FOREIGN_FUNCTION_TYPE_ID,
+    FUNCTION_TYPE_ID, IMMORTAL, METHOD_DESCRIPTOR_TYPE_ID,
 };
 use typy_tyir::StandsFor;
 
@@ -106,6 +106,7 @@ pub(crate) fn function_object<'ctx>(
         StandsFor::BuiltinFunction => BUILTIN_FUNCTION_TYPE_ID,
         StandsFor::BuiltinMethod => METHOD_DESCRIPTOR_TYPE_ID,
         StandsFor::BuiltinType => BUILTIN_TYPE_FUNCTION_TYPE_ID,
+        StandsFor::ForeignFunction => FOREIGN_FUNCTION_TYPE_ID,
     };
     let object = object_type(context).const_named_struct(&[
         context
@@ -279,9 +280,12 @@ fn descriptor<'ctx>(
                 .function_descriptor(original.0)
                 .unwrap_or(own)
         }
-        StandsFor::BuiltinFunction | StandsFor::BuiltinMethod | StandsFor::BuiltinType => {
-            shared.statics.builtin_identity(&own_name, own)
-        }
+        // The hidden functions of one C function of one library share an identity too, as
+        // CPython keeps one `_FuncPtr` object per name in a library (FFI-09).
+        StandsFor::BuiltinFunction
+        | StandsFor::BuiltinMethod
+        | StandsFor::BuiltinType
+        | StandsFor::ForeignFunction => shared.statics.builtin_identity(&own_name, own),
     };
     // A call of an `Any` value runs the function's boxed entry, a bound method's with its
     // instance first (ADR-0128).

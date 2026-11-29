@@ -117,9 +117,10 @@ pub enum Type {
     /// The module object of the module of this qualified name, whose attributes are known
     /// when the program is checked (MOD-10, ADR-0015).
     Module(String),
-    /// A C library a `ctypes` declaration loads, by its index in the program's libraries; a
-    /// program calls its declared functions and uses it no other way (FFI-01, ADR-0047).
-    ForeignLibrary(u32),
+    /// A C library a `ctypes` declaration loads, by its index in the program's libraries, or
+    /// any library for `None`, which `ctypes.CDLL` names: an immortal object, through which a
+    /// program calls the functions its declarations declare (FFI-01, FFI-09, ADR-0164).
+    ForeignLibrary(Option<u32>),
     /// A `ctypes` object: a scalar, a pointer or an array over a C buffer (FFI-03,
     /// ADR-0048).
     CData(crate::ctypes::CData),
@@ -502,13 +503,6 @@ impl Type {
         matches!(self, Self::Int | Self::Float | Self::Bool)
     }
 
-    /// Returns true when a value of the type exists when the program runs, which an `object`
-    /// can hold: not a C library, which is known only when it compiles.
-    #[must_use]
-    pub const fn has_value(&self) -> bool {
-        !matches!(self, Self::ForeignLibrary(_))
-    }
-
     /// Returns true for `object` and `Any`, the open types, whose values are held as objects
     /// whose header says what they are (TYP-23, TYP-25).
     #[must_use]
@@ -580,13 +574,13 @@ impl Type {
             (Self::Typing(floor) | Self::TypeAlias(floor), Self::Object | Self::Any) => {
                 *floor == Self::TYPING_ALIKE
             }
-            // An `object`, and an `Any`, holds any value that exists when the program runs
-            // (TYP-23, TYP-25).
-            (_, Self::Object | Self::Any) => self.has_value(),
-            (Self::Error, _)
-            | (_, Self::Error)
+            // An `object`, and an `Any`, holds any value (TYP-23, TYP-25), and `ctypes.CDLL`
+            // any library (FFI-09).
+            (_, Self::Object | Self::Any | Self::Error)
+            | (Self::Error, _)
             | (Self::NoneType, Self::Optional(_))
             | (Self::Module(_), Self::AnyModule)
+            | (Self::ForeignLibrary(_), Self::ForeignLibrary(None))
             | (Self::TypeObject(_), Self::TypeObject(None)) => true,
             // An `Any` value converts to a type a test of its class decides, through the test
             // (TYP-25, ADR-0125).
@@ -723,6 +717,8 @@ impl Type {
                     && self.is_assignable_to(target)
             }
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
+            // A library is held where any library is, as the same object (FFI-09).
+            (Self::ForeignLibrary(Some(_)), Self::ForeignLibrary(None)) => true,
             // An object of a structure class is held where its base is, as the same object
             // (FFI-11).
             // A structure class is held where its base class is too (FFI-11).
@@ -917,16 +913,14 @@ impl Type {
     pub fn can_test_equality(&self, other: &Self) -> bool {
         match (self, other) {
             // An `object`, and an `Any`, compares with any value, as the value's own type
-            // compares (TYP-23, TYP-25).
-            (Self::Object | Self::Any, other) | (other, Self::Object | Self::Any) => {
-                other.has_value()
-            }
-            // Two type objects are equal when they are one object (CLS-12), and so are two
-            // functions, so any two function values compare (FUN-05).
-            (Self::Error, _)
-            | (_, Self::Error)
+            // compares (TYP-23, TYP-25). Two type objects are equal when they are one object
+            // (CLS-12), and so are two functions, so any two function values compare (FUN-05),
+            // and two libraries (FFI-09).
+            (Self::Object | Self::Any | Self::Error, _)
+            | (_, Self::Object | Self::Any | Self::Error)
             | (Self::TypeObject(_), Self::TypeObject(_))
             | (Self::Typing(_), Self::Typing(_))
+            | (Self::ForeignLibrary(_), Self::ForeignLibrary(_))
             | (Self::Callable { .. }, Self::Callable { .. }) => true,
             // The runtime compares items by the list's own item kind, so two lists compare when
             // their items have one type, or when one holds `Any`, item by item as each holds

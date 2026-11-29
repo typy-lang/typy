@@ -49,6 +49,7 @@ mod dict_call;
 mod each_member;
 mod enum_call;
 mod foreign_call;
+mod foreign_value;
 mod frozendict;
 mod function_value;
 mod generator;

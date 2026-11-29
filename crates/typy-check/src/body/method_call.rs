@@ -24,9 +24,6 @@ impl BodyChecker<'_> {
         if is_super(receiver) {
             return Some(self.super_call(receiver, name, arguments, keywords, span));
         }
-        if let Some(call) = self.foreign_call(receiver, name, arguments, keywords, span) {
-            return Some(call);
-        }
         if let Some(copy) = self.applied_class(receiver) {
             return Some(self.class_method_call(copy, name, arguments, keywords, span));
         }
@@ -162,6 +159,10 @@ impl BodyChecker<'_> {
         }
         if receiver.ty.has_error() {
             return Self::invalid_call(span);
+        }
+        // A library calls the C functions its declarations declare (FFI-02, FFI-09).
+        if let Type::ForeignLibrary(_) = receiver.ty {
+            return self.foreign_call(receiver, name, (arguments, keywords), span);
         }
         // A method of a structure class is called through its object or the class (FFI-11).
         let receiver = match self.structure_method_call(receiver, name, (arguments, keywords), span)

@@ -78,6 +78,28 @@ fn a_declared_function_is_a_typed_c_call() {
 }
 
 #[test]
+fn a_library_and_its_functions_are_values_a_program_stores_passes_and_calls() {
+    let source = format!(
+        "{DECLARED}\
+         from typing import Callable\n\
+         def through(library: ctypes.CDLL, value: int) -> int:\n    return library.abs(value)\n\
+         def apply(function: Callable[[int], int], value: int) -> int:\n    return function(value)\n\
+         held = [libc, libc]\n\
+         absolute = libc.abs\n\
+         shown: Callable[[bool], int] = libc.abs\n\
+         print(held[0].abs(-1), through(libc, -2), apply(libc.abs, -3), absolute(-4), shown(True))\n\
+         print(libc._name, libc is held[1], held[0].puts(b'x'))\n"
+    );
+    assert_eq!(crate::common::app(&source), Vec::<String>::new());
+    let tree = crate::common::dump(&source);
+    assert!(tree.contains("ForeignLibrary libc.so.6"), "{tree}");
+    assert!(tree.contains("CData LibraryName"), "{tree}");
+    // A call through a value that is no variable evaluates the value first.
+    assert!(tree.contains("Sequence"), "{tree}");
+    assert!(tree.contains("ForeignCall abs"), "{tree}");
+}
+
+#[test]
 fn a_pointer_parameter_is_declared_by_pointer_or_by_a_name_bound_to_one() {
     let root = Utf8PathBuf::from_path_buf(tempfile_root()).unwrap();
     let source = "IntPointer = ctypes.POINTER(c_int)\n\
@@ -128,8 +150,51 @@ fn each_call_ctypes_would_refuse_is_an_error_where_it_is_compiled() {
             "E0430 `libc.strlen` is called without both its `argtypes` and its `restype`",
         ),
         (
-            "print(libc)\n",
-            "E0201 the library `libc` used other than to call its functions is planned for TyPy 0.13 (FFI-09)",
+            "print(libc._handle)\n",
+            "E0201 `_handle` of a library is planned for TyPy 1.0 (FFI-16)",
+        ),
+        (
+            "reader = libc.strlen\n",
+            "E0430 `libc.strlen` is read without both its `argtypes` and its `restype`",
+        ),
+        (
+            "print(libc.abs.argtypes)\n",
+            "E0201 `argtypes` of a C function read as a value is planned for TyPy 1.0 (FFI-16)",
+        ),
+        (
+            "def declare() -> None:\n    libc.abs.restype = ctypes.c_long\n",
+            "E0430 `restype` of a C function is declared at module level",
+        ),
+        (
+            "def read(library: ctypes.CDLL) -> None:\n    print(library.abs)\n",
+            "E0201 `abs` read as a value through a `ctypes.CDLL` value is planned for TyPy 1.0 (FFI-16)",
+        ),
+        (
+            "def call(library: ctypes.CDLL) -> None:\n    library.strlen(b'x')\n",
+            "E0430 `strlen` is called through a `ctypes.CDLL` value, and the library `libc` of module",
+        ),
+        (
+            "libm = ctypes.CDLL('libm.so.6')\nlibm.abs.argtypes = [ctypes.c_long]\n\
+             libm.abs.restype = ctypes.c_long\n\
+             def call(library: ctypes.CDLL) -> int:\n    return library.abs(1)\n",
+            "E0201 `abs` called through a `ctypes.CDLL` value that libraries declare differently is planned for TyPy 1.0 (FFI-16)",
+        ),
+        (
+            "def call(library: ctypes.CDLL) -> None:\n    library.abs(1, 2)\n",
+            "E0404 `abs` takes 1 argument, as its `argtypes` declare, and 2 were given",
+        ),
+        (
+            "libc.memset.argtypes = [ctypes.c_void_p, c_int, ctypes.c_size_t]\n\
+             libc.memset.restype = ctypes.c_void_p\nfill = libc.memset\n",
+            "E0203 `memset` takes arguments of more than one type, so as a value it needs the `Callable` type its context expects",
+        ),
+        (
+            "from typing import Callable\nshown: Callable[[int], str] = libc.abs\n",
+            "E0404 `libc.abs` called with an int gives an int, and this `Callable` returns str",
+        ),
+        (
+            "from typing import Callable\nshown: Callable[[str], int] = libc.abs\n",
+            "E0404 argument 1 of `libc.abs` is a str, where its `argtypes` take an `int`",
         ),
         (
             "ctypes.memmove(None, None, 0)\n",

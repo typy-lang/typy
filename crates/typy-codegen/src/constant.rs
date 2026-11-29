@@ -32,6 +32,21 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
         }
     }
 
+    /// Returns the immortal object of the library at `index`, emitted the first time it is
+    /// used (FFI-09).
+    fn library_object(&mut self, index: u32) -> inkwell::values::PointerValue<'ctx> {
+        let name = self
+            .shared
+            .tyir
+            .foreign_libraries
+            .get(index as usize)
+            .cloned()
+            .flatten();
+        self.shared
+            .statics
+            .library_object(self.shared.module, index, name.as_deref())
+    }
+
     pub(super) fn constant(
         &mut self,
         constant: &Constant,
@@ -74,6 +89,7 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
             Constant::TypeAlias(_) | Constant::TypingValue(_) => {
                 Some(self.typing_object(constant).into())
             }
+            Constant::Library(index) => Some(self.library_object(*index).into()),
             Constant::Module(index) => {
                 let object = &self.shared.tyir.modules[*index as usize];
                 Some(

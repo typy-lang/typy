@@ -426,10 +426,10 @@ impl FunctionLowerer<'_> {
             }
             TypedExprKind::Print(call) => self.print(call, span),
             TypedExprKind::SysValue(value) => self.sys_value(*value, span),
-            // A library is linked when the program is built and holds no value (FFI-01).
-            TypedExprKind::ForeignLibrary(_) => Self::borrowed(
-                self.constant(typy_tyir::Constant::Unit, span),
-                TyirType::Unit,
+            // A library is one immortal object (FFI-09).
+            TypedExprKind::ForeignLibrary(library) => Self::borrowed(
+                self.constant(typy_tyir::Constant::Library(*library), span),
+                TyirType::OPEN,
             ),
             TypedExprKind::ForeignCall {
                 function,

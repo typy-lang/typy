@@ -8,7 +8,7 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::{Expr, Identifier, Keyword};
 
 use super::BodyChecker;
-use crate::check::ctypes_declarations::ModuleDeclarations;
+use crate::check::ctypes_declarations::{DeclaredFunction, ModuleDeclarations};
 use crate::ctypes::{CData, CType, ForeignFunction, ForeignLibrary};
 use crate::typed::CDataExpr;
 use crate::typed::{TypedExpr, TypedExprKind};
@@ -73,13 +73,52 @@ impl Foreign {
         u32::try_from(index).ok()
     }
 
-    /// Returns the library bound to the module variable `variable` of `module`.
-    fn library_of(&self, module: &str, variable: &str) -> Option<u32> {
-        let index = self
-            .sites
+    /// Returns the library a hidden name of a hidden function reads, when it is one.
+    pub(crate) fn library_read(&self, name: &str) -> Option<u32> {
+        library_named(name).filter(|library| (*library as usize) < self.libraries.len())
+    }
+
+    /// Returns the index of the library a module binds to `variable`, registering it the first
+    /// time.
+    fn library_of(&mut self, module: &str, variable: &str) -> Option<u32> {
+        let call = self
+            .declarations
+            .get(module)?
+            .libraries
             .iter()
-            .position(|(each_module, each)| each_module == module && each == variable)?;
-        u32::try_from(index).ok()
+            .find(|library| library.variable == variable)?
+            .call;
+        self.library(module, call)
+    }
+
+    /// Returns the module and the variable library `library` is declared and bound in.
+    pub(crate) fn site(&self, library: u32) -> Option<&(String, String)> {
+        self.sites.get(library as usize)
+    }
+
+    /// Returns what the declarations of library `library` declare of `function`.
+    pub(crate) fn declared(&self, library: u32, function: &str) -> Option<&DeclaredFunction> {
+        let (module, variable) = self.site(library)?;
+        self.declarations.get(module)?.function(variable, function)
+    }
+
+    /// Returns, for each library the program declares, its module, its variable and what its
+    /// declarations declare of `function`.
+    fn every_declaration<'a>(
+        &'a self,
+        function: &'a str,
+    ) -> impl Iterator<Item = (&'a str, &'a str, Option<&'a DeclaredFunction>)> {
+        self.declarations
+            .iter()
+            .flat_map(move |(module, declarations)| {
+                declarations.libraries.iter().map(move |library| {
+                    (
+                        module.as_str(),
+                        library.variable.as_str(),
+                        declarations.function(&library.variable, function),
+                    )
+                })
+            })
     }
 
     /// Returns the index of `function` of `library`, registering it the first time.
@@ -107,126 +146,96 @@ impl Foreign {
     }
 }
 
+/// Returns the name no program can write by which a hidden function the compiler writes reads
+/// library `library`, whichever module declares it (FFI-09).
+pub(super) fn hidden_library(library: u32) -> String {
+    format!("<library {library}>")
+}
+
+/// Returns the library a hidden name of `hidden_library` reads.
+fn library_named(name: &str) -> Option<u32> {
+    name.strip_prefix("<library ")?
+        .strip_suffix('>')?
+        .parse()
+        .ok()
+}
+
 fn refused(span: Span, message: String, rule: RuleId, help: &str) -> Diagnostic {
     Diagnostic::new(DiagnosticCode::error(430), span, message)
         .with_rule(rule)
         .with_help(help.to_owned())
 }
 
+/// What a call through a library value calls: the library it is registered under, the name
+/// messages give it, its `argtypes` and its `restype`.
+pub(super) type Resolved = (u32, String, Vec<CData>, Option<CData>);
+
 impl BodyChecker<'_> {
     /// Returns the library the call at `span` declares, when it is a module's declaration of
-    /// one: its value holds nothing when the program runs.
+    /// one: its value is the library's immortal object (FFI-09).
     pub(super) fn foreign_library(&mut self, span: Span) -> Option<TypedExpr> {
         let module = self.program.module.clone();
         let library = self.program.foreign.library(&module, span)?;
         Some(Self::typed(
             TypedExprKind::ForeignLibrary(library),
-            Type::ForeignLibrary(library),
+            Type::ForeignLibrary(Some(library)),
             span,
         ))
     }
 
-    /// Returns the library a call's receiver names: a module variable a declaration binds,
-    /// which no local name hides.
-    fn receiver_library(&self, receiver: &Expr) -> Option<(u32, String)> {
-        let Expr::Name { id, .. } = receiver else {
-            return None;
-        };
-        let hidden =
-            self.in_function() && self.locals.contains_key(id) && !self.global_names.contains(id);
-        if hidden {
-            return None;
-        }
-        let library = self.program.foreign.library_of(&self.program.module, id)?;
-        Some((library, id.clone()))
-    }
-
-    /// Checks `library.function(arguments)` when the receiver names a library: a call of the
-    /// C function its declarations describe.
+    /// Checks `receiver.function(arguments)` on a library value: a call of the C function its
+    /// declarations describe, after the library value when that is no variable (FFI-02,
+    /// FFI-09). A value of `ctypes.CDLL` may hold any library, so it calls a function that
+    /// every library of the program declares alike (ADR-0164).
     pub(super) fn foreign_call(
         &mut self,
-        receiver: &Expr,
+        receiver: TypedExpr,
         function: &Identifier,
-        arguments: &[Expr],
-        keywords: &[Keyword],
+        (arguments, keywords): (&[Expr], &[Keyword]),
         span: Span,
-    ) -> Option<TypedExpr> {
-        let (library, variable) = self.receiver_library(receiver)?;
-        let declared = self
-            .program
-            .foreign
-            .declarations
-            .get(&self.program.module)
-            .and_then(|declarations| declarations.function(&variable, &function.name))
-            .cloned();
+    ) -> TypedExpr {
         let typed_arguments: Vec<TypedExpr> = arguments
             .iter()
             .map(|argument| self.foreign_argument(argument))
             .collect();
-        let name = format!("{variable}.{}", function.name);
-        let Some((parameters, result, declared_at)) = declared.and_then(|declared| {
-            Some((
-                declared.parameters?,
-                declared.result?.c_type(),
-                declared.declared,
-            ))
-        }) else {
-            return Some(self.error(
-                refused(
-                    span,
-                    format!("`{name}` is called without both its `argtypes` and its `restype`"),
-                    RuleId::FFI_02,
-                    "assign `argtypes` and `restype` at module level before the first call",
-                ),
-                span,
-            ));
+        let Type::ForeignLibrary(library) = receiver.ty else {
+            unreachable!("only a library value reaches a foreign call")
         };
-        if !self.in_function() && span.start() < declared_at {
-            return Some(self.error(
-                refused(
-                    span,
-                    format!("`{name}` is called before its `argtypes` and `restype` are assigned"),
-                    RuleId::FFI_02,
-                    "move the call after the assignments",
-                ),
-                span,
-            ));
-        }
+        let resolved = match library {
+            Some(library) => self.declared_call(library, &function.name, span),
+            None => self.call_through_any_library(&function.name, span),
+        };
+        let (library, name, parameters, result) = match resolved {
+            Ok(resolved) => resolved,
+            Err(refused) => return self.error(*refused, span),
+        };
         if let Some(keyword) = keywords.first() {
-            return Some(
-                self.error(
-                    Diagnostic::new(
-                        DiagnosticCode::error(404),
-                        keyword.span,
-                        format!("`{name}` is a C function, which takes positional arguments only"),
-                    )
-                    .with_rule(RuleId::FFI_02),
-                    span,
-                ),
+            return self.error(
+                Diagnostic::new(
+                    DiagnosticCode::error(404),
+                    keyword.span,
+                    format!("`{name}` is a C function, which takes positional arguments only"),
+                )
+                .with_rule(RuleId::FFI_02),
+                span,
             );
         }
         if typed_arguments.len() != parameters.len() {
             let wanted = parameters.len();
-            return Some(
-                self.error(
-                    Diagnostic::new(
-                        DiagnosticCode::error(404),
-                        span,
-                        format!(
-                            "`{name}` takes {wanted} argument{}, as its `argtypes` declare, and {} \
-                         {} given",
-                            if wanted == 1 { "" } else { "s" },
-                            typed_arguments.len(),
-                            if typed_arguments.len() == 1 {
-                                "was"
-                            } else {
-                                "were"
-                            },
-                        ),
-                    )
-                    .with_rule(RuleId::FFI_02),
+            let given = typed_arguments.len();
+            return self.error(
+                Diagnostic::new(
+                    DiagnosticCode::error(404),
                     span,
-                ),
+                    format!(
+                        "`{name}` takes {wanted} argument{}, as its `argtypes` declare, and \
+                         {given} {} given",
+                        if wanted == 1 { "" } else { "s" },
+                        if given == 1 { "was" } else { "were" },
+                    ),
+                )
+                .with_rule(RuleId::FFI_02),
+                span,
             );
         }
         self.foreign_arguments(&name, &typed_arguments, &parameters);
@@ -235,14 +244,149 @@ impl BodyChecker<'_> {
             .program
             .foreign
             .function(library, &function.name, &parameters, result);
-        Some(Self::typed(
+        let call = Self::typed(
             TypedExprKind::ForeignCall {
                 function: index,
                 arguments: typed_arguments,
             },
             ty,
             span,
-        ))
+        );
+        Self::after_receiver(receiver, call)
+    }
+
+    /// Returns `value` after `receiver` is evaluated for its effects, unless it is a variable
+    /// or a library itself, which have none.
+    pub(super) fn after_receiver(receiver: TypedExpr, value: TypedExpr) -> TypedExpr {
+        if matches!(
+            receiver.kind,
+            TypedExprKind::Local(_)
+                | TypedExprKind::ModuleVariable(_)
+                | TypedExprKind::ForeignLibrary(_)
+        ) {
+            return value;
+        }
+        let (ty, span) = (value.ty.clone(), value.span);
+        Self::typed(
+            TypedExprKind::Sequence {
+                first: Box::new(receiver),
+                then: Box::new(value),
+            },
+            ty,
+            span,
+        )
+    }
+
+    /// Returns what library `library` declares of `function`, called at `span`, or the error
+    /// for a function it does not declare whole, or one called at module level before its
+    /// module declares it.
+    pub(super) fn declared_call(
+        &self,
+        library: u32,
+        function: &str,
+        span: Span,
+    ) -> Result<Resolved, Box<Diagnostic>> {
+        let (module, variable) = self
+            .program
+            .foreign
+            .site(library)
+            .cloned()
+            .unwrap_or_default();
+        let name = format!("{variable}.{function}");
+        let declared = self.program.foreign.declared(library, function).cloned();
+        let Some((parameters, result, declared_at)) = declared.and_then(|declared| {
+            Some((
+                declared.parameters?,
+                declared.result?.c_type(),
+                declared.declared,
+            ))
+        }) else {
+            return Err(Box::new(refused(
+                span,
+                format!("`{name}` is called without both its `argtypes` and its `restype`"),
+                RuleId::FFI_02,
+                "assign `argtypes` and `restype` at module level before the first call",
+            )));
+        };
+        if module == self.program.module && !self.in_function() && span.start() < declared_at {
+            return Err(Box::new(refused(
+                span,
+                format!("`{name}` is called before its `argtypes` and `restype` are assigned"),
+                RuleId::FFI_02,
+                "move the call after the assignments",
+            )));
+        }
+        Ok((library, name, parameters, result))
+    }
+
+    /// Returns what every library of the program declares of `function`, which a call through
+    /// `ctypes.CDLL` makes whichever library the value holds, or the error when one library
+    /// does not declare it whole or two declare it differently.
+    fn call_through_any_library(
+        &mut self,
+        function: &str,
+        span: Span,
+    ) -> Result<Resolved, Box<Diagnostic>> {
+        let mut found: Option<(String, String, Vec<CData>, Option<CData>)> = None;
+        for (module, variable, declared) in self.program.foreign.every_declaration(function) {
+            let whole = declared.and_then(|declared| {
+                Some((
+                    declared.parameters.clone()?,
+                    declared.result.clone()?.c_type(),
+                ))
+            });
+            let Some((parameters, result)) = whole else {
+                return Err(Box::new(refused(
+                    span,
+                    format!(
+                        "`{function}` is called through a `ctypes.CDLL` value, and the library \
+                         `{variable}` of module `{module}` does not declare both its `argtypes` \
+                         and its `restype`"
+                    ),
+                    RuleId::FFI_02,
+                    "declare the function on every library of the program, or call it through \
+                     the library's own variable",
+                )));
+            };
+            match &found {
+                Some((_, _, own, own_result)) if *own != parameters || *own_result != result => {
+                    return Err(Box::new(
+                        Diagnostic::new(
+                            DiagnosticCode::error(201),
+                            span,
+                            format!(
+                                "`{function}` called through a `ctypes.CDLL` value that libraries \
+                                 declare differently is planned for TyPy 1.0 (FFI-16)"
+                            ),
+                        )
+                        .with_rule(RuleId::FFI_16)
+                        .with_help("call it through the library's own variable"),
+                    ));
+                }
+                Some(_) => {}
+                None => {
+                    found = Some((module.to_owned(), variable.to_owned(), parameters, result));
+                }
+            }
+        }
+        let Some((module, variable, parameters, result)) = found else {
+            return Err(Box::new(refused(
+                span,
+                format!(
+                    "`{function}` is called through a `ctypes.CDLL` value, and no library of the \
+                     program declares it"
+                ),
+                RuleId::FFI_02,
+                "declare a library with `ctypes.CDLL` at module level, and the function's \
+                 `argtypes` and `restype`",
+            )));
+        };
+        let library = self
+            .program
+            .foreign
+            .library_of(&module, &variable)
+            .unwrap_or_default();
+        Ok((library, function.to_owned(), parameters, result))
     }
 
     /// Reports each argument of `name` whose type its `ctypes` type does not take; a
@@ -285,24 +429,6 @@ impl BodyChecker<'_> {
                 );
             }
         }
-    }
-
-    /// Returns the error for a library used other than to call its functions, which is
-    /// planned for 0.13 (FFI-09).
-    pub(super) fn library_as_value(&mut self, name: &str, span: Span) -> TypedExpr {
-        self.error(
-            Diagnostic::new(
-                DiagnosticCode::error(201),
-                span,
-                format!(
-                    "the library `{name}` used other than to call its functions is planned for \
-                     TyPy 0.13 (FFI-09)"
-                ),
-            )
-            .with_rule(RuleId::FFI_09)
-            .with_help(format!("call its functions, as `{name}.function(...)`")),
-            span,
-        )
     }
 
     /// Returns the error for a call of `ctypes.CDLL` or `ctypes.cdll.LoadLibrary` that is not

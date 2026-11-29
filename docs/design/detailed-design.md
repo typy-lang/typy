@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.199 |
+| Version | 2.200 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-28 |
+| Last updated | 2026-11-29 |
 
 ## 1. Purpose and scope
 
@@ -3973,16 +3973,37 @@ class, other special methods, a member defined again and other
 decorators on a method under FFI-16.
 
 The body checker's `Foreign` holds the declarations and the
-`ForeignLibrary` and `ForeignFunction` tables `TypedProgram` carries. A
-call whose span a declaration names is `TypedExprKind::ForeignLibrary` of
-type `Type::ForeignLibrary`, before its callee is checked. A method call
-whose receiver is a module variable a library is bound to, which no local
-name hides, is `TypedExprKind::ForeignCall`: E0430 without both
-declarations, or at module level before them; E0404 for a keyword, a wrong
-count, or an argument `CData::accepts` refuses, and a truth test for a
-`c_bool`. An argument `ctypes.byref(x)` is checked where the call is, as
+`ForeignLibrary` and `ForeignFunction` tables `TypedProgram` carries, with
+the module and variable of each library. A call whose span a declaration
+names is `TypedExprKind::ForeignLibrary` of type
+`Type::ForeignLibrary(Some(index))`, before its callee is checked; an
+annotation `ctypes.CDLL` is `Type::ForeignLibrary(None)`, any library,
+which two libraries join to in a display, a conditional expression or a
+union (ADR-0164). A method call whose receiver is of a library type is
+`TypedExprKind::ForeignCall`, after the receiver in a
+`TypedExprKind::Sequence` when it is no variable: through one library,
+E0430 without both of its declarations, or at module level before them;
+through `ctypes.CDLL`, E0430 when a library the program declares does not
+declare the function whole, and E0201 under FFI-16 when two declare it
+differently. Either way, E0404 for a keyword, a wrong count, or an
+argument `CData::accepts` refuses, and a truth test for a `c_bool`. An
+argument `ctypes.byref(x)` is checked where the call is, as
 `CDataExpr::Reference` of `x` with `x`'s type. The call's type is
-`CData::result_type`. A library read as a value is E0201 under FFI-09.
+`CData::result_type`.
+
+`body/foreign_value.rs` reads a library's attributes (FFI-09). `_name` is
+`CDataExpr::LibraryName`, of type `str | None`. A C function the library
+declares is the value of a hidden function `Called::Foreign`, made once per
+library, function and `Callable` type, whose body calls `<library N>.name`
+with its parameters; `<library N>` is a hidden name the checker reads as
+library `N` in any module. Its parameters are those of the `Callable` its
+context expects, or else `CData::value_parameter` of each `argtypes`
+entry, and E0203 when one has no single type. Its qualified name is
+`<library N>.name`, so the hidden functions of one C function share an
+identity, and `BuiltinValue::ForeignFunction` makes its object a
+`_FuncPtr`. A function read through `ctypes.CDLL`, `_handle`, and
+`argtypes`, `restype` or `errcheck` read as values are E0201 under
+FFI-16; assigning them outside the module's declarations is E0430.
 
 ### 7.5 ctypes objects
 
@@ -4556,6 +4577,8 @@ conversion in place, calls and counting, terminators, and emission.
 | Method of a built-in type | A method of a built-in type read through the type: a function object of the hidden function that calls the method on its first argument, emitted immortal with the type ID 29. Its type `method_descriptor`, `typy_rt_type_method_descriptor`, writes `<method 'upper' of 'str' objects>` from the descriptor's name and the type's name before the dot of its qualified name, and compares and hashes as a function (FUN-08, ADR-0077) |
 | Built-in method | A method of a built-in type read through a value: a bound method of the hidden function and the value, made by `typy_rt_builtin_method_new(descriptor, value)` under the type ID 30, which holds a reference to the value. Its type is `builtin_function_or_method`, which writes it `<built-in method append of list object at 0x...>`; two are equal when they bind one value to functions of one identity, as bound methods of the program are, whose `equal` and `hash` also compare the identity their descriptors name (FUN-08, ADR-0076) |
 | Built-in type as a function | A built-in type where a `Callable` is expected: a function object of the hidden function that calls the type, emitted immortal with the type ID 31. Its type, `typy_rt_type_builtin_type_function`, is named `type`, writes `<class 'int'>` from the descriptor's name, and compares and hashes as a function (FUN-14, ADR-0077) |
+| Library | A library a `ctypes` declaration loads: the private constant `typy.cdll.N`, an immortal header with the type ID 39, then the name the declaration gives as a `str`, or null for `CDLL(None)`. Its type is `CDLL`, `typy_rt_ctypes_cdll`, which writes `<CDLL 'NAME', handle ADDRESS at 0xADDRESS>` with the object's address as the handle and hashes by identity. `typy_rt_ctypes_library_name` reads `_name`, `copy.copy` makes a counted library of the same name and `copy.deepcopy` raises `ValueError` (FFI-09, ADR-0164) |
+| C function | A C function held as a value: a function object of the hidden function that makes the call, emitted immortal with the type ID 40. Its type `_FuncPtr` of `ctypes`, `typy_rt_type_foreign_function`, writes `<_FuncPtr object at 0x...>`, hashes by identity, and its copies raise `ValueError` (FFI-09, ADR-0164) |
 | Boxed value | A value TyPy holds by value, boxed where a value of type `object` holds it (TYP-23, ADR-0090): an `int` as a `BoxedInt` of the header and the word under the type ID 32, which holds a reference to a large integer; a `float` as a `BoxedFloat` of the header and the double under the type ID 33; `True` and `False` as two immortal objects of the type ID 34; and `None` as one immortal object of the type ID 35. `typy_rt_box_int`, `typy_rt_box_float`, `typy_rt_box_bool` and `typy_rt_box_none` make them, and `typy_rt_unbox_int`, `typy_rt_unbox_float` and `typy_rt_unbox_bool` read them back; a large integer and `True` or `False` unbox as `int` words too. Their types are `int`, `float`, `bool` and `NoneType`, whose slots write, hash and test them; an `int`, a `float` and a `bool` compare by their numbers, exactly, also across the three, and equal numbers hash alike, as in CPython (`boxed::numbers_equal`, which `list::objects_equal` calls first) |
 | Cell | Header with the type ID 26, `layout: ptr` to the tuple descriptor of its value and its flag, then that tuple. `typy_rt_cell_new(layout)` makes one with every byte zero, no value; freeing it releases the value through the descriptor. `typy_rt_free_variable_unbound(name)` returns `NameError: cannot access free variable 'NAME' where it is not associated with a value in enclosing scope`, as CPython 3.12 to 3.15 word it (FUN-04) |
 | Bound method | Header with the type ID 25, `descriptor: ptr`, then `instance: ptr`, the one capture, which it holds a reference to. `typy_rt_method_new(descriptor, instance)` makes one, and freeing it releases the instance. The method's descriptor, `typy.method.descriptor.N`, has the code `typy.method_thunk.` and the method's symbol, which reads the instance from the bound method and calls the method with it first. The type `method`, `typy_rt_type_method`, is equal for one descriptor and one instance, hashes the two addresses, and writes `<bound method QUALNAME of REPR>`, the instance through its type's `repr`, whose exception it passes on (FUN-05) |

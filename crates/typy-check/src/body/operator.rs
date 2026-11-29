@@ -630,6 +630,7 @@ fn has_identity(ty: &Type) -> bool {
                 | Type::CDataClass(_)
                 | Type::CtypesFunction(_)
                 | Type::CtypesReference(_)
+                | Type::ForeignLibrary(_)
                 | Type::Callable { .. }
                 | Type::TypeObject(_)
         ),

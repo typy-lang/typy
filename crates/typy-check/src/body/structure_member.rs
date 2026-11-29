@@ -157,6 +157,8 @@ impl BodyChecker<'_> {
                     .structure_class_attribute(object, &structure, attribute, span)
                     .unwrap_or_else(|| Self::invalid_call(span)))
             }
+            // A library reads its name and its C functions (FFI-09).
+            Type::ForeignLibrary(_) => Ok(self.library_attribute(object, attribute, span)),
             _ => Err(object),
         }
     }

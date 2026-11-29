@@ -448,6 +448,8 @@ pub(crate) unsafe fn type_of(object: *const ObjectHeader) -> &'static TypeObject
             crate::header::TEXT_FILE_TYPE_ID => &crate::text_file::TEXT_FILE,
             crate::header::CDATA_TYPE_ID => crate::cdata::type_of(object),
             crate::header::LIBRARY_LOADER_TYPE_ID => crate::cdata::library_loader_type(),
+            crate::header::FOREIGN_LIBRARY_TYPE_ID => crate::cdata::library::library_type(),
+            crate::header::FOREIGN_FUNCTION_TYPE_ID => &crate::cdata::library::FOREIGN_FUNCTION,
             crate::header::FUNCTION_TYPE_ID => &crate::function::FUNCTION,
             crate::header::BUILTIN_FUNCTION_TYPE_ID | crate::header::BUILTIN_METHOD_TYPE_ID => {
                 &crate::function::BUILTIN_FUNCTION
