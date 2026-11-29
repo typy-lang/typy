@@ -15,7 +15,7 @@ MARKDOWN := "**/*.md" "\#.tmp/**" "\#target/**" "\#dist/**" "\#site/**"
 
 
 .PHONY: dev image shell runtime fmt fmt-check lint type test coverage sweep docs docs-lint ascii-check traceability test-int test-e2e test-all \
-	build dist bless typeshed stdlib-signatures bench-peers bench-compare corpus corpus-select corpus-check coverage-branches coverage-quick miri fuzz runtime-size diagrams diagrams-check unicode-tables unicode-tables-check format-cases format-cases-check stdlib-names stdlib-names-check errno-texts errno-texts-check mutants mutants-package bench check check-full hooks clean
+	build dist bless typeshed stdlib-signatures bench-peers bench-compare bench-agreement corpus corpus-select corpus-check coverage-branches coverage-quick miri fuzz runtime-size diagrams diagrams-check unicode-tables unicode-tables-check format-cases format-cases-check stdlib-names stdlib-names-check errno-texts errno-texts-check mutants mutants-package bench check check-full hooks clean
 
 dev: ## Start the dev service, building its image the first time
 ifneq ($(EXEC),)
@@ -120,13 +120,16 @@ bench-peers: dev ## Download and install the languages bench-compare measures th
 	@$(COMPOSE) exec -T -u root dev chown dev:dev /var/cache/typy/bench
 	@$(EXEC) scripts/bench-peers.sh
 
-# One job at a time unless asked; the report names the jobs at once.
+# One job at a time unless asked; the report names the jobs at once and the mode.
 BENCH_LANES ?= 1
 
-bench-compare: runtime ## Compare TyPy with the languages of make bench-peers on tests/bench/programs, about two hours, and write the results into docs/testing/benchmark-report.md; BENCH_WORKLOADS names a subset, BENCH_LANES=N runs N jobs at once for a quicker, noisier check
+bench-compare: runtime ## Compare TyPy with the languages of make bench-peers on tests/bench/programs, about two hours, and write the results into docs/testing/benchmark-report.md; BENCH_WORKLOADS names a subset, BENCH_LANES=N times the peers in rounds of N at once, one to a physical core, a quicker check (NFR-28)
 	@$(EXEC) cargo build --release -p typy-cli --locked
 	@$(EXEC) python3.15 tests/bench/compare.py --lanes $(BENCH_LANES) $(BENCH_WORKLOADS)
 	@$(EXEC) python3.15 tests/bench/report.py
+
+bench-agreement: dev ## Check that the last runs of bench-compare in rounds and one job at a time agree on every ratio against C within 3 percent (NFR-28)
+	@$(EXEC) python3.15 tests/bench/agreement.py
 
 mutants: ## Mutation-test the Rust lines changed since MUTANTS_BASE, by default the uncommitted work, in a container limited to 6 GB; the report goes to .tmp/mutants/diff/
 	@scripts/mutants.sh diff $(MUTANTS_BASE)

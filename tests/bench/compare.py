@@ -4,14 +4,19 @@ benchmark report describes: each peer builds each workload from a clean state, i
 checked against CPython 3.15's, and then it is timed at the workload's main size, with its peak
 memory, and once at a quarter and at half of it.
 
-Every run is pinned to the same two cores with taskset, one job at a time. `--lanes N` runs N
-jobs at once instead, each lane pinned to the hardware threads of a physical core of its own
-other than core 0: a quicker run, whose times run higher and vary more, since the lanes share the
-caches and a busy chip lowers its clock; the report names the cores and the jobs at once. A
-run's time is the wall time of the process, and its memory the peak resident size the kernel
-reports through `wait4`. The raw figures go to .tmp/bench/results.json, which
-tests/bench/report.py turns into tables. A peer that cannot build a workload is recorded with the
-reason, never left out silently.
+Every run is pinned to the same two cores with taskset, one job at a time. `--lanes N` times
+the peers of each workload in rounds instead (NFR-28): every peer is built and checked, then
+each round runs every peer once, N at a time, each pinned to the hardware threads of a physical
+core of its own other than core 0. Every run waits in one queue, each round's peers in an order
+turned by one from the round before, and takes whichever lane frees first, so the lanes stay
+busy until the workload's last runs, so no peer runs alone on a chip that raises its clock for
+one busy core. The lanes still share the caches, so on the development laptop the ratios
+against C differ from one job's by a median 8 percent, which tests/bench/agreement.py measures;
+the report's figures are measured one job at a time (NFR-28, planned for 1.0). A run's
+time is the wall time of the process, and its memory the peak resident size the kernel reports
+through `wait4`. The raw figures go to .tmp/bench/results.json, and to results-alone.json or
+results-rounds.json beside it, which tests/bench/report.py turns into tables. A peer that
+cannot build a workload is recorded with the reason, never left out silently.
 """
 
 from __future__ import annotations
@@ -289,6 +294,9 @@ def machine(running: list[Lane]) -> dict[str, str]:
         "kernel": platform.release(),
         "pinned cores": " and ".join(lane.cores for lane in running),
         "jobs at once": str(len(running)),
+        "mode": "one job at a time"
+        if len(running) == 1
+        else "rounds of one peer to a core, turned each round",
         "date": time.strftime("%Y-%m-%d"),
     }
 
@@ -339,25 +347,33 @@ def main() -> None:
             for workload, (_, check_size, _) in WORKLOADS.items()
             if workload in chosen
         }
-        pending: dict[str, dict[str, Future[dict[str, object]]]] = {}
-        for workload, output in expected.items():
-            size, check_size, scaling = WORKLOADS[workload]
-            sizes = (size, check_size, scaling)
-            pending[workload] = {
-                peer.name: pool.submit(
-                    in_a_lane,
-                    functools.partial(run_peer, peer, workload, sizes, output),
-                    f"{workload:14} {peer.name:20}",
-                )
-                for peer in PEERS
+        if len(running) > 1:
+            timed = {
+                workload: in_rounds(pool, running, workload, output)
+                for workload, output in expected.items()
             }
-        for workload, futures in pending.items():
+        else:
+            pending: dict[str, dict[str, Future[dict[str, object]]]] = {
+                workload: {
+                    peer.name: pool.submit(
+                        in_a_lane,
+                        functools.partial(run_peer, peer, workload, WORKLOADS[workload], output),
+                        f"{workload:14} {peer.name:20}",
+                    )
+                    for peer in PEERS
+                }
+                for workload, output in expected.items()
+            }
+            timed = {
+                workload: {name: future.result() for name, future in futures.items()}
+                for workload, futures in pending.items()
+            }
+        for workload, peers in timed.items():
             size, _, scaling = WORKLOADS[workload]
-            entries = {name: future.result() for name, future in futures.items()}
             results["workloads"][workload] = {
                 "size": size,
                 "scaling": list(scaling),
-                "peers": entries,
+                "peers": peers,
             }
         starts = {
             peer.name: pool.submit(
@@ -366,8 +382,93 @@ def main() -> None:
             for peer in PEERS
         }
         results["startup"] = {name: future.result() for name, future in starts.items()}
-    (WORK / "results.json").write_text(json.dumps(results, indent=1))
+    written = json.dumps(results, indent=1)
+    (WORK / "results.json").write_text(written)
+    (WORK / f"results-{'alone' if count == 1 else 'rounds'}.json").write_text(written)
     print(f"results: {WORK / 'results.json'}")
+
+
+def prepare(peer: Peer, workload: str, check_size: int, expected: str) -> Built | str:
+    """Builds `workload` with `peer` and checks its output at `check_size` against CPython's;
+    returns the build, or why the peer is not timed."""
+    source = peer.source(workload)
+    if source is None:
+        return "no program"
+    try:
+        built = build(peer, workload, source)
+    except (RuntimeError, OSError) as failure:
+        return str(failure).splitlines()[0][:200]
+    if output_of(built, check_size, peer.environment) != expected:
+        return "output differs from CPython 3.15's"
+    return built
+
+
+def in_rounds(
+    pool: ThreadPoolExecutor, running: list[Lane], workload: str, expected: str
+) -> dict[str, dict[str, object]]:
+    """Times the peers of `workload` in rounds, one peer to a lane at a time (NFR-28): three
+    rounds at the main size and one at each scaling size. Every run waits in one queue, round
+    after round, each round's peers in an order turned by one from the round before, and takes
+    whichever lane frees first. The lanes stay busy until the workload's last runs, so every
+    run meets the same load and the same clock, whether its peer is fast or slow."""
+    size, check_size, scaling = WORKLOADS[workload]
+    entries: dict[str, dict[str, object]] = {}
+    built: dict[str, tuple[Peer, Built]] = {}
+    outcomes = pool.map(lambda peer: prepare(peer, workload, check_size, expected), PEERS)
+    for peer, outcome in zip(PEERS, outcomes, strict=True):
+        if isinstance(outcome, str):
+            entries[peer.name] = {"error": outcome}
+        else:
+            built[peer.name] = (peer, outcome)
+    names = list(built)
+    free: queue.Queue[Lane] = queue.Queue()
+    for lane in running:
+        free.put(lane)
+
+    def timed(name: str, run_size: int) -> tuple[float, int]:
+        """Runs peer `name` once at `run_size` in the first free lane."""
+        lane = free.get()
+        try:
+            peer, program = built[name]
+            return measure(program, run_size, peer.environment, lane)
+        finally:
+            free.put(lane)
+
+    sizes = [(size, "")] * RUNS + [(each, str(each)) for each in scaling]
+    queued: list[tuple[str, str, Future[tuple[float, int]]]] = []
+    for turn, (run_size, label) in enumerate(sizes):
+        shift = turn % len(names) if names else 0
+        for name in names[shift:] + names[:shift]:
+            queued.append((name, label, pool.submit(timed, name, run_size)))
+    runs: dict[str, list[tuple[float, int]]] = {name: [] for name in names}
+    scaled: dict[str, dict[str, float]] = {name: {} for name in names}
+    failed: dict[str, str] = {}
+    for name, label, future in queued:
+        try:
+            elapsed, kib = future.result()
+        except (RuntimeError, OSError) as failure:
+            failed.setdefault(name, str(failure).splitlines()[0][:200])
+            continue
+        if label:
+            scaled[name][label] = elapsed
+        else:
+            runs[name].append((elapsed, kib))
+    for name, (_, program) in built.items():
+        if name in failed:
+            entries[name] = {"error": failed[name]}
+            continue
+        times = [elapsed for elapsed, _ in runs[name]]
+        entries[name] = {
+            "times": times,
+            "median": statistics.median(times),
+            "rss_kib": max(kib for _, kib in runs[name]),
+            "compile_seconds": program.compile_seconds,
+            "size_bytes": program.size_bytes,
+            "scaling": scaled[name],
+        }
+    for peer in PEERS:
+        print(f"{workload:14} {peer.name:20} {summary(entries[peer.name])}", flush=True)
+    return {peer.name: entries[peer.name] for peer in PEERS}
 
 
 def run_peer(
@@ -378,13 +479,10 @@ def run_peer(
     lane: Lane,
 ) -> dict[str, object]:
     size, check_size, scaling = sizes
-    source = peer.source(workload)
-    if source is None:
-        return {"error": "no program"}
+    built = prepare(peer, workload, check_size, expected)
+    if isinstance(built, str):
+        return {"error": built}
     try:
-        built = build(peer, workload, source)
-        if output_of(built, check_size, peer.environment) != expected:
-            return {"error": "output differs from CPython 3.15's"}
         runs = [measure(built, size, peer.environment, lane) for _ in range(RUNS)]
         times = [elapsed for elapsed, _ in runs]
         scaled = {str(each): measure(built, each, peer.environment, lane)[0] for each in scaling}

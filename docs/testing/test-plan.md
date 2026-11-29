@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.124 |
+| Version | 1.125 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -710,7 +710,7 @@ that the specification does not define.
 | NFR-25 | 0.10 | Release check | `scripts/check-sbom.py`, run by `make dist` on each host: fails when the archive's `sbom.cdx.json` misses a file of the archive or lists it with another SHA-256, misses a crate `cargo tree` gives for the compiler or the runtime, or misses LLVM or the Rust standard library |
 | NFR-26 | 0.10 | Release check | the publish job of `release.yml` attests each archive with `actions/attest-build-provenance` and runs `gh attestation verify` on each before it creates the release, and again on the x86-64 archive it downloads back |
 | NFR-27 | 1.0 | Benchmark | The benchmark suite built with biased and with plain counts, compared on one thread against the 2% budget |
-| NFR-28 | 0.13 | Benchmark | A validation run of `make bench-compare` in both modes, comparing each ratio against C |
+| NFR-28 | 1.0 | Benchmark | A validation run of `make bench-compare` one job at a time and with `BENCH_LANES=3` on a machine with a fixed clock, then `make bench-agreement`, which `tests/bench/agreement.py` runs; the run of 2026-11-29 on the development laptop is in section 4.7 of the benchmark report (OI-58) |
 | NFR-29 | 1.0 | Corpus | a corpus of untyped modules from widely used pure-Python packages, pinned by commit, built and run against CPython in the release workflow, its share reported |
 | NFR-30 | 1.0 | Release report | the share of the standard library weighted by the imports of the NFR-29 corpus, computed in the release workflow |
 | NFR-31 | 2.0 | Release report | the language tests of CPython's `Lib/test` the test plan lists by 2.0, run in the release workflow |
