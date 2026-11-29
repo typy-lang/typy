@@ -739,26 +739,16 @@ impl Program {
         if !self.calls_any_values {
             return;
         }
-        // A function of a generic body, such as a `lambda` in a generic class's method, is
-        // checked and never run, so it has no entry.
-        let valued: Vec<FunctionId> = self
-            .valued
-            .iter()
-            .copied()
-            .filter(|function| {
-                let signature = &self.signatures[function.0 as usize];
-                !signature.returns.has_parameter()
-                    && !signature
-                        .parameters
-                        .iter()
-                        .any(|parameter| parameter.ty.has_parameter())
-            })
-            .collect();
+        let valued: Vec<FunctionId> = self.valued.iter().copied().collect();
         for function in valued {
+            // A function of a generic body, such as a `lambda` in a generic class's method or
+            // a nested function of a generic function, is checked and never run, so it has no
+            // entry; its copies have theirs.
             let module = self
                 .functions
                 .get(function.0 as usize)
                 .and_then(Option::as_ref)
+                .filter(|typed| !typed.generic)
                 .map(|typed| typed.module.clone());
             let Some(module) = module else {
                 continue;
