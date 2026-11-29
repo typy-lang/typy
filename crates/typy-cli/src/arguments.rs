@@ -186,6 +186,29 @@ pub(crate) enum Command {
         #[command(flatten)]
         target: TargetFlag,
     },
+    /// Write a Python module of ctypes declarations for the functions, types and constants of
+    /// C headers (FFI-07).
+    Bind {
+        /// The C headers whose declarations the module holds.
+        #[arg(required = true, value_name = "HEADER")]
+        headers: Vec<Utf8PathBuf>,
+        #[command(flatten)]
+        levels: Levels,
+        /// The library the header's functions are in, as `ctypes.CDLL` loads it, such as
+        /// `libshapes.so.1`; the C library and the C maths library when absent.
+        #[arg(long, value_name = "NAME")]
+        library: Option<String>,
+        /// Where to write the module; standard output when absent.
+        #[arg(short, long, value_name = "PATH")]
+        output: Option<Utf8PathBuf>,
+        /// A directory the C preprocessor looks in for the headers the header includes.
+        #[arg(short = 'I', long = "include", value_name = "DIR")]
+        include: Vec<Utf8PathBuf>,
+        /// A macro the C preprocessor defines before it reads the header: NAME, or
+        /// NAME=VALUE.
+        #[arg(long = "define", value_name = "NAME[=VALUE]")]
+        define: Vec<String>,
+    },
     /// Explain a diagnostic code, with a program that causes it and the corrected program.
     Explain {
         /// The code, such as E0402.
@@ -240,9 +263,10 @@ impl Command {
     /// a program.
     const fn levels(&self) -> Option<&Levels> {
         match self {
-            Self::Check { levels, .. } | Self::Build { levels, .. } | Self::Run { levels, .. } => {
-                Some(levels)
-            }
+            Self::Check { levels, .. }
+            | Self::Build { levels, .. }
+            | Self::Run { levels, .. }
+            | Self::Bind { levels, .. } => Some(levels),
             _ => None,
         }
     }

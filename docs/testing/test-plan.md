@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.120 |
+| Version | 1.121 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -668,7 +668,7 @@ that the specification does not define.
 | FFI-15 | 0.10 | UT, E2E | `crates/typy-runtime/src/stack/tests.rs`: the limit recorded on a thread made with a 256 KiB stack lies inside it, and a second call finds it kept; `crates/typy-cli/tests/end_to_end/library.rs`: a C host that calls a recursive export on such a thread gets `RecursionError`, not a segmentation fault |
 | FFI-16 | 1.0 | IT | `crates/typy-check/tests/integration/ctypes.rs` and `ctypes_declarations.rs` for the E0201 of a name planned for 1.0 and the E0202 of a name that reaches CPython's C API; `tests/conformance/ffi/FFI-16_*.py` |
 | FFI-06 | 0.13 | UT, IT | `crates/typy-check/tests/integration/ctypes.rs` for callbacks, calls through function pointers and each E0404 and E0201 of `CFUNCTYPE`, a callback and a call; `crates/typy-lower/tests/integration/foreign.rs` for the callback table and the indirect call; `crates/typy-runtime/src/cdata/callback/tests.rs` for function pointer objects and the null address, under Miri too; `tests/conformance/ffi/FFI-06_*.py` against CPython 3.12 to 3.15: `qsort` with a callback, the conversions of each result and parameter type, and an exception a callback raises |
-| FFI-07 | 0.13 | IT | `tests/conformance/ffi/FFI-07_*.py` |
+| FFI-07 | 0.13 | UT, E2E | `crates/typy-bind/src/lexer/tests.rs`, `parser/tests.rs`, `constant/tests.rs`, `emit/tests.rs` and `python/tests.rs` for line markers, declarations, constant expressions and the module written, with each declaration left out and why; `crates/typy-bind/src/tests.rs` for headers preprocessed by `cc` with includes and defines, and each `BindError`; `crates/typy-cli/src/command/bind/tests.rs` for W0701 at its line and each error's code; `crates/typy-cli/tests/end_to_end/bind.rs`, tests named for FFI-07: a library's header bound and called alike by CPython and the TyPy program, standard output, a denied warning and each error |
 | DIA-01 | 0.1 | UT, IT | `typy-diagnostics` unit tests; `tests/golden/diagnostics/DIA-01_*` |
 | DIA-02 | 0.1 | UT, IT | `typy-diagnostics` unit tests; `tests/golden/diagnostics/DIA-02_*` |
 | DIA-03 | 0.1 | UT, IT | `typy-diagnostics` unit tests; `tests/golden/diagnostics/DIA-03_*` |

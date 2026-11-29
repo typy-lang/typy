@@ -8,6 +8,13 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `typy bind HEADER...` writes a Python module of `ctypes` declarations for
+  the functions, structures, unions, enumerations, typedefs and constants of
+  C headers (FFI-07, ADR-0166). It runs `cc -E` over the headers, with `-I`
+  and `--define`, and the module loads the library `--library` names. A
+  declaration with no `ctypes` form, such as a variadic function, is left
+  out with the new warning W0701; a header the preprocessor refuses is the
+  new error E0704.
 - `ctypes.CFUNCTYPE` callbacks (FFI-06, ADR-0165). A function of the program
   made into a callback, such as a comparison for `qsort`, is called by C
   through a C function TyPy writes when it builds the program, with the

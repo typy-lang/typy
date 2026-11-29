@@ -25,6 +25,7 @@ C library (FFI-01 to FFI-05, CLI-09).
 | `ctypes.Union` subclasses, bit fields, structures derived from structures, `_fields_` assigned after the class, `_pack_`, `_align_`, `_layout_` and `_anonymous_`, and the methods, properties and class variables of a structure class | FFI-11 |
 | A library and the C functions it declares are values a program stores, passes, calls through and prints, and `ctypes.CDLL` annotates any library | FFI-09 |
 | `ctypes.CFUNCTYPE` makes the class of pointers to C functions of a prototype, whose objects C calls back into a function of the program, and which the program calls | FFI-06 |
+| `typy bind HEADER...` writes the `ctypes` declarations of the functions, types and constants of C headers as a module | FFI-07 |
 | `typy.toml` says whether each library is linked statically or dynamically, and where the linker looks | FFI-04 |
 
 ## Building a library
@@ -609,6 +610,116 @@ exception the function raises is written to standard error as CPython
 writes it, and C gets zero, where CPython leaves the result unset. A call
 through a null function pointer, such as `Unary()`, raises
 `ValueError: NULL pointer access`, where CPython ends the process.
+
+## Converting a C header
+
+`typy bind` reads the C headers of a library and writes a Python module of
+their `ctypes` declarations (FFI-07, ADR-0166). It runs the C preprocessor
+`cc -E` over the headers, so their macros and their own `#include` lines
+expand as the library's build expands them. Then it reads the declarations
+each header holds. Given this header, `shapes.h`:
+
+```c
+#include <stddef.h>
+
+#define SHAPES_LIMIT (1 << 10)
+
+typedef enum { CIRCLE, SQUARE } kind_t;
+
+struct point {
+    double x, y;
+};
+
+typedef struct node {
+    int value;
+    struct node *next;
+} node_t;
+
+int area(const struct point *points, size_t count);
+void reset(node_t *node);
+int describe(const char *format, ...);
+```
+
+the command writes the module `shapes.py` that loads `libshapes.so.1`:
+
+```sh
+typy bind shapes.h --library libshapes.so.1 -o shapes.py
+```
+
+```text
+warning[W0701]: the function `describe` takes a variable number of arguments, so the module leaves it out
+  --> shapes.h:18:1
+```
+
+After its docstring, the module holds the constants, a class for each
+structure and union, an alias for each typedef, and the `argtypes` and
+`restype` of each function:
+
+```text
+import ctypes
+
+CIRCLE = 0
+SQUARE = 1
+SHAPES_LIMIT = 1024
+
+library = ctypes.CDLL("libshapes.so.1")
+
+
+class point(ctypes.Structure):
+    _fields_ = [
+        ("x", ctypes.c_double),
+        ("y", ctypes.c_double),
+    ]
+
+
+class node(ctypes.Structure):
+    pass
+
+
+node._fields_ = [
+    ("value", ctypes.c_int),
+    ("next", ctypes.POINTER(node)),
+]
+
+
+kind_t = ctypes.c_int
+node_t = node
+
+library.area.argtypes = [ctypes.POINTER(point), ctypes.c_size_t]
+library.area.restype = ctypes.c_int
+library.reset.argtypes = [ctypes.POINTER(node)]
+library.reset.restype = None
+```
+
+A program imports the module and calls the library through
+`shapes.library`, and runs the same under CPython and TyPy. The command
+takes these options:
+
+| Option | Meaning |
+| --- | --- |
+| `--library NAME` | The library the module loads, as `ctypes.CDLL` names it; the C library and the C maths library when absent |
+| `-o PATH` | Where to write the module; standard output when absent |
+| `-I DIR` | A directory the preprocessor looks in for the headers the headers include |
+| `--define NAME[=VALUE]` | A macro the preprocessor defines before it reads the headers |
+| `-W`, `-A`, `-D W0701` | Report the declarations left out as warnings, not at all, or as errors, which write no module |
+
+The module holds the declarations of each header named on the command
+line, and the structures they reach in other headers. A library whose
+declarations are spread over several headers is bound with all of them,
+such as `typy bind zlib.h zconf.h`.
+
+A declaration with no `ctypes` form is left out with W0701, which names
+the reason:
+
+- a function of a variable number of arguments;
+- a variable;
+- `long double`, or a union passed by value;
+- a macro that takes parameters or stands for no constant;
+- a name that is a Python keyword.
+
+The module declares every function the headers declare. A function the
+library does not export stops CPython with `AttributeError` when it
+imports the module, and the TyPy build with E0702.
 
 ## Linking a library
 

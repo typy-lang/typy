@@ -300,6 +300,7 @@ pub const CODES: &[CodeInfo] = &[
         rule: None,
         status: CodeStatus::Active,
     },
+    active(704, "C preprocessor refused a header", RuleId::FFI_07),
     active(9001, "internal compiler error", RuleId::NFR_09),
     warning(101, "invalid escape sequence", RuleId::DIA_08),
     warning(
@@ -316,6 +317,11 @@ pub const CODES: &[CodeInfo] = &[
         402,
         "pattern that never matches its subject's type, whose case never runs",
         RuleId::CST_06,
+    ),
+    warning(
+        701,
+        "declaration of a C header with no `ctypes` form, left out of the module",
+        RuleId::FFI_07,
     ),
 ];
 

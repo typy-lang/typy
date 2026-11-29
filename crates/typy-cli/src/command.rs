@@ -1,5 +1,6 @@
 //! Runs the command the arguments name.
 
+mod bind;
 mod build;
 mod check;
 mod explain;
@@ -21,6 +22,26 @@ pub(crate) fn run(command: Command, global: Global, reporter: Reporter) -> ExitS
     let command = match command {
         Command::External(arguments) => return external::external(&arguments),
         Command::ProcessorHelp { target } => return print::processor_help(target, reporter),
+        // A header is bound without the compiler's stages (FFI-07).
+        Command::Bind {
+            headers,
+            library,
+            output,
+            include,
+            define,
+            ..
+        } => {
+            let request = typy_bind::BindRequest::new(headers)
+                .with_library(library)
+                .with_include(include)
+                .with_defines(define);
+            return bind::bind(
+                &request,
+                output.as_deref(),
+                &global.warning_levels,
+                reporter,
+            );
+        }
         other => other,
     };
     let pipeline = match compiler() {
@@ -129,7 +150,7 @@ fn dispatch(command: Command, pipeline: Pipeline, reporter: Reporter) -> (ExitSt
             );
             (status, pipeline)
         }
-        Command::External(_) | Command::ProcessorHelp { .. } => {
+        Command::External(_) | Command::ProcessorHelp { .. } | Command::Bind { .. } => {
             unreachable!("taken before the pipeline is made")
         }
     }

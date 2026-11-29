@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.201 |
+| Version | 2.202 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -70,7 +70,11 @@ crates/
   typy-driver/src/            pipeline, emission, outcome, failure,
                               sources
   typy-cli/src/               main, arguments, command/ (check, build,
-                              run), cache, output, exit_status, guard
+                              run, bind), cache, output, exit_status, guard
+  typy-bind/src/              preprocess, lexer, token, parser/
+                              (specifiers, declarator), constant,
+                              declaration, c_type, emit/ (types,
+                              records), python, error
   typy-runtime/src/           entry, cell, header, allocator, libc, libm,
                               refcount, word, compare, int, float,
                               string, list, tuple, slice, zip, message,
@@ -4956,6 +4960,7 @@ copies nothing.
 | `typy print WHAT` | `command::print` writes one fact a line, in `typy.toml`'s form (CLI-25): `targets` from `TargetTriple::ALL` with `builds_on` the host; `target-cpus` the triple's baseline `TargetTriple::cpu`, `native` with `typy_codegen::host_processor` for the host, and the processors LLVM lists, which it writes only to standard error, so `print` runs its own `typy` with the hidden command `llvm-processor-help` and reads them from the child; `paths` from `RuntimeArchive::path_beside` and the cache directory; `settings` from `ProjectSettings::read` with the command line's overrides, refused as `typy check` refuses them; and `version` |
 | Code generation flags | `arguments::Generation` holds `--release`, `--release-small`, `-O LEVEL`, `--target-cpu` and each `-C KEY=VALUE` of `build` and `run`; `Generation::choice` gives one level and one processor, and two flags that give two values are wrong usage, while two that give one agree (CLI-20, CLI-30, ADR-0104). `command::generation::resolve` turns `native` into `host_processor` and `host_features`, only when the build is for the host, and checks any other name against `print::known_processors` (CLI-21). `main` answers `-C help` in any of its spellings before the command is parsed, from `CODEGEN_KEYS`, so it needs no file. The `run` cache key adds the processor and the features to the mode's name (CLI-33) |
 | Inspection | `-v` and `--timings` are global options, and `--save-temps` an option of `build` and `run` (ADR-0104). `Pipeline::with_verbose` passes `-v` to `Linker::with_verbose` and `Toolchain::with_verbose`, whose `run` writes `typy_build::command_line` of each tool before running it; `typy run -v` writes the program's command too (CLI-23). `Pipeline::timed` records each stage it runs, `load`, `check`, `lower`, `generate` and `link`, behind a `Mutex` of the pipeline, which the conformance suite shares between threads; `command::write_timings` writes them and their total after the command, also when it fails (CLI-22). `Pipeline::with_save_temps` writes the object a build generated beside its output, named after the output up to its first dot, E0106 when it cannot (CLI-24) |
+| `typy bind HEADER...` | `command::bind` builds a `typy_bind::BindRequest` from the headers, `--library`, `-I` and `--define`, and calls `typy_bind::bind` without making a pipeline (FFI-07, ADR-0166). `BindError::Header` is E0105, `CompilerNotFound` E0701 and `Preprocessor` E0704, with the command and what it wrote in the help. Each `Skipped` becomes W0701 at its line of its header, through `Headers`, a `SourceLookup` over the headers' text whose file is the header's position; each is reported, two on one line too, at the level `WarningLevels::level` gives it, and a denied one is an error that writes no module. The module goes to `-o` or standard output, E0106 when it cannot be written |
 | External commands | clap's external subcommand gives `typy NAME ARGS` for any NAME that is not a command; `command::external` accepts a NAME of letters, digits, `-` and `_` only, so it never names a path, finds the first executable `typy-NAME` in `PATH`, and runs it with ARGS, `TYPY` set to `typy`'s own path, its streams and status passed through as `typy run` passes a program's; otherwise exit status 2 (CLI-32, ADR-0105) |
 | `typy run` | Builds into `cache/<key>/<name>`, where the cache is `$TYPY_HOME/cache`, else `$XDG_CACHE_HOME/typy` or `~/.cache/typy`, and `key` is the SHA-256 of the compiler version, the mode, the target, the main file's name and its text, each preceded by its length; a module counts as `-m NAME` and code as `-c`, and the code is the text of the file `<string>`. A build already in the cache is run again without compiling. The executable gets the arguments after `--` and the same standard input, output and error. `arguments::Main` is a clap group that takes one of FILE, `-c CODE` and `-m MODULE` and gives the `MainSource` (CLI-28); for code the program's `argv[0]` is `-c`, and for a module the full path of its file, set with `CommandExt::arg0`, as CPython sets `sys.argv[0]` |
 | Logging | `--log-level` arrives in 0.3 with UC-10; the 0.1 compiler has no log events |
@@ -4963,6 +4968,23 @@ copies nothing.
 The pipeline is created with the path of the running executable, so an
 installed `typy` finds `<prefix>/lib/typy/` and `<prefix>/lib/typy-small/`,
 and a `typy` in `<target>/debug/` finds the archives `make runtime` stages.
+
+### 13.1 typy-bind
+
+`typy-bind` turns C headers into the module `typy bind` writes (FFI-07,
+ADR-0166). It depends on no crate of the workspace.
+
+| Module | Design |
+| --- | --- |
+| `preprocess` | Writes `#include "PATH"` for the absolute path of each header to the standard input of `cc -E -dD -I... -D... -x c -`, and returns its output; a missing `cc` is `BindError::CompilerNotFound`, a failure `BindError::Preprocessor` |
+| `lexer` | Splits the output into `Token`s, each with the `Place` of a header it comes from, the header's position and line, or none, which line markers set. Keeps each `#define` of a header as a `Macro`, with its body's tokens and whether it takes parameters, dropped again by `#undef` |
+| `parser` | `Parser::read` reads declarations at file scope into `Declaration`s: `Function`, `Variable`, `Typedef`, `Record` with its `Field`s or none, `Enum` with its constants, and `Unreadable`. `specifiers` reads storage classes, type specifiers, typedef names, structures, unions and enumerations; `declarator` reads pointers, arrays, functions and nested declarators, applied from the name out, and adjusts an array or a function parameter to a pointer. `skip_extensions` passes over `__attribute__`, `__asm__` and the like; a function body is skipped by its braces; a packed or aligned record is unreadable. A declaration that fails is passed over to its `;`, or past its body when no declarator follows |
+| `constant` | Evaluates integer constant expressions by precedence, with casts to integer types and names of enumeration constants; `macro_value` reads an object-like macro as an integer, a float or bytes |
+| `emit` | Writes the module: the headers' enumeration constants and macros, `library`, the records, the typedef aliases, and each function's `argtypes` and `restype`. `types::Types` writes a type's `ctypes` expression, through typedefs and `KNOWN`, the classes of common typedefs; `records::Tables` finds the records the headers' declarations reach, leaves out one with a field of no `ctypes` form and each that holds it, orders them by the records they hold by value, declares first one a pointer reaches before its class or one whose fields name a class whose name Python would change in a class body, and names an anonymous record by its typedef or its number |
+| `python` | Writes Python string, bytes and float literals, and tests for keywords |
+
+A declaration of a header with no `ctypes` form is a `Skipped` with its
+header, its line and the reason, which `typy-cli` reports as W0701.
 
 ## 14. typy-runtime
 

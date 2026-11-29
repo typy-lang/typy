@@ -11,6 +11,7 @@ The `typy` command checks, builds and runs a program from its main file.
 | `typy run FILE [-- ARGS]` | Builds the program and runs it with `ARGS` | CLI-02 |
 | `typy run -c CODE`, `typy run -m MODULE` | Builds and runs code, or a module of the project in the current directory, as `python -c` and `python -m` run them; see [Running code and modules](#running-code-and-modules) | CLI-28 |
 | `typy explain CODE` | Prints what a diagnostic code means, a program that gives it and the corrected program | CLI-10 |
+| `typy bind HEADER...` | Writes a Python module of `ctypes` declarations for the functions, types and constants of C headers; see [Converting a C header](../extending/c-interop.md#converting-a-c-header) | FFI-07 |
 | `typy print WHAT` | Writes what `typy` would use: `targets`, `target-cpus`, `host`, `paths`, `settings` or `version`; see [Asking typy what it uses](#asking-typy-what-it-uses) | CLI-25 |
 | `typy NAME [ARGS]` | Runs the program `typy-NAME` found on `PATH`, for a NAME that is not a command of `typy`; see [Commands of other tools](#commands-of-other-tools) | CLI-32 |
 | `typy build --lib KIND FILE` | Writes a `static` or `shared` C library of the functions the module's `__all__` lists, and its C header; see [C interoperability](../extending/c-interop.md) | CLI-09 |

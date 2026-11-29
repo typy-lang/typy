@@ -1624,6 +1624,18 @@ The runtime library TyPy links into programs is not beside the `typy`
 command, or comes from another version. Unpack the release archive again
 and run its own `bin/typy`.
 
+## E0704: C preprocessor refused a header
+
+`typy bind` runs the C preprocessor, `cc -E`, over the headers it binds
+(FFI-07). The preprocessor stopped, most often at an `#include` it cannot
+find. The help shows the command it ran and what it wrote. Give the
+directory of the headers the header includes with `-I`, and the macros its
+build defines with `--define`:
+
+```sh
+typy bind include/shapes.h -I include --define SHAPES_API= -o shapes.py
+```
+
 ## E9001: internal compiler error
 
 TyPy itself failed. This is a defect in TyPy: please report it with the
@@ -1743,4 +1755,18 @@ This one is correct:
 ```python
 count = 0
 assert count == 0, "count starts at zero"
+```
+
+## W0701: declaration of a C header with no `ctypes` form, left out of the module
+
+`typy bind` writes no `ctypes` declaration for a declaration of the header
+that has none TyPy compiles, and names why (FFI-07): a function of a
+variable number of arguments, a variable, `long double`, a union passed by
+value, a packed structure, a macro that takes parameters or stands for no
+constant, or a name that is a Python keyword. The rest of the module is
+written. Declare the function yourself in a module of your own, or leave
+the warning out with `-A W0701`:
+
+```sh
+typy bind shapes.h -A W0701 -o shapes.py
 ```

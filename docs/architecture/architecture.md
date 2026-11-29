@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software architecture |
-| Version | 1.9 |
+| Version | 1.10 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-29 |
 
 ## 1. Purpose
 
@@ -98,6 +98,7 @@ driver, the runtime, the standard library and the conformance suite.
 | `typy-build` | Build | Link, write artifacts atomically, write C headers for exports | `BuildRequest`, `BuildMode`, `EmitStage`, `LinkPlan`, `ExportSpec`, `Artifact` |
 | `typy-driver` | All | Run the stages in order for a `BuildRequest`, and stop at an `EmitStage` | None of its own |
 | `typy-cli` | All | Parse the command line, print diagnostics, set the exit status | None of its own |
+| `typy-bind` | Binding | Turn C headers into a module of `ctypes` declarations, for `typy bind`: run the C preprocessor, read the declarations, write the module (FFI-07, ADR-0166) | `BindRequest`, `Bound`, `Skipped`, `BindError` |
 | `typy-runtime` | Runtime | The library linked into every binary (ADR-0006) | `HeapObject`, `ObjectHeader`, `TypeDescriptor`, `ExceptionObject`, `TracebackEntry`, `Allocator`, `CycleCollector` |
 | `typy-conformance` | Conformance | Run the conformance suite against the oracle (UC-09) | `ConformanceTest`, `OracleRun`, `Verdict` |
 
@@ -113,7 +114,8 @@ the shared kernel, and `typy-source` uses them from there.
   do not appear in the public API of `typy-source` (ADR-0005).
 - Only `typy-codegen` depends on `inkwell` and LLVM.
 - No crate depends on `typy-cli`. Only `typy-cli` and `typy-conformance`
-  depend on `typy-driver`.
+  depend on `typy-driver`. Only `typy-cli` depends on `typy-bind`, which
+  depends on no other crate of the workspace: it reads C, not Python.
 - `typy-runtime` depends on nothing but `core`. The compiler crates do not
   depend on it; `typy-build` links the archive built from it.
 - A CI job reads `cargo metadata` and fails when a dependency between

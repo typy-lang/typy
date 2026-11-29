@@ -267,6 +267,8 @@ impl RuleId {
     pub const FFI_05: Self = Self("FFI-05");
     /// `ctypes.CFUNCTYPE` callbacks shall be accepted.
     pub const FFI_06: Self = Self("FFI-06");
+    /// A C header shall be convertible into a module of ctypes declarations.
+    pub const FFI_07: Self = Self("FFI-07");
     /// A library a `ctypes` declaration loads, and its functions, shall be values a program stores, passes and prints.
     pub const FFI_09: Self = Self("FFI-09");
     /// The ctypes names `c_char`, `c_wchar`, `c_wchar_p`, `create_string_buffer`, `cast` and `addressof`, pointers to and arrays of pointers and arrays, arrays whose length is not an integer literal, array slices, `byref` other than as a C function's argument, assigning a pointer's `contents`, ctypes classes as values, in annotations, `isinstance` and `type`, and `POINTER`, `pointer`, `byref`, `sizeof`, `CDLL` and `cdll` as values shall be accepted.
@@ -713,6 +715,7 @@ impl RuleId {
         Self::FFI_04,
         Self::FFI_05,
         Self::FFI_06,
+        Self::FFI_07,
         Self::FFI_09,
         Self::FFI_10,
         Self::FFI_11,

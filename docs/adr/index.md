@@ -171,3 +171,4 @@ supersedes it.
 | [ADR-0163](0163-compile-a-structure-class-s-members-as-module-functions-of-hidden-names.md) | Compile a structure class's members as module functions of hidden names | Accepted | 2026-11-29 |
 | [ADR-0164](0164-make-a-loaded-library-an-immortal-object-and-a-c-function-a-hidden-function.md) | Make a loaded library an immortal object and a C function a hidden function | Accepted | 2026-11-29 |
 | [ADR-0165](0165-write-the-c-function-of-each-callback-when-the-program-is-built.md) | Write the C function of each callback when the program is built | Accepted | 2026-11-29 |
+| [ADR-0166](0166-bind-a-c-header-with-the-c-preprocessor-and-a-reader-of-c-declarations.md) | Bind a C header with the C preprocessor and a reader of C declarations | Accepted | 2026-11-29 |
