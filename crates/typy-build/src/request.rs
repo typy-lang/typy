@@ -42,6 +42,8 @@ pub struct BuildRequest {
     processor: Option<String>,
     /// The features beside the processor's, as LLVM writes them (CLI-30).
     features: String,
+    /// Whether the runtime is linked as LLVM bitcode, which the optimiser inlines (CLI-31).
+    inline_runtime: bool,
 }
 
 impl BuildRequest {
@@ -67,6 +69,7 @@ impl BuildRequest {
             library: None,
             processor: None,
             features: String::new(),
+            inline_runtime: false,
         })
     }
 
@@ -117,14 +120,29 @@ impl BuildRequest {
         self
     }
 
+    /// Links the runtime into the program as LLVM bitcode when `inline` is true, so the
+    /// optimiser inlines it (CLI-31).
+    #[must_use]
+    pub const fn with_inline_runtime(mut self, inline: bool) -> Self {
+        self.inline_runtime = inline;
+        self
+    }
+
+    /// Returns whether the runtime is linked into the program as LLVM bitcode (CLI-31).
+    #[must_use]
+    pub const fn inline_runtime(&self) -> bool {
+        self.inline_runtime
+    }
+
     /// Returns what the build asks of code generation: the mode's optimisation, the processor
-    /// and its features.
+    /// and its features; the pipeline adds the runtime's bitcode when it is inlined.
     #[must_use]
     pub fn codegen_options(&self) -> CodegenOptions {
         CodegenOptions {
             optimization: self.mode.optimization(),
             processor: self.processor.clone(),
             features: self.features.clone(),
+            runtime_bitcode: None,
         }
     }
 

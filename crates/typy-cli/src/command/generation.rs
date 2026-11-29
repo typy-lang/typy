@@ -16,6 +16,8 @@ pub(super) struct Generation {
     pub(super) processor: Option<String>,
     /// The features beside the processor's, as LLVM writes them.
     pub(super) features: String,
+    /// Whether the runtime is linked as LLVM bitcode, which the optimiser inlines (CLI-31).
+    pub(super) inline_runtime: bool,
 }
 
 /// Returns how a build for `triple` generates code; a processor that is not the host's for
@@ -54,6 +56,7 @@ pub(super) fn resolve(choice: Choice, triple: TargetTriple) -> Result<Generation
         mode: choice.mode,
         processor,
         features,
+        inline_runtime: choice.inline_runtime,
     })
 }
 

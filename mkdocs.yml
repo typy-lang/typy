@@ -300,6 +300,7 @@ nav:
           - adr/0164-make-a-loaded-library-an-immortal-object-and-a-c-function-a-hidden-function.md
           - adr/0165-write-the-c-function-of-each-callback-when-the-program-is-built.md
           - adr/0166-bind-a-c-header-with-the-c-preprocessor-and-a-reader-of-c-declarations.md
+          - adr/0167-link-the-runtime-s-bitcode-into-the-program-and-make-its-functions-internal.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

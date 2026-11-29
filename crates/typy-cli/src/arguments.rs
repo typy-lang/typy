@@ -307,8 +307,8 @@ pub(crate) struct Generation {
     /// absent.
     #[arg(long, value_name = "NAME")]
     target_cpu: Option<String>,
-    /// A code generation option, KEY=VALUE: opt-level, target-cpu or target-feature; `typy -C
-    /// help` lists them.
+    /// A code generation option, KEY=VALUE: opt-level, target-cpu, target-feature or
+    /// inline-runtime; `typy -C help` lists them.
     #[arg(short = 'C', value_name = "KEY=VALUE", value_parser = parse_codegen_option)]
     options: Vec<CodegenOption>,
 }
@@ -322,10 +322,13 @@ pub(crate) enum CodegenOption {
     TargetCpu(String),
     /// `target-feature=LIST`, features to turn on or off beside the processor's.
     TargetFeature(String),
+    /// `inline-runtime=yes` or `no`: whether the runtime is linked into the program as LLVM
+    /// bitcode, which the optimiser inlines (CLI-31).
+    InlineRuntime(bool),
 }
 
 /// The keys `-C` takes, each with what its value is, as `typy -C help` lists them.
-pub(crate) const CODEGEN_KEYS: [(&str, &str); 3] = [
+pub(crate) const CODEGEN_KEYS: [(&str, &str); 4] = [
     (
         "opt-level=LEVEL",
         "the optimisation level, 0, 1, 2, 3, s or z, as -O gives it",
@@ -338,6 +341,11 @@ pub(crate) const CODEGEN_KEYS: [(&str, &str); 3] = [
         "target-feature=LIST",
         "features to turn on or off beside the processor's, such as +avx2,-sse4a",
     ),
+    (
+        "inline-runtime=yes|no",
+        "link the runtime as LLVM bitcode, which the optimiser inlines; slower to build, no by \
+         default",
+    ),
 ];
 
 /// What the code generation flags choose, before a named processor is checked.
@@ -349,6 +357,8 @@ pub(crate) struct Choice {
     pub(crate) processor: Option<String>,
     /// The features `-C target-feature` gives, joined by commas.
     pub(crate) features: String,
+    /// Whether `-C inline-runtime=yes` links the runtime as bitcode (CLI-31).
+    pub(crate) inline_runtime: bool,
 }
 
 impl Generation {
@@ -371,6 +381,7 @@ impl Generation {
             .map(|name| (format!("--target-cpu {name}"), name.clone()))
             .collect();
         let mut features: Vec<&str> = Vec::new();
+        let mut inline: Vec<(String, bool)> = Vec::new();
         for option in &self.options {
             match option {
                 CodegenOption::OptLevel(level) => {
@@ -380,6 +391,13 @@ impl Generation {
                     processors.push((format!("-C target-cpu={name}"), name.clone()));
                 }
                 CodegenOption::TargetFeature(list) => features.push(list),
+                CodegenOption::InlineRuntime(inline_runtime) => inline.push((
+                    format!(
+                        "-C inline-runtime={}",
+                        if *inline_runtime { "yes" } else { "no" }
+                    ),
+                    *inline_runtime,
+                )),
             }
         }
         let level = one(&levels, "optimisation level")?.unwrap_or_default();
@@ -387,6 +405,7 @@ impl Generation {
             mode: BuildMode::of(level),
             processor: one(&processors, "processor")?,
             features: features.join(","),
+            inline_runtime: one(&inline, "runtime linking")?.unwrap_or(false),
         })
     }
 }
@@ -419,6 +438,11 @@ fn parse_codegen_option(text: &str) -> Result<CodegenOption, String> {
         "target-cpu" if !value.is_empty() => Ok(CodegenOption::TargetCpu(value.to_owned())),
         "target-feature" if !value.is_empty() => Ok(CodegenOption::TargetFeature(value.to_owned())),
         "target-cpu" | "target-feature" => Err(format!("`{key}` needs a value")),
+        "inline-runtime" => match value {
+            "yes" => Ok(CodegenOption::InlineRuntime(true)),
+            "no" => Ok(CodegenOption::InlineRuntime(false)),
+            _ => Err(format!("`{value}` is not yes or no")),
+        },
         _ => Err(format!(
             "`{key}` is not a code generation option; `typy -C help` lists them"
         )),

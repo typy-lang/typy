@@ -21,7 +21,8 @@ The `typy` command checks, builds and runs a program from its main file.
 | `--release`, `--release-small` | Optimise for speed or for size, without debug information; the default is a debug build, which keeps it | CLI-05 |
 | `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, `-Oz` | The optimisation level of `build` and `run`; `--release` is `-O2` and `--release-small` is `-Oz`, and `-Os` and `-Oz` link the runtime built for size | CLI-20 |
 | `--target-cpu NAME` | Generates code for the processor NAME, or `native` for this machine; without it a build runs on every machine of its target | CLI-21 |
-| `-C KEY=VALUE` | A code generation option: `opt-level`, `target-cpu` or `target-feature`; `typy -C help` lists them | CLI-30 |
+| `-C KEY=VALUE` | A code generation option: `opt-level`, `target-cpu`, `target-feature` or `inline-runtime`; `typy -C help` lists them | CLI-30 |
+| `-C inline-runtime=yes` | Links the runtime into the program as LLVM bitcode, so the optimiser inlines it; see [Inlining the runtime](#inlining-the-runtime) | CLI-31 |
 | `--deny-warnings` | Fails with status 1 when there are warnings, each reported as an error; the same as `-D warnings` given first | DIA-07 |
 | `-W CODE`, `-A CODE`, `-D CODE` | Reports the warning CODE as a warning, not at all, or as an error that fails the command; `warnings` names every warning; see [Choosing which warnings to report](#choosing-which-warnings-to-report) | CLI-27 |
 | `--color WHEN` | Colours diagnostics written as text: `auto`, the default, on a terminal when `NO_COLOR` is not set, `always` or `never` | CLI-26 |
@@ -108,6 +109,25 @@ A flag and its `-C` key are one setting: `-O3` and `-C opt-level=3` say the
 same, and `-O3` with `-C opt-level=1` is refused, as are two different
 processors. `typy run` keeps one build in its cache for each level,
 processor and set of features.
+
+## Inlining the runtime
+
+A build links TyPy's runtime from an archive compiled ahead of time, so
+each call into it, such as a dict lookup or a `len()`, stays a call.
+`-C inline-runtime=yes` links the runtime into the program as LLVM bitcode
+instead, and the optimiser inlines the runtime functions the program calls:
+
+```sh
+typy build app.py -O2 -C inline-runtime=yes
+```
+
+The program prints the same output and only its speed changes. The
+benchmark programs ran 1.10 times as fast as the geometric mean, from 0.89
+to 1.57 times depending on the program. Each build optimises the runtime
+again, so it takes about three seconds longer for a small program and
+about twice as long for a large one. The option is off by default; use it
+with `-O2` or `-O3` for a build you run often, and keep it off while you
+develop. `typy run` keeps one build in its cache for each choice.
 
 ## Seeing what a build does
 

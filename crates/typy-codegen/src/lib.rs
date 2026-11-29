@@ -23,6 +23,7 @@ mod generator;
 mod header;
 mod heap;
 mod in_place_call;
+mod inline_runtime;
 mod layout;
 mod library;
 mod list_item;

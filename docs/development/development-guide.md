@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy development guide |
-| Version | 0.33 |
+| Version | 0.34 |
 | Status | Draft |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-29 |
 
 ## 1. Purpose
 
@@ -70,7 +70,7 @@ The `macos-15` job of CI does the same on every pull request.
 | `make dev` | Starts the `dev` service, building its image the first time |
 | `make shell` | Opens a shell in the `dev` service |
 | `make build` | Builds the compiler, `<target>/debug/typy`, after `make runtime` |
-| `make runtime` | Builds the runtime archives for `x86_64-unknown-linux-gnu` and `x86_64-unknown-linux-musl` with `scripts/build-runtime.sh`, one for speed and one for size (ADR-0100), and stages them in `<target>/lib/typy/<triple>/` and `<target>/lib/typy-small/<triple>/`, where a compiler in `<target>/debug` or `<target>/release` finds them; `make test` and `make coverage` run it first |
+| `make runtime` | Builds the runtime archives for `x86_64-unknown-linux-gnu` and `x86_64-unknown-linux-musl` with `scripts/build-runtime.sh`, one for speed and one for size (ADR-0100), each with its LLVM bitcode `libtypy_runtime.bc` from the same build for `-C inline-runtime=yes` (ADR-0167), and stages them in `<target>/lib/typy/<triple>/` and `<target>/lib/typy-small/<triple>/`, where a compiler in `<target>/debug` or `<target>/release` finds them; `make test` and `make coverage` run it first |
 | `make bless` | Rewrites the golden files in `tests/golden/` from the current compiler; review the diff before committing |
 | `make miri` | Runs the runtime's unit tests under Miri with the pinned nightly toolchain, in about 8 minutes |
 | `make fuzz` | Fuzzes the source, checking and lowering stages for `FUZZ_SECONDS` seconds, 60 by default; a crash leaves its input in `fuzz/artifacts/` |

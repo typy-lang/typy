@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.121 |
+| Version | 1.122 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -308,7 +308,7 @@ that the specification does not define.
 | CLI-28 | 0.12 | UT, IT, E2E | `crates/typy-source/src/main_source/tests.rs`, `crates/typy-build/src/request/tests.rs` and `crates/typy-cli/src/cache/tests.rs` for roots, names and keys; `crates/typy-source/tests/loader.rs` for loading code, a module and a package; `crates/typy-cli/tests/end_to_end/command_line.rs`, tests named for CLI-28 |
 | CLI-29 | 0.12 | UT, IT, E2E | `crates/typy-build/src/emit_stage/tests.rs` and `request/tests.rs` for names, order and paths; `crates/typy-codegen/tests/codegen.rs` and `crates/typy-driver/tests/integration/pipeline.rs`, tests named for CLI-29; `crates/typy-cli/tests/end_to_end/command_line.rs`, tests named for CLI-29 |
 | CLI-30 | 0.12 | UT, E2E | `crates/typy-cli/src/arguments/tests.rs` for each key and two values of one setting; `crates/typy-cli/src/tests.rs` for `-C help`; `crates/typy-cli/tests/end_to_end/command_line.rs`, tests named for CLI-30 |
-| CLI-31 | 0.13 | E2E | a `typy-cli` end-to-end test that builds the benchmark programs with and without it and compares their output with CPython's |
+| CLI-31 | 0.13 | UT, E2E | `crates/typy-codegen/src/inline_runtime/tests.rs` for the symbols that become internal, `crates/typy-build/src/runtime_archive/tests.rs` for the bitcode beside the archive, `crates/typy-cli/src/arguments/tests.rs` and `cache/tests.rs` for the option and the cache key; `crates/typy-cli/tests/end_to_end/command_line.rs`, tests named for CLI-31, that build the benchmark programs with and without it and compare their output with CPython's; `crates/typy-cli/tests/end_to_end/library.rs` for a static and a shared library |
 | CLI-32 | 0.12 | UT, E2E | `crates/typy-cli/src/command/external/tests.rs`; `crates/typy-cli/tests/end_to_end/command_line.rs`, tests named for CLI-32 |
 | CLI-33 | 0.12 | E2E | `crates/typy-cli/tests/end_to_end/command_line.rs`, tests named for CLI-33 |
 | CLI-34 | 0.13 | E2E | `crates/typy-cli/tests/end_to_end/cli.rs`, tests named for CLI-34, that read the line table of a built program |

@@ -7,17 +7,22 @@ use super::{joined, resolve};
 use crate::arguments::Choice;
 
 #[test]
-fn the_baseline_needs_no_processor_and_keeps_the_features_given() {
+fn the_baseline_needs_no_processor_and_keeps_the_features_and_the_runtime_linking_given() {
     let choice = Choice {
         mode: BuildMode::of(Optimization::Aggressive),
         processor: None,
         features: "+avx2".to_owned(),
+        inline_runtime: true,
     };
     let resolved = resolve(choice, Target::host().triple).unwrap();
     assert_eq!(resolved.mode, BuildMode::of(Optimization::Aggressive));
     assert_eq!(
-        (resolved.processor, resolved.features),
-        (None, "+avx2".to_owned())
+        (
+            resolved.processor,
+            resolved.features,
+            resolved.inline_runtime
+        ),
+        (None, "+avx2".to_owned(), true)
     );
 }
 

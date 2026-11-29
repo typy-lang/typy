@@ -86,3 +86,21 @@ fn a_missing_or_foreign_archive_is_refused() {
     );
     assert!(message(missing).contains("x86_64-unknown-linux-musl"));
 }
+
+#[test]
+fn the_bitcode_beside_the_archive_is_found_and_a_missing_one_is_refused() {
+    let (_guard, root) = directory();
+    let archive = root.join("libtypy_runtime.a");
+    std::fs::write(
+        &archive,
+        format!("!<arch>\ntypy-runtime-version:{VERSION}\n"),
+    )
+    .unwrap();
+    let opened = RuntimeArchive::open(&archive).unwrap();
+    let missing = opened.bitcode().unwrap_err();
+    let diagnostic = missing.iter().next().unwrap();
+    assert_eq!(diagnostic.code().to_string(), "E0703");
+    assert!(diagnostic.message().contains("`-C inline-runtime=yes`"));
+    std::fs::write(root.join("libtypy_runtime.bc"), b"BC").unwrap();
+    assert_eq!(opened.bitcode().unwrap(), root.join("libtypy_runtime.bc"));
+}

@@ -14,6 +14,9 @@ pub struct CodegenOptions {
     /// The features to turn on or off beside the processor's, as LLVM writes them, such as
     /// `+avx2,-sse4a`; empty for the processor's own.
     pub features: String,
+    /// The runtime as LLVM bitcode, linked into the program's module so the optimiser inlines
+    /// it, or `None` to link the runtime archive (CLI-31, ADR-0167).
+    pub runtime_bitcode: Option<std::path::PathBuf>,
 }
 
 impl CodegenOptions {

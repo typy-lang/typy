@@ -58,6 +58,35 @@ impl RuntimeArchive {
 
     /// Returns the archive at `path`, after checking that its version is the compiler's.
     pub fn open(path: &Utf8Path) -> Result<Self, Diagnostics> {
+        checked(path)?;
+        Ok(Self {
+            path: path.to_owned(),
+        })
+    }
+
+    /// Returns the runtime as LLVM bitcode, `libtypy_runtime.bc` beside the archive, for
+    /// `-C inline-runtime=yes` (CLI-31). Bitcode encodes its strings, so the archive's
+    /// version, which one build of the runtime writes beside it, stands for the bitcode's.
+    pub fn bitcode(&self) -> Result<Utf8PathBuf, Diagnostics> {
+        let path = self.path.with_extension("bc");
+        if !path.is_file() {
+            return Err(refused(format!(
+                "the runtime bitcode {path} is missing, which `-C inline-runtime=yes` links"
+            )));
+        }
+        Ok(path)
+    }
+
+    /// Returns the archive's path.
+    #[must_use]
+    pub fn path(&self) -> &Utf8Path {
+        &self.path
+    }
+}
+
+/// Checks that the runtime archive at `path` holds the compiler's version.
+fn checked(path: &Utf8Path) -> Result<(), Diagnostics> {
+    {
         let bytes = std::fs::read(path)
             .map_err(|error| refused(format!("cannot read the runtime archive {path}: {error}")))?;
         let Some(start) = bytes
@@ -77,15 +106,7 @@ impl RuntimeArchive {
                 "the runtime archive {path} is from TyPy {found}, not {VERSION}"
             )));
         }
-        Ok(Self {
-            path: path.to_owned(),
-        })
-    }
-
-    /// Returns the archive's path.
-    #[must_use]
-    pub fn path(&self) -> &Utf8Path {
-        &self.path
+        Ok(())
     }
 }
 

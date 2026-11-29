@@ -2,7 +2,8 @@
 # Builds the release archive of the compiler for the host, x86_64 or AArch64
 # Linux or macOS on Apple silicon, in dist/: the `typy` executable and a
 # runtime archive for each target the host builds for, every Linux target on
-# a Linux host and macOS on a Mac (ADR-0051, ADR-0055), in the layout of an
+# a Linux host and macOS on a Mac (ADR-0051, ADR-0055), each with its LLVM
+# bitcode for `-C inline-runtime=yes` (ADR-0167), in the layout of an
 # installation prefix (architecture section 9), with the licences, the
 # third-party notices and licences, README and changelog. The tarball is
 # reproducible: its entries are sorted, owned by root and dated from the last
@@ -30,8 +31,10 @@ scripts/check-executable-needs.sh "${stage}/bin/typy"
 for triple in $(scripts/host-targets.sh); do
     for flavour in typy typy-small; do
         mkdir -p "${stage}/lib/${flavour}/${triple}"
-        install -m 644 "${target}/lib/${flavour}/${triple}/libtypy_runtime.a" \
-            "${stage}/lib/${flavour}/${triple}/libtypy_runtime.a"
+        for file in libtypy_runtime.a libtypy_runtime.bc; do
+            install -m 644 "${target}/lib/${flavour}/${triple}/${file}" \
+                "${stage}/lib/${flavour}/${triple}/${file}"
+        done
     done
 done
 install -m 644 LICENSE-APACHE LICENSE-MIT THIRD-PARTY-NOTICES.md README.md CHANGELOG.md \
@@ -73,9 +76,12 @@ check="$(mktemp -d)"
 trap 'rm -rf "${check}"' EXIT
 tar -xzf "dist/${name}.tar.gz" -C "${check}"
 printf 'print("hello from", 1 + 2)\n' > "${check}/hello.py"
-output="$(TYPY_HOME="${check}/home" "${check}/${name}/bin/typy" run "${check}/hello.py")"
-if [[ "${output}" != "hello from 3" ]]; then
-    echo "package-release: the unpacked compiler printed ${output@Q}" >&2
-    exit 1
-fi
+for inline in no yes; do
+    output="$(TYPY_HOME="${check}/home" "${check}/${name}/bin/typy" run -O2 \
+        -C "inline-runtime=${inline}" "${check}/hello.py")"
+    if [[ "${output}" != "hello from 3" ]]; then
+        echo "package-release: the unpacked compiler printed ${output@Q}" >&2
+        exit 1
+    fi
+done
 echo "package-release: dist/${name}.tar.gz"

@@ -31,10 +31,13 @@ pub(super) fn build(
     reporter: Reporter,
 ) -> ExitStatus {
     let mut request = match BuildRequest::new(file) {
-        Ok(request) => request.with_mode(flags.generation.mode).with_processor(
-            flags.generation.processor.clone(),
-            flags.generation.features.clone(),
-        ),
+        Ok(request) => request
+            .with_mode(flags.generation.mode)
+            .with_processor(
+                flags.generation.processor.clone(),
+                flags.generation.features.clone(),
+            )
+            .with_inline_runtime(flags.generation.inline_runtime),
         Err(error) => return super::usage(&error),
     };
     if let Some(triple) = flags.target {

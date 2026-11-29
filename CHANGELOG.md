@@ -8,6 +8,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `-C inline-runtime=yes` links the runtime into the program as LLVM
+  bitcode, so the optimiser inlines it (CLI-31, ADR-0167). The benchmark
+  programs run 1.10 times as fast as the geometric mean, and a build takes
+  about three seconds longer. It is off by default, and each runtime
+  archive now ships with its bitcode, `libtypy_runtime.bc`.
 - `typy bind HEADER...` writes a Python module of `ctypes` declarations for
   the functions, structures, unions, enumerations, typedefs and constants of
   C headers (FFI-07, ADR-0166). It runs `cc -E` over the headers, with `-I`

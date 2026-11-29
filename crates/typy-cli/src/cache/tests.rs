@@ -54,6 +54,11 @@ fn the_key_changes_with_each_input() {
             b"build",
         ),
         key(&BuildRequest::new("other.py").unwrap(), &program, b"build"),
+        key(
+            &request.clone().with_inline_runtime(true),
+            &program,
+            b"build",
+        ),
         super::key(
             &request,
             &program,

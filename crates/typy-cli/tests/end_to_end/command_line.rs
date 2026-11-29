@@ -333,6 +333,73 @@ fn cli_20_every_level_builds_a_program_that_runs_and_marks_its_size() {
 }
 
 #[test]
+fn cli_31_an_inlined_runtime_gives_a_program_that_runs_alike_and_exports_no_runtime_functions() {
+    let project = Project::new();
+    std::fs::write(project.root.join("app.py"), FLOATS).unwrap();
+    let inlined = project.typy(&["run", "-O2", "-C", "inline-runtime=yes", "app.py"], None);
+    assert_eq!(stdout(&inlined), "18.0\n", "{}", stderr(&inlined));
+    let built = project.typy(
+        &[
+            "build",
+            "app.py",
+            "-O2",
+            "-C",
+            "inline-runtime=yes",
+            "--emit",
+            "llvm-ir",
+        ],
+        None,
+    );
+    let text = stdout(&built);
+    assert!(text.contains("define internal"), "{}", stderr(&built));
+    assert!(!text.contains("define i64 @typy_rt_int_add"));
+    let plain = stdout(&project.typy(&["build", "app.py", "-O2", "--emit", "llvm-ir"], None));
+    assert!(!plain.contains("@main("));
+    let wrong = project.typy(&["build", "app.py", "-C", "inline-runtime=maybe"], None);
+    assert_eq!(status(&wrong), 2);
+}
+
+/// Each workload of `tests/bench/programs` with the size `tests/bench/compare.py` checks its
+/// output at.
+const BENCHMARKS: [(&str, &str); 12] = [
+    ("nbody", "1000"),
+    ("spectralnorm", "100"),
+    ("fannkuchredux", "7"),
+    ("binarytrees", "10"),
+    ("mandelbrot", "200"),
+    ("fasta", "1000"),
+    ("knucleotide", "10000"),
+    ("strings", "2000"),
+    ("dicts", "20000"),
+    ("dispatch", "100"),
+    ("recursion", "22"),
+    ("parser", "2000"),
+];
+
+#[test]
+fn cli_31_the_benchmark_programs_print_cpythons_output_with_the_runtime_inlined_or_not() {
+    let programs = Utf8Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/bench/programs");
+    let project = Project::new();
+    for (name, size) in BENCHMARKS {
+        let source = programs.join(name).join(format!("{name}.py"));
+        let oracle = Command::new("python3.15")
+            .args(["-I", source.as_str(), size])
+            .output()
+            .unwrap();
+        assert!(oracle.status.success(), "{name}: {}", stderr(&oracle));
+        for flags in [&["-O2"][..], &["-O2", "-C", "inline-runtime=yes"]] {
+            let arguments = [&["run"][..], flags, &[source.as_str(), "--", size]].concat();
+            let output = project.typy(&arguments, None);
+            assert!(
+                output.stdout == oracle.stdout,
+                "{name} {flags:?}: {}",
+                stderr(&output)
+            );
+        }
+    }
+}
+
+#[test]
 fn cli_21_a_processor_is_checked_and_native_is_only_for_the_host() {
     let project = Project::new();
     std::fs::write(project.root.join("app.py"), FLOATS).unwrap();

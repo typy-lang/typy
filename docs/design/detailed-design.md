@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.202 |
+| Version | 2.203 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -4545,6 +4545,21 @@ processor and the features, and nothing reaches LLVM's global command line
 `--target-cpu native` (CLI-21), and `write_processor_help` makes LLVM list
 a triple's processors on standard error.
 
+`CodegenOptions::runtime_bitcode` is the path of the runtime's bitcode for
+`-C inline-runtime=yes`, and `None` otherwise (CLI-31, ADR-0167). With a
+path, `inline_runtime::link_runtime` reads the bitcode after the program's
+functions are emitted, gives it the program's triple and data layout, links
+it into the program's module and makes internal each function and variable
+of the runtime it defines, those whose names start with `typy_rt_`. The
+pipeline of the build's level then runs over the whole module, so the
+optimiser inlines the runtime and drops what the program never calls. The
+runtime's other exports keep their linkage: `main`, and
+`rust_eh_personality`, which the archive's `compiler_builtins` members
+name, so a link that takes one of those members finds the personality in
+the program and never takes the runtime's own member, which would define
+every runtime function a second time. A bitcode file that cannot be read or
+linked is a `CodegenError`, an internal error.
+
 | Function | Returns |
 | --- | --- |
 | `object(module, target, options, lookup)` | The `ObjectFile`: its target and its bytes |
@@ -4814,6 +4829,7 @@ object file the same way.
 | `library` | `Option<LibraryKind>` | `None` | `Static` or `Shared` builds a C library instead of an executable (CLI-09) |
 | `processor` | `Option<String>` | `None` | A processor of the target, checked by the command line; `None` for the baseline (CLI-21) |
 | `features` | `String` | empty | Features beside the processor's, as LLVM writes them (CLI-30) |
+| `inline_runtime` | `bool` | `false` | Links the runtime into the program as LLVM bitcode (CLI-31); the driver then sets `CodegenOptions::runtime_bitcode` to `RuntimeArchive::bitcode` |
 
 Each field has a `with_` method that returns the changed request;
 `with_processor` sets the processor and the features together, and
@@ -4826,7 +4842,10 @@ Each field has a `with_` method that returns the changed request;
 `RuntimeArchive::open(path)` opens an archive by path. Both read the archive and
 find the runtime's version marker, `typy-runtime-version:` and the version,
 which must equal the compiler's package version. A missing archive, a file
-without the marker and another version each give E0703 with the path. The driver
+without the marker and another version each give E0703 with the path.
+`RuntimeArchive::bitcode()` returns `libtypy_runtime.bc` beside the archive,
+which the same build of the runtime writes, so the archive's version stands
+for it; a missing file gives E0703 with its path (CLI-31). The driver
 opens the archive before it compiles a build that links, so a bad installation
 fails before any work and `typy check` never needs it.
 
@@ -4958,7 +4977,7 @@ copies nothing.
 | Panic guard | The command runs on a thread of its own with a 512 MiB stack (ADR-0020), inside `std::panic::catch_unwind`, with a panic hook that records the location in a thread-local; a panic becomes E9001 with the location and message, and exit status 101 |
 | Warnings | `Reporter::warnings` writes the warnings of a `Success` before the command's output. `--deny-warnings` is a global flag. `arguments::Levels` holds `-W`, `-A` and `-D CODE`, flattened into `typy` itself and into `check`, `build` and `run`, since clap drops a global option's values from before the command when the command has its own. `Arguments::global` turns them into `WarningLevels`: `--deny-warnings` first as `-D warnings`, then the options before the command, then those after it, each in the order clap's `indices_of` gives (CLI-27). `Pipeline::with_warning_levels` takes them. `typy run` checks a program whose build it takes from the cache, so its warnings show on every run, and the cache key includes the levels |
 | `typy print WHAT` | `command::print` writes one fact a line, in `typy.toml`'s form (CLI-25): `targets` from `TargetTriple::ALL` with `builds_on` the host; `target-cpus` the triple's baseline `TargetTriple::cpu`, `native` with `typy_codegen::host_processor` for the host, and the processors LLVM lists, which it writes only to standard error, so `print` runs its own `typy` with the hidden command `llvm-processor-help` and reads them from the child; `paths` from `RuntimeArchive::path_beside` and the cache directory; `settings` from `ProjectSettings::read` with the command line's overrides, refused as `typy check` refuses them; and `version` |
-| Code generation flags | `arguments::Generation` holds `--release`, `--release-small`, `-O LEVEL`, `--target-cpu` and each `-C KEY=VALUE` of `build` and `run`; `Generation::choice` gives one level and one processor, and two flags that give two values are wrong usage, while two that give one agree (CLI-20, CLI-30, ADR-0104). `command::generation::resolve` turns `native` into `host_processor` and `host_features`, only when the build is for the host, and checks any other name against `print::known_processors` (CLI-21). `main` answers `-C help` in any of its spellings before the command is parsed, from `CODEGEN_KEYS`, so it needs no file. The `run` cache key adds the processor and the features to the mode's name (CLI-33) |
+| Code generation flags | `arguments::Generation` holds `--release`, `--release-small`, `-O LEVEL`, `--target-cpu` and each `-C KEY=VALUE` of `build` and `run`; `Generation::choice` gives one level and one processor, and two flags that give two values are wrong usage, while two that give one agree (CLI-20, CLI-30, ADR-0104). `command::generation::resolve` turns `native` into `host_processor` and `host_features`, only when the build is for the host, and checks any other name against `print::known_processors` (CLI-21). `main` answers `-C help` in any of its spellings before the command is parsed, from `CODEGEN_KEYS`, so it needs no file. `-C inline-runtime=yes` or `no` sets `Choice::inline_runtime`, and two values are wrong usage (CLI-31). The `run` cache key adds the processor, the features and whether the runtime is inlined to the mode's name (CLI-33) |
 | Inspection | `-v` and `--timings` are global options, and `--save-temps` an option of `build` and `run` (ADR-0104). `Pipeline::with_verbose` passes `-v` to `Linker::with_verbose` and `Toolchain::with_verbose`, whose `run` writes `typy_build::command_line` of each tool before running it; `typy run -v` writes the program's command too (CLI-23). `Pipeline::timed` records each stage it runs, `load`, `check`, `lower`, `generate` and `link`, behind a `Mutex` of the pipeline, which the conformance suite shares between threads; `command::write_timings` writes them and their total after the command, also when it fails (CLI-22). `Pipeline::with_save_temps` writes the object a build generated beside its output, named after the output up to its first dot, E0106 when it cannot (CLI-24) |
 | `typy bind HEADER...` | `command::bind` builds a `typy_bind::BindRequest` from the headers, `--library`, `-I` and `--define`, and calls `typy_bind::bind` without making a pipeline (FFI-07, ADR-0166). `BindError::Header` is E0105, `CompilerNotFound` E0701 and `Preprocessor` E0704, with the command and what it wrote in the help. Each `Skipped` becomes W0701 at its line of its header, through `Headers`, a `SourceLookup` over the headers' text whose file is the header's position; each is reported, two on one line too, at the level `WarningLevels::level` gives it, and a denied one is an error that writes no module. The module goes to `-o` or standard output, E0106 when it cannot be written |
 | External commands | clap's external subcommand gives `typy NAME ARGS` for any NAME that is not a command; `command::external` accepts a NAME of letters, digits, `-` and `_` only, so it never names a path, finds the first executable `typy-NAME` in `PATH`, and runs it with ARGS, `TYPY` set to `typy`'s own path, its streams and status passed through as `typy run` passes a program's; otherwise exit status 2 (CLI-32, ADR-0105) |

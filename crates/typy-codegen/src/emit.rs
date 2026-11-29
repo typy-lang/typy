@@ -150,6 +150,9 @@ pub(crate) fn generate(
         .emit(library)?;
     }
     emit_heap_hooks(&context, &llvm_module, &module.allocator)?;
+    if let Some(bitcode) = &options.runtime_bitcode {
+        crate::inline_runtime::link_runtime(&context, &llvm_module, bitcode)?;
+    }
     llvm_module
         .verify()
         .map_err(|error| CodegenError(format!("LLVM rejected the module: {error}")))?;

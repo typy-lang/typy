@@ -210,7 +210,19 @@ fn cli_30_a_flag_and_its_key_are_one_setting_and_two_values_are_refused() {
     assert_eq!(same.processor.as_deref(), Some("skylake"));
     let features = choice(&["-C", "target-feature=+avx2", "-C", "target-feature=-sse4a"]).unwrap();
     assert_eq!(features.features, "+avx2,-sse4a");
+    assert!(!features.inline_runtime);
+    assert!(
+        choice(&["-C", "inline-runtime=yes"])
+            .unwrap()
+            .inline_runtime
+    );
+    assert!(!choice(&["-C", "inline-runtime=no"]).unwrap().inline_runtime);
+    assert_eq!(
+        choice(&["-C", "inline-runtime=yes", "-C", "inline-runtime=no"]).unwrap_err(),
+        "-C inline-runtime=yes and -C inline-runtime=no give two runtime linkings; give one"
+    );
     for wrong in [
+        "inline-runtime=maybe",
         "opt-level",
         "opt-level=fast",
         "target-cpu=",

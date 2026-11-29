@@ -8,7 +8,7 @@ use typy_build::{
     Artifact, BuildRequest, EmitStage, LibraryKind, LibraryLayout, Linker, RuntimeArchive,
 };
 use typy_check::{TypeChecker, TypedProgram};
-use typy_codegen::{Target, object, outputs};
+use typy_codegen::{CodegenOptions, Target, object, outputs};
 use typy_diagnostics::{Diagnostics, WarningLevels};
 use typy_source::{
     MainSource, Platform, Project, ProjectSettings, SETTINGS_FILE, SettingOverrides,
@@ -235,15 +235,10 @@ impl Pipeline {
         }
         let wanted: Vec<typy_codegen::CodegenOutput> =
             generated.iter().map(|(_, output)| *output).collect();
+        let options = self.codegen_options(request)?;
         let written = self
             .timed("generate", || {
-                outputs(
-                    &module,
-                    request.target(),
-                    &request.codegen_options(),
-                    &project,
-                    &wanted,
-                )
+                outputs(&module, request.target(), &options, &project, &wanted)
             })
             .map_err(|diagnostics| with_project(diagnostics, &project))?;
         for ((stage, _), bytes) in generated.into_iter().zip(written) {
@@ -261,6 +256,7 @@ impl Pipeline {
     /// installation fails before any work.
     fn build(&self, request: &BuildRequest) -> Result<(Artifact, Warnings), Failure> {
         let archive = self.runtime_archive(request)?;
+        let options = self.codegen_options(request)?;
         let project = self.timed("load", || {
             self.load(
                 request.main(),
@@ -274,12 +270,7 @@ impl Pipeline {
         let failed = |diagnostics| with_project(diagnostics, &project);
         let object = self
             .timed("generate", || {
-                object(
-                    &module,
-                    request.target(),
-                    &request.codegen_options(),
-                    &project,
-                )
+                object(&module, request.target(), &options, &project)
             })
             .map_err(failed)?;
         let linking = Instant::now();
@@ -356,6 +347,20 @@ impl Pipeline {
             diagnostics,
             sources: Sources::Project(Box::new(project.clone())),
         })
+    }
+
+    /// Returns what the request asks of code generation, with the runtime's bitcode installed
+    /// beside the compiler when the request inlines the runtime (CLI-31).
+    fn codegen_options(&self, request: &BuildRequest) -> Result<CodegenOptions, Failure> {
+        let mut options = request.codegen_options();
+        if request.inline_runtime() {
+            let bitcode = self
+                .runtime_archive(request)?
+                .bitcode()
+                .map_err(Failure::without_sources)?;
+            options.runtime_bitcode = Some(bitcode.into_std_path_buf());
+        }
+        Ok(options)
     }
 
     /// Returns the runtime archive installed beside the compiler for the request's target.

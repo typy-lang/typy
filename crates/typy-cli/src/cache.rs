@@ -33,7 +33,8 @@ pub(crate) fn directory() -> Utf8PathBuf {
 
 /// Returns the SHA-256, in hexadecimal, of everything a build's output depends on: the compiler
 /// version and `compiler`, which tells one build of it from another, the mode, the target, the
-/// processor and its features, the main file's name, the settings flags, the level of each
+/// processor and its features, whether the runtime is inlined, the main file's name, the
+/// settings flags, the level of each
 /// warning, which decides whether a build fails (CLI-27), and the path and text of every file
 /// of the program, `typy.toml` included (ADR-0015). Each part is preceded by its length, so no two different
 /// inputs run together into the same bytes.
@@ -62,6 +63,12 @@ pub(crate) fn key(
         request.target().triple.as_str().as_bytes(),
         processor.as_bytes(),
         options.features.as_bytes(),
+        // A runtime linked as bitcode changes the code too (CLI-31).
+        if request.inline_runtime() {
+            b"inline-runtime"
+        } else {
+            b""
+        },
         name.as_bytes(),
         floor.as_bytes(),
         levels.as_bytes(),
