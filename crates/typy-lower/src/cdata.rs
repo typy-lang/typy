@@ -70,7 +70,7 @@ impl CDataClasses {
                     .iter()
                     .map(|field| TyirField {
                         offset: field.offset,
-                        class: self.intern(&field.class),
+                        class: self.intern(&field.class()),
                     })
                     .collect();
                 let base = structure
@@ -440,24 +440,25 @@ impl FunctionLowerer<'_> {
     /// the text of `c_char` or `c_wchar` items (FFI-10), a scalar's value, or an object over
     /// the field.
     fn read_field(&mut self, object: ValueId, field: &StructureField, span: Span) -> Lowered {
+        let class = field.class();
         if let Some(bits) = field.bits {
             let arguments = self.bit_place(object, field, bits, span);
             let value = self.call_runtime(RuntimeFunction::CdataGetBits, arguments, span);
-            if field.class != CData::Scalar(CType::Bool) {
+            if class != CData::Scalar(CType::Bool) {
                 return value;
             }
             let truth = self.truth(value, span);
             self.release(value, span);
             return Self::borrowed(truth, TyirType::Bool);
         }
-        let view = self.field_view(object, (&field.class, field.offset), span);
-        match field_text_function(&field.class, false) {
+        let view = self.field_view(object, (&class, field.offset), span);
+        match field_text_function(&class, false) {
             Some(function) => {
                 let text = self.call_runtime(function, vec![view.value], span);
                 self.release(view, span);
                 text
             }
-            None => self.read_place(view, &field.class, span),
+            None => self.read_place(view, &class, span),
         }
     }
 
@@ -470,7 +471,7 @@ impl FunctionLowerer<'_> {
         bits: typy_check::BitField,
         span: Span,
     ) -> Vec<ValueId> {
-        let class = self.class_address(&field.class, span);
+        let class = self.class_address(&field.class(), span);
         let mut arguments = vec![object, class];
         for number in [field.offset, u64::from(bits.offset), u64::from(bits.size)] {
             arguments.push(self.constant(Constant::Int(number.to_string()), span));
@@ -482,8 +483,9 @@ impl FunctionLowerer<'_> {
     /// bits, the value's truth for a `c_bool` one (FFI-11); the text of `c_char` or `c_wchar`
     /// items (FFI-10); and as `write_place` writes it otherwise.
     fn write_field(&mut self, object: ValueId, field: &StructureField, value: Lowered, span: Span) {
+        let class = field.class();
         if let Some(bits) = field.bits {
-            let number = if field.class == CData::Scalar(CType::Bool) {
+            let number = if class == CData::Scalar(CType::Bool) {
                 let truth = self.truth(value, span);
                 self.int_of(Self::borrowed(truth, TyirType::Bool), span)
             } else {
@@ -499,9 +501,9 @@ impl FunctionLowerer<'_> {
             self.release(value, span);
             return;
         }
-        let view = self.field_view(object, (&field.class, field.offset), span);
-        let Some(function) = field_text_function(&field.class, true) else {
-            return self.write_place(view, &field.class, value, span);
+        let view = self.field_view(object, (&class, field.offset), span);
+        let Some(function) = field_text_function(&class, true) else {
+            return self.write_place(view, &class, value, span);
         };
         self.call_runtime(function, vec![view.value, value.value], span);
         self.release(value, span);

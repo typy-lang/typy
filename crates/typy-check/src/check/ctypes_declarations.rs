@@ -654,7 +654,7 @@ impl Reader<'_, '_> {
             let found = layout.fields.iter().position(|field| field.name == *name);
             match found {
                 Some(position)
-                    if matches!(layout.fields[position].class, CData::Structure(_)) =>
+                    if matches!(layout.fields[position].class(), CData::Structure(_)) =>
                 {
                     layout.anonymous.push(position);
                 }

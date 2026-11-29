@@ -31,7 +31,7 @@ pub(crate) struct Foreign {
     /// The module and the call of each callback, which a body checked again finds.
     callback_sites: Vec<(String, Span)>,
     /// The `ctypes.Structure` subclasses, by their number (ADR-0049).
-    structures: Vec<std::sync::Arc<crate::ctypes::StructureClass>>,
+    pub(crate) structures: Vec<std::sync::Arc<crate::ctypes::StructureClass>>,
 }
 
 impl Foreign {
@@ -48,11 +48,6 @@ impl Foreign {
     /// Returns the `ctypes` class a module-level assignment of `module` binds to `name`.
     pub(crate) fn alias(&self, module: &str, name: &str) -> Option<CData> {
         self.declarations.get(module)?.aliases.get(name).cloned()
-    }
-
-    /// Returns the program's structure and union classes, by their numbers.
-    pub(crate) fn structures(&self) -> &[std::sync::Arc<crate::ctypes::StructureClass>] {
-        &self.structures
     }
 
     /// Returns the structure class a hidden name a structure class statement became stands

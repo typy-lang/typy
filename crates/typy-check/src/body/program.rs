@@ -1386,6 +1386,7 @@ impl Program {
             foreign_libraries: self.foreign.libraries,
             foreign_functions: self.foreign.functions,
             foreign_callbacks: self.foreign.callbacks,
+            foreign_structures: self.foreign.structures,
             exports: None,
             library_version: None,
             warnings: typy_diagnostics::Diagnostics::new(),

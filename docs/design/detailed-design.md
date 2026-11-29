@@ -3981,7 +3981,12 @@ a `OnceLock` the class shares with every copy of it, when `_fields_` is
 read: in the class, or from `NAME._fields_ = [...]` at module level after
 it, so a `POINTER` to the class named before reaches the finished layout.
 A class compares and hashes by its number, so a class that holds a
-pointer to itself is no endless value. A class whose `_fields_` are never
+pointer to itself is no endless value. A field refers to each class
+behind a pointer or in a prototype through a copy that does not hold its
+layout, and `StructureField::class` gives the class back holding it;
+`TypedProgram::foreign_structures` holds every class until the program
+is dropped, so a class that points to itself is freed with it
+(ADR-0172). A class whose `_fields_` are never
 assigned takes its base's layout, or none. The structure joins the
 program's table, and the statement becomes `NAME = <structure N>`, a
 hidden name the body checker reads as the class, after

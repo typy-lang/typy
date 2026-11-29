@@ -102,3 +102,64 @@ fn a_field_is_found_through_the_fields_anonymous_names_and_the_base() {
     );
     assert_eq!(StructureClass::member_of("total"), None);
 }
+
+/// Returns a class `Node` numbered `id`, with a `c_int` field and a field that points to its own
+/// class.
+fn node(id: u32) -> std::sync::Arc<StructureClass> {
+    let node = std::sync::Arc::new(StructureClass::declared(
+        (id, "Node", "__main__"),
+        false,
+        None,
+        (super::LayoutOptions::default(), Vec::new()),
+    ));
+    let pointer = CData::Pointer(Box::new(CData::Structure(std::sync::Arc::clone(&node))));
+    let requests = vec![
+        super::FieldRequest {
+            name: "value".to_owned(),
+            class: CData::Scalar(CType::Int32),
+            bits: None,
+        },
+        super::FieldRequest {
+            name: "next".to_owned(),
+            class: pointer,
+            bits: None,
+        },
+    ];
+    let layout = super::lay_out(false, None, node.options, requests).unwrap();
+    assert!(node.lay_out(layout));
+    node
+}
+
+#[test]
+fn a_field_that_points_to_its_own_class_reads_as_the_class_with_its_layout() {
+    let node = node(0);
+    let (_, next) = node.field("next").unwrap();
+    let CData::Pointer(target) = next.class() else {
+        panic!("`next` is a pointer");
+    };
+    let CData::Structure(target) = *target else {
+        panic!("`next` points to a structure");
+    };
+    assert_eq!(target, node);
+    assert_eq!((target.fields().len(), target.size()), (2, 16));
+    assert!(target.field("next").is_some());
+}
+
+#[test]
+fn a_structure_that_points_to_itself_is_freed_with_its_last_reference() {
+    let node = node(0);
+    let freed = std::sync::Arc::downgrade(&node);
+    drop(node);
+    assert!(freed.upgrade().is_none());
+}
+
+#[test]
+fn a_structure_held_by_value_lives_as_long_as_the_structure_that_holds_it() {
+    let inner = node(0);
+    let outer = structure(&[("inner", CData::Structure(std::sync::Arc::clone(&inner)))]);
+    drop(inner);
+    let CData::Structure(inner) = outer.fields()[0].class() else {
+        panic!("`inner` holds a structure");
+    };
+    assert_eq!((inner.name.as_str(), inner.size()), ("Node", 16));
+}

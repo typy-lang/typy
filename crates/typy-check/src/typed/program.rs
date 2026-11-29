@@ -76,6 +76,10 @@ pub struct TypedProgram {
     pub foreign_functions: Vec<crate::ctypes::ForeignFunction>,
     /// The callbacks the program makes, indexed by `CDataExpr::Callback` (FFI-06).
     pub foreign_callbacks: Vec<crate::ctypes::ForeignCallback>,
+    /// The `ctypes.Structure` and `ctypes.Union` subclasses, by their numbers, held as long as
+    /// the program, since a field refers to the classes behind its pointers without holding
+    /// them (FFI-11, ADR-0172).
+    pub foreign_structures: Vec<std::sync::Arc<crate::ctypes::StructureClass>>,
     /// The functions a library exports, or `None` when the program is an executable
     /// (FFI-05).
     pub exports: Option<Vec<crate::exports::Export>>,

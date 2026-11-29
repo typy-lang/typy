@@ -6,7 +6,7 @@ use typy_source::{PythonFloor, SourceFile, parse};
 use std::sync::Arc;
 
 use super::{ModuleDeclarations, ReadModule, Restype, read};
-use crate::ctypes::{CData, CType, StructureClass};
+use crate::ctypes::{CData, CType, StructureClass, StructureField};
 
 /// Reads `source` as the module `name`, after the structures earlier modules declared.
 fn read_module(
@@ -295,11 +295,11 @@ fn a_structure_class_is_laid_out_and_its_statement_binds_its_name_to_it() {
     assert_eq!(offsets, [0, 16, 32, 48, 56]);
     assert_eq!(boxed.size(), 88);
     assert_eq!(
-        boxed.fields()[3].class,
+        boxed.fields()[3].class(),
         CData::Pointer(Box::new(point.clone()))
     );
     assert_eq!(
-        boxed.fields()[4].class,
+        boxed.fields()[4].class(),
         CData::Array(Box::new(point.clone()), Some(2))
     );
     assert_eq!(structures[2].size(), 0);
@@ -337,14 +337,14 @@ fn ffi_10_pointers_and_arrays_nest_and_a_final_name_gives_a_length() {
     let int = CData::Scalar(CType::Int32);
     let pair = CData::Array(Box::new(int.clone()), Some(2));
     let grid = &structures[0];
-    let classes: Vec<&CData> = grid.fields().iter().map(|field| &field.class).collect();
+    let classes: Vec<CData> = grid.fields().iter().map(StructureField::class).collect();
     assert_eq!(
         classes,
         [
-            &CData::Array(Box::new(CData::Scalar(CType::Char)), Some(7)),
-            &CData::Array(Box::new(pair.clone()), Some(3)),
-            &CData::Pointer(Box::new(pair)),
-            &CData::Pointer(Box::new(CData::Pointer(Box::new(int)))),
+            CData::Array(Box::new(CData::Scalar(CType::Char)), Some(7)),
+            CData::Array(Box::new(pair.clone()), Some(3)),
+            CData::Pointer(Box::new(pair)),
+            CData::Pointer(Box::new(CData::Pointer(Box::new(int)))),
         ]
     );
     assert_eq!(grid.size(), 48);

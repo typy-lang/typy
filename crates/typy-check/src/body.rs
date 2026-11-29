@@ -471,7 +471,7 @@ impl<'program> BodyChecker<'program> {
         checker.class_parameter = checker.class_method_parameter(definition, parameters.first());
         // A method of a structure class is a module function of a hidden name (FFI-11).
         if let Some((id, _)) = crate::ctypes::StructureClass::member_of(&definition.name)
-            && let Some(owner) = checker.program.foreign.structures().get(id as usize)
+            && let Some(owner) = checker.program.foreign.structures.get(id as usize)
             && let Some(first) = parameters.first()
         {
             checker.structure_owner = Some((std::sync::Arc::clone(owner), *first));

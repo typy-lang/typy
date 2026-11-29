@@ -211,12 +211,12 @@ pub(crate) fn lay_out(
             offset: u32::try_from(bit_offset).unwrap_or(0),
             size,
         });
-        fields.push(StructureField {
-            name: request.name,
-            class: request.class,
-            offset: unsigned(offset),
+        fields.push(StructureField::new(
+            request.name,
+            &request.class,
+            unsigned(offset),
             bits,
-        });
+        ));
         align = align.max(type_align);
         if union {
             union_size = union_size.max(cursor.struct_size);

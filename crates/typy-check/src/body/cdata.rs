@@ -353,7 +353,7 @@ impl BodyChecker<'_> {
                 continue;
             };
             let what = format!("the field `{}` of `{name}` is", field.name);
-            self.check_field(&field.class, &value.ty, (404, value.span), &what);
+            self.check_field(&field.class(), &value.ty, (404, value.span), &what);
             given.push((position, value));
         }
         for keyword in keywords {
@@ -374,7 +374,7 @@ impl BodyChecker<'_> {
                 continue;
             }
             let what = format!("the field `{}` of `{name}` is", field.name);
-            self.check_field(&field.class, &value.ty, (404, value.span), &what);
+            self.check_field(&field.class(), &value.ty, (404, value.span), &what);
             given.push((position, value));
         }
         given
@@ -510,11 +510,8 @@ impl BodyChecker<'_> {
             }
             (name, CData::Structure(structure)) if let Some(path) = structure.path(name) => {
                 let (object, owner, field) = Self::field_owner(object, structure, &path, span);
-                let found = &owner.fields()[field];
-                let ty = found
-                    .class
-                    .field_text()
-                    .unwrap_or_else(|| found.class.result_type());
+                let found = owner.fields()[field].class();
+                let ty = found.field_text().unwrap_or_else(|| found.result_type());
                 Self::typed(
                     TypedExprKind::CData(CDataExpr::Field {
                         object: Box::new(object),
@@ -553,7 +550,7 @@ impl BodyChecker<'_> {
         let mut owner = Arc::clone(structure);
         let (last, through) = path.split_last().unwrap_or((&0, &[]));
         for position in through {
-            let CData::Structure(inner) = owner.fields()[*position].class.clone() else {
+            let CData::Structure(inner) = owner.fields()[*position].class() else {
                 unreachable!("an anonymous field holds a structure or a union")
             };
             object = Self::typed(
@@ -689,9 +686,9 @@ impl BodyChecker<'_> {
             (name, CData::Structure(structure)) if let Some(path) = structure.path(name) => {
                 let (owner_object, owner, field) =
                     Self::field_owner(object, structure, &path, span);
-                let found = &owner.fields()[field];
+                let found = owner.fields()[field].class();
                 let what = format!("the field `{name}` of `{}` is assigned", structure.name);
-                self.check_field(&found.class, ty, (402, span), &what);
+                self.check_field(&found, ty, (402, span), &what);
                 return Some(AssignTarget::CData {
                     object: Box::new(owner_object),
                     place: CDataPlace::Field(field),

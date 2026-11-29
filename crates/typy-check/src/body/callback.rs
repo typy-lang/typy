@@ -366,7 +366,7 @@ impl BodyChecker<'_> {
         };
         let is_pointer = structure
             .field(&name.name)
-            .is_some_and(|(_, field)| matches!(field.class, CData::Function(_)));
+            .is_some_and(|(_, field)| matches!(field.class(), CData::Function(_)));
         if !is_pointer {
             return Err(object);
         }

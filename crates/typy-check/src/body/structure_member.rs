@@ -244,7 +244,7 @@ impl BodyChecker<'_> {
     fn has_derived(&self, structure: &StructureClass) -> bool {
         self.program
             .foreign
-            .structures()
+            .structures
             .iter()
             .any(|each| each.id != structure.id && each.derives_from(structure))
     }

@@ -3,16 +3,18 @@
 
 mod layout;
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 pub(crate) use layout::{FieldRequest, LayoutOptions, lay_out};
 
-use super::CData;
+use super::{CData, Prototype};
 
 /// A structure or union class. Its layout is fixed once, when its `_fields_` are read, which
 /// may be after its class statement, so a pointer to it named in its own `_fields_` reaches the
 /// finished class. Two classes are one only when they are one declaration, so a class is
-/// compared and hashed by its number.
+/// compared and hashed by its number. A field refers to the classes behind its pointers
+/// without holding them, so a class that points to itself is freed with the program, which
+/// holds every class (ADR-0172).
 #[derive(Clone)]
 pub struct StructureClass {
     /// Its number in the program, which tells apart two classes of one name.
@@ -30,7 +32,11 @@ pub struct StructureClass {
     /// The methods and class variables its class body defines, each a module function or
     /// variable of its module under the name `member_name` gives.
     pub members: Vec<StructureMember>,
-    laid_out: Arc<OnceLock<StructureLayout>>,
+    /// The cell of its layout, held by the class and every copy of it, and not by the copy a
+    /// field keeps of a class behind a pointer.
+    laid_out: Option<Arc<OnceLock<StructureLayout>>>,
+    /// The same cell, which the copy a field keeps refers to without holding it.
+    layout_cell: Weak<OnceLock<StructureLayout>>,
 }
 
 /// A method or a class variable a structure class defines (FFI-11).
@@ -79,8 +85,9 @@ pub(crate) struct StructureLayout {
 pub struct StructureField {
     /// The field's name.
     pub name: String,
-    /// Its class, of the integer that holds it for a bit field.
-    pub class: CData,
+    /// Its class, of the integer that holds it for a bit field, with each structure behind a
+    /// pointer or in a prototype referred to, not held.
+    class: CData,
     /// Its offset from the start of the object, of the integer that holds it for a bit field.
     pub offset: u64,
     /// For a bit field, where its bits lie in that integer.
@@ -126,6 +133,7 @@ impl StructureClass {
         base: Option<Arc<Self>>,
         (options, members): (LayoutOptions, Vec<StructureMember>),
     ) -> Self {
+        let cell = Arc::new(OnceLock::new());
         Self {
             id,
             name: name.to_owned(),
@@ -134,8 +142,32 @@ impl StructureClass {
             options: options.inheriting(base.as_deref()),
             base,
             members,
-            laid_out: Arc::new(OnceLock::new()),
+            layout_cell: Arc::downgrade(&cell),
+            laid_out: Some(cell),
         }
+    }
+
+    /// Returns a copy of the class that refers to its layout without holding it.
+    fn referred(&self) -> Self {
+        Self {
+            laid_out: None,
+            ..self.clone()
+        }
+    }
+
+    /// Returns the class, holding its layout where it only referred to it.
+    fn held(this: &Arc<Self>) -> Arc<Self> {
+        if this.laid_out.is_some() {
+            return Arc::clone(this);
+        }
+        let cell = this
+            .layout_cell
+            .upgrade()
+            .expect("the program holds each structure class as long as a field points to it");
+        Arc::new(Self {
+            laid_out: Some(cell),
+            ..Self::clone(this)
+        })
     }
 
     /// Returns the hidden name of the module function or variable of a member of the class
@@ -188,17 +220,23 @@ impl StructureClass {
 
     /// Fixes the class's layout, and returns false when it was fixed already.
     pub(crate) fn lay_out(&self, layout: StructureLayout) -> bool {
-        self.laid_out.set(layout).is_ok()
+        self.cell().is_some_and(|cell| cell.set(layout).is_ok())
+    }
+
+    /// Returns the layout's cell, which a copy a field keeps of a class behind a pointer
+    /// does not hold.
+    fn cell(&self) -> Option<&OnceLock<StructureLayout>> {
+        self.laid_out.as_deref()
     }
 
     /// Returns whether the class's layout is fixed.
     #[must_use]
     pub fn is_laid_out(&self) -> bool {
-        self.laid_out.get().is_some()
+        self.layout().is_some()
     }
 
     fn layout(&self) -> Option<&StructureLayout> {
-        self.laid_out.get()
+        self.cell()?.get()
     }
 
     /// Returns the fields, none before the layout is fixed.
@@ -266,6 +304,67 @@ impl StructureClass {
                 .base
                 .as_deref()
                 .is_some_and(|base| base.derives_from(other))
+    }
+}
+
+impl StructureField {
+    /// Returns the field of class `class`, which refers to the structures behind its pointers
+    /// without holding them.
+    fn new(name: String, class: &CData, offset: u64, bits: Option<BitField>) -> Self {
+        Self {
+            name,
+            class: each_structure(class, false, &|structure, behind_pointer| {
+                if behind_pointer {
+                    Arc::new(structure.referred())
+                } else {
+                    Arc::clone(structure)
+                }
+            }),
+            offset,
+            bits,
+        }
+    }
+
+    /// Returns the field's class, of the integer that holds it for a bit field.
+    ///
+    /// # Panics
+    ///
+    /// When a structure class behind one of its pointers was freed, which the program that
+    /// declares both prevents by holding every class (ADR-0172).
+    #[must_use]
+    pub fn class(&self) -> CData {
+        each_structure(&self.class, false, &|structure, _| {
+            StructureClass::held(structure)
+        })
+    }
+}
+
+/// Returns `class` with each structure class it names replaced by `replace`, which learns
+/// whether the class lies behind a pointer or in a function's prototype.
+fn each_structure(
+    class: &CData,
+    behind_pointer: bool,
+    replace: &impl Fn(&Arc<StructureClass>, bool) -> Arc<StructureClass>,
+) -> CData {
+    match class {
+        CData::Scalar(_) => class.clone(),
+        CData::Pointer(target) => CData::Pointer(Box::new(each_structure(target, true, replace))),
+        CData::Array(item, length) => CData::Array(
+            Box::new(each_structure(item, behind_pointer, replace)),
+            *length,
+        ),
+        CData::Structure(structure) => CData::Structure(replace(structure, behind_pointer)),
+        CData::Function(prototype) => CData::Function(Box::new(Prototype {
+            result: prototype
+                .result
+                .as_ref()
+                .map(|result| each_structure(result, true, replace)),
+            parameters: prototype
+                .parameters
+                .iter()
+                .map(|parameter| each_structure(parameter, true, replace))
+                .collect(),
+        })),
     }
 }
 

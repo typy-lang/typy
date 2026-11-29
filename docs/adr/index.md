@@ -177,3 +177,4 @@ supersedes it.
 | [ADR-0169](0169-build-with-the-runtime-that-addresssanitizer-instruments.md) | Build with the runtime that AddressSanitizer instruments | Accepted | 2026-11-29 |
 | [ADR-0170](0170-free-a-long-chain-on-a-stack-of-bounded-depth.md) | Free a long chain on a stack of bounded depth | Accepted | 2026-11-29 |
 | [ADR-0171](0171-find-a-containers-item-by-its-identity-first-a-float-by-its-bits.md) | Find a container's item by its identity first, a float by its bits | Accepted | 2026-11-29 |
+| [ADR-0172](0172-refer-to-the-classes-behind-a-fields-pointers-without-holding-them.md) | Refer to the classes behind a field's pointers without holding them | Accepted | 2026-11-29 |

@@ -305,6 +305,7 @@ nav:
           - adr/0169-build-with-the-runtime-that-addresssanitizer-instruments.md
           - adr/0170-free-a-long-chain-on-a-stack-of-bounded-depth.md
           - adr/0171-find-a-containers-item-by-its-identity-first-a-float-by-its-bits.md
+          - adr/0172-refer-to-the-classes-behind-a-fields-pointers-without-holding-them.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md
