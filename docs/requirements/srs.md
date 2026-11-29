@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.182 |
+| Version | 1.183 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -279,7 +279,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | EXP-01 | Expressions shall evaluate in the order the Language Reference defines. | M | 0.1 | 6.16 |
 | EXP-02 | `+`, `-`, `*`, `/`, `//`, `%` and `**` shall give Python's results for `int` and `float`, including `/` on two `int` values returning `float` and `%` taking the sign of the divisor. | M | 0.1 | 6.7 |
 | EXP-03 | Division or modulo by zero, for `int` and for `float`, shall raise `ZeroDivisionError`. | M | 0.1 | 6.7 |
-| EXP-04 | `x ** y` shall be accepted only when CPython's result has one type that TyPy represents: `int ** int` when the exponent is a non-negative integer literal, because CPython returns `float` for a negative exponent; and a `float` exponent only when it is a literal with an integral value or the base is a non-negative literal, because CPython returns `complex` for a negative base and a fractional exponent. | M | 0.1 | 6.5 |
+| EXP-04 | `x ** y` shall be accepted only when CPython's result has one type that TyPy represents: `int ** int` when the exponent is a non-negative integer literal, because CPython returns `float` for a negative exponent; and a `float` exponent only when it is a literal with an integral value or the base is a non-negative literal, because CPython returns `complex` for a negative base and a fractional exponent. From 0.14, EXP-27 accepts any `int` exponent. | M | 0.1 | 6.5 |
 | EXP-05 | Shifts and bitwise operators shall give Python's results for `int`, and a negative shift count shall raise `ValueError`. | M | 0.1 | 6.8 |
 | EXP-06 | Comparisons shall be accepted between values of the same type, and between `int` and `float`. Chained comparisons shall evaluate each operand once. | M | 0.1 | 6.10 |
 | EXP-07 | `in` and `not in` shall be accepted on `str`, `bytes`, `list`, `tuple`, `dict` and `set`. | M | 0.2 | 6.10.2 |
@@ -302,6 +302,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | EXP-24 | `**` of any `dict[str, V]` shall be accepted in a call of a built-in function or method other than `print` and of a function of a built-in module, each key binding the keyword it names when the program runs, with CPython's error for a value its parameter does not take (ADR-0099). | C | 1.0 | 6.3.4 |
 | EXP-25 | The `@` and `@=` operators shall call `__matmul__`, `__rmatmul__` and `__imatmul__` of a class that defines them, as the other binary operators call theirs (CLS-07). | S | 1.0 | 6.7 |
 | EXP-26 | `...` shall be a value, the one `Ellipsis` object, with CPython's type and `repr`. | C | 1.0 | 3.2 |
+| EXP-27 | `int ** int` whose exponent is not a non-negative integer literal shall be accepted with the type `int \| float`, giving CPython's `int` for an exponent of zero or more and its `float` for a negative one. | S | 0.14 | 6.5 |
 
 ### 3.7 Simple statements (SMT)
 
@@ -311,7 +312,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | SMT-02 | Unpacking assignment to several targets shall be accepted for tuples and lists. | M | 0.2 | 7.2 |
 | SMT-03 | `pass`, `return`, `break` and `continue` shall be accepted. | M | 0.1 | 7.4 |
 | SMT-04 | `assert` shall raise `AssertionError` when its test is false, in every build mode. | M | 0.3 | 7.3 |
-| SMT-05 | `del` shall be accepted on list items, list slices and dict keys, and rejected on names and attributes. | M | 0.3 | 7.5 |
+| SMT-05 | `del` shall be accepted on list items, list slices and dict keys, and rejected on attributes, and on names until SMT-15 accepts them in 1.0. | M | 0.3 | 7.5 |
 | SMT-06 | `raise` shall be accepted with an exception instance or class, with and without `from`. | M | 0.3 | 7.8 |
 | SMT-07 | `import` and `from ... import` shall be accepted for TyPy modules and for the supported standard library (LIB). | M | 0.3 | 7.11 |
 | SMT-08 | `global` shall be accepted for module-level variables. | M | 0.3 | 7.12 |
@@ -321,6 +322,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | SMT-12 | A type alias shall be usable from another module, readable as a value as CPython's `TypeAliasType`, definable inside a function, a class or a block, and given type parameters with a bound or constraints. | S | 0.5 | 7.14 |
 | SMT-13 | An augmented assignment to a slice, such as `a[1:3] += [x]`, shall be accepted with CPython's meaning. | C | 1.0 | 7.2.1 |
 | SMT-14 | A `type` alias that names itself, directly or through another alias, such as the type of a JSON value, shall be accepted. | C | 1.0 | 7.14 |
+| SMT-15 | `del name` shall unbind a variable, after which reading it raises `NameError` or `UnboundLocalError` as in CPython. | C | 1.0 | 7.5 |
 
 ### 3.8 Compound statements (CST)
 
@@ -437,7 +439,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 
 | ID | Requirement | Priority | Release | LR |
 | --- | --- | --- | --- | --- |
-| GEN-01 | Generic functions and classes shall be written with PEP 695 type parameter lists; `TypeVar` and `Generic` shall be rejected. | M | 0.4 | 8.10 |
+| GEN-01 | Generic functions and classes shall be written with PEP 695 type parameter lists; `TypeVar` and `Generic` shall be rejected until GEN-21 accepts them in 0.14. | M | 0.4 | 8.10 |
 | GEN-02 | Type parameters with a bound or with constraints shall be accepted and checked. | M | 0.4 | 8.10 |
 | GEN-03 | Generics shall compile to one copy per concrete type, with no run-time type information. | M | 0.4 | |
 | GEN-04 | Classes derived from `typing.Protocol` shall be satisfied by any class with matching methods, checked when the program is compiled. | M | 0.4 | |
@@ -457,6 +459,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | GEN-18 | A comparison of values whose type holds a type parameter without a bound shall be accepted in a generic function and checked in each copy the program makes of it (ADR-0120). | S | 0.12 | |
 | GEN-19 | A call of a generic class where a copy of that class is declared shall make that copy, its arguments checked against the copy's types, so a call whose arguments give no type parameter, such as `defaultdict(list)` where `defaultdict[str, list[int]]` is declared, is accepted (ADR-0144). | S | 0.13 | 8.10 |
 | GEN-20 | `args` and `kwargs` of `*args: P.args, **kwargs: P.kwargs` shall be values as well as passed on: a tuple of the arguments the caller gave by position and a dict of those it gave by name, as CPython makes them. | S | 1.0 | 8.10 |
+| GEN-21 | Generic functions and classes written with `typing.TypeVar` and `Generic` base classes, as code for Python 3.10 and 3.11 writes them, shall be accepted with the meaning of the type parameter lists they stand for. | S | 0.14 | 8.10 |
 
 ### 3.12 Exceptions (EXC)
 
@@ -563,6 +566,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | LIB-49 | `unittest` shall find and run a module's test cases, their test methods and their results as CPython's `unittest` does. | S | 1.0 |
 | LIB-50 | A `stacklevel` of `warnings.warn` of 3 or more, or computed when the program runs, its `skip_file_prefixes`, a call of it with `stacklevel=2` inside a `lambda`, and a function that warns for its caller read as a value shall be accepted, naming the place CPython names, and `re` shall give the `FutureWarning` CPython gives for a doubtful set in a pattern, such as `[[a]`, at the program's call. | C | 1.0 |
 | LIB-51 | A standard library module written in typed Python shall give the names and parameters Python 3.15 adds to it, such as `padded` and `wrapcol` of `base64.b64encode`, the alphabets and the base 32 and base 85 functions of `binascii`, `re.prefixmatch` and `^` of `collections.Counter`, and shall give `warnings.deprecated` of Python 3.13, which is a class with `__call__` (CLS-57), and `copy.replace` of Python 3.13, with the `__replace__` of dataclasses, named tuples and the classes of `datetime`. | S | 1.0 |
+| LIB-52 | `str.encode`, `bytes.decode` and `open` shall take the codec and the error handler from a variable, raising `LookupError` for a codec TyPy does not give, as CPython does for an unknown one. | C | 1.0 |
 
 ### 3.15 Memory management (MEM)
 

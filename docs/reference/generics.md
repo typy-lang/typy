@@ -903,8 +903,9 @@ CPython's parser reports it.
 
 ## Refused and planned
 
-`TypeVar` and `Generic` from `typing` are E0202: a type parameter list
-replaces them (GEN-01). A generic type alias, `type Pair[T] = tuple[T,
-T]`, is described with the other [type aliases](types.md#type-aliases).
+`TypeVar` and `Generic` from `typing` are E0201, planned for 0.14
+(GEN-21); until then, a type parameter list replaces them (GEN-01). A
+generic type alias, `type Pair[T] = tuple[T, T]`, is described with the
+other [type aliases](types.md#type-aliases).
 A type parameter of a property, or of a special method no operator
 passes a value to, without a default is E0404 (GEN-16).

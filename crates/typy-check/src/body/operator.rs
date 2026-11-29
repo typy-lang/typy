@@ -89,7 +89,7 @@ impl BodyChecker<'_> {
                             Diagnostic::new(
                                 DiagnosticCode::error(302),
                                 right.span,
-                                "the exponent of `int ** int` must be a non-negative integer literal, because CPython returns a float for a negative exponent",
+                                "the exponent of `int ** int` must be a non-negative integer literal, because CPython returns a float for a negative exponent; any exponent, typed `int | float`, is planned for TyPy 0.14 (EXP-27)",
                             )
                             .with_rule(RuleId::EXP_04)
                             .with_help("write the base as a float, such as `2.0 ** n`"),

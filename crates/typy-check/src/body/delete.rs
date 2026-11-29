@@ -41,8 +41,14 @@ impl BodyChecker<'_> {
         };
         match target {
             Expr::Name { id, .. } => {
-                self.diagnostics
-                    .push(refused(&format!("the variable `{id}`")));
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        DiagnosticCode::error(421),
+                        target.span(),
+                        format!("`del` of the variable `{id}` is planned for TyPy 1.0 (SMT-15)"),
+                    )
+                    .with_rule(RuleId::SMT_15),
+                );
                 return;
             }
             Expr::Subscript { value, index, .. } => {

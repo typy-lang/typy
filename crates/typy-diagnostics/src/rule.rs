@@ -255,6 +255,8 @@ impl RuleId {
     pub const EXP_25: Self = Self("EXP-25");
     /// `...` shall be a value, the one `Ellipsis` object, with CPython's type and `repr`.
     pub const EXP_26: Self = Self("EXP-26");
+    /// `int ** int` of any exponent, typed `int | float` (0.14).
+    pub const EXP_27: Self = Self("EXP-27");
     /// A module-level `ctypes.CDLL` or `ctypes.cdll.LoadLibrary` call with a string literal shall link the named library.
     pub const FFI_01: Self = Self("FFI-01");
     /// A C function shall be callable when its `argtypes` and `restype` are assigned at module level, with ctypes types, before its first call. A call to a function without both shall be rejected.
@@ -316,7 +318,7 @@ impl RuleId {
     pub const FUN_20: Self = Self("FUN-20");
     /// `async def`, `await`, `async for`, `async with`, asynchronous generators and asynchronous comprehensions shall be accepted, with an `asyncio` that gives its event loop, tasks, `gather`, `sleep`, queues and locks.
     pub const FUN_21: Self = Self("FUN-21");
-    /// Generic functions and classes shall be written with PEP 695 type parameter lists; `TypeVar` and `Generic` shall be rejected.
+    /// Generic functions and classes shall be written with PEP 695 type parameter lists; `TypeVar` and `Generic` shall be rejected until GEN-21 accepts them in 0.14.
     pub const GEN_01: Self = Self("GEN-01");
     /// Type parameters with a bound or with constraints shall be accepted and checked.
     pub const GEN_02: Self = Self("GEN-02");
@@ -354,6 +356,8 @@ impl RuleId {
     pub const GEN_18: Self = Self("GEN-18");
     /// `args` and `kwargs` of `*args: P.args, **kwargs: P.kwargs` shall be values as well as passed on: a tuple of the arguments the caller gave by position and a dict of those it gave by name, as CPython makes them.
     pub const GEN_20: Self = Self("GEN-20");
+    /// Generics written with `TypeVar` and `Generic` (0.14).
+    pub const GEN_21: Self = Self("GEN-21");
     /// Source files shall be UTF-8 with the `.py` extension.
     pub const LEX_01: Self = Self("LEX-01");
     /// Bytes literals shall be accepted.
@@ -456,6 +460,8 @@ impl RuleId {
     pub const LIB_50: Self = Self("LIB-50");
     /// A standard library module written in typed Python shall give the names and parameters Python 3.15 adds to it, such as `padded` and `wrapcol` of `base64.b64encode`, the alphabets and the base 32 and base 85 functions of `binascii`, `re.prefixmatch` and `^` of `collections.Counter`, and shall give `warnings.deprecated` of Python 3.13, which is a class with `__call__` (CLS-57), and `copy.replace` of Python 3.13, with the `__replace__` of dataclasses, named tuples and the classes of `datetime`.
     pub const LIB_51: Self = Self("LIB-51");
+    /// Codecs and error handlers held in variables (1.0).
+    pub const LIB_52: Self = Self("LIB-52");
     /// The allocator shall be replaceable per project through three C functions, allocate, reallocate and free, that `typy.toml` names.
     pub const MEM_08: Self = Self("MEM-08");
     /// A program shall be built from several `.py` files, found from the main file's directory and from paths set in `typy.toml`.
@@ -512,6 +518,8 @@ impl RuleId {
     pub const SMT_13: Self = Self("SMT-13");
     /// A `type` alias that names itself, directly or through another alias, such as the type of a JSON value, shall be accepted.
     pub const SMT_14: Self = Self("SMT-14");
+    /// `del` of a name (1.0).
+    pub const SMT_15: Self = Self("SMT-15");
     /// TyPy shall accept only source that every oracle version, from the program's Python floor up, parses without a syntax error.
     pub const STD_01: Self = Self("STD-01");
     /// STD-02 shall cover only behaviour the Language Reference or the library documentation defines.
@@ -709,6 +717,7 @@ impl RuleId {
         Self::EXP_24,
         Self::EXP_25,
         Self::EXP_26,
+        Self::EXP_27,
         Self::FFI_01,
         Self::FFI_02,
         Self::FFI_03,
@@ -757,6 +766,7 @@ impl RuleId {
         Self::GEN_17,
         Self::GEN_18,
         Self::GEN_20,
+        Self::GEN_21,
         Self::LEX_01,
         Self::LEX_06,
         Self::LEX_07,
@@ -808,6 +818,7 @@ impl RuleId {
         Self::LIB_48,
         Self::LIB_50,
         Self::LIB_51,
+        Self::LIB_52,
         Self::MEM_08,
         Self::MOD_01,
         Self::MOD_02,
@@ -836,6 +847,7 @@ impl RuleId {
         Self::SMT_12,
         Self::SMT_13,
         Self::SMT_14,
+        Self::SMT_15,
         Self::STD_01,
         Self::STD_03,
         Self::STD_04,

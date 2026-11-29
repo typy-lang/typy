@@ -424,6 +424,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- `typing.TypeVar` and `Generic`, `int ** int` with an exponent that is not
+  a literal, `del` of a variable, and a codec or error handler held in a
+  variable are refused naming the release that brings them: 0.14 for the
+  first two (GEN-21, EXP-27) and 1.0 for the others (SMT-15, LIB-52).
+  `TypeVar` and `Generic` are now E0201, a planned feature, where they were
+  E0202.
 - Reading an attribute of a module held other than by a name, such as
   through a class variable `parser = os.path`, is E0201, planned for 1.0
   (MOD-19), where it was E0412.

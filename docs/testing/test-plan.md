@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.126 |
+| Version | 1.127 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -421,6 +421,7 @@ that the specification does not define.
 | EXP-24 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/exp/EXP-24_*.py` |
 | EXP-25 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/exp/EXP-25_*.py` for `@` and `@=` of a class's methods once given |
 | EXP-26 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/exp/EXP-26_*.py` for `...` stored, compared and written once given |
+| EXP-27 | 0.14 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/exp/EXP-27_*.py` for exponents of each sign, held in variables and computed |
 | SMT-01 | 0.1 | IT | `tests/conformance/smt/SMT-01_*.py` |
 | SMT-02 | 0.2 | IT | `tests/conformance/smt/SMT-02_*.py`, a list, a `str`, a range, a dict and generators unpacked with CPython 3.15's messages |
 | SMT-03 | 0.1 | IT | `tests/conformance/smt/SMT-03_*.py` |
@@ -435,6 +436,7 @@ that the specification does not define.
 | SMT-12 | 0.5 | IT | `tests/conformance/smt/SMT-12_*.py` |
 | SMT-13 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/smt/SMT-13_*.py` once given |
 | SMT-14 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/smt/SMT-14_*.py` for a JSON value alias once given |
+| SMT-15 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/smt/SMT-15_*.py` for a name read after `del` |
 | CST-01 | 0.1 | IT | `tests/conformance/cst/CST-01_*.py` |
 | CST-02 | 0.1 | IT | `tests/conformance/cst/CST-02_*.py` |
 | CST-03 | 0.2 | IT | `tests/conformance/cst/CST-03_*.py` |
@@ -551,6 +553,7 @@ that the specification does not define.
 | GEN-18 | 0.12 | UT, IT | `crates/typy-check/tests/integration/generics.rs` for comparisons of a type parameter accepted and a copy of types that do not compare refused; `tests/conformance/gen/GEN-18_*.py` |
 | GEN-19 | 0.13 | IT | `tests/conformance/gen/GEN-19_*` for a call that makes the declared copy, also of another module's class and inside a display, a built-in type such as `list` as the factory the copy takes, and an argument the declared copy does not take refused |
 | GEN-20 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/gen/GEN-20_*.py` for `len(args)` and `kwargs` read in a wrapper once given |
+| GEN-21 | 0.14 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/gen/GEN-21_*.py` for generic functions and classes written with `TypeVar` and `Generic` |
 | EXC-01 | 0.3 | IT | `tests/conformance/exc/EXC-01_*.py` |
 | EXC-02 | 0.3 | IT | `tests/conformance/exc/EXC-02_*.py` |
 | EXC-03 | 0.3 | Golden | `tests/golden/llvm-ir/`, where each call that may raise is followed by one compare of the exception against null and a branch |
@@ -642,6 +645,7 @@ that the specification does not define.
 | LIB-49 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-49_*.py` comparing the report of a test run with CPython once given |
 | LIB-50 | 1.0 | IT | `tests/conformance/lib/LIB-50_*` for each refusal while it is planned; the same programs compared with CPython once given |
 | LIB-51 | 1.0 | UT, IT | the typeshed comparison of each addition, as for LIB-32; `tests/conformance/lib/LIB-51_*.py` for the refusal while it is planned, then at the floor 3.15, and for `warnings.deprecated` and `copy.replace` at 3.13 |
+| LIB-52 | 1.0 | UT, IT | `typy-check` test of the refusal while it is planned; `tests/conformance/lib/LIB-52_*.py` for codecs and handlers held in variables, in `encode`, `decode` and `open`, and an unknown one |
 | MEM-01 | 0.1 | UT, IT | `typy-runtime` unit tests, `crates/typy-runtime/src/refcount/deferred/tests.rs` for a chain of a million lists; `tests/conformance/mem/MEM-01_*.py` under sanitizers, among them chains of 300000 instances, lists, dicts and tuples |
 | MEM-02 | 0.2 | UT, IT | `typy-runtime` list unit tests; `tests/conformance/dat/DAT-07_*.py`, which name MEM-02, also under the sanitizers |
 | MEM-03 | 0.5 | UT, IT | `crates/typy-tyir/src/escape/tests.rs` for each way an instance escapes; `crates/typy-runtime/src/instance/tests.rs` for a frame block made, reused and released; `crates/typy-lower/tests/integration/frames.rs` for the instances programs hold in frames; `crates/typy-codegen/tests/codegen.rs` for the block and the release before each return; `tests/conformance/mem/MEM-03_*.py` under sanitizers |

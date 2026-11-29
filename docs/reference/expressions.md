@@ -203,7 +203,8 @@ print("big" if max(numbers) > 5 else "small", "" or "default")
 ```
 
 `**` is refused when CPython's result could have another type, such as a
-`float` for a negative exponent:
+`float` for a negative exponent; `int ** int` of any exponent, typed
+`int | float`, is planned for 0.14 (EXP-27):
 
 <!-- typy-expect: rejected E0302 at 3:15 -->
 ```python

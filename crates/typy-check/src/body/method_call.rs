@@ -678,9 +678,12 @@ impl BodyChecker<'_> {
                 Diagnostic::new(
                     DiagnosticCode::error(404),
                     span,
-                    format!("{what} is a string literal, so TyPy can check it when compiling"),
+                    format!(
+                        "{what} is a string literal, so TyPy can check it when compiling; one \
+                         held in a variable is planned for TyPy 1.0 (LIB-52)"
+                    ),
                 )
-                .with_rule(RuleId::LIB_03),
+                .with_rule(RuleId::LIB_52),
                 span,
             );
         };

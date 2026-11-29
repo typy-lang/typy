@@ -519,14 +519,11 @@ fn not_given(module: &ModuleName, alias: &Alias) -> Diagnostic {
     // A generic is written with a type parameter list, which needs no `TypeVar` (GEN-01).
     if module.as_str() == "typing" && matches!(name.as_str(), "TypeVar" | "Generic") {
         return Diagnostic::new(
-            DiagnosticCode::error(202),
+            DiagnosticCode::error(201),
             alias.name.span,
-            format!(
-                "`typing.{name}` is refused: TyPy writes generic functions and classes with \
-                 type parameter lists (GEN-01)"
-            ),
+            format!("`typing.{name}` is planned for TyPy 0.14 (GEN-21)"),
         )
-        .with_rule(RuleId::GEN_01)
+        .with_rule(RuleId::GEN_21)
         .with_help("write `def first[T](items: list[T]) -> T:` or `class Box[T]:`");
     }
     // The names a later release gives, with the release and the requirement that plans them
