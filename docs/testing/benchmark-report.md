@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy benchmark report |
-| Version | 0.4 |
+| Version | 0.5 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -493,8 +493,12 @@ job at a time, which section 4.7 measures on the peers that did not
 change. To tell the rest apart, recursion, knucleotide and fasta were
 built by the 0.12.0 release and by this code and run in turn on cores 2
 and 3, three times each. recursion and knucleotide took the same time
-with both, and fasta 8 to 12 percent longer with this code, a slowdown
-whose cause OI-59 asks.
+with both, and fasta 8 to 12 percent longer with this code. The cause was
+the runtime's read of a list's item, which built the type of the items
+for each item since items of an open type came (TYP-25), so `str.join`
+paid it for each part. Reading the item by its kind's code alone brought
+fasta back to the time of 0.12.0 (OI-59); the figures above were measured
+before that change.
 
 ### 4.3 Where the time goes now
 

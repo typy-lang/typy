@@ -156,9 +156,12 @@ fn typ_25_a_number_is_sought_among_numbers_of_another_type_by_its_value() {
             assert_eq!(item_type.sought(object), expected);
             typy_rt_decrement(object);
         }
-        let large = crate::float::typy_rt_float_to_int(2.0_f64.powi(80)).value;
+        // 2**80, written by its bits: Miri gives `powi` a random error of a few units in the
+        // last place, as the standard library allows.
+        let two_to_80 = f64::from_bits(0x44F0_0000_0000_0000);
+        let large = crate::float::typy_rt_float_to_int(two_to_80).value;
         let object = typy_rt_box_int(large);
-        assert_eq!(float.sought(object), Some(2.0_f64.powi(80).to_bits()));
+        assert_eq!(float.sought(object), Some(two_to_80.to_bits()));
         assert_eq!(boolean.sought(object), None);
         typy_rt_decrement(object);
         crate::refcount::typy_rt_int_decrement(large);

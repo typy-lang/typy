@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.181 |
+| Version | 1.182 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -753,7 +753,6 @@ resolved issues below.
 | OI-55 | How does a program use a CPython extension module such as NumPy, built against CPython's C API and object layout? The options are to emulate the C API over TyPy's objects, as PyPy's cpyext does, to support HPy, the API an extension can be built for several Pythons with, or to give native implementations of the most used packages. | 2.0 |
 | OI-56 | How are objects laid out once a program may add attributes when it runs, read them through `__getattr__` or list them with `vars()` (CLS-61, CLS-62, LIB-47), without slowing the typed code of classes that never do? | 2.0 |
 | OI-57 | How does a class with several bases lay out its instances and find its methods, so that the methods of each base, compiled once for that base, read their attributes (CLS-59)? CPython keeps attributes in a dictionary and refuses bases whose layouts in C conflict; C++ places a part of the instance for each base and moves `self` to it. 1.x keeps the layouts of 1.0 (ADR-0074), so the answer comes with 2.0. | 2.0 |
-| OI-59 | Which change of 0.13 makes the fasta workload run about 10 percent slower than 0.12.0 builds it? Built by each compiler and run in turn on the same cores, recursion and knucleotide take the same time and fasta 8 to 12 percent longer (benchmark report section 4.2). | 0.14 |
 
 ## 8. Resolved issues
 
@@ -811,6 +810,7 @@ resolved issues below.
 | OI-50 | In which release do the methods of built-in types that typed programs call and TyPy lacks come, such as `tuple.count`, `int.bit_length` and `int.from_bytes`? | 0.13, with the other missing methods of `tuple`, `int` and `float` (LIB-37). | 2026-11-24 |
 | OI-51 | Which narrowings of an optional value that `mypy --strict` accepts does TyPy lack, as the 0.12 corpus run's linked nodes show, and in which release does each come? | Each narrowing mypy applies in those 17 modules comes in 0.13, after a study of them (TYP-38). | 2026-11-24 |
 | OI-58 | Can the parallel benchmark mode of NFR-28 agree within 3 percent with one job at a time on the development laptop? | No. On 2026-11-29 the mode in rounds differed from one job at a time by a median 8 percent and at most 66 percent over 180 ratios, but one job at a time differed from its own run of 2026-11-24 by a median 5.7 percent and at most 37 percent, through the clock that follows the temperature and the number of busy cores. NFR-28 moves to 1.0, to be validated on a machine with a fixed clock; 0.13 keeps the mode as a quicker check (benchmark report section 4.7). | 2026-11-29 |
+| OI-59 | Which change of 0.13 makes the fasta workload run about 10 percent slower than 0.12.0 builds it? | Reading a list's item in the runtime. Since items of an open type came (TYP-25), `ListObject::item` built the whole type of the items, the open-items test included, for each item it read, so a loop of the runtime over a list, such as `str.join`, paid it on every item. It now tests the kind's code alone; `join` of 60 one-character strings takes 100 to 115 ms where it took 128 to 135, and 95 to 100 with 0.12.0, and fasta runs as fast as with 0.12.0. | 2026-11-29 |
 
 ## Appendix A. Disposition of the specification pack
 

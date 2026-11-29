@@ -108,9 +108,26 @@ impl ListObject {
     ///
     /// `index` is below the length.
     pub(crate) unsafe fn item(&self, index: usize) -> u64 {
+        // A tuple, an optional tuple and a union are held in place and read by their address;
+        // every other item is its word. The kind is tested by its code alone, as the hottest
+        // reads of a list, such as `join` and `for`, take it for every item.
         // SAFETY: the caller keeps the index below the length.
-        unsafe { self.item_type().load(self.slot(index)) }
+        unsafe {
+            let slot = self.slot(index);
+            if in_place(self.kind) {
+                slot.expose_provenance() as u64
+            } else {
+                *slot
+            }
+        }
     }
+}
+
+/// Returns whether items of the kind with code `kind` are held in place, as tuples are.
+const fn in_place(kind: u32) -> bool {
+    kind == ItemKind::Tuple as u32
+        || kind == ItemKind::OptionalTuple as u32
+        || kind == ItemKind::Union as u32
 }
 
 /// An empty list that is never freed: the first value the compiler gives a list variable, so
