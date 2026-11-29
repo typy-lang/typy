@@ -1,7 +1,7 @@
 //! Tests of `request`.
 
 use super::{BuildRequest, RequestError};
-use crate::{BuildMode, EmitStage, LibraryKind};
+use crate::{BuildMode, EmitStage, LibraryKind, Sanitizer};
 use typy_codegen::{DebugInfo, Target, TargetTriple};
 use typy_source::MainSource;
 
@@ -43,6 +43,14 @@ fn cli_34_debug_information_is_kept_by_a_debug_build_and_by_any_build_that_asks_
     let debugged = release.with_debug_info(DebugInfo::LineTables);
     assert!(!debugged.strips_debug_info());
     assert_eq!(debugged.codegen_options().debug_info, DebugInfo::LineTables);
+}
+
+#[test]
+fn cli_35_a_request_may_name_a_sanitizer() {
+    let request = BuildRequest::new("app.py").unwrap();
+    assert_eq!(request.sanitizer(), None);
+    let sanitized = request.with_sanitizer(Some(Sanitizer::Address));
+    assert_eq!(sanitized.sanitizer(), Some(Sanitizer::Address));
 }
 
 #[test]

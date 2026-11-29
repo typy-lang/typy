@@ -236,6 +236,16 @@ fn cli_30_a_flag_and_its_key_are_one_setting_and_two_values_are_refused() {
 }
 
 #[test]
+fn cli_35_sanitize_takes_address_alone() {
+    assert_eq!(
+        choice(&["--sanitize", "address"]).unwrap().sanitizer,
+        Some(typy_build::Sanitizer::Address)
+    );
+    assert_eq!(choice(&[]).unwrap().sanitizer, None);
+    assert!(parse(&["build", "app.py", "--sanitize", "thread"]).is_err());
+}
+
+#[test]
 fn cli_34_g_is_debuginfo_2_and_two_levels_are_refused() {
     let level = |flags: &[&str]| choice(flags).map(|choice| choice.debug_info);
     for (flags, expected) in [

@@ -75,6 +75,10 @@ pub(crate) fn key(
             typy_codegen::DebugInfo::LineTables => b"debuginfo=1",
             typy_codegen::DebugInfo::Full => b"debuginfo=2",
         },
+        // And so does a sanitizer, which links another runtime (CLI-35).
+        request
+            .sanitizer()
+            .map_or(&b""[..], |sanitizer| sanitizer.name().as_bytes()),
         name.as_bytes(),
         floor.as_bytes(),
         levels.as_bytes(),

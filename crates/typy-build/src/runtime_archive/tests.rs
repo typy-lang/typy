@@ -1,7 +1,7 @@
 //! Tests of `runtime_archive`.
 
 use super::{RuntimeArchive, VERSION};
-use crate::BuildMode;
+use crate::{BuildMode, Sanitizer};
 use camino::Utf8PathBuf;
 use typy_codegen::TargetTriple;
 
@@ -103,4 +103,24 @@ fn the_bitcode_beside_the_archive_is_found_and_a_missing_one_is_refused() {
     assert!(diagnostic.message().contains("`-C inline-runtime=yes`"));
     std::fs::write(root.join("libtypy_runtime.bc"), b"BC").unwrap();
     assert_eq!(opened.bitcode().unwrap(), root.join("libtypy_runtime.bc"));
+}
+
+#[test]
+fn cli_35_the_runtime_built_with_a_sanitizer_is_found_and_a_missing_one_is_refused() {
+    let (_guard, root) = directory();
+    let compiler = root.join("bin/typy");
+    let missing =
+        RuntimeArchive::sanitized(&compiler, TargetTriple::X86_64LinuxGnu, Sanitizer::Address);
+    assert!(message(missing).contains("lib/typy-asan/x86_64-unknown-linux-gnu"));
+    let archive = root.join("lib/typy-asan/x86_64-unknown-linux-gnu/libtypy_runtime.a");
+    std::fs::create_dir_all(archive.parent().unwrap()).unwrap();
+    std::fs::write(
+        &archive,
+        format!("!<arch>\ntypy-runtime-version:{VERSION}\n"),
+    )
+    .unwrap();
+    let found =
+        RuntimeArchive::sanitized(&compiler, TargetTriple::X86_64LinuxGnu, Sanitizer::Address)
+            .unwrap();
+    assert_eq!(found.path(), archive);
 }

@@ -13,6 +13,7 @@ mod mach_o;
 mod mode;
 mod request;
 mod runtime_archive;
+mod sanitizer;
 mod tool;
 mod toolchain;
 
@@ -25,4 +26,5 @@ pub use linker::Linker;
 pub use mode::BuildMode;
 pub use request::{BuildRequest, RequestError};
 pub use runtime_archive::RuntimeArchive;
+pub use sanitizer::Sanitizer;
 pub use toolchain::{Toolchain, command_line};

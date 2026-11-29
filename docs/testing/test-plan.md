@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.123 |
+| Version | 1.124 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -312,7 +312,7 @@ that the specification does not define.
 | CLI-32 | 0.12 | UT, E2E | `crates/typy-cli/src/command/external/tests.rs`; `crates/typy-cli/tests/end_to_end/command_line.rs`, tests named for CLI-32 |
 | CLI-33 | 0.12 | E2E | `crates/typy-cli/tests/end_to_end/command_line.rs`, tests named for CLI-33 |
 | CLI-34 | 0.13 | UT, IT, E2E | `crates/typy-codegen/src/dwarf/tests.rs` for where a function is placed, `crates/typy-build/src/request/tests.rs` for when the link strips, `crates/typy-cli/src/arguments/tests.rs` and `cache/tests.rs` for `-g`, the levels and the cache key; `crates/typy-codegen/tests/codegen.rs`, tests named for CLI-34, for the compile unit, subprograms, lines, variables and their types at each level and target; `crates/typy-cli/tests/end_to_end/command_line.rs`, tests named for CLI-34, that read the line table of a built program with `llvm-objdump` and look for a variable's name in its debug information |
-| CLI-35 | 0.13 | E2E | `crates/typy-cli/tests/end_to_end/cli.rs`, a test that builds a program with a leak through a C library and reads the report |
+| CLI-35 | 0.13 | UT, E2E | `crates/typy-build/src/sanitizer/tests.rs`, `runtime_archive/tests.rs`, `linker/tests.rs` and `request/tests.rs` for the archive and the link; `crates/typy-cli/src/arguments/tests.rs`, `command/generation/tests.rs` and `cache/tests.rs` for the flag, the builds it is refused for and the cache key; `crates/typy-cli/tests/end_to_end/command_line.rs`, tests named for CLI-35, that run a program with a leak and one with a double free through the C library, read each report and its Python line, and check the wrong usages |
 | CLI-36 | 0.14 | E2E | `crates/typy-cli/tests/end_to_end/cli.rs`, tests named for CLI-36, that read the line table of a built program |
 | CLI-37 | 1.0 | E2E | `crates/typy-cli/tests/end_to_end/cli.rs`, a test that builds with a profile and compares the output with CPython's |
 | CLI-09 | 0.5 | UT, E2E | `crates/typy-build/src/request/tests.rs` and `library_kind/tests.rs` for the output's name; `crates/typy-cli/tests/end_to_end/library.rs`, tests named for CLI-09: a static library in a C program, its only global symbols, a shared library from CPython through `ctypes`, two libraries in one program with a call from another thread, and a file name that is not a module name |
@@ -321,6 +321,7 @@ that the specification does not define.
 | CLI-11 | 0.1 | E2E | `crates/typy-cli/tests/end_to_end/cli.rs`, tests named for CLI-11 |
 | CLI-12 | 0.3 | E2E | `crates/typy-cli/tests/end_to_end/cli.rs`, tests named for CLI-12 |
 | CLI-38 | 1.0 | IT, E2E | `typy-cli` tests of the protocol's messages over standard input and output: diagnostics, hover, completion and definition |
+| CLI-39 | 1.0 | E2E | `crates/typy-cli/tests/end_to_end/command_line.rs`, a test on macOS that runs a program with a double free through the C library and reads the report |
 | LEX-01 | 0.1 | IT | `tests/conformance/lex/LEX-01_*.py` |
 | LEX-02 | 0.1 | IT | `tests/conformance/lex/LEX-02_*.py` |
 | LEX-03 | 0.1 | IT | `tests/conformance/lex/LEX-03_*.py` |

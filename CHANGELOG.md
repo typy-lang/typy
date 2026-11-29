@@ -8,6 +8,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `--sanitize address` builds with the runtime built with AddressSanitizer,
+  which reports a double free, a use after free and the memory a program
+  leaks through C, at the program's Python lines with `-g` (CLI-35,
+  ADR-0169). It builds for the host's Linux target with the GNU C library,
+  and the Linux release archive now ships that runtime. macOS is planned
+  for 1.0 (CLI-39).
 - `-g` writes DWARF debug information whose lines are the program's Python
   lines, so gdb and lldb stop at `app.py:7` or at a function's name, show
   each frame's Python line, and print the function's variables (CLI-34,

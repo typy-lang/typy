@@ -2,6 +2,7 @@
 
 use super::Linker;
 use crate::runtime_archive::RuntimeArchive;
+use crate::sanitizer::Sanitizer;
 use camino::{Utf8Path, Utf8PathBuf};
 use typy_codegen::{ObjectFile, Target, TargetTriple};
 
@@ -122,4 +123,13 @@ fn an_output_in_a_missing_directory_is_refused() {
             .message()
             .starts_with("cannot write the executable in")
     );
+}
+
+#[test]
+fn cli_35_a_sanitized_link_takes_the_sanitizers_library_first() {
+    let (_guard, root) = directory();
+    let linker = Linker::new(TargetTriple::X86_64LinuxGnu, archive(&root))
+        .with_sanitizer(Some(Sanitizer::Address));
+    let arguments = linker.arguments(Utf8Path::new("a.o"), Utf8Path::new("out"));
+    assert_eq!(arguments[..4], ["-o", "out", "-fsanitize=address", "a.o"]);
 }

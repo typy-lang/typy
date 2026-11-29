@@ -4,7 +4,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use typy_codegen::TargetTriple;
 use typy_diagnostics::{Diagnostic, DiagnosticCode, Diagnostics};
 
-use crate::BuildMode;
+use crate::{BuildMode, Sanitizer};
 
 const MARKER: &[u8] = b"typy-runtime-version:";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -45,15 +45,22 @@ impl RuntimeArchive {
         triple: TargetTriple,
         mode: BuildMode,
     ) -> Utf8PathBuf {
-        let prefix = executable
-            .parent()
-            .and_then(Utf8Path::parent)
-            .unwrap_or_else(|| Utf8Path::new("."));
-        prefix
-            .join("lib")
-            .join(mode.runtime_directory())
-            .join(triple.as_str())
-            .join(FILE_NAME)
+        installed(executable, mode.runtime_directory(), triple)
+    }
+
+    /// Opens the archive of the runtime built with `sanitizer` for `triple`, which a build
+    /// that `--sanitize` names links, `<prefix>/lib/typy-asan/<triple>/` for AddressSanitizer
+    /// (CLI-35, ADR-0169); missing, or from another version, it is E0703.
+    pub fn sanitized(
+        executable: &Utf8Path,
+        triple: TargetTriple,
+        sanitizer: Sanitizer,
+    ) -> Result<Self, Diagnostics> {
+        Self::open(&installed(
+            executable,
+            sanitizer.runtime_directory(),
+            triple,
+        ))
     }
 
     /// Returns the archive at `path`, after checking that its version is the compiler's.
@@ -85,6 +92,20 @@ impl RuntimeArchive {
 }
 
 /// Checks that the runtime archive at `path` holds the compiler's version.
+/// Returns the archive in `<prefix>/lib/<directory>/<triple>/` for the compiler at
+/// `executable`, `<prefix>/bin/typy`.
+fn installed(executable: &Utf8Path, directory: &str, triple: TargetTriple) -> Utf8PathBuf {
+    let prefix = executable
+        .parent()
+        .and_then(Utf8Path::parent)
+        .unwrap_or_else(|| Utf8Path::new("."));
+    prefix
+        .join("lib")
+        .join(directory)
+        .join(triple.as_str())
+        .join(FILE_NAME)
+}
+
 fn checked(path: &Utf8Path) -> Result<(), Diagnostics> {
     {
         let bytes = std::fs::read(path)

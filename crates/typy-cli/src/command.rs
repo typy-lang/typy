@@ -93,7 +93,7 @@ fn dispatch(command: Command, pipeline: Pipeline, reporter: Reporter) -> (ExitSt
             ..
         } => {
             let triple = target.triple.unwrap_or(typy_codegen::Target::host().triple);
-            let generation = match resolve(&generation, triple) {
+            let generation = match resolve(&generation, triple, library.kind.is_some()) {
                 Ok(resolved) => resolved,
                 Err(status) => return (status, pipeline),
             };
@@ -117,7 +117,8 @@ fn dispatch(command: Command, pipeline: Pipeline, reporter: Reporter) -> (ExitSt
             arguments,
             ..
         } => {
-            let generation = match resolve(&generation, typy_codegen::Target::host().triple) {
+            let generation = match resolve(&generation, typy_codegen::Target::host().triple, false)
+            {
                 Ok(resolved) => resolved,
                 Err(status) => return (status, pipeline),
             };
@@ -156,15 +157,17 @@ fn dispatch(command: Command, pipeline: Pipeline, reporter: Reporter) -> (ExitSt
     }
 }
 
-/// Returns how a build for `triple` generates code, or wrong usage, said on standard error,
-/// when the flags conflict or name a processor the target does not have.
+/// Returns how a build for `triple`, of a library when `library` is true, generates code, or
+/// wrong usage, said on standard error, when the flags conflict, name a processor the target
+/// does not have, or a sanitizer the build cannot link.
 fn resolve(
     flags: &crate::arguments::Generation,
     triple: typy_codegen::TargetTriple,
+    library: bool,
 ) -> Result<generation::Generation, ExitStatus> {
     flags
         .choice()
-        .and_then(|choice| generation::resolve(choice, triple))
+        .and_then(|choice| generation::resolve(choice, triple, library))
         .map_err(|message| {
             eprintln!("error: {message}");
             ExitStatus::Usage

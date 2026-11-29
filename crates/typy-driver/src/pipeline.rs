@@ -364,10 +364,15 @@ impl Pipeline {
         Ok(options)
     }
 
-    /// Returns the runtime archive installed beside the compiler for the request's target.
+    /// Returns the runtime archive installed beside the compiler for the request's target, or
+    /// the one built with the sanitizer the request names (CLI-35).
     fn runtime_archive(&self, request: &BuildRequest) -> Result<RuntimeArchive, Failure> {
-        RuntimeArchive::beside(&self.compiler, request.target().triple, request.mode())
-            .map_err(Failure::without_sources)
+        let triple = request.target().triple;
+        match request.sanitizer() {
+            Some(sanitizer) => RuntimeArchive::sanitized(&self.compiler, triple, sanitizer),
+            None => RuntimeArchive::beside(&self.compiler, triple, request.mode()),
+        }
+        .map_err(Failure::without_sources)
     }
 
     /// Loads the program whose main module `main` gives for `target`, whose operating system
@@ -500,6 +505,7 @@ fn linker(
         // A release build leaves out the debug information, which a debug build and `-g`
         // keep for a debugger (CLI-05, CLI-34).
         .with_strip_debug(request.strips_debug_info())
+        .with_sanitizer(request.sanitizer())
         .with_libraries(libraries)
         .with_library_paths(paths);
     if let Some(tools) = settings.targets.get(request.target().triple.as_str()) {

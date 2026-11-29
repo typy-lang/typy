@@ -70,6 +70,13 @@ fn the_key_changes_with_each_input() {
             &program,
             b"build",
         ),
+        key(
+            &request
+                .clone()
+                .with_sanitizer(Some(typy_build::Sanitizer::Address)),
+            &program,
+            b"build",
+        ),
         super::key(
             &request,
             &program,

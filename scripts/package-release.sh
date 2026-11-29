@@ -3,7 +3,9 @@
 # Linux or macOS on Apple silicon, in dist/: the `typy` executable and a
 # runtime archive for each target the host builds for, every Linux target on
 # a Linux host and macOS on a Mac (ADR-0051, ADR-0055), each with its LLVM
-# bitcode for `-C inline-runtime=yes` (ADR-0167), in the layout of an
+# bitcode for `-C inline-runtime=yes` (ADR-0167), and on Linux the host's
+# runtime built with AddressSanitizer for `--sanitize address` (ADR-0169),
+# in the layout of an
 # installation prefix (architecture section 9), with the licences, the
 # third-party notices and licences, README and changelog. The tarball is
 # reproducible: its entries are sorted, owned by root and dated from the last
@@ -37,6 +39,11 @@ for triple in $(scripts/host-targets.sh); do
         done
     done
 done
+if [[ "${host}" == *-linux-gnu ]]; then
+    mkdir -p "${stage}/lib/typy-asan/${host}"
+    install -m 644 "${target}/lib/typy-asan/${host}/libtypy_runtime.a" \
+        "${stage}/lib/typy-asan/${host}/libtypy_runtime.a"
+fi
 install -m 644 LICENSE-APACHE LICENSE-MIT THIRD-PARTY-NOTICES.md README.md CHANGELOG.md \
     "${stage}/"
 
@@ -76,11 +83,16 @@ check="$(mktemp -d)"
 trap 'rm -rf "${check}"' EXIT
 tar -xzf "dist/${name}.tar.gz" -C "${check}"
 printf 'print("hello from", 1 + 2)\n' > "${check}/hello.py"
-for inline in no yes; do
+checks=("-C inline-runtime=no" "-C inline-runtime=yes")
+if [[ "${host}" == *-linux-gnu ]]; then
+    checks+=("--sanitize address")
+fi
+for flags in "${checks[@]}"; do
+    # Each entry is an option and its value, which the shell splits into two words.
     output="$(TYPY_HOME="${check}/home" "${check}/${name}/bin/typy" run -O2 \
-        -C "inline-runtime=${inline}" "${check}/hello.py")"
+        ${flags} "${check}/hello.py")"
     if [[ "${output}" != "hello from 3" ]]; then
-        echo "package-release: the unpacked compiler printed ${output@Q}" >&2
+        echo "package-release: with ${flags} the unpacked compiler printed ${output@Q}" >&2
         exit 1
     fi
 done

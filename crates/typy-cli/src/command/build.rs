@@ -38,7 +38,8 @@ pub(super) fn build(
                 flags.generation.features.clone(),
             )
             .with_inline_runtime(flags.generation.inline_runtime)
-            .with_debug_info(flags.generation.debug_info),
+            .with_debug_info(flags.generation.debug_info)
+            .with_sanitizer(flags.generation.sanitizer),
         Err(error) => return super::usage(&error),
     };
     if let Some(triple) = flags.target {

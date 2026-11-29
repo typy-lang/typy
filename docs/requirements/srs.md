@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.179 |
+| Version | 1.180 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -179,6 +179,7 @@ or later.
 | CLI-36 | `-C remark=PASS` shall report what the optimisation pass PASS did and did not do, at the program's Python lines. | C | 0.14 |
 | CLI-37 | `-C profile-generate=DIR` and `-C profile-use=FILE` shall build with profile-guided optimisation. | C | 1.0 |
 | CLI-38 | `typy lsp` shall serve the Language Server Protocol, giving diagnostics, the type of the name under the cursor, completion and the definition of a name. | C | 1.0 |
+| CLI-39 | `--sanitize address` shall build for macOS on Apple silicon, with the runtime built with AddressSanitizer and without leak detection, which that platform lacks (ADR-0169). | C | 1.0 |
 
 TyPy has no formatter of its own. TyPy source is Python, so a standard
 formatter applies; Ruff's formatter is the project's recommendation.

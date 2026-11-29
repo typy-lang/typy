@@ -174,3 +174,4 @@ supersedes it.
 | [ADR-0166](0166-bind-a-c-header-with-the-c-preprocessor-and-a-reader-of-c-declarations.md) | Bind a C header with the C preprocessor and a reader of C declarations | Accepted | 2026-11-29 |
 | [ADR-0167](0167-link-the-runtime-s-bitcode-into-the-program-and-make-its-functions-internal.md) | Link the runtime's bitcode into the program and make its functions internal | Accepted | 2026-11-29 |
 | [ADR-0168](0168-write-python-lines-as-dwarf-declaring-variables-by-one-llvm-call.md) | Write Python lines as DWARF, declaring variables by one LLVM call | Accepted | 2026-11-29 |
+| [ADR-0169](0169-build-with-the-runtime-that-addresssanitizer-instruments.md) | Build with the runtime that AddressSanitizer instruments | Accepted | 2026-11-29 |

@@ -3,7 +3,7 @@
 
 use camino::Utf8PathBuf;
 use clap::{ArgMatches, Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
-use typy_build::{BuildMode, EmitStage, LibraryKind};
+use typy_build::{BuildMode, EmitStage, LibraryKind, Sanitizer};
 use typy_codegen::{DebugInfo, Optimization, Target, TargetTriple};
 use typy_diagnostics::{WarningLevel, WarningLevels, WarningSelector};
 use typy_source::{MainSource, ModuleName, PythonFloor, SettingOverrides};
@@ -311,6 +311,10 @@ pub(crate) struct Generation {
     /// variables: `-C debuginfo=2`.
     #[arg(short = 'g')]
     debug: bool,
+    /// Link the runtime built with a sanitizer, which reports invalid memory use and leaks:
+    /// `address`, for this machine's Linux target.
+    #[arg(long, value_name = "SANITIZER", value_parser = parse_sanitizer)]
+    sanitize: Option<Sanitizer>,
     /// A code generation option, KEY=VALUE: opt-level, target-cpu, target-feature,
     /// inline-runtime or debuginfo; `typy -C help` lists them.
     #[arg(short = 'C', value_name = "KEY=VALUE", value_parser = parse_codegen_option)]
@@ -373,6 +377,8 @@ pub(crate) struct Choice {
     pub(crate) inline_runtime: bool,
     /// The debug information `-g` or `-C debuginfo` asks for (CLI-34).
     pub(crate) debug_info: DebugInfo,
+    /// The sanitizer `--sanitize` names (CLI-35).
+    pub(crate) sanitizer: Option<Sanitizer>,
 }
 
 impl Generation {
@@ -428,6 +434,7 @@ impl Generation {
             features: features.join(","),
             inline_runtime: one(&inline, "runtime linking")?.unwrap_or(false),
             debug_info: one(&debug, "debug information level")?.unwrap_or_default(),
+            sanitizer: self.sanitize,
         })
     }
 }
@@ -453,6 +460,10 @@ fn one<T: Clone + PartialEq>(given: &[(String, T)], what: &str) -> Result<Option
         ));
     }
     Ok(Some(first.clone()))
+}
+
+fn parse_sanitizer(text: &str) -> Result<Sanitizer, String> {
+    Sanitizer::parse(text).ok_or_else(|| format!("`{text}` is not a sanitizer; use address"))
 }
 
 fn parse_level(text: &str) -> Result<Optimization, String> {

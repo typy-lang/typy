@@ -27,7 +27,8 @@ pub(super) fn run(
             .with_mode(generation.mode)
             .with_processor(generation.processor.clone(), generation.features.clone())
             .with_inline_runtime(generation.inline_runtime)
-            .with_debug_info(generation.debug_info),
+            .with_debug_info(generation.debug_info)
+            .with_sanitizer(generation.sanitizer),
         Err(error) => return super::usage(&error),
     };
     let Some(files) = pipeline.sources(request.main()) else {

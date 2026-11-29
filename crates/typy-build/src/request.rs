@@ -10,6 +10,7 @@ use typy_source::MainSource;
 use crate::emit_stage::EmitStage;
 use crate::library_kind::LibraryKind;
 use crate::mode::BuildMode;
+use crate::sanitizer::Sanitizer;
 
 /// Why a build request cannot be made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +47,8 @@ pub struct BuildRequest {
     inline_runtime: bool,
     /// How much DWARF debug information the build writes (CLI-34).
     debug_info: DebugInfo,
+    /// The sanitizer the build links with, or `None` (CLI-35).
+    sanitizer: Option<Sanitizer>,
 }
 
 impl BuildRequest {
@@ -73,6 +76,7 @@ impl BuildRequest {
             features: String::new(),
             inline_runtime: false,
             debug_info: DebugInfo::None,
+            sanitizer: None,
         })
     }
 
@@ -148,6 +152,19 @@ impl BuildRequest {
     #[must_use]
     pub const fn debug_info(&self) -> DebugInfo {
         self.debug_info
+    }
+
+    /// Links the runtime built with `sanitizer`, and the sanitizer's library (CLI-35).
+    #[must_use]
+    pub const fn with_sanitizer(mut self, sanitizer: Option<Sanitizer>) -> Self {
+        self.sanitizer = sanitizer;
+        self
+    }
+
+    /// Returns the sanitizer the build links with, or `None` (CLI-35).
+    #[must_use]
+    pub const fn sanitizer(&self) -> Option<Sanitizer> {
+        self.sanitizer
     }
 
     /// Returns whether the link leaves out the debug information: for a build that optimises

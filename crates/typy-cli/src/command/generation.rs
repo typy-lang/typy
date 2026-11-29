@@ -1,8 +1,8 @@
 //! Resolves what the code generation flags choose: `native` to this machine's processor and
-//! features, and any other processor checked against LLVM's list for the target (CLI-20,
-//! CLI-21, CLI-30).
+//! features, any other processor checked against LLVM's list for the target, and a sanitizer
+//! checked against the build (CLI-20, CLI-21, CLI-30, CLI-35).
 
-use typy_build::BuildMode;
+use typy_build::{BuildMode, Sanitizer};
 use typy_codegen::{Target, TargetTriple};
 
 use crate::arguments::Choice;
@@ -20,12 +20,22 @@ pub(super) struct Generation {
     pub(super) inline_runtime: bool,
     /// How much DWARF debug information the build writes (CLI-34).
     pub(super) debug_info: typy_codegen::DebugInfo,
+    /// The sanitizer the build links with (CLI-35).
+    pub(super) sanitizer: Option<Sanitizer>,
 }
 
-/// Returns how a build for `triple` generates code; a processor that is not the host's for
-/// `native`, or that LLVM does not know for the target, is wrong usage.
-pub(super) fn resolve(choice: Choice, triple: TargetTriple) -> Result<Generation, String> {
+/// Returns how a build for `triple`, of a library when `library` is true, generates code; a
+/// processor that is not the host's for `native`, or that LLVM does not know for the target,
+/// is wrong usage, and so is a sanitizer the build cannot link.
+pub(super) fn resolve(
+    choice: Choice,
+    triple: TargetTriple,
+    library: bool,
+) -> Result<Generation, String> {
     let host = Target::host().triple;
+    if let Some(sanitizer) = choice.sanitizer {
+        sanitized(sanitizer, &choice, triple, library)?;
+    }
     let (processor, features) = match choice.processor.as_deref() {
         None => (None, choice.features),
         Some("native") => {
@@ -60,7 +70,47 @@ pub(super) fn resolve(choice: Choice, triple: TargetTriple) -> Result<Generation
         features,
         inline_runtime: choice.inline_runtime,
         debug_info: choice.debug_info,
+        sanitizer: choice.sanitizer,
     })
+}
+
+/// Checks that a build for `triple` can link the runtime built with `sanitizer`: one for
+/// this machine's Linux target with the GNU C library, of an executable, with the runtime's
+/// archive (ADR-0169).
+fn sanitized(
+    sanitizer: Sanitizer,
+    choice: &Choice,
+    triple: TargetTriple,
+    library: bool,
+) -> Result<(), String> {
+    let flag = format!("--sanitize {}", sanitizer.name());
+    let host = Target::host().triple;
+    if !matches!(
+        host,
+        TargetTriple::X86_64LinuxGnu | TargetTriple::Aarch64LinuxGnu
+    ) {
+        return Err(format!(
+            "{flag} builds on Linux with the GNU C library, and this machine is {host}"
+        ));
+    }
+    if triple != host {
+        return Err(format!(
+            "{flag} builds for this machine's target, {host}, whose runtime it has, not {triple}"
+        ));
+    }
+    if library {
+        return Err(format!(
+            "{flag} builds an executable; a library would need its host to load the sanitizer \
+             first"
+        ));
+    }
+    if choice.inline_runtime {
+        return Err(format!(
+            "{flag} and -C inline-runtime=yes cannot be given together: the runtime's bitcode \
+             is not built with the sanitizer"
+        ));
+    }
+    Ok(())
 }
 
 /// Returns two feature lists as one, the second's features after, so they win.

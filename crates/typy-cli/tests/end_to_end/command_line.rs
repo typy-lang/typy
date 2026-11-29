@@ -479,6 +479,73 @@ fn cli_34_g_writes_the_python_lines_and_variables_and_debuginfo_1_only_the_lines
     assert_eq!(stdout(&run), "6\n", "{}", stderr(&run));
 }
 
+/// The declarations of the C library's `malloc` and `free`, which the sanitized programs
+/// call.
+const C_MEMORY: &str = "import ctypes\n\nlibc = ctypes.CDLL(None)\n\
+                        libc.malloc.restype = ctypes.c_void_p\n\
+                        libc.malloc.argtypes = [ctypes.c_size_t]\n\
+                        libc.free.argtypes = [ctypes.c_void_p]\nlibc.free.restype = None\n";
+
+/// Allocates 48 bytes three times and drops each address on line 11, inside a function, so no
+/// copy of it is left for LeakSanitizer to find.
+const LEAKS: &str = "\n\ndef forget(size: int) -> None:\n    libc.malloc(size)\n\n\n\
+                     for size in [48, 48, 48]:\n    forget(size)\nprint('forgotten')\n";
+
+/// Frees one block twice, the second time on line 10.
+const FREES_TWICE: &str = "block = libc.malloc(16)\nlibc.free(block)\nlibc.free(block)\n";
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_35_a_sanitized_build_reports_a_leak_and_a_double_free_through_c_at_their_lines() {
+    let project = Project::new();
+    std::fs::write(project.root.join("leaks.py"), format!("{C_MEMORY}{LEAKS}")).unwrap();
+    std::fs::write(
+        project.root.join("twice.py"),
+        format!("{C_MEMORY}{FREES_TWICE}"),
+    )
+    .unwrap();
+    let leaked = project.typy(&["run", "--sanitize", "address", "-g", "leaks.py"], None);
+    let report = stderr(&leaked);
+    assert_eq!(stdout(&leaked), "forgotten\n", "{report}");
+    assert_eq!(status(&leaked), 1, "{report}");
+    for expected in [
+        "ERROR: LeakSanitizer: detected memory leaks",
+        "144 byte(s) leaked in 3 allocation(s)",
+        "in forget ",
+        "leaks.py:11",
+    ] {
+        assert!(report.contains(expected), "{expected}: {report}");
+    }
+    let freed = project.typy(&["run", "--sanitize", "address", "-g", "twice.py"], None);
+    let report = stderr(&freed);
+    assert_eq!(status(&freed), 1, "{report}");
+    assert!(report.contains("attempting double-free"), "{report}");
+    assert!(report.contains("twice.py:10"), "{report}");
+    let plain = project.typy(&["run", "leaks.py"], None);
+    assert_eq!((status(&plain), stderr(&plain)), (0, String::new()));
+}
+
+#[test]
+fn cli_35_a_sanitizer_the_build_cannot_link_is_wrong_usage() {
+    let project = Project::new();
+    for flags in [
+        &["--lib", "static"][..],
+        &["-C", "inline-runtime=yes"],
+        &["--target", "x86_64-unknown-linux-musl"],
+    ] {
+        let arguments = [&["build", "app.py", "--sanitize", "address"][..], flags].concat();
+        let refused = project.typy(&arguments, None);
+        assert_eq!(status(&refused), 2, "{flags:?}: {}", stderr(&refused));
+        assert!(
+            stderr(&refused).starts_with("error: --sanitize address "),
+            "{}",
+            stderr(&refused)
+        );
+    }
+    let unknown = project.typy(&["build", "app.py", "--sanitize", "thread"], None);
+    assert_eq!(status(&unknown), 2);
+}
+
 #[test]
 fn cli_21_a_processor_is_checked_and_native_is_only_for_the_host() {
     let project = Project::new();

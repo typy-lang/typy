@@ -24,6 +24,7 @@ The `typy` command checks, builds and runs a program from its main file.
 | `-C KEY=VALUE` | A code generation option: `opt-level`, `target-cpu`, `target-feature`, `inline-runtime` or `debuginfo`; `typy -C help` lists them | CLI-30 |
 | `-C inline-runtime=yes` | Links the runtime into the program as LLVM bitcode, so the optimiser inlines it; see [Inlining the runtime](#inlining-the-runtime) | CLI-31 |
 | `-g`, `-C debuginfo=LEVEL` | Writes DWARF debug information whose lines are the program's Python lines: `-g` or `2` with the variables, `1` the lines only, `0` none, the default; see [Debugging a program](#debugging-a-program) | CLI-34 |
+| `--sanitize address` | Links the runtime built with AddressSanitizer, which reports invalid memory use and leaks, for this machine's Linux target; see [Checking memory use](#checking-memory-use) | CLI-35 |
 | `--deny-warnings` | Fails with status 1 when there are warnings, each reported as an error; the same as `-D warnings` given first | DIA-07 |
 | `-W CODE`, `-A CODE`, `-D CODE` | Reports the warning CODE as a warning, not at all, or as an error that fails the command; `warnings` names every warning; see [Choosing which warnings to report](#choosing-which-warnings-to-report) | CLI-27 |
 | `--color WHEN` | Colours diagnostics written as text: `auto`, the default, on a terminal when `NO_COLOR` is not set, `always` or `never` | CLI-26 |
@@ -154,6 +155,29 @@ breakpoint may move to a nearby line and a variable may be optimised out.
 On macOS the debug information is in `app.dSYM` beside `app`. The
 information names the project's directory, so a build with `-g` differs
 from one made in another directory, while a build without it does not.
+
+## Checking memory use
+
+TyPy code cannot use memory wrongly, but the C code it calls through
+`ctypes` can. `--sanitize address` builds the program with a runtime
+built with AddressSanitizer, which stops the program at a double free or
+a use after free and reports the memory it leaks when it ends:
+
+```sh
+typy run --sanitize address -g app.py
+```
+
+A report goes to standard error and the program exits with status 1. With
+`-g`, each frame of the report names its Python line, such as
+`forget app.py:11`. LeakSanitizer finds a leak by looking for its address
+in memory when the program ends, so a block whose address the program
+still holds then is not reported. An out-of-bounds access inside a C
+library is found only when that library is built with
+`-fsanitize=address` too.
+
+The option builds for this machine on Linux with the GNU C library. It is
+refused for another target, a library and `-C inline-runtime=yes`. A
+sanitized program runs several times slower, so keep it for testing.
 
 ## Seeing what a build does
 
