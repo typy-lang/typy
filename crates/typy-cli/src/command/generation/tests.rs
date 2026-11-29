@@ -1,18 +1,19 @@
 //! Tests of `command::generation`.
 
 use typy_build::BuildMode;
-use typy_codegen::{Optimization, Target, TargetTriple};
+use typy_codegen::{DebugInfo, Optimization, Target, TargetTriple};
 
 use super::{joined, resolve};
 use crate::arguments::Choice;
 
 #[test]
-fn the_baseline_needs_no_processor_and_keeps_the_features_and_the_runtime_linking_given() {
+fn the_baseline_needs_no_processor_and_keeps_the_other_choices_given() {
     let choice = Choice {
         mode: BuildMode::of(Optimization::Aggressive),
         processor: None,
         features: "+avx2".to_owned(),
         inline_runtime: true,
+        debug_info: DebugInfo::Full,
     };
     let resolved = resolve(choice, Target::host().triple).unwrap();
     assert_eq!(resolved.mode, BuildMode::of(Optimization::Aggressive));
@@ -24,6 +25,7 @@ fn the_baseline_needs_no_processor_and_keeps_the_features_and_the_runtime_linkin
         ),
         (None, "+avx2".to_owned(), true)
     );
+    assert_eq!(resolved.debug_info, DebugInfo::Full);
 }
 
 #[test]

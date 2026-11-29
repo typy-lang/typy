@@ -43,6 +43,9 @@ pub struct TyirFunction {
     /// program has one, with the layout of its captures when it captures the function object
     /// (TYP-25, ADR-0128).
     pub boxed: Option<(FunctionId, Option<crate::types::TupleTypeId>)>,
+    /// Where the function is defined, whose line debug information gives it (CLI-34), or
+    /// `None` for one the compiler makes without a definition of its own.
+    pub span: Option<typy_diagnostics::Span>,
 }
 
 /// What a function's object stands for, which its type and its text follow (FUN-08).

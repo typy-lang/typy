@@ -8,6 +8,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `-g` writes DWARF debug information whose lines are the program's Python
+  lines, so gdb and lldb stop at `app.py:7` or at a function's name, show
+  each frame's Python line, and print the function's variables (CLI-34,
+  ADR-0168). `-C debuginfo=1` writes the lines only, and `0`, the default,
+  nothing. `--release -g` keeps the debug information a release build
+  otherwise leaves out.
 - `-C inline-runtime=yes` links the runtime into the program as LLVM
   bitcode, so the optimiser inlines it (CLI-31, ADR-0167). The benchmark
   programs run 1.10 times as fast as the geometric mean, and a build takes

@@ -1202,6 +1202,7 @@ version = "0.12.0"
 dependencies = [
  "camino",
  "inkwell",
+ "llvm-sys",
  "typy-check",
  "typy-diagnostics",
  "typy-lower",

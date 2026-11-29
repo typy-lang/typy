@@ -18,6 +18,8 @@ pub(super) struct Generation {
     pub(super) features: String,
     /// Whether the runtime is linked as LLVM bitcode, which the optimiser inlines (CLI-31).
     pub(super) inline_runtime: bool,
+    /// How much DWARF debug information the build writes (CLI-34).
+    pub(super) debug_info: typy_codegen::DebugInfo,
 }
 
 /// Returns how a build for `triple` generates code; a processor that is not the host's for
@@ -57,6 +59,7 @@ pub(super) fn resolve(choice: Choice, triple: TargetTriple) -> Result<Generation
         processor,
         features,
         inline_runtime: choice.inline_runtime,
+        debug_info: choice.debug_info,
     })
 }
 

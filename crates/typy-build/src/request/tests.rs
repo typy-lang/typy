@@ -2,7 +2,7 @@
 
 use super::{BuildRequest, RequestError};
 use crate::{BuildMode, EmitStage, LibraryKind};
-use typy_codegen::{Target, TargetTriple};
+use typy_codegen::{DebugInfo, Target, TargetTriple};
 use typy_source::MainSource;
 
 #[test]
@@ -31,6 +31,18 @@ fn every_setting_can_be_changed() {
     assert_eq!(request.target(), musl);
     assert_eq!(request.emit(), [EmitStage::Tyir]);
     assert_eq!(request.output_path(), "out/app");
+}
+
+#[test]
+fn cli_34_debug_information_is_kept_by_a_debug_build_and_by_any_build_that_asks_for_it() {
+    let request = BuildRequest::new("app.py").unwrap();
+    assert_eq!(request.debug_info(), DebugInfo::None);
+    assert!(!request.strips_debug_info());
+    let release = request.clone().with_mode(BuildMode::RELEASE);
+    assert!(release.strips_debug_info());
+    let debugged = release.with_debug_info(DebugInfo::LineTables);
+    assert!(!debugged.strips_debug_info());
+    assert_eq!(debugged.codegen_options().debug_info, DebugInfo::LineTables);
 }
 
 #[test]

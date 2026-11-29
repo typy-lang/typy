@@ -235,7 +235,7 @@ impl Pipeline {
         }
         let wanted: Vec<typy_codegen::CodegenOutput> =
             generated.iter().map(|(_, output)| *output).collect();
-        let options = self.codegen_options(request)?;
+        let options = with_sources(self.codegen_options(request)?, &project);
         let written = self
             .timed("generate", || {
                 outputs(&module, request.target(), &options, &project, &wanted)
@@ -266,6 +266,7 @@ impl Pipeline {
         })?;
         let (program, warnings) = self.timed("check", || self.check_program(&project))?;
         let module = self.timed("lower", || lower(&program, &project))?;
+        let options = with_sources(options, &project);
         let linker = linker(request, archive, &project, &module).with_verbose(self.verbose);
         let failed = |diagnostics| with_project(diagnostics, &project);
         let object = self
@@ -405,6 +406,18 @@ fn with_project(diagnostics: typy_diagnostics::Diagnostics, project: &Project) -
     }
 }
 
+/// Returns `options` with the project's directory made absolute, which debug information
+/// records so a debugger finds the sources from any directory (CLI-34).
+fn with_sources(mut options: CodegenOptions, project: &Project) -> CodegenOptions {
+    let root = project.settings().root.as_std_path();
+    options.source_directory = std::env::current_dir()
+        .unwrap_or_default()
+        .join(root)
+        .components()
+        .collect();
+    options
+}
+
 /// Writes the C header of `library` beside the library `output`: `NAME.h` for the module
 /// `NAME` (FFI-05).
 fn write_header(library: &TyirLibrary, output: &Utf8Path) -> Result<(), Diagnostics> {
@@ -458,9 +471,6 @@ fn linker(
     project: &Project,
     module: &TyirModule,
 ) -> Linker {
-    // A release build leaves out the debug information, which a debug build keeps for a
-    // debugger (CLI-05).
-    let release = !request.mode().is_debug();
     let settings = project.settings();
     let triple = request.target().triple;
     let paths: Vec<Utf8PathBuf> = settings
@@ -487,7 +497,9 @@ fn linker(
         ));
     }
     let mut linker = Linker::new(triple, archive)
-        .with_strip_debug(release)
+        // A release build leaves out the debug information, which a debug build and `-g`
+        // keep for a debugger (CLI-05, CLI-34).
+        .with_strip_debug(request.strips_debug_info())
         .with_libraries(libraries)
         .with_library_paths(paths);
     if let Some(tools) = settings.targets.get(request.target().triple.as_str()) {

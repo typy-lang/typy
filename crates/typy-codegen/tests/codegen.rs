@@ -3,8 +3,8 @@
 use camino::Utf8PathBuf;
 use typy_check::TypeChecker;
 use typy_codegen::{
-    CodegenOptions, CodegenOutput, Optimization, Target, TargetTriple, assembly, llvm_ir, object,
-    outputs,
+    CodegenOptions, CodegenOutput, DebugInfo, Optimization, Target, TargetTriple, assembly,
+    llvm_ir, object, outputs,
 };
 use typy_source::{Project, ProjectSettings};
 use typy_tyir::TyirModule;
@@ -1008,4 +1008,120 @@ fn gen_14_each_copy_of_a_generic_class_keeps_a_type_object_of_its_own() {
             .all(|line| !line.contains("unnamed_addr")),
         "{type_objects:?}"
     );
+}
+
+/// A program whose variables hold each kind of value debug information describes: a `bool`,
+/// an optional `int`, a tuple, an instance, a `str` and a `float`.
+const DEBUGGED: &str = "\
+class Point:
+    def __init__(self, x: int) -> None:
+        self.x = x
+
+
+def work(count: int, ratio: float) -> float:
+    flag = count > 1
+    maybe: int | None = None
+    pair = (count, ratio, flag)
+    point = Point(count)
+    name = 'n'
+    total = ratio * count
+    print(flag, maybe, pair, point.x, name)
+    return total
+
+
+print(work(2, 1.5))
+";
+
+/// Returns the options of `level` and `optimization`, with the sources in `/project`.
+fn debugged(level: DebugInfo, optimization: Optimization) -> CodegenOptions {
+    CodegenOptions {
+        debug_info: level,
+        source_directory: "/project".into(),
+        ..CodegenOptions::new(optimization)
+    }
+}
+
+/// Returns the unoptimised IR of `DEBUGGED` with debug information at `level`.
+fn debug_ir(level: DebugInfo) -> String {
+    let (project, module) = compile(DEBUGGED);
+    let options = debugged(level, Optimization::None);
+    let written = outputs(
+        &module,
+        Target::host(),
+        &options,
+        &project,
+        &[CodegenOutput::UnoptimisedIr],
+    )
+    .unwrap();
+    String::from_utf8(written[0].clone()).unwrap()
+}
+
+#[test]
+fn cli_34_full_debug_information_names_the_python_lines_functions_and_variables() {
+    let ir = debug_ir(DebugInfo::Full);
+    for expected in [
+        "language: DW_LANG_Python",
+        "producer: \"typy ",
+        "emissionKind: FullDebug",
+        "directory: \"/project\"",
+        "!DISubprogram(name: \"work\"",
+        "!DISubprogram(name: \"<module>\"",
+        "!DILocalVariable(name: \"total\"",
+        "!DILocalVariable(name: \"maybe\"",
+        "name: \"Point\"",
+        "name: \"str\"",
+        "name: \"tuple\"",
+        "name: \"_2\"",
+        "encoding: DW_ATE_boolean",
+        "encoding: DW_ATE_float",
+        "!DIExpression(DW_OP_deref, DW_OP_constu, 1, DW_OP_shra, DW_OP_stack_value)",
+        "!{i32 7, !\"Dwarf Version\", i32 4}",
+        "!{i32 2, !\"Debug Info Version\", i32 3}",
+        "#dbg_declare(",
+    ] {
+        assert!(ir.contains(expected), "{expected}:\n{ir}");
+    }
+    // `work` is defined on line 6, and its `print` is on line 13.
+    assert!(
+        ir.contains(
+            "!DISubprogram(name: \"work\", linkageName: \"work\", scope: !1, file: !1, line: 6,"
+        ),
+        "{ir}"
+    );
+    assert!(ir.contains("!DILocation(line: 13, column: "), "{ir}");
+    assert!(!ir.contains("!DILocalVariable(name: \"$"), "{ir}");
+}
+
+#[test]
+fn cli_34_line_tables_have_the_lines_but_no_variables_and_no_level_has_neither() {
+    let lines = debug_ir(DebugInfo::LineTables);
+    assert!(lines.contains("emissionKind: LineTablesOnly"), "{lines}");
+    assert!(lines.contains("!DILocation(line: 13, column: "), "{lines}");
+    assert!(!lines.contains("!DILocalVariable"), "{lines}");
+    let none = debug_ir(DebugInfo::None);
+    assert!(
+        !none.contains("!DICompileUnit") && !none.contains("!dbg"),
+        "{none}"
+    );
+}
+
+#[test]
+fn cli_34_optimised_objects_with_debug_information_are_deterministic_on_each_target() {
+    let (project, module) = compile(DEBUGGED);
+    for triple in [Target::host().triple, TargetTriple::Aarch64AppleDarwin] {
+        let target = Target { triple };
+        let options = debugged(DebugInfo::Full, Optimization::Speed);
+        let first = object(&module, target, &options, &project)
+            .unwrap_or_else(|diagnostics| panic!("{diagnostics:?}"));
+        let second = object(&module, target, &options, &project).unwrap();
+        assert_eq!(first, second, "{triple:?}");
+        let plain = object(
+            &module,
+            target,
+            &CodegenOptions::new(Optimization::Speed),
+            &project,
+        )
+        .unwrap();
+        assert!(first.bytes.len() > plain.bytes.len(), "{triple:?}");
+    }
 }

@@ -4,7 +4,7 @@
 use camino::Utf8PathBuf;
 use clap::{ArgMatches, Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
 use typy_build::{BuildMode, EmitStage, LibraryKind};
-use typy_codegen::{Optimization, Target, TargetTriple};
+use typy_codegen::{DebugInfo, Optimization, Target, TargetTriple};
 use typy_diagnostics::{WarningLevel, WarningLevels, WarningSelector};
 use typy_source::{MainSource, ModuleName, PythonFloor, SettingOverrides};
 
@@ -290,7 +290,7 @@ pub(crate) enum PrintRequest {
 }
 
 /// The flags that choose how code is generated: the optimisation level, the processor and its
-/// features (CLI-05, CLI-20, CLI-21, CLI-30, ADR-0104).
+/// features, and the debug information (CLI-05, CLI-20, CLI-21, CLI-30, CLI-34, ADR-0104).
 #[derive(Clone, Debug, Default, Args)]
 pub(crate) struct Generation {
     /// Optimise for speed: `-O2`.
@@ -307,8 +307,12 @@ pub(crate) struct Generation {
     /// absent.
     #[arg(long, value_name = "NAME")]
     target_cpu: Option<String>,
-    /// A code generation option, KEY=VALUE: opt-level, target-cpu, target-feature or
-    /// inline-runtime; `typy -C help` lists them.
+    /// Write DWARF debug information whose lines are the program's Python lines, with its
+    /// variables: `-C debuginfo=2`.
+    #[arg(short = 'g')]
+    debug: bool,
+    /// A code generation option, KEY=VALUE: opt-level, target-cpu, target-feature,
+    /// inline-runtime or debuginfo; `typy -C help` lists them.
     #[arg(short = 'C', value_name = "KEY=VALUE", value_parser = parse_codegen_option)]
     options: Vec<CodegenOption>,
 }
@@ -325,10 +329,13 @@ pub(crate) enum CodegenOption {
     /// `inline-runtime=yes` or `no`: whether the runtime is linked into the program as LLVM
     /// bitcode, which the optimiser inlines (CLI-31).
     InlineRuntime(bool),
+    /// `debuginfo=0`, `1` or `2`: how much DWARF debug information the build writes, as `-g`
+    /// gives level 2 (CLI-34).
+    DebugInfo(DebugInfo),
 }
 
 /// The keys `-C` takes, each with what its value is, as `typy -C help` lists them.
-pub(crate) const CODEGEN_KEYS: [(&str, &str); 4] = [
+pub(crate) const CODEGEN_KEYS: [(&str, &str); 5] = [
     (
         "opt-level=LEVEL",
         "the optimisation level, 0, 1, 2, 3, s or z, as -O gives it",
@@ -346,6 +353,11 @@ pub(crate) const CODEGEN_KEYS: [(&str, &str); 4] = [
         "link the runtime as LLVM bitcode, which the optimiser inlines; slower to build, no by \
          default",
     ),
+    (
+        "debuginfo=LEVEL",
+        "debug information: 0 none, the default, 1 the lines, 2 the lines and the variables, \
+         as -g gives it",
+    ),
 ];
 
 /// What the code generation flags choose, before a named processor is checked.
@@ -359,6 +371,8 @@ pub(crate) struct Choice {
     pub(crate) features: String,
     /// Whether `-C inline-runtime=yes` links the runtime as bitcode (CLI-31).
     pub(crate) inline_runtime: bool,
+    /// The debug information `-g` or `-C debuginfo` asks for (CLI-34).
+    pub(crate) debug_info: DebugInfo,
 }
 
 impl Generation {
@@ -382,6 +396,10 @@ impl Generation {
             .collect();
         let mut features: Vec<&str> = Vec::new();
         let mut inline: Vec<(String, bool)> = Vec::new();
+        let mut debug: Vec<(String, DebugInfo)> = Vec::new();
+        if self.debug {
+            debug.push(("-g".to_owned(), DebugInfo::Full));
+        }
         for option in &self.options {
             match option {
                 CodegenOption::OptLevel(level) => {
@@ -398,6 +416,9 @@ impl Generation {
                     ),
                     *inline_runtime,
                 )),
+                CodegenOption::DebugInfo(level) => {
+                    debug.push((format!("-C debuginfo={}", debug_level(*level)), *level));
+                }
             }
         }
         let level = one(&levels, "optimisation level")?.unwrap_or_default();
@@ -406,7 +427,17 @@ impl Generation {
             processor: one(&processors, "processor")?,
             features: features.join(","),
             inline_runtime: one(&inline, "runtime linking")?.unwrap_or(false),
+            debug_info: one(&debug, "debug information level")?.unwrap_or_default(),
         })
+    }
+}
+
+/// Returns the digit `-C debuginfo` gives `level` with.
+const fn debug_level(level: DebugInfo) -> char {
+    match level {
+        DebugInfo::None => '0',
+        DebugInfo::LineTables => '1',
+        DebugInfo::Full => '2',
     }
 }
 
@@ -442,6 +473,12 @@ fn parse_codegen_option(text: &str) -> Result<CodegenOption, String> {
             "yes" => Ok(CodegenOption::InlineRuntime(true)),
             "no" => Ok(CodegenOption::InlineRuntime(false)),
             _ => Err(format!("`{value}` is not yes or no")),
+        },
+        "debuginfo" => match value {
+            "0" => Ok(CodegenOption::DebugInfo(DebugInfo::None)),
+            "1" => Ok(CodegenOption::DebugInfo(DebugInfo::LineTables)),
+            "2" => Ok(CodegenOption::DebugInfo(DebugInfo::Full)),
+            _ => Err(format!("`{value}` is not a level; use 0, 1 or 2")),
         },
         _ => Err(format!(
             "`{key}` is not a code generation option; `typy -C help` lists them"

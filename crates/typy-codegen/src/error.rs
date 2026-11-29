@@ -18,5 +18,11 @@ impl From<inkwell::builder::BuilderError> for CodegenError {
     }
 }
 
+impl From<inkwell::error::Error> for CodegenError {
+    fn from(error: inkwell::error::Error) -> Self {
+        Self(format!("LLVM debug information: {error}"))
+    }
+}
+
 #[cfg(test)]
 mod tests;

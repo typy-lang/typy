@@ -4,6 +4,7 @@ use super::{Arguments, Command};
 use crate::output::ErrorFormat;
 use clap::Parser as _;
 use typy_build::{BuildMode, EmitStage};
+use typy_codegen::DebugInfo;
 
 fn parse(line: &[&str]) -> Result<Command, clap::Error> {
     Arguments::try_parse_from(std::iter::once("typy").chain(line.iter().copied()))
@@ -222,6 +223,7 @@ fn cli_30_a_flag_and_its_key_are_one_setting_and_two_values_are_refused() {
         "-C inline-runtime=yes and -C inline-runtime=no give two runtime linkings; give one"
     );
     for wrong in [
+        "debuginfo=3",
         "inline-runtime=maybe",
         "opt-level",
         "opt-level=fast",
@@ -231,6 +233,28 @@ fn cli_30_a_flag_and_its_key_are_one_setting_and_two_values_are_refused() {
     ] {
         assert!(parse(&["build", "app.py", "-C", wrong]).is_err(), "{wrong}");
     }
+}
+
+#[test]
+fn cli_34_g_is_debuginfo_2_and_two_levels_are_refused() {
+    let level = |flags: &[&str]| choice(flags).map(|choice| choice.debug_info);
+    for (flags, expected) in [
+        (&[][..], DebugInfo::None),
+        (&["-g"], DebugInfo::Full),
+        (&["-C", "debuginfo=0"], DebugInfo::None),
+        (&["-C", "debuginfo=1"], DebugInfo::LineTables),
+        (&["-g", "-C", "debuginfo=2"], DebugInfo::Full),
+    ] {
+        assert_eq!(level(flags), Ok(expected), "{flags:?}");
+    }
+    assert_eq!(
+        level(&["-g", "-C", "debuginfo=1"]).unwrap_err(),
+        "-g and -C debuginfo=1 give two debug information levels; give one"
+    );
+    assert_eq!(
+        level(&["-C", "debuginfo=0", "-C", "debuginfo=2"]).unwrap_err(),
+        "-C debuginfo=0 and -C debuginfo=2 give two debug information levels; give one"
+    );
 }
 
 /// Returns the warning levels `line` gives, written as `WarningLevels` writes them.

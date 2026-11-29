@@ -399,6 +399,86 @@ fn cli_31_the_benchmark_programs_print_cpythons_output_with_the_runtime_inlined_
     }
 }
 
+/// A program with a variable of a name that only debug information holds.
+const DEBUGGED: &str = "def total_of(values: list[int]) -> int:\n    running_total = 0\n    \
+                        for value in values:\n        running_total += value\n    \
+                        return running_total\n\n\nprint(total_of([1, 2, 3]))\n";
+
+/// Returns the path of `tool` among the LLVM tools of the Rust toolchain.
+fn llvm_tool(tool: &str) -> Utf8PathBuf {
+    let rustc = |argument: &str| {
+        let output = Command::new("rustc").arg(argument).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let host = rustc("-vV")
+        .lines()
+        .find_map(|line| line.strip_prefix("host: ").map(str::to_owned))
+        .unwrap();
+    Utf8PathBuf::from(rustc("--print=sysroot").trim())
+        .join("lib/rustlib")
+        .join(host)
+        .join("bin")
+        .join(tool)
+}
+
+/// Returns the disassembly of `executable` with the source lines `llvm-objdump` finds, and
+/// the bytes of the file that holds its debug information: the executable, or on macOS the
+/// file of its `.dSYM` when it has one.
+fn debug_lines(project: &Project, executable: &str) -> (String, Vec<u8>) {
+    let symbols = project.root.join(format!(
+        "{executable}.dSYM/Contents/Resources/DWARF/{executable}"
+    ));
+    let mut command = Command::new(llvm_tool("llvm-objdump"));
+    command.args(["-d", "-l", "--no-show-raw-insn"]);
+    let file = if symbols.exists() {
+        command.arg(format!("--dsym={symbols}"));
+        symbols
+    } else {
+        project.root.join(executable)
+    };
+    let output = command
+        .arg(executable)
+        .current_dir(&project.root)
+        .output()
+        .unwrap();
+    assert_eq!(status(&output), 0, "{}", stderr(&output));
+    (stdout(&output), std::fs::read(file).unwrap())
+}
+
+#[test]
+fn cli_34_g_writes_the_python_lines_and_variables_and_debuginfo_1_only_the_lines() {
+    let project = Project::new();
+    std::fs::write(project.root.join("app.py"), DEBUGGED).unwrap();
+    let builds: [(&[&str], &str); 5] = [
+        (&["-g"], "full"),
+        (&["-C", "debuginfo=1"], "lines"),
+        (&[], "none"),
+        (&["--release", "-g"], "release"),
+        (&["--release"], "plain"),
+    ];
+    for (flags, executable) in builds {
+        let arguments = [&["build", "app.py", "-o", executable][..], flags].concat();
+        let built = project.typy(&arguments, None);
+        assert_eq!(status(&built), 0, "{flags:?}: {}", stderr(&built));
+    }
+    let names = |bytes: &[u8]| bytes.windows(14).any(|window| window == b"running_total\0");
+    let (full, bytes) = debug_lines(&project, "full");
+    assert!(full.contains("app.py:4"), "{full}");
+    assert!(names(&bytes));
+    let (lines, bytes) = debug_lines(&project, "lines");
+    assert!(lines.contains("app.py:4"), "{lines}");
+    assert!(!names(&bytes));
+    for (executable, kept) in [("none", false), ("release", true), ("plain", false)] {
+        let (text, _) = debug_lines(&project, executable);
+        assert_eq!(text.contains("app.py:"), kept, "{executable}: {text}");
+    }
+    let run = project.typy(
+        &["run", "-O2", "-g", "-C", "inline-runtime=yes", "app.py"],
+        None,
+    );
+    assert_eq!(stdout(&run), "6\n", "{}", stderr(&run));
+}
+
 #[test]
 fn cli_21_a_processor_is_checked_and_native_is_only_for_the_host() {
     let project = Project::new();

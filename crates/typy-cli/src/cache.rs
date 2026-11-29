@@ -69,6 +69,12 @@ pub(crate) fn key(
         } else {
             b""
         },
+        // So does debug information (CLI-34).
+        match request.debug_info() {
+            typy_codegen::DebugInfo::None => b"",
+            typy_codegen::DebugInfo::LineTables => b"debuginfo=1",
+            typy_codegen::DebugInfo::Full => b"debuginfo=2",
+        },
         name.as_bytes(),
         floor.as_bytes(),
         levels.as_bytes(),

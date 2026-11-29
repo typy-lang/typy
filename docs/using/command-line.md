@@ -21,8 +21,9 @@ The `typy` command checks, builds and runs a program from its main file.
 | `--release`, `--release-small` | Optimise for speed or for size, without debug information; the default is a debug build, which keeps it | CLI-05 |
 | `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, `-Oz` | The optimisation level of `build` and `run`; `--release` is `-O2` and `--release-small` is `-Oz`, and `-Os` and `-Oz` link the runtime built for size | CLI-20 |
 | `--target-cpu NAME` | Generates code for the processor NAME, or `native` for this machine; without it a build runs on every machine of its target | CLI-21 |
-| `-C KEY=VALUE` | A code generation option: `opt-level`, `target-cpu`, `target-feature` or `inline-runtime`; `typy -C help` lists them | CLI-30 |
+| `-C KEY=VALUE` | A code generation option: `opt-level`, `target-cpu`, `target-feature`, `inline-runtime` or `debuginfo`; `typy -C help` lists them | CLI-30 |
 | `-C inline-runtime=yes` | Links the runtime into the program as LLVM bitcode, so the optimiser inlines it; see [Inlining the runtime](#inlining-the-runtime) | CLI-31 |
+| `-g`, `-C debuginfo=LEVEL` | Writes DWARF debug information whose lines are the program's Python lines: `-g` or `2` with the variables, `1` the lines only, `0` none, the default; see [Debugging a program](#debugging-a-program) | CLI-34 |
 | `--deny-warnings` | Fails with status 1 when there are warnings, each reported as an error; the same as `-D warnings` given first | DIA-07 |
 | `-W CODE`, `-A CODE`, `-D CODE` | Reports the warning CODE as a warning, not at all, or as an error that fails the command; `warnings` names every warning; see [Choosing which warnings to report](#choosing-which-warnings-to-report) | CLI-27 |
 | `--color WHEN` | Colours diagnostics written as text: `auto`, the default, on a terminal when `NO_COLOR` is not set, `always` or `never` | CLI-26 |
@@ -128,6 +129,31 @@ again, so it takes about three seconds longer for a small program and
 about twice as long for a large one. The option is off by default; use it
 with `-O2` or `-O3` for a build you run often, and keep it off while you
 develop. `typy run` keeps one build in its cache for each choice.
+
+## Debugging a program
+
+`-g` writes debug information, so a debugger such as gdb or lldb stops at
+a line of your program and shows its variables:
+
+```sh
+typy build app.py -g
+gdb ./app
+```
+
+In gdb, `break app.py:7` stops at line 7 and `break scale` at the
+function `scale`. `info locals` lists the function's variables, `print
+count` shows one, and `bt` shows each frame with its Python line, such as
+`scale () at app.py:7`. An `int` variable shows its number when it is
+between `-2**62` and `2**62 - 1`, and a variable of a class is a pointer
+to an object of that class.
+
+`-C debuginfo=1` writes the lines without the variables, for a smaller
+file. A release build leaves out debug information unless you give `-g`:
+`typy build app.py --release -g` debugs the optimised program, where a
+breakpoint may move to a nearby line and a variable may be optimised out.
+On macOS the debug information is in `app.dSYM` beside `app`. The
+information names the project's directory, so a build with `-g` differs
+from one made in another directory, while a build without it does not.
 
 ## Seeing what a build does
 

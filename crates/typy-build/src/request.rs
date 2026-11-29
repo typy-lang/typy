@@ -4,7 +4,7 @@
 use std::fmt;
 
 use camino::{Utf8Path, Utf8PathBuf};
-use typy_codegen::{CodegenOptions, Target};
+use typy_codegen::{CodegenOptions, DebugInfo, Target};
 use typy_source::MainSource;
 
 use crate::emit_stage::EmitStage;
@@ -44,6 +44,8 @@ pub struct BuildRequest {
     features: String,
     /// Whether the runtime is linked as LLVM bitcode, which the optimiser inlines (CLI-31).
     inline_runtime: bool,
+    /// How much DWARF debug information the build writes (CLI-34).
+    debug_info: DebugInfo,
 }
 
 impl BuildRequest {
@@ -70,6 +72,7 @@ impl BuildRequest {
             processor: None,
             features: String::new(),
             inline_runtime: false,
+            debug_info: DebugInfo::None,
         })
     }
 
@@ -134,8 +137,29 @@ impl BuildRequest {
         self.inline_runtime
     }
 
-    /// Returns what the build asks of code generation: the mode's optimisation, the processor
-    /// and its features; the pipeline adds the runtime's bitcode when it is inlined.
+    /// Writes DWARF debug information at `level` (CLI-34).
+    #[must_use]
+    pub const fn with_debug_info(mut self, level: DebugInfo) -> Self {
+        self.debug_info = level;
+        self
+    }
+
+    /// Returns how much DWARF debug information the build writes (CLI-34).
+    #[must_use]
+    pub const fn debug_info(&self) -> DebugInfo {
+        self.debug_info
+    }
+
+    /// Returns whether the link leaves out the debug information: for a build that optimises
+    /// and asks for none, as `--release` does (CLI-05, CLI-34).
+    #[must_use]
+    pub fn strips_debug_info(&self) -> bool {
+        !self.mode.is_debug() && self.debug_info == DebugInfo::None
+    }
+
+    /// Returns what the build asks of code generation: the mode's optimisation, the processor,
+    /// its features and the debug information; the pipeline adds the runtime's bitcode when it
+    /// is inlined, and the directory of the sources.
     #[must_use]
     pub fn codegen_options(&self) -> CodegenOptions {
         CodegenOptions {
@@ -143,6 +167,8 @@ impl BuildRequest {
             processor: self.processor.clone(),
             features: self.features.clone(),
             runtime_bitcode: None,
+            debug_info: self.debug_info,
+            source_directory: std::path::PathBuf::new(),
         }
     }
 

@@ -33,6 +33,7 @@ pub struct FunctionBuilder {
     generator: Option<crate::function::GeneratorFrame>,
     stands_for: crate::function::StandsFor,
     boxed: Option<(FunctionId, Option<crate::types::TupleTypeId>)>,
+    span: Option<Span>,
 }
 
 impl FunctionBuilder {
@@ -63,6 +64,7 @@ impl FunctionBuilder {
             generator: None,
             stands_for: crate::function::StandsFor::Itself,
             boxed: None,
+            span: None,
         }
     }
 
@@ -200,6 +202,11 @@ impl FunctionBuilder {
         self.qualified_name = Some(qualified_name.into());
     }
 
+    /// Records where the function is defined, which debug information names (CLI-34).
+    pub fn set_span(&mut self, span: Span) {
+        self.span = Some(span);
+    }
+
     /// Makes the function a generator's resume function, whose frame lives in its object
     /// (ADR-0063).
     pub fn set_generator(&mut self, frame: crate::function::GeneratorFrame) {
@@ -251,6 +258,7 @@ impl FunctionBuilder {
             generator: self.generator,
             stands_for: self.stands_for,
             boxed: self.boxed,
+            span: self.span,
         }
     }
 }

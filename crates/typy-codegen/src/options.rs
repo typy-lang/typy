@@ -1,6 +1,7 @@
-//! What a build asks of code generation beyond its target: how hard to optimise, and for
-//! which processor (CLI-20, CLI-21, CLI-30, ADR-0104).
+//! What a build asks of code generation beyond its target: how hard to optimise, for which
+//! processor, and what debug information to write (CLI-20, CLI-21, CLI-30, CLI-34, ADR-0104).
 
+use crate::debug_info::DebugInfo;
 use crate::optimization::Optimization;
 
 /// The options of code generation.
@@ -17,6 +18,11 @@ pub struct CodegenOptions {
     /// The runtime as LLVM bitcode, linked into the program's module so the optimiser inlines
     /// it, or `None` to link the runtime archive (CLI-31, ADR-0167).
     pub runtime_bitcode: Option<std::path::PathBuf>,
+    /// How much DWARF debug information the object holds (CLI-34, ADR-0168).
+    pub debug_info: DebugInfo,
+    /// The directory the program's source paths are relative to, which debug information
+    /// records so a debugger finds the sources.
+    pub source_directory: std::path::PathBuf,
 }
 
 impl CodegenOptions {

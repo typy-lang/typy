@@ -58,8 +58,10 @@ mark.
 `typy check`, `typy build` and `typy run` work as on Linux, with the
 target `aarch64-apple-darwin`. A debug build writes the program and,
 beside it, `NAME.dSYM`, the debug information that `lldb` reads; a
-release build writes the program alone. A program has no static form on
-macOS, so the musl target has no macOS counterpart.
+release build writes the program alone, unless you give `-g`. With `-g`,
+the `.dSYM` holds the program's Python lines and variables too; see
+[Debugging a program](command-line.md#debugging-a-program). A program has
+no static form on macOS, so the musl target has no macOS counterpart.
 
 A program that calls C through `ctypes` names a library by the file name
 macOS gives it, such as `libz.dylib`, or calls the C library and the maths

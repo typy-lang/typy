@@ -13,6 +13,7 @@ use typy_diagnostics::SourceLookup;
 use typy_tyir::{TyirFunction, TyirModule, ValueId};
 
 use crate::abi::value_type;
+use crate::dwarf::Dwarf;
 use crate::error::CodegenError;
 use crate::statics::Statics;
 
@@ -27,6 +28,8 @@ pub(crate) struct Shared<'module, 'ctx> {
     pub(crate) globals: &'module [Option<PointerValue<'ctx>>],
     pub(crate) raising: &'module [bool],
     pub(crate) lookup: &'module dyn SourceLookup,
+    /// The debug information `-g` asks for, or `None` (CLI-34).
+    pub(crate) dwarf: Option<&'module Dwarf<'ctx>>,
     /// The target, whose C calling convention a structure passed by value follows (FFI-12).
     pub(crate) target: crate::target::TargetTriple,
     /// Whether the program has generator functions, whose generators a release may drop
@@ -80,12 +83,34 @@ impl<'shared, 'module, 'ctx> FunctionEmitter<'shared, 'module, 'ctx> {
             frames: BTreeMap::new(),
             raising_abi,
         };
+        // Every instruction, the allocas too, takes a line, so each call has the location a
+        // function with debug information needs.
+        let dwarf = emitter.shared.dwarf;
+        if let Some(dwarf) = dwarf {
+            dwarf.start(&emitter.builder, index);
+        }
         emitter.prepare()?;
+        if let Some(dwarf) = dwarf {
+            dwarf.declare_slots(
+                emitter.shared.tyir,
+                function,
+                &emitter.slots,
+                emitter.blocks[0],
+            )?;
+        }
         for block in &function.blocks {
             emitter
                 .builder
                 .position_at_end(emitter.blocks[block.id.0 as usize]);
             for instruction in &block.instructions {
+                if let Some(dwarf) = dwarf {
+                    dwarf.locate(
+                        &emitter.builder,
+                        index,
+                        instruction.span,
+                        emitter.shared.lookup,
+                    );
+                }
                 let value = match emitter.frame_site(instruction) {
                     Some((frame, class)) => Some(emitter.frame_instance(frame, class)?),
                     None => emitter.operation(&instruction.operation)?,
@@ -93,6 +118,12 @@ impl<'shared, 'module, 'ctx> FunctionEmitter<'shared, 'module, 'ctx> {
                 if let (Some(result), Some(value)) = (instruction.result, value) {
                     emitter.values[result.0 as usize] = Some(value);
                 }
+            }
+            // A call that may raise takes the line of the call, which its traceback entry names.
+            if let (Some(dwarf), typy_tyir::Terminator::Invoke { span, .. }) =
+                (dwarf, &block.terminator)
+            {
+                dwarf.locate(&emitter.builder, index, *span, emitter.shared.lookup);
             }
             emitter.terminator(&block.terminator)?;
         }

@@ -588,6 +588,7 @@ fn function_builder(
     builder.set_qualified_name(typy_check::python_name(&without_type_arguments(
         &function.qualified_name,
     )));
+    builder.set_span(function.span);
     builder.set_stands_for(match program.builtin_values.get(&function.id) {
         Some(typy_check::BuiltinValue::Function) => typy_tyir::StandsFor::BuiltinFunction,
         Some(typy_check::BuiltinValue::Method) => typy_tyir::StandsFor::BuiltinMethod,
