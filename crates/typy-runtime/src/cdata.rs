@@ -4,6 +4,7 @@
 
 mod address;
 mod bits;
+mod callback;
 mod kept;
 pub(crate) mod library;
 mod made;
@@ -32,6 +33,9 @@ pub(crate) const STRUCTURE: u32 = 3;
 /// The class of what `byref` gives as a value, whose buffer holds the address it passes
 /// (FFI-10).
 pub(crate) const REFERENCE: u32 = 4;
+/// A function pointer class of `CFUNCTYPE`, whose buffer holds a C function's address
+/// (FFI-06).
+pub(crate) const FUNCTION: u32 = 5;
 
 /// The C types of a scalar class, as `CDataClass::ctype` holds them; the compiler's
 /// `CType` numbers them alike.
@@ -747,7 +751,7 @@ pub unsafe extern "C" fn typy_rt_cdata_argument(object: *mut CDataObject) -> *mu
     }
     // SAFETY: the caller's guarantee.
     unsafe {
-        if matches!(class_of(object).kind, POINTER | REFERENCE) {
+        if matches!(class_of(object).kind, POINTER | REFERENCE | FUNCTION) {
             held_address(object)
         } else {
             (*object).address
@@ -766,7 +770,7 @@ pub unsafe extern "C" fn typy_rt_cdata_truth(object: *mut ObjectHeader) -> bool 
         match (class.kind, class.ctype) {
             (STRUCTURE | REFERENCE, _) => true,
             (ARRAY, _) => class.length > 0,
-            (POINTER, _)
+            (POINTER | FUNCTION, _)
             | (_, ctype::CHAR_POINTER | ctype::VOID_POINTER | ctype::WIDE_CHAR_POINTER) => {
                 !held_address(object).is_null()
             }
@@ -789,6 +793,13 @@ pub unsafe extern "C" fn typy_rt_cdata_repr(object: *mut ObjectHeader) -> Raisin
         // SAFETY: the object is live and its buffer holds an address.
         push_address(&mut text, unsafe { held_address(object) }.addr());
         text.push_str(")>");
+        return Raising::ok(text.text());
+    }
+    // CPython names a function pointer's class without its module (FFI-06).
+    if class.kind == FUNCTION {
+        text.push_str("<CFunctionType object at 0x");
+        push_address(&mut text, object.addr());
+        text.push_str(">");
         return Raising::ok(text.text());
     }
     if class.kind != SCALAR {

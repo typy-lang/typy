@@ -246,3 +246,35 @@ print(held._name, absolute(-2))
     assert_eq!(hidden.name, "abs");
     assert_eq!(hidden.qualified_name, "<library 0>.abs");
 }
+
+#[test]
+fn a_callback_is_its_wrapper_s_address_and_a_call_through_it_reads_the_address_first() {
+    let source = "\
+import ctypes
+
+Unary = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)
+
+
+def double(value: int) -> int:
+    return 2 * value
+
+
+callback = Unary(double)
+print(callback(4))
+";
+    let module = lower(source);
+    assert_eq!(module.callbacks.len(), 1);
+    assert_eq!(module.callbacks[0].name, "double");
+    assert_eq!(module.callbacks[0].parameters, [CType::Int32]);
+    assert_eq!(module.callbacks[0].result, Some(CType::Int32));
+    let indirect = module
+        .foreign_functions
+        .iter()
+        .find(|function| function.indirect)
+        .expect("the call through the callback is indirect");
+    assert_eq!(indirect.parameters, [CType::Int32]);
+    let text = print(&module);
+    assert!(text.contains("callback c0"), "{text}");
+    assert!(text.contains("ctypes_callback"), "{text}");
+    assert!(text.contains("ctypes_function_address"), "{text}");
+}

@@ -76,6 +76,9 @@ pub enum Constant {
     /// The immortal object of the library at this index of `TyirModule::foreign_libraries`
     /// (FFI-09, ADR-0164).
     Library(u32),
+    /// The address of the C function the compiler writes for the callback at this index of
+    /// `TyirModule::callbacks` (FFI-06).
+    Callback(u32),
     /// The immortal function object of a function that captures nothing (FUN-05,
     /// ADR-0060).
     Function(crate::function::FunctionId),
@@ -107,9 +110,10 @@ impl Constant {
             Self::TypeAlias(_) => TyirType::TYPE_ALIAS,
             Self::TypingValue(_) => TyirType::UNION,
             Self::Function(_) => TyirType::FUNCTION,
-            Self::TupleDescriptor(_) | Self::CDataClass(_) | Self::MethodDescriptor(_) => {
-                TyirType::Bits
-            }
+            Self::TupleDescriptor(_)
+            | Self::CDataClass(_)
+            | Self::MethodDescriptor(_)
+            | Self::Callback(_) => TyirType::Bits,
         }
     }
 }
@@ -132,6 +136,7 @@ impl fmt::Display for Constant {
             Self::TypeObject(ty) => write!(formatter, "type {ty}"),
             Self::Module(index) => write!(formatter, "module m{index}"),
             Self::Library(index) => write!(formatter, "library l{index}"),
+            Self::Callback(index) => write!(formatter, "callback c{index}"),
             Self::TypeAlias(index) => write!(formatter, "type_alias a{index}"),
             Self::TypingValue(index) => write!(formatter, "typing_value t{index}"),
             Self::TupleDescriptor(TupleTypeId(id)) => write!(formatter, "descriptor tuple#{id}"),

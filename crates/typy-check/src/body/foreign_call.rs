@@ -26,6 +26,10 @@ pub(crate) struct Foreign {
     sites: Vec<(String, String)>,
     /// The functions, indexed by `TypedExprKind::ForeignCall`.
     pub(crate) functions: Vec<ForeignFunction>,
+    /// The callbacks, indexed by `CDataExpr::Callback` (FFI-06).
+    pub(crate) callbacks: Vec<crate::ctypes::ForeignCallback>,
+    /// The module and the call of each callback, which a body checked again finds.
+    callback_sites: Vec<(String, Span)>,
     /// The `ctypes.Structure` subclasses, by their number (ADR-0049).
     structures: Vec<std::sync::Arc<crate::ctypes::StructureClass>>,
 }
@@ -39,6 +43,11 @@ impl Foreign {
     ) {
         self.declarations = declarations;
         self.structures = structures;
+    }
+
+    /// Returns the `ctypes` class a module-level assignment of `module` binds to `name`.
+    pub(crate) fn alias(&self, module: &str, name: &str) -> Option<CData> {
+        self.declarations.get(module)?.aliases.get(name).cloned()
     }
 
     /// Returns the program's structure and union classes, by their numbers.
@@ -132,13 +141,73 @@ impl Foreign {
         let index = self
             .functions
             .iter()
-            .position(|each| each.library == library && each.name == name)
+            .position(|each| !each.indirect && each.library == library && each.name == name)
             .unwrap_or_else(|| {
                 self.functions.push(ForeignFunction {
                     library,
                     name: name.to_owned(),
                     parameters: parameters.to_vec(),
                     result,
+                    indirect: false,
+                });
+                self.functions.len() - 1
+            });
+        u32::try_from(index).unwrap_or(u32::MAX)
+    }
+
+    /// Returns the index of the callback the call at `span` of `module` makes, when a check
+    /// of the body made it before.
+    pub(crate) fn callback_at(&self, module: &str, span: Span) -> Option<u32> {
+        let index = self
+            .callback_sites
+            .iter()
+            .position(|(each, at)| each == module && *at == span)?;
+        u32::try_from(index).ok()
+    }
+
+    /// Forgets the callbacks whose hidden functions are `first` or later, which a look at a
+    /// body made and gives back: they are the last ones kept, so the others keep their
+    /// indexes.
+    pub(crate) fn forget_callbacks_from(&mut self, first: crate::typed::FunctionId) {
+        let kept = self
+            .callbacks
+            .iter()
+            .take_while(|callback| callback.function < first)
+            .count();
+        self.callbacks.truncate(kept);
+        self.callback_sites.truncate(kept);
+    }
+
+    /// Keeps `callback`, which the call at `span` of `module` makes, and returns its index
+    /// (FFI-06).
+    pub(crate) fn add_callback(
+        &mut self,
+        callback: crate::ctypes::ForeignCallback,
+        (module, span): (&str, Span),
+    ) -> u32 {
+        self.callbacks.push(callback);
+        self.callback_sites.push((module.to_owned(), span));
+        u32::try_from(self.callbacks.len() - 1).unwrap_or(u32::MAX)
+    }
+
+    /// Returns the index of the call through a function pointer of `prototype`, registering it
+    /// the first time (FFI-06).
+    pub(crate) fn indirect_function(&mut self, prototype: &crate::ctypes::Prototype) -> u32 {
+        let index = self
+            .functions
+            .iter()
+            .position(|each| {
+                each.indirect
+                    && each.parameters == prototype.parameters
+                    && each.result == prototype.result
+            })
+            .unwrap_or_else(|| {
+                self.functions.push(ForeignFunction {
+                    library: 0,
+                    name: "CFunctionType".to_owned(),
+                    parameters: prototype.parameters.clone(),
+                    result: prototype.result.clone(),
+                    indirect: true,
                 });
                 self.functions.len() - 1
             });
@@ -391,7 +460,12 @@ impl BodyChecker<'_> {
 
     /// Reports each argument of `name` whose type its `ctypes` type does not take; a
     /// `c_bool` argument takes any value with a truth.
-    fn foreign_arguments(&mut self, name: &str, arguments: &[TypedExpr], parameters: &[CData]) {
+    pub(super) fn foreign_arguments(
+        &mut self,
+        name: &str,
+        arguments: &[TypedExpr],
+        parameters: &[CData],
+    ) {
         for (position, (argument, parameter)) in arguments.iter().zip(parameters).enumerate() {
             if argument.ty.has_error() {
                 continue;

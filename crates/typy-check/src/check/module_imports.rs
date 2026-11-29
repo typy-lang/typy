@@ -41,9 +41,23 @@ pub(super) struct ModuleImports {
 
 /// Returns what the imports at module level bind, in any block outside a `def` or a `class`.
 /// An import that cannot be resolved binds nothing here; the module body reports it.
-pub(super) fn module_imports(program: &Program, statements: &[Stmt]) -> ModuleImports {
+pub(super) fn module_imports(
+    program: &Program,
+    statements: &[Stmt],
+    module: &str,
+) -> ModuleImports {
     let mut found = ModuleImports::default();
     collect(program, statements, &mut found, false);
+    // A name a module-level assignment binds to a `ctypes` class names its objects too
+    // (FFI-06).
+    for statement in statements {
+        if let Stmt::Assign { targets, .. } = statement
+            && let [Expr::Name { id, .. }] = targets.as_slice()
+            && let Some(class) = program.foreign.alias(module, id)
+        {
+            found.structures.insert(id.clone(), class);
+        }
+    }
     found
 }
 

@@ -1199,6 +1199,8 @@ impl Program {
         // The hidden functions of built-ins the look made are made again (FUN-08).
         self.builtin_values
             .retain(|(_, _, _, function, _)| *function < first_new);
+        // So are the callbacks, whose hidden functions the look made (FFI-06).
+        self.foreign.forget_callbacks_from(first_new);
         // So are the conversions of `Any` values, and the values a look made (TYP-25).
         self.any_conversions
             .retain(|_, function| function.is_none_or(|function| function < first_new));
@@ -1383,6 +1385,7 @@ impl Program {
             entry,
             foreign_libraries: self.foreign.libraries,
             foreign_functions: self.foreign.functions,
+            foreign_callbacks: self.foreign.callbacks,
             exports: None,
             library_version: None,
             warnings: typy_diagnostics::Diagnostics::new(),

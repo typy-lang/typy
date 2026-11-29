@@ -74,6 +74,9 @@ impl Restype {
 pub(crate) struct ModuleDeclarations {
     pub(crate) libraries: Vec<DeclaredLibrary>,
     pub(crate) functions: Vec<DeclaredFunction>,
+    /// The names module-level assignments bind to a `ctypes` class, such as
+    /// `IntPointer = ctypes.POINTER(ctypes.c_int)`, which annotations name (FFI-06).
+    pub(crate) aliases: BTreeMap<String, CData>,
 }
 
 impl ModuleDeclarations {
@@ -225,6 +228,16 @@ impl Types<'_> {
             let target = self.declared(target, true)?;
             return Ok(CData::Pointer(Box::new(target)));
         }
+        if let Expr::Call {
+            function,
+            arguments,
+            keywords,
+            span,
+        } = expression
+            && self.names.member(function) == Some("CFUNCTYPE")
+        {
+            return self.prototype(arguments, keywords, *span);
+        }
         if arrays
             && let Expr::BinOp {
                 left,
@@ -248,6 +261,40 @@ impl Types<'_> {
                      `ctypes.c_char_p` or `ctypes.POINTER(ctypes.c_int)`",
                 ))
             })
+    }
+
+    /// Returns the class `CFUNCTYPE(restype, *argtypes)` makes, of a result type or `None` and
+    /// parameter types other than arrays (FFI-06).
+    fn prototype(
+        &self,
+        arguments: &[Expr],
+        keywords: &[typy_source::syntax::Keyword],
+        span: Span,
+    ) -> Result<CData, Box<Diagnostic>> {
+        let (Some((restype, argtypes)), []) = (arguments.split_first(), keywords) else {
+            return Err(Box::new(refused(
+                span,
+                "`CFUNCTYPE` takes the result's type, or `None`, then each parameter's type"
+                    .to_owned(),
+                RuleId::FFI_06,
+                "write the prototype as `ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)`",
+            )));
+        };
+        let result = match restype {
+            Expr::Constant {
+                value: Constant::None,
+                ..
+            } => None,
+            other => Some(self.declared(other, false)?),
+        };
+        let parameters = argtypes
+            .iter()
+            .map(|each| self.declared(each, false))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(CData::Function(Box::new(crate::ctypes::Prototype {
+            result,
+            parameters,
+        })))
     }
 
     /// Returns the class a name stands for: one an earlier assignment binds, or a structure
@@ -363,6 +410,7 @@ pub(crate) fn read(
             class.lay_out(layout);
         }
     }
+    reader.declarations.aliases = reader.aliases;
     reader.declarations
 }
 

@@ -127,7 +127,7 @@ impl BodyChecker<'_> {
     }
 
     /// Returns true when `expression` is a name that reads a library.
-    fn reads_library(&self, expression: &Expr) -> bool {
+    pub(super) fn reads_library(&self, expression: &Expr) -> bool {
         let Expr::Name { id, .. } = expression else {
             return false;
         };
@@ -222,6 +222,8 @@ impl CData {
             Self::Scalar(CType::WideChar) => Some(Type::Str),
             Self::Scalar(_) => Some(Type::Int),
             Self::Structure(_) => Some(Type::CData(self.clone())),
+            // A function pointer takes one of its prototype, or `None` (FFI-06).
+            Self::Function(_) => Some(Type::optional(Type::CData(self.clone()))),
         }
     }
 }

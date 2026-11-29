@@ -90,6 +90,12 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
                 Some(self.typing_object(constant).into())
             }
             Constant::Library(index) => Some(self.library_object(*index).into()),
+            // An address the runtime takes as a word, as a class's is.
+            Constant::Callback(index) => Some(
+                crate::callback::callback_address(self.shared, *index)?
+                    .const_to_int(context.i64_type())
+                    .into(),
+            ),
             Constant::Module(index) => {
                 let object = &self.shared.tyir.modules[*index as usize];
                 Some(

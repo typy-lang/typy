@@ -91,6 +91,8 @@ pub struct TyirModule {
     pub foreign_libraries: Vec<Option<String>>,
     /// The C functions the program calls, indexed by `Operation::CallForeign` (FFI-02).
     pub foreign_functions: Vec<crate::library::TyirForeignFunction>,
+    /// The callbacks the program makes, indexed by `Constant::Callback` (FFI-06).
+    pub callbacks: Vec<crate::library::TyirCallback>,
     /// The `ctypes` classes the program uses, indexed by `Constant::CDataClass` and
     /// `CType::Pointer` (FFI-03).
     pub cdata_classes: Vec<crate::library::TyirCDataClass>,

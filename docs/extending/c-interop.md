@@ -24,6 +24,7 @@ C library (FFI-01 to FFI-05, CLI-09).
 | `c_char`, `c_wchar` and `c_wchar_p`, `create_string_buffer`, `cast` and `addressof`, pointers to and arrays of pointers and arrays, arrays sized when the program runs, slices, `byref` as a value, assigning `contents`, and `ctypes` classes and functions as values | FFI-10 |
 | `ctypes.Union` subclasses, bit fields, structures derived from structures, `_fields_` assigned after the class, `_pack_`, `_align_`, `_layout_` and `_anonymous_`, and the methods, properties and class variables of a structure class | FFI-11 |
 | A library and the C functions it declares are values a program stores, passes, calls through and prints, and `ctypes.CDLL` annotates any library | FFI-09 |
+| `ctypes.CFUNCTYPE` makes the class of pointers to C functions of a prototype, whose objects C calls back into a function of the program, and which the program calls | FFI-06 |
 | `typy.toml` says whether each library is linked statically or dynamically, and where the linker looks | FFI-04 |
 
 ## Building a library
@@ -542,6 +543,73 @@ print(buffer.value)
 `copy.copy` and `copy.deepcopy` of a C function raise `ValueError`, as in
 CPython.
 
+## Callbacks
+
+A C function such as `qsort` takes a pointer to a function it calls back.
+`ctypes.CFUNCTYPE(restype, *argtypes)` makes the class of such pointers.
+Calling the class with a function of the program makes a callback. When
+TyPy builds the program, it writes a C function that converts each value
+C passes, calls your function and converts its result back (FFI-06,
+ADR-0165):
+
+<!-- typy-expect: accepted -->
+```python
+import ctypes
+
+libc = ctypes.CDLL(None)
+IntPointer = ctypes.POINTER(ctypes.c_int)
+Compare = ctypes.CFUNCTYPE(ctypes.c_int, IntPointer, IntPointer)
+libc.qsort.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, Compare]
+libc.qsort.restype = None
+
+
+def ascending(a: IntPointer, b: IntPointer) -> int:
+    return a[0] - b[0]
+
+
+values = (ctypes.c_int * 4)(3, -1, 2, 0)
+libc.qsort(values, 4, ctypes.sizeof(ctypes.c_int), Compare(ascending))
+print(list(values))
+libc.qsort(values, 4, 4, Compare(lambda a, b: b[0] - a[0]))
+print(list(values))
+```
+
+A callback takes the values C passes as a C function's results are
+converted, and its result is converted as an argument is. A name bound to
+a `CFUNCTYPE` class, or to a `POINTER` class, annotates a parameter, as
+`IntPointer` does here. A function pointer object is also a value the
+program calls, keeps in a structure's field and passes to a function:
+
+<!-- typy-expect: accepted -->
+```python
+import ctypes
+
+Unary = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)
+
+
+class Table(ctypes.Structure):
+    _fields_ = [("apply", Unary)]
+
+
+def double(value: int) -> int:
+    return value * 2
+
+
+table = Table()
+table.apply = Unary(double)
+print(table.apply(21), Unary(abs)(-4))
+```
+
+A callback is made of a function, a class or a built-in the module binds.
+It may also be made of a function of a module, a static method, a C
+function, or a `lambda` that reads no variable of the function around it.
+The callback's C function is part of the program, so it lives as long as
+the program, and you need not keep a reference to it as CPython asks. An
+exception the function raises is written to standard error as CPython
+writes it, and C gets zero, where CPython leaves the result unset. A call
+through a null function pointer, such as `Unary()`, raises
+`ValueError: NULL pointer access`, where CPython ends the process.
+
 ## Linking a library
 
 A library is linked dynamically unless `typy.toml` says otherwise, and the
@@ -584,7 +652,11 @@ function of the library has been read, also when none was (ADR-0164).
 These forms are planned for 1.0 (FFI-16): a C function read through a
 `ctypes.CDLL` value, a call through one that two libraries declare
 differently, and `argtypes`, `restype`, `errcheck` and `_handle` read as
-values:
+values. So are a callback of a function that captures variables, a bound
+method or a function value, which needs a C function made while the
+program runs, a callback that takes a structure or returns a structure,
+a pointer, a string or a character, and the `use_errno` and
+`use_last_error` keywords of `CFUNCTYPE`:
 
 <!-- typy-expect: rejected E0201 at 6:16 -->
 ```python

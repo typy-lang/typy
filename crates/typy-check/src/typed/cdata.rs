@@ -110,6 +110,9 @@ pub enum CDataExpr {
     Address(Box<TypedExpr>),
     /// `library._name`: the name a library's declaration gives, or `None` (FFI-09).
     LibraryName(Box<TypedExpr>),
+    /// `Prototype(function)`: a function pointer object that holds the address of the
+    /// wrapper of the callback at this index of `TypedProgram::foreign_callbacks` (FFI-06).
+    Callback(u32),
     /// `ctypes.create_string_buffer(init, size)`: a new array of `c_char`, of `size` zero
     /// bytes for an `int` `init`, or holding the bytes of `init`, in `size` bytes or one more
     /// than `init` has.
@@ -134,7 +137,7 @@ impl CDataExpr {
     #[must_use]
     pub fn expressions(&self) -> Vec<&TypedExpr> {
         match self {
-            Self::Class | Self::Function(_) => Vec::new(),
+            Self::Class | Self::Function(_) | Self::Callback(_) => Vec::new(),
             Self::New(arguments) => arguments.iter().collect(),
             Self::NewOf { class, arguments } => std::iter::once(class.as_ref())
                 .chain(arguments.iter())

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.200 |
+| Version | 2.201 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -4008,7 +4008,8 @@ FFI-16; assigning them outside the module's declarations is E0430.
 ### 7.5 ctypes objects
 
 `CData` is a `ctypes` class (ADR-0048): `Scalar(CType)`, `Pointer` of a
-class, `Array` of a class and a length, or `Structure`. The length is
+class, `Array` of a class and a length, `Structure`, or `Function` of a
+`Prototype`, the class `CFUNCTYPE` makes (FFI-06). The length is
 `None` for an array known only when the program runs, and `is_static`
 is false for a class that holds such an array (ADR-0162). `class_name`
 gives CPython's name, `size` the bytes of an object's buffer on 64-bit
@@ -4057,6 +4058,29 @@ type `Type::CtypesReference`, CPython's `CArgObject`, which is also a
 | `Cast { object, class }` | `cast(x, T)` | A pointer, an array, `c_void_p`, `c_char_p`, `c_wchar_p`, `byref`, `bytes`, `int` or `None`, cast to a pointer class or one of those three scalars; E0404 otherwise |
 | `Address(object)` | `addressof(x)` | An object; E0404 otherwise |
 | `StringBuffer { init, size }` | `create_string_buffer(init, size)` | `bytes` with an `int` or `None` size, or an `int`; E0404 otherwise |
+| `LibraryName(library)` | `library._name` | A library value (FFI-09) |
+| `Callback(index)` | `Prototype(function)` | A function of the program the callback calls (FFI-06) |
+
+`body/callback.rs` checks `CFUNCTYPE` (ADR-0165). `CFUNCTYPE(restype,
+*argtypes)` is a `Type::CDataClass` of `CData::Function`, whose classes
+other than arrays the declarations reader also reads, so an alias of one
+stands in `argtypes`, `restype`, `_fields_` and annotations. Calling the
+class with no argument makes a null function pointer. Called with a
+function, it makes a callback: a hidden function `<callback>` whose
+parameters have the types `CData::result_type` gives the prototype's
+parameters, as a C function's results have, and whose body returns the
+call of the function, or for a `lambda` its body, as the result the
+wrapper converts: an `int`, a `float`, a `bool` through `bool()`, or an
+`int` or `None` for `c_void_p`. The function is a function, a class or a
+built-in the module binds, a function of a module, a static method, a C
+function, or a `lambda` that reads no variable of the function around
+it; anything else is E0201 under FFI-16, and so is a prototype that
+takes a structure or returns a structure, a pointer, a string or a
+character. `Foreign::callbacks` keeps each `ForeignCallback`, by the
+module and the call that made it, so a body checked again finds it. A
+call of a function pointer object, held in a variable, read from a
+structure's field or given by an expression, is `ForeignCall` of the
+`indirect` function of its prototype, with the object first.
 
 `ctypes_address::bound_arguments` binds the arguments of `cast` and
 `create_string_buffer` by position or by name, as their Python
@@ -4578,6 +4602,7 @@ conversion in place, calls and counting, terminators, and emission.
 | Built-in method | A method of a built-in type read through a value: a bound method of the hidden function and the value, made by `typy_rt_builtin_method_new(descriptor, value)` under the type ID 30, which holds a reference to the value. Its type is `builtin_function_or_method`, which writes it `<built-in method append of list object at 0x...>`; two are equal when they bind one value to functions of one identity, as bound methods of the program are, whose `equal` and `hash` also compare the identity their descriptors name (FUN-08, ADR-0076) |
 | Built-in type as a function | A built-in type where a `Callable` is expected: a function object of the hidden function that calls the type, emitted immortal with the type ID 31. Its type, `typy_rt_type_builtin_type_function`, is named `type`, writes `<class 'int'>` from the descriptor's name, and compares and hashes as a function (FUN-14, ADR-0077) |
 | Library | A library a `ctypes` declaration loads: the private constant `typy.cdll.N`, an immortal header with the type ID 39, then the name the declaration gives as a `str`, or null for `CDLL(None)`. Its type is `CDLL`, `typy_rt_ctypes_cdll`, which writes `<CDLL 'NAME', handle ADDRESS at 0xADDRESS>` with the object's address as the handle and hashes by identity. `typy_rt_ctypes_library_name` reads `_name`, `copy.copy` makes a counted library of the same name and `copy.deepcopy` raises `ValueError` (FFI-09, ADR-0164) |
+| Callback | `typy.callback.N`, an internal function with the C types of `TyirCallback`: it converts each value C passes as a C function's result converts, calls the callback's hidden function directly, releases what it converted, and converts the result back, an `int` wrapped to its width, a narrow result widened as clang widens it. An exception is passed with the function's name and the wrapper's address to `typy_rt_ctypes_callback_failed`, which writes `Exception ignored while calling ctypes callback function <function NAME at 0x...>:` and the report, and C gets zero. A function pointer object is a `ctypes` object of a class of kind 5, `typy_rt_ctypes_callback(class, address)`, whose buffer holds the address it passes; a call through it takes the address from `typy_rt_ctypes_function_address`, which raises `ValueError: NULL pointer access` for null, and calls it with the prototype's types (FFI-06, ADR-0165) |
 | C function | A C function held as a value: a function object of the hidden function that makes the call, emitted immortal with the type ID 40. Its type `_FuncPtr` of `ctypes`, `typy_rt_type_foreign_function`, writes `<_FuncPtr object at 0x...>`, hashes by identity, and its copies raise `ValueError` (FFI-09, ADR-0164) |
 | Boxed value | A value TyPy holds by value, boxed where a value of type `object` holds it (TYP-23, ADR-0090): an `int` as a `BoxedInt` of the header and the word under the type ID 32, which holds a reference to a large integer; a `float` as a `BoxedFloat` of the header and the double under the type ID 33; `True` and `False` as two immortal objects of the type ID 34; and `None` as one immortal object of the type ID 35. `typy_rt_box_int`, `typy_rt_box_float`, `typy_rt_box_bool` and `typy_rt_box_none` make them, and `typy_rt_unbox_int`, `typy_rt_unbox_float` and `typy_rt_unbox_bool` read them back; a large integer and `True` or `False` unbox as `int` words too. Their types are `int`, `float`, `bool` and `NoneType`, whose slots write, hash and test them; an `int`, a `float` and a `bool` compare by their numbers, exactly, also across the three, and equal numbers hash alike, as in CPython (`boxed::numbers_equal`, which `list::objects_equal` calls first) |
 | Cell | Header with the type ID 26, `layout: ptr` to the tuple descriptor of its value and its flag, then that tuple. `typy_rt_cell_new(layout)` makes one with every byte zero, no value; freeing it releases the value through the descriptor. `typy_rt_free_variable_unbound(name)` returns `NameError: cannot access free variable 'NAME' where it is not associated with a value in enclosing scope`, as CPython 3.12 to 3.15 word it (FUN-04) |

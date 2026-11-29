@@ -223,6 +223,19 @@ pub enum CData {
     Array(Box<CData>, Option<u32>),
     /// A `ctypes.Structure` subclass.
     Structure(Arc<StructureClass>),
+    /// `CFUNCTYPE(restype, *argtypes)`: a pointer to a C function of this prototype, which
+    /// CPython calls `CFunctionType` (FFI-06).
+    Function(Box<Prototype>),
+}
+
+/// The prototype of a C function a `CFUNCTYPE` class points to: the `ctypes` type of each
+/// parameter and of the result, `None` for `void` (FFI-06).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Prototype {
+    /// The `ctypes` type of the result, or `None` for `void`.
+    pub result: Option<CData>,
+    /// The `ctypes` type of each parameter.
+    pub parameters: Vec<CData>,
 }
 
 impl CData {
@@ -235,6 +248,7 @@ impl CData {
             Self::Array(item, Some(length)) => format!("{}_Array_{length}", item.class_name()),
             Self::Array(item, None) => format!("{}_Array", item.class_name()),
             Self::Structure(structure) => structure.name.clone(),
+            Self::Function(_) => "CFunctionType".to_owned(),
         }
     }
 
@@ -275,7 +289,7 @@ impl CData {
         match self {
             Self::Structure(structure) => structure.is_laid_out(),
             Self::Array(item, _) => item.is_laid_out(),
-            Self::Scalar(_) | Self::Pointer(_) => true,
+            Self::Scalar(_) | Self::Pointer(_) | Self::Function(_) => true,
         }
     }
 
@@ -284,7 +298,7 @@ impl CData {
     #[must_use]
     pub fn is_static(&self) -> bool {
         match self {
-            Self::Scalar(_) | Self::Structure(_) => true,
+            Self::Scalar(_) | Self::Structure(_) | Self::Function(_) => true,
             Self::Pointer(item) => item.is_static(),
             Self::Array(item, length) => length.is_some() && item.is_static(),
         }
@@ -296,7 +310,7 @@ impl CData {
     pub fn size(&self) -> u64 {
         match self {
             Self::Scalar(ty) => ty.size(),
-            Self::Pointer(_) => 8,
+            Self::Pointer(_) | Self::Function(_) => 8,
             Self::Array(item, length) => item.size() * u64::from(length.unwrap_or(0)),
             Self::Structure(structure) => structure.size(),
         }
@@ -307,7 +321,7 @@ impl CData {
     pub fn align(&self) -> u64 {
         match self {
             Self::Scalar(ty) => ty.size(),
-            Self::Pointer(_) => 8,
+            Self::Pointer(_) | Self::Function(_) => 8,
             Self::Array(item, _) => item.align(),
             Self::Structure(structure) => structure.align(),
         }
@@ -318,7 +332,7 @@ impl CData {
     #[must_use]
     pub fn item(&self) -> Option<&Self> {
         match self {
-            Self::Scalar(_) | Self::Structure(_) => None,
+            Self::Scalar(_) | Self::Structure(_) | Self::Function(_) => None,
             Self::Pointer(item) | Self::Array(item, _) => Some(item),
         }
     }
@@ -372,6 +386,10 @@ impl CData {
                 !by_reference
                     && matches!(ty, Type::CData(Self::Structure(given)) if given.derives_from(wanted))
             }
+            // A function pointer takes an object of its prototype, or `None`, null (FFI-06).
+            Self::Function(_) => {
+                !by_reference && (*ty == Type::NoneType || *ty == Type::CData(self.clone()))
+            }
             Self::Array(..) => false,
         }
     }
@@ -393,6 +411,7 @@ impl CData {
             }
             Self::Array(..) => "an array".to_owned(),
             Self::Structure(structure) => format!("a `{}`", structure.name),
+            Self::Function(_) => "a `CFunctionType` of the same prototype, or `None`".to_owned(),
         }
     }
 
@@ -425,6 +444,9 @@ pub enum CtypesFunction {
     AddressOf,
     /// `create_string_buffer(init, size)`: a `c_char` array.
     StringBuffer,
+    /// `CFUNCTYPE(restype, *argtypes)`: the class of pointers to C functions of that
+    /// prototype (FFI-06).
+    FunctionType,
     /// `ctypes.CDLL`, the class of a loaded library, held as a value.
     Library,
     /// `ctypes.cdll`, the loader of libraries, held as a value.
@@ -443,6 +465,7 @@ impl CtypesFunction {
             "cast" => Self::Cast,
             "addressof" => Self::AddressOf,
             "create_string_buffer" => Self::StringBuffer,
+            "CFUNCTYPE" => Self::FunctionType,
             _ => return None,
         })
     }
@@ -458,10 +481,24 @@ impl CtypesFunction {
             Self::Cast => "cast",
             Self::AddressOf => "addressof",
             Self::StringBuffer => "create_string_buffer",
+            Self::FunctionType => "CFUNCTYPE",
             Self::Library => "CDLL",
             Self::Loader => "cdll",
         }
     }
+}
+
+/// A callback a program makes with a `CFUNCTYPE` class: the hidden function C calls through
+/// the wrapper the compiler writes for it, the prototype, and the name of the function it
+/// calls, which a report of an exception it raises names (FFI-06).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignCallback {
+    /// The hidden function that takes the values C passes and calls the program's function.
+    pub function: crate::typed::FunctionId,
+    /// The prototype C calls it with.
+    pub prototype: Prototype,
+    /// The name of the function it calls, or `<lambda>`.
+    pub name: String,
 }
 
 /// A library a module declares with `ctypes.CDLL` or `ctypes.cdll.LoadLibrary`.
@@ -484,6 +521,9 @@ pub struct ForeignFunction {
     pub parameters: Vec<CData>,
     /// The `ctypes` type of the result, or `None` for `void`.
     pub result: Option<CData>,
+    /// Whether it is called through the address a function pointer object holds, the call's
+    /// first argument, rather than by its symbol (FFI-06).
+    pub indirect: bool,
 }
 
 #[cfg(test)]

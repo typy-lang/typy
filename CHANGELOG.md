@@ -8,6 +8,14 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Added
 
+- `ctypes.CFUNCTYPE` callbacks (FFI-06, ADR-0165). A function of the program
+  made into a callback, such as a comparison for `qsort`, is called by C
+  through a C function TyPy writes when it builds the program, with the
+  conversions of its prototype; an exception it raises is written as
+  CPython writes it. A function pointer object can be called, kept in a
+  structure's field and passed, and a name bound to a `CFUNCTYPE` or
+  `POINTER` class annotates a parameter. A callback of a closure, a bound
+  method or a function value is planned for 1.0 (FFI-16).
 - Libraries and C functions as values (FFI-09, ADR-0164). A library a
   `ctypes` declaration loads can be stored, passed, compared, copied and
   printed as CPython writes it, and `_name` reads its name. A parameter

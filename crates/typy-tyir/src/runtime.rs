@@ -777,6 +777,11 @@ pub enum RuntimeFunction {
     CdataSetBits,
     /// `library._name`: the name a library's declaration gives, or `None` (FFI-09).
     CtypesLibraryName,
+    /// A function pointer object of a class that holds a callback's address (FFI-06).
+    CtypesCallback,
+    /// The address a function pointer object holds, which a call goes to; `ValueError` when
+    /// it is null.
+    CtypesFunctionAddress,
 }
 
 /// The parameter types, result type and raising behaviour of a runtime function.
@@ -835,7 +840,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 540] = [
+    pub const ALL: [Self; 542] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -1376,6 +1381,8 @@ impl RuntimeFunction {
         Self::CdataGetBits,
         Self::CdataSetBits,
         Self::CtypesLibraryName,
+        Self::CtypesCallback,
+        Self::CtypesFunctionAddress,
     ];
 
     /// Returns true when the function may call a type object's `equal`, `order`, `hash` or
@@ -1495,6 +1502,8 @@ impl RuntimeFunction {
             Self::CdataGetBits => signature(&[CDATA, Bits, Int, Int, Int], Int, false),
             Self::CdataSetBits => signature(&[CDATA, Bits, Int, Int, Int, Int], Unit, false),
             Self::CtypesLibraryName => signature(&[TyirType::OPEN], OPTIONAL_STR, false),
+            Self::CtypesCallback => signature(&[Bits, Bits], CDATA, false),
+            Self::CtypesFunctionAddress => signature(&[CDATA], Bits, true),
             Self::CdataGetWideText => signature(&[CDATA], OPTIONAL_STR, false),
             Self::CdataSetWideText => signature(&[CDATA, OPTIONAL_STR], Unit, false),
             Self::CtypesWideText => signature(&[STR], BYTES, false),
@@ -2551,6 +2560,8 @@ impl RuntimeFunction {
             Self::CdataGetBits => "cdata_get_bits",
             Self::CdataSetBits => "cdata_set_bits",
             Self::CtypesLibraryName => "ctypes_library_name",
+            Self::CtypesCallback => "ctypes_callback",
+            Self::CtypesFunctionAddress => "ctypes_function_address",
         }
     }
 }

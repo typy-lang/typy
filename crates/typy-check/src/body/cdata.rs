@@ -95,7 +95,7 @@ impl BodyChecker<'_> {
 
     /// Returns the error for a call of a function of `ctypes` with other than `wanted`
     /// positional arguments, after checking them.
-    fn ctypes_arity(
+    pub(super) fn ctypes_arity(
         &mut self,
         name: &str,
         wanted: &str,
@@ -130,6 +130,7 @@ impl BodyChecker<'_> {
             CtypesFunction::AddressOf => return self.ctypes_address(arguments, keywords, span),
             CtypesFunction::StringBuffer => return self.string_buffer(arguments, keywords, span),
             CtypesFunction::Reference => return self.reference_value(arguments, keywords, span),
+            CtypesFunction::FunctionType => return self.function_type(arguments, keywords, span),
             CtypesFunction::Library | CtypesFunction::Loader => {
                 return self.misplaced_library(arguments, span);
             }
@@ -192,6 +193,7 @@ impl BodyChecker<'_> {
             | CtypesFunction::AddressOf
             | CtypesFunction::StringBuffer
             | CtypesFunction::Reference
+            | CtypesFunction::FunctionType
             | CtypesFunction::Library
             | CtypesFunction::Loader => unreachable!("checked above"),
         }
@@ -273,6 +275,10 @@ impl BodyChecker<'_> {
         let ty = Type::CData(class.clone());
         let (stored, what) = match class {
             CData::Pointer(target) => return self.new_pointer((target, &name), arguments, span),
+            // A callback, or a null function pointer (FFI-06).
+            CData::Function(prototype) => {
+                return self.function_pointer_new(prototype, arguments, span);
+            }
             CData::Scalar(_) if arguments.len() > 1 => {
                 return self.ctypes_arity(&name, "0 or 1", arguments, keywords, span);
             }
@@ -417,7 +423,7 @@ impl BodyChecker<'_> {
                 }
                 scalar.stored_types().to_owned()
             }
-            CData::Pointer(_) => {
+            CData::Pointer(_) | CData::Function(_) => {
                 if *ty == Type::NoneType || matches!(ty, Type::CData(given) if class.may_be(given))
                 {
                     return;

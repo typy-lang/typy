@@ -31,6 +31,15 @@ impl FunctionLowerer<'_> {
             CDataExpr::Address(object) => {
                 self.cdata_call(RuntimeFunction::CtypesAddressOf, &[object], span)
             }
+            // A callback is an object of its class over the address of its wrapper (FFI-06).
+            CDataExpr::Callback(index) => {
+                let Type::CData(class) = ty else {
+                    unreachable!("a callback has the type of its class's objects")
+                };
+                let class = self.class_address(class, span);
+                let address = self.constant(Constant::Callback(*index), span);
+                self.call_runtime(RuntimeFunction::CtypesCallback, vec![class, address], span)
+            }
             // A library's name is immortal, and `None` is null (FFI-09).
             CDataExpr::LibraryName(library) => {
                 self.cdata_call(RuntimeFunction::CtypesLibraryName, &[library], span)

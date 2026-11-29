@@ -150,7 +150,7 @@ fn values_of(
 ) {
     match &classes[index as usize].shape {
         CDataShape::Scalar(ty) => values.push((base, Some(*ty))),
-        CDataShape::Pointer(_) => values.push((base, None)),
+        CDataShape::Pointer(_) | CDataShape::Function => values.push((base, None)),
         CDataShape::Array(item, length) => {
             let size = classes[*item as usize].size;
             for position in 0..*length {

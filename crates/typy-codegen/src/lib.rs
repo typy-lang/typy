@@ -6,6 +6,7 @@ mod arithmetic;
 mod binding;
 mod bits;
 mod call;
+mod callback;
 mod cdata;
 mod cell;
 mod class;

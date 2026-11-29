@@ -170,6 +170,11 @@ impl BodyChecker<'_> {
             Ok(call) => return call,
             Err(receiver) => receiver,
         };
+        // A field that holds a function pointer calls the C function (FFI-06).
+        let receiver = match self.field_pointer_call(receiver, name, (arguments, keywords), span) {
+            Ok(call) => return call,
+            Err(receiver) => receiver,
+        };
         let receiver = match self.named_tuple_call(receiver, name, (arguments, keywords), span) {
             Ok(call) => return call,
             Err(receiver) => receiver,

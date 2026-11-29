@@ -74,6 +74,8 @@ pub struct TypedProgram {
     pub foreign_libraries: Vec<crate::ctypes::ForeignLibrary>,
     /// The C functions the program calls, indexed by `TypedExprKind::ForeignCall` (FFI-02).
     pub foreign_functions: Vec<crate::ctypes::ForeignFunction>,
+    /// The callbacks the program makes, indexed by `CDataExpr::Callback` (FFI-06).
+    pub foreign_callbacks: Vec<crate::ctypes::ForeignCallback>,
     /// The functions a library exports, or `None` when the program is an executable
     /// (FFI-05).
     pub exports: Option<Vec<crate::exports::Export>>,

@@ -221,10 +221,6 @@ impl Program {
                 ),
                 RuleId::FFI_16,
             ),
-            "CFUNCTYPE" => (
-                "`ctypes.CFUNCTYPE` is planned for TyPy 0.13 (FFI-06)".to_owned(),
-                RuleId::FFI_06,
-            ),
             _ => (
                 format!("`ctypes.{name}` is planned for TyPy 1.0 (FFI-16)"),
                 RuleId::FFI_16,

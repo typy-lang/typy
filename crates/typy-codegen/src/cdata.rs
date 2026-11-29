@@ -16,6 +16,8 @@ const SCALAR: u64 = 0;
 const POINTER: u64 = 1;
 const ARRAY: u64 = 2;
 const STRUCTURE: u64 = 3;
+/// The kind of a function pointer class, whose buffer holds a C function's address (FFI-06).
+const FUNCTION: u64 = 5;
 
 /// Returns the runtime's code for the C type of a scalar class.
 fn ctype_code(ty: CType) -> Result<u64, CodegenError> {
@@ -125,7 +127,7 @@ fn holds_pointer(classes: &[typy_tyir::TyirCDataClass], index: u32) -> bool {
             ty,
             CType::CharPointer | CType::VoidPointer | CType::WideCharPointer
         ),
-        Some(CDataShape::Pointer(_)) => true,
+        Some(CDataShape::Pointer(_) | CDataShape::Function) => true,
         Some(CDataShape::Array(item, _)) => holds_pointer(classes, *item),
         Some(CDataShape::Structure(fields, _)) => fields
             .iter()
@@ -161,6 +163,7 @@ pub(crate) fn cdata_class<'ctx>(
         // is the class it derives from, which a write of a derived object checks (FFI-11).
         CDataShape::Structure(_, Some(base)) => (STRUCTURE, 0, cdata_class(shared, base)?, 0),
         CDataShape::Structure(_, None) => (STRUCTURE, 0, pointer.const_null(), 0),
+        CDataShape::Function => (FUNCTION, 0, pointer.const_null(), 0),
     };
     let text = context.const_string(class.name.as_bytes(), false);
     let text = Statics::global(

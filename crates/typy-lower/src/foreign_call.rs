@@ -4,7 +4,7 @@
 
 use typy_check::TypedExpr;
 use typy_diagnostics::Span;
-use typy_tyir::{CType, Constant, Operation, OptionalBase, TyirType, TypeId};
+use typy_tyir::{CType, Constant, Operation, OptionalBase, RuntimeFunction, TyirType, TypeId};
 
 use crate::function::FunctionLowerer;
 use crate::ownership::Lowered;
@@ -29,6 +29,22 @@ impl FunctionLowerer<'_> {
             .map(|ty| foreign_type(ty, self.cdata_classes));
         let mut held = Vec::new();
         let mut values = Vec::new();
+        // A call through a function pointer calls the address the object holds, which raises
+        // `ValueError` when it is null (FFI-06).
+        let arguments = match (declared.indirect, arguments.split_first()) {
+            (true, Some((object, rest))) => {
+                let object = self.expression(object);
+                let address = self.call_runtime(
+                    RuntimeFunction::CtypesFunctionAddress,
+                    vec![object.value],
+                    span,
+                );
+                values.push(address.value);
+                held.push(object);
+                rest
+            }
+            _ => arguments,
+        };
         for (position, (argument, parameter)) in arguments.iter().zip(parameters).enumerate() {
             let lowered = self.expression(argument);
             let passed = self.foreign_argument(lowered, parameter, position + 1, span);
@@ -148,7 +164,9 @@ pub(crate) fn foreign_type(
 ) -> CType {
     match ty {
         typy_check::CData::Scalar(scalar) => c_type(*scalar),
-        pointer @ typy_check::CData::Pointer(_) => CType::Pointer(classes.intern(pointer)),
+        pointer @ (typy_check::CData::Pointer(_) | typy_check::CData::Function(_)) => {
+            CType::Pointer(classes.intern(pointer))
+        }
         structure @ typy_check::CData::Structure(_) => CType::Structure(classes.intern(structure)),
         typy_check::CData::Array(..) => {
             unreachable!("the checker refuses an array as a C function's parameter or result")

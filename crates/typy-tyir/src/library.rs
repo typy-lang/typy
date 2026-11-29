@@ -198,6 +198,8 @@ pub enum CDataShape {
     /// The fields of a structure or a union, in order, the base's first, and the class at
     /// this index it derives from, whose type object its own is based on (FFI-11).
     Structure(Vec<TyirField>, Option<u32>),
+    /// The address of a C function, which a call through the object calls (FFI-06).
+    Function,
 }
 
 /// A field of a structure class: where it starts, and its class by its index.
@@ -220,6 +222,24 @@ pub struct TyirForeignFunction {
     pub parameters: Vec<CType>,
     /// The C type of the result, or `None` for `void`.
     pub result: Option<CType>,
+    /// Whether it is called through the address a function pointer object holds, the call's
+    /// first argument, rather than by its symbol (FFI-06).
+    pub indirect: bool,
+}
+
+/// A callback a program makes with a `CFUNCTYPE` class: the C function the compiler writes,
+/// `typy.callback.N`, converts the values C passes, calls `function` and converts its result
+/// (FFI-06, ADR-0165).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TyirCallback {
+    /// The hidden function it calls, which takes the converted values.
+    pub function: crate::function::FunctionId,
+    /// The C type of each parameter, in order.
+    pub parameters: Vec<CType>,
+    /// The C type of the result, or `None` for `void`.
+    pub result: Option<CType>,
+    /// The name of the program's function, which the report of an exception names.
+    pub name: String,
 }
 
 /// A module built as a C library: its exports. Its object also runs the module bodies when

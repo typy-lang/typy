@@ -94,6 +94,7 @@ pub fn lower(program: &TypedProgram) -> Result<TyirModule, Diagnostics> {
             allocator: typy_tyir::TyirAllocator::default(),
             foreign_libraries: foreign_libraries(program),
             foreign_functions: foreign_functions(program, &mut cdata_classes),
+            callbacks: callbacks(program, &mut cdata_classes),
             cdata_classes: cdata_classes.into_table(program),
             library: program
                 .exports
@@ -247,6 +248,34 @@ fn foreign_functions(
                 .result
                 .as_ref()
                 .map(|ty| crate::foreign_call::foreign_type(ty, classes)),
+            indirect: function.indirect,
+        })
+        .collect()
+}
+
+/// Returns the callbacks the program makes, with the C types C calls each with, adding the
+/// class of each pointer they take to `classes` (FFI-06).
+fn callbacks(
+    program: &TypedProgram,
+    classes: &mut crate::cdata::CDataClasses,
+) -> Vec<typy_tyir::TyirCallback> {
+    program
+        .foreign_callbacks
+        .iter()
+        .map(|callback| typy_tyir::TyirCallback {
+            function: FunctionId(callback.function.0),
+            parameters: callback
+                .prototype
+                .parameters
+                .iter()
+                .map(|ty| crate::foreign_call::foreign_type(ty, classes))
+                .collect(),
+            result: callback
+                .prototype
+                .result
+                .as_ref()
+                .map(|ty| crate::foreign_call::foreign_type(ty, classes)),
+            name: callback.name.clone(),
         })
         .collect()
 }

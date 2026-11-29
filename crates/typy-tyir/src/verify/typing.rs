@@ -72,6 +72,17 @@ impl Checker<'_> {
                 "foreign#{function} is not a C function of the module"
             )));
         };
+        // A call through a function pointer takes the address first (FFI-06).
+        let arguments = match (foreign.indirect, arguments.split_first()) {
+            (true, Some((address, rest))) if self.ty(*address)? == TyirType::Bits => rest,
+            (true, _) => {
+                return Err(self.error(format!(
+                    "a call through a {} takes its address first",
+                    foreign.name
+                )));
+            }
+            (false, _) => arguments,
+        };
         if arguments.len() != foreign.parameters.len() {
             return Err(self.error(format!(
                 "{} takes {} arguments, not {}",

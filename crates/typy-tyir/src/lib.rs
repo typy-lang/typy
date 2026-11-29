@@ -26,7 +26,8 @@ pub use escape::place_instances;
 pub use function::{FunctionId, GeneratorFrame, StandsFor, TyirFunction};
 pub use instruction::Instruction;
 pub use library::{
-    CDataShape, CType, TyirCDataClass, TyirExport, TyirField, TyirForeignFunction, TyirLibrary,
+    CDataShape, CType, TyirCDataClass, TyirCallback, TyirExport, TyirField, TyirForeignFunction,
+    TyirLibrary,
 };
 pub use module::{
     ContainerBase, GlobalId, TyirAllocator, TyirClass, TyirGlobal, TyirModule, TyirModuleObject,

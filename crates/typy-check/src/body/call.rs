@@ -34,6 +34,10 @@ impl BodyChecker<'_> {
                 let function = *function;
                 Ok(self.ctypes_call(function, arguments, keywords, span))
             }
+            // A function pointer object calls the C function it points to (FFI-06).
+            Type::CData(crate::ctypes::CData::Function(_)) => {
+                Ok(self.function_pointer_call(read, arguments, keywords, span))
+            }
             _ => Err(read),
         }
     }
@@ -251,7 +255,10 @@ impl BodyChecker<'_> {
         let exact = self.is_class_method_class(symbol);
         if matches!(&ty, Type::CDataClass(class)
             if !class.is_static() || matches!(class, crate::ctypes::CData::Structure(_)))
-            || matches!(ty, Type::CtypesFunction(_))
+            || matches!(
+                ty,
+                Type::CtypesFunction(_) | Type::CData(crate::ctypes::CData::Function(_))
+            )
         {
             let read = self.name(name, name_span);
             if let Ok(made) = self.held_ctypes_call(read, arguments, keywords, span) {

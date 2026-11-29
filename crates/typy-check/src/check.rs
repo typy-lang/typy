@@ -475,7 +475,7 @@ fn check_module<'tree>(
     let first_class = program.class_count();
     let first_function = program.function_count();
     program.prepare_module(module);
-    let mut imports = module_imports::module_imports(program, &tree.body);
+    let mut imports = module_imports::module_imports(program, &tree.body, module.name.as_str());
     imports.add_binding_variables();
     let annotations = ImportedNames::of(program, &imports);
     let classes = collect_classes(&tree.body, first_class, diagnostics);

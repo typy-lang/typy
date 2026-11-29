@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.178 |
+| Version | 1.179 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -603,7 +603,7 @@ direct calls and links the library when the program is built.
 | FFI-13 | A `ctypes` call shall pass each integer and `c_bool` argument as `libffi` passes it on the target, a 64-bit word widened by its type in a register and, on Apple's arm64, its own size on the stack, so a C function reads the values it reads under CPython. | M | 0.7 |
 | FFI-14 | A module-level `ctypes.CDLL(None)` or `ctypes.cdll.LoadLibrary(None)` shall declare the C library and the C maths library that every program links, whose functions it calls on every target, with no other library linked. | M | 0.7 |
 | FFI-15 | A TyPy library shall raise `RecursionError`, never overflow its stack, on any thread its host calls it from, also one created with a stack smaller than `RLIMIT_STACK` (ADR-0075). | S | 0.10 |
-| FFI-16 | The other names of `ctypes`, such as `memmove`, `memset`, `string_at`, `wstring_at`, `create_unicode_buffer`, `resize`, `alignment`, `get_errno`, `set_errno`, `c_longdouble`, `LittleEndianStructure` and `BigEndianStructure`, the module `ctypes.util`, assigning a slice of an array, `ctypes.Structure` and `ctypes.Union` as values, the field descriptors of a structure class such as `Point.y.offset`, and, in a structure class, decorators, keywords and type parameters of the class, special methods other than `__init__`, `__repr__` and `__str__`, a member a derived class or the class itself defines again, decorators on a method other than `staticmethod`, `classmethod` and `property`, a method held as a value and `super()` other than for `__init__` and a base's method, and a C function read through a `ctypes.CDLL` value, a call through one that libraries declare differently, and `argtypes`, `restype`, `errcheck` and `_handle` read as values shall be accepted; `pydll`, `PyDLL`, `pythonapi`, `py_object` and `PYFUNCTYPE`, which reach CPython's C API, shall be rejected. | C | 1.0 |
+| FFI-16 | The other names of `ctypes`, such as `memmove`, `memset`, `string_at`, `wstring_at`, `create_unicode_buffer`, `resize`, `alignment`, `get_errno`, `set_errno`, `c_longdouble`, `LittleEndianStructure` and `BigEndianStructure`, the module `ctypes.util`, assigning a slice of an array, `ctypes.Structure` and `ctypes.Union` as values, the field descriptors of a structure class such as `Point.y.offset`, and, in a structure class, decorators, keywords and type parameters of the class, special methods other than `__init__`, `__repr__` and `__str__`, a member a derived class or the class itself defines again, decorators on a method other than `staticmethod`, `classmethod` and `property`, a method held as a value and `super()` other than for `__init__` and a base's method, a C function read through a `ctypes.CDLL` value, a call through one that libraries declare differently, `argtypes`, `restype`, `errcheck` and `_handle` read as values, a callback of a function that captures variables, a bound method or a function value, a callback that takes a structure or returns a structure, a pointer, a string or a character, and the `use_errno` and `use_last_error` keywords of `CFUNCTYPE` shall be accepted; `pydll`, `PyDLL`, `pythonapi`, `py_object` and `PYFUNCTYPE`, which reach CPython's C API, shall be rejected. | C | 1.0 |
 
 ### 3.17 Diagnostics (DIA)
 

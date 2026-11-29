@@ -100,6 +100,73 @@ fn a_library_and_its_functions_are_values_a_program_stores_passes_and_calls() {
 }
 
 #[test]
+fn a_callback_is_a_function_pointer_c_calls_and_the_program_calls_through() {
+    let source = format!(
+        "{DECLARED}\
+         Compare = ctypes.CFUNCTYPE(c_int, ctypes.POINTER(c_int), ctypes.POINTER(c_int))\n\
+         Unary = ctypes.CFUNCTYPE(c_int, c_int)\n\
+         libc.qsort.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, Compare]\n\
+         libc.qsort.restype = None\n\
+         class Table(ctypes.Structure):\n    _fields_ = [('apply', Unary)]\n\
+         def double(value: int) -> int:\n    return 2 * value\n\
+         def call(function: Unary) -> int:\n    return function(3)\n\
+         values = (c_int * 2)(2, 1)\n\
+         libc.qsort(values, 2, 4, Compare(lambda a, b: a[0] - b[0]))\n\
+         table = Table()\n\
+         table.apply = Unary(double)\n\
+         print(call(Unary(abs)), table.apply(4), Unary()(1) if False else 0)\n"
+    );
+    assert_eq!(crate::common::app(&source), Vec::<String>::new());
+    let root = Utf8PathBuf::from_path_buf(tempfile_root()).unwrap();
+    std::fs::write(root.join("app.py"), &source).unwrap();
+    let project = Project::load(&root.join("app.py"), ProjectSettings::new(root.clone())).unwrap();
+    let program = TypeChecker::check(&project).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    let names: Vec<&str> = program
+        .foreign_callbacks
+        .iter()
+        .map(|callback| callback.name.as_str())
+        .collect();
+    assert_eq!(names, ["<lambda>", "double", "abs"]);
+    let unary = typy_check::Prototype {
+        result: Some(CData::Scalar(CType::Int32)),
+        parameters: vec![CData::Scalar(CType::Int32)],
+    };
+    assert_eq!(program.foreign_callbacks[1].prototype, unary);
+    // Each call through a function pointer of one prototype is one indirect function.
+    let indirect: Vec<_> = program
+        .foreign_functions
+        .iter()
+        .filter(|function| function.indirect)
+        .collect();
+    assert_eq!(indirect.len(), 1);
+    assert_eq!(indirect[0].parameters, unary.parameters);
+}
+
+#[test]
+fn a_callback_keeps_its_hidden_function_when_the_module_body_is_looked_at_first() {
+    // A function whose parameters name a module-level alias makes the checker look at the
+    // module body first, then check it again; the callbacks of the look are made again.
+    let source = format!(
+        "{DECLARED}\
+         IntPointer = ctypes.POINTER(c_int)\n\
+         Compare = ctypes.CFUNCTYPE(c_int, IntPointer, IntPointer)\n\
+         def ascending(a: IntPointer, b: IntPointer) -> int:\n    return a[0] - b[0]\n\
+         first = Compare(ascending)\n\
+         second = Compare(lambda a, b: b[0] - a[0])\n"
+    );
+    let root = Utf8PathBuf::from_path_buf(tempfile_root()).unwrap();
+    std::fs::write(root.join("app.py"), &source).unwrap();
+    let project = Project::load(&root.join("app.py"), ProjectSettings::new(root.clone())).unwrap();
+    let program = TypeChecker::check(&project).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(program.foreign_callbacks.len(), 2);
+    for callback in &program.foreign_callbacks {
+        assert_eq!(program.function(callback.function).name, "<callback>");
+    }
+}
+
+#[test]
 fn a_pointer_parameter_is_declared_by_pointer_or_by_a_name_bound_to_one() {
     let root = Utf8PathBuf::from_path_buf(tempfile_root()).unwrap();
     let source = "IntPointer = ctypes.POINTER(c_int)\n\
@@ -406,8 +473,57 @@ fn each_use_of_a_ctypes_object_ctypes_would_refuse_is_an_error_where_it_is_compi
             "E0404 the value of `c_char` is a float",
         ),
         (
-            "x = ctypes.CFUNCTYPE(None)\n",
-            "E0201 `ctypes.CFUNCTYPE` is planned for TyPy 0.13 (FFI-06)",
+            "x = ctypes.CFUNCTYPE(None, use_errno=True)\n",
+            "E0201 `use_errno` of `ctypes.CFUNCTYPE` is planned for TyPy 1.0 (FFI-16)",
+        ),
+        (
+            "x = ctypes.CFUNCTYPE()\n",
+            "E0404 `ctypes.CFUNCTYPE` takes the result's type, or `None`, then each parameter's type",
+        ),
+        (
+            "x = ctypes.CFUNCTYPE(None, c_int * 2)\n",
+            "E0404 a prototype of `ctypes.CFUNCTYPE` takes `ctypes` classes other than arrays",
+        ),
+        (
+            "Unary = ctypes.CFUNCTYPE(c_int, c_int)\ndef outer() -> None:\n    scale = 2\n    \
+             Unary(lambda value: value * scale)\n",
+            "E0201 a callback of a function that captures variables, a bound method or a function value is planned for TyPy 1.0 (FFI-16)",
+        ),
+        (
+            "Unary = ctypes.CFUNCTYPE(c_int, c_int)\nhandler = abs\nUnary(handler)\n",
+            "E0201 a callback of a function that captures variables",
+        ),
+        (
+            "Unary = ctypes.CFUNCTYPE(c_int, c_int)\nUnary([abs][0])\n",
+            "E0201 a callback of a function that captures variables",
+        ),
+        (
+            "Unary = ctypes.CFUNCTYPE(c_int, c_int)\nUnary(lambda a, b: a)\n",
+            "E0404 this `lambda` takes 2 parameters, and the prototype passes 1 arguments by position",
+        ),
+        (
+            "Unary = ctypes.CFUNCTYPE(c_int, c_int)\nUnary(1, 2)\n",
+            "E0404 `CFunctionType` takes 0 or 1 positional arguments, and 2 are given",
+        ),
+        (
+            "Words = ctypes.CFUNCTYPE(ctypes.c_char_p, c_int)\nWords(lambda value: b'x')\n",
+            "E0201 a callback that takes a structure, or returns a structure, a pointer, a string or a character, is planned for TyPy 1.0 (FFI-16)",
+        ),
+        (
+            "Unary = ctypes.CFUNCTYPE(c_int, c_int)\nUnary(abs)(1, 2)\n",
+            "E0404 this `CFunctionType` takes 1 argument, as its prototype declares, and 2 were given",
+        ),
+        (
+            "Unary = ctypes.CFUNCTYPE(c_int, c_int)\nUnary(abs)(value=1)\n",
+            "E0404 a `CFunctionType` is a C function, which takes positional arguments only",
+        ),
+        (
+            "Unary = ctypes.CFUNCTYPE(c_int, c_int)\nUnary(abs)('x')\n",
+            "E0404 argument 1 of `CFunctionType` is a str, where its `argtypes` take an `int`",
+        ),
+        (
+            "Unary = ctypes.CFUNCTYPE(c_int, c_int)\nlibc.abs(Unary(abs))\n",
+            "E0404 argument 1 of `libc.abs` is a CFunctionType, where its `argtypes` take an `int`",
         ),
         (
             "x = ctypes.Structure\n",

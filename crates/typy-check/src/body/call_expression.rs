@@ -162,6 +162,9 @@ impl BodyChecker<'_> {
                         self.call_value(class, arguments, keywords, span)
                     }
                     Type::Any => self.any_call(class, arguments, keywords, span),
+                    Type::CData(crate::ctypes::CData::Function(_)) => {
+                        self.function_pointer_call(class, arguments, keywords, span)
+                    }
                     _ => {
                         for argument in arguments {
                             self.expression(argument);

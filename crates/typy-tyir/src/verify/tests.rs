@@ -34,6 +34,7 @@ fn module(function: TyirFunction) -> TyirModule {
         allocator: crate::module::TyirAllocator::default(),
         foreign_libraries: Vec::new(),
         foreign_functions: Vec::new(),
+        callbacks: Vec::new(),
         cdata_classes: Vec::new(),
         library: None,
     }
@@ -507,6 +508,7 @@ fn every_operation() -> TyirModule {
         allocator: crate::module::TyirAllocator::default(),
         foreign_libraries: Vec::new(),
         foreign_functions: Vec::new(),
+        callbacks: Vec::new(),
         cdata_classes: Vec::new(),
         library: None,
     }
@@ -702,6 +704,7 @@ fn a_call_of_a_c_function_the_module_lacks_or_with_wrong_arguments_fails() {
                 library: 0,
                 parameters: vec![crate::library::CType::Int64],
                 result: Some(crate::library::CType::Int64),
+                indirect: false,
             });
         break_rule(&mut module);
         let found = message(&module);

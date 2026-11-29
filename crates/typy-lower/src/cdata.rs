@@ -82,6 +82,8 @@ impl CDataClasses {
                     format!("{}.{}", structure.module, structure.name),
                 )
             }
+            // A function pointer holds an address, as a pointer does (FFI-06).
+            CData::Function(_) => (CDataShape::Function, class.class_name()),
         };
         self.classes[index].1 = TyirCDataClass {
             name,
@@ -180,7 +182,8 @@ pub(crate) const fn ctypes_value(function: CtypesFunction) -> CtypesValue {
         CtypesFunction::Pointer
         | CtypesFunction::PointerType
         | CtypesFunction::Cast
-        | CtypesFunction::StringBuffer => CtypesValue::Function(function.name()),
+        | CtypesFunction::StringBuffer
+        | CtypesFunction::FunctionType => CtypesValue::Function(function.name()),
         CtypesFunction::Library => CtypesValue::Library,
         CtypesFunction::Loader => CtypesValue::Loader,
     }
@@ -219,7 +222,7 @@ fn field_of(ty: &Type, field: usize) -> StructureField {
 
 impl FunctionLowerer<'_> {
     /// Returns the address of `class`, as the runtime's functions take it.
-    fn class_address(&mut self, class: &CData, span: Span) -> ValueId {
+    pub(crate) fn class_address(&mut self, class: &CData, span: Span) -> ValueId {
         let index = self.cdata_classes.intern(class);
         self.constant(Constant::CDataClass(index), span)
     }
@@ -317,6 +320,7 @@ impl FunctionLowerer<'_> {
             | CDataExpr::Cast { .. }
             | CDataExpr::Address(_)
             | CDataExpr::LibraryName(_)
+            | CDataExpr::Callback(_)
             | CDataExpr::StringBuffer { .. }
             | CDataExpr::Slice { .. }) => self.made_expression(made, ty, span),
         }
@@ -552,7 +556,7 @@ impl FunctionLowerer<'_> {
             CData::Scalar(scalar) => self.write_scalar(place.value, *scalar, value, span),
             // A class the program makes as it runs may differ from the place's in length, which
             // the write checks (FFI-10).
-            CData::Pointer(_) => {
+            CData::Pointer(_) | CData::Function(_) => {
                 let ty = TyirType::Optional(OptionalBase::Object(TypeId::CDATA));
                 let pointer = self.optional_of(value, ty, span);
                 self.call_runtime(
