@@ -13,7 +13,7 @@ use crate::header::{
     BYTEARRAY_TYPE_ID, BYTES_TYPE_ID, DICT_TYPE_ID, DICT_VIEW_TYPE_ID, LIST_TYPE_ID, ObjectHeader,
     RANGE_TYPE_ID, SET_TYPE_ID, STR_TYPE_ID, TUPLE_TYPE_ID,
 };
-use crate::list::{ItemType, ListObject, objects_equal};
+use crate::list::{ItemType, ListObject};
 use crate::message::MessageBuffer;
 use crate::range::RangeObject;
 use crate::refcount::typy_rt_decrement;
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn typy_rt_any_contains(
                 let item_type = list.item_type();
                 let found = (0..list.length).any(|index| {
                     let object = item_type.object(list.item(index));
-                    let equal = objects_equal(value, object);
+                    let equal = crate::list::same_or_equal(value, object);
                     typy_rt_decrement(object);
                     equal
                 });
@@ -429,7 +429,7 @@ unsafe fn view_contains(
                     return false;
                 }
                 let object = value_type.object((*dict).value(position));
-                let equal = objects_equal(value, object);
+                let equal = crate::list::same_or_equal(value, object);
                 typy_rt_decrement(object);
                 equal
             }),

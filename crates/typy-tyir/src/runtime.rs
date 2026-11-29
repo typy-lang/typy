@@ -31,6 +31,8 @@ pub enum RuntimeFunction {
     FloatRatio,
     /// `float.is_integer()` (LIB-37).
     FloatIsInteger,
+    /// Whether two float items of a tuple are the same: equal, or of the same bits (ADR-0171).
+    FloatSame,
     /// `int.bit_length()` (LIB-37).
     IntBitLength,
     /// `int.bit_count()` (LIB-37).
@@ -840,7 +842,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 542] = [
+    pub const ALL: [Self; 543] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -861,6 +863,7 @@ impl RuntimeFunction {
         Self::FloatToInt,
         Self::FloatRatio,
         Self::FloatIsInteger,
+        Self::FloatSame,
         Self::IntBitLength,
         Self::IntBitCount,
         Self::IntToBytes,
@@ -1446,6 +1449,7 @@ impl RuntimeFunction {
                 signature(&[STR, Int], Int, true)
             }
             Self::CompareIntFloat => signature(&[Int, Float, Int], Bool, false),
+            Self::FloatSame => signature(FLOAT_FLOAT, Bool, false),
             Self::FloatDivide | Self::FloatFloorDivide | Self::FloatModulo | Self::FloatPower => {
                 signature(FLOAT_FLOAT, Float, true)
             }
@@ -2040,6 +2044,7 @@ impl RuntimeFunction {
             Self::FloatToInt => "float_to_int",
             Self::FloatRatio => "float_ratio",
             Self::FloatIsInteger => "float_is_integer",
+            Self::FloatSame => "float_same",
             Self::IntBitLength => "int_bit_length",
             Self::IntBitCount => "int_bit_count",
             Self::IntToBytes => "int_to_bytes",

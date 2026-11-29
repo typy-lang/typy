@@ -368,13 +368,13 @@ impl ItemType {
         match self.kind {
             ItemKind::Bool => left == right,
             ItemKind::NoneValue => true,
-            ItemKind::Float => f64::from_bits(left) == f64::from_bits(right),
+            ItemKind::Float => same_float(left, right),
             // SAFETY: the caller passes live `int` words.
             ItemKind::Int => unsafe {
                 crate::int::typy_rt_int_compare(left.cast_signed(), right.cast_signed(), equal_code)
             },
             // SAFETY: the caller passes pointers to live objects of one type.
-            ItemKind::Object => unsafe { objects_equal(pointer(left), pointer(right)) },
+            ItemKind::Object => unsafe { same_or_equal(pointer(left), pointer(right)) },
             // SAFETY: the caller passes the addresses of two live tuples of this layout.
             ItemKind::Tuple => unsafe { crate::tuple::equal(self.tuple, left, right) },
             _ => unreachable!("an optional item is compared by its base"),
@@ -688,7 +688,7 @@ pub(crate) unsafe fn values_equal(
     match (left_type.kind, right_type.kind) {
         (ItemKind::Object, ItemKind::Object) => {
             // SAFETY: the caller passes live objects.
-            unsafe { objects_equal(pointer(left), pointer(right)) }
+            unsafe { same_or_equal(pointer(left), pointer(right)) }
         }
         (ItemKind::Tuple, ItemKind::Tuple) => {
             // SAFETY: the caller passes live tuples of these layouts, whose items are live.
@@ -739,7 +739,7 @@ pub(crate) unsafe fn values_equal(
             // SAFETY: the caller passes live items of these types; each object is released.
             unsafe {
                 let (left, right) = (left_type.object(left), right_type.object(right));
-                let equal = objects_equal(left, right);
+                let equal = same_or_equal(left, right);
                 crate::refcount::typy_rt_decrement(left);
                 crate::refcount::typy_rt_decrement(right);
                 equal
@@ -782,6 +782,32 @@ pub(super) unsafe fn int_equals_float(word: u64, float: f64) -> bool {
             crate::int::typy_rt_int_compare(word.cast_signed(), converted, inline(0).unwrap_or(1));
         crate::refcount::typy_rt_int_decrement(converted);
         equal
+    }
+}
+
+/// Returns whether two float items are the same in a container: equal, or of the same bits,
+/// which is one value stored twice, as CPython finds a NaN by its identity (ADR-0171).
+#[allow(
+    clippy::float_cmp,
+    reason = "Python's `==` on floats is IEEE equality; the same bits stand for one value stored twice"
+)]
+pub(crate) fn same_float(left: u64, right: u64) -> bool {
+    left == right || f64::from_bits(left) == f64::from_bits(right)
+}
+
+/// Returns whether two objects are equal as a container compares its items: the same object,
+/// or two `float` objects of the same bits, before `==`, as CPython's
+/// `PyObject_RichCompareBool` tests identity first (ADR-0171).
+///
+/// # Safety
+///
+/// Each points to a live object with a valid header.
+pub(crate) unsafe fn same_or_equal(left: *mut ObjectHeader, right: *mut ObjectHeader) -> bool {
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        core::ptr::eq(left, right)
+            || crate::boxed::same_float_objects(left, right)
+            || objects_equal(left, right)
     }
 }
 

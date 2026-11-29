@@ -211,6 +211,21 @@ pub(crate) unsafe fn holds_number(object: *mut ObjectHeader) -> bool {
     )
 }
 
+/// Returns whether two objects are both `float` objects of the same bits, one value stored
+/// twice, which a container takes for the same object (ADR-0171).
+///
+/// # Safety
+///
+/// Each points to a live object with a valid header.
+pub(crate) unsafe fn same_float_objects(left: *mut ObjectHeader, right: *mut ObjectHeader) -> bool {
+    // SAFETY: the caller's guarantee; each is read as a `float` only once its type says so.
+    unsafe {
+        (*left).type_id == BOXED_FLOAT_TYPE_ID
+            && (*right).type_id == BOXED_FLOAT_TYPE_ID
+            && typy_rt_unbox_float(left).to_bits() == typy_rt_unbox_float(right).to_bits()
+    }
+}
+
 /// Returns whether two objects hold equal numbers, as `==` compares an `int`, a `float` and a
 /// `bool` in CPython: exactly, so a large `int` equals a `float` only when its value is that
 /// `float`'s.

@@ -31,7 +31,8 @@ mod tests;
 pub(crate) use aggregate::{typy_rt_list_any, typy_rt_list_extreme};
 pub(crate) use aggregate::{typy_rt_list_sort, typy_rt_list_sort_keyed};
 pub(crate) use item::{
-    ItemKind, ItemType, OPEN_ITEMS, is_whole, objects_equal, values_equal, values_order,
+    ItemKind, ItemType, OPEN_ITEMS, is_whole, objects_equal, same_float, same_or_equal,
+    values_equal, values_order,
 };
 pub(crate) use methods::typy_rt_list_reverse;
 pub(crate) use methods::{

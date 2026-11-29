@@ -500,6 +500,12 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A container finds an item by its identity before `==`, as CPython does:
+  a NaN stored in a list, a tuple, a set or a dict is found where it is,
+  `[x] == [x]` holds, and a dict keeps one entry for a NaN key; an instance
+  whose `__eq__` is false is found too. `x == x` stays false for a NaN. Two
+  NaNs made apart have the same bits, so TyPy takes them for one value,
+  where CPython keeps them apart (EXP-07, ADR-0171).
 - A class body reads a class variable an earlier statement gave a value by
   its bare name, as in `b = a + 1` or `doubled = [v * 2 for v in values]`,
   as CPython does, where it said the name is not defined (CLS-11).

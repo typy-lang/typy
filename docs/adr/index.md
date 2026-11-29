@@ -176,3 +176,4 @@ supersedes it.
 | [ADR-0168](0168-write-python-lines-as-dwarf-declaring-variables-by-one-llvm-call.md) | Write Python lines as DWARF, declaring variables by one LLVM call | Accepted | 2026-11-29 |
 | [ADR-0169](0169-build-with-the-runtime-that-addresssanitizer-instruments.md) | Build with the runtime that AddressSanitizer instruments | Accepted | 2026-11-29 |
 | [ADR-0170](0170-free-a-long-chain-on-a-stack-of-bounded-depth.md) | Free a long chain on a stack of bounded depth | Accepted | 2026-11-29 |
+| [ADR-0171](0171-find-a-containers-item-by-its-identity-first-a-float-by-its-bits.md) | Find a container's item by its identity first, a float by its bits | Accepted | 2026-11-29 |

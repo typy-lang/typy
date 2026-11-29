@@ -369,7 +369,7 @@ fn nothing_is_set_while_the_exception_of_a_slot_waits() {
 }
 
 #[test]
-fn a_nan_key_is_never_found_again() {
+fn a_nan_key_stored_twice_is_one_entry_found_by_its_bits() {
     let float = word(ItemKind::Float as i64);
     let dict = typy_rt_dict_new(float, 0, float, 0, word(0));
     // SAFETY: the dict is live; a float needs no reference.
@@ -379,13 +379,10 @@ fn a_nan_key_is_never_found_again() {
         typy_rt_dict_set(dict, nan, 2.0_f64.to_bits());
         typy_rt_dict_set(dict, (-0.0_f64).to_bits(), 3.0_f64.to_bits());
         typy_rt_dict_set(dict, 0.0_f64.to_bits(), 4.0_f64.to_bits());
-        assert_eq!(repr(dict), "{nan: 1.0, nan: 2.0, -0.0: 4.0}");
-        let popped = typy_rt_dict_popitem(dict);
-        assert_eq!(inline_value(popped.value), 2);
-        let popped = typy_rt_dict_popitem(dict);
-        assert_eq!(inline_value(popped.value), 1);
-        assert_eq!(repr(dict), "{nan: 1.0}");
-        assert!(!typy_rt_dict_contains(dict, nan));
+        assert_eq!(repr(dict), "{nan: 2.0, -0.0: 4.0}");
+        assert!(typy_rt_dict_contains(dict, nan));
+        // A NaN of other bits is another value, as another NaN object is in CPython.
+        assert!(!typy_rt_dict_contains(dict, (-f64::NAN).to_bits()));
     }
     release(dict);
 }

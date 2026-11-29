@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.209 |
+| Version | 2.210 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -858,7 +858,15 @@ instead, as a loop that tests each item with `truth` and leaves at the first
 true item, or the first false one for `all`, releasing the iterator on
 either way out, so a generator runs no further than CPython runs it
 (LIB-02). `reversed` of a class instance is refused with E0201 while
-`__reversed__` is planned (CLS-57).
+`__reversed__` is planned (CLS-57). A container compares its items as
+CPython's `PyObject_RichCompareBool` does, identity first: the runtime's
+`ItemType::equal` and `values_equal` call `same_or_equal`, the same address
+or two `float` objects of the same bits before `objects_equal`, and two
+float items are the same when their bits or their values are equal;
+generated code compares tuple items in `==`, the orders and `in` through
+`FunctionLowerer::same_or_equal`, so a NaN, or an instance whose `__eq__`
+is false, is found where it is stored, while `==` itself is unchanged
+(ADR-0171).
 
 The builtins of LIB-28 follow the same path through `body/number_call.rs`.
 `pow(a, b)` is checked as the expression `a ** b`, so it keeps the rule of

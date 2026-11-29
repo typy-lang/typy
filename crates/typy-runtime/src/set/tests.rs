@@ -443,8 +443,12 @@ fn float_items_hash_and_order_as_in_cpython() {
             typy_rt_set_add(set, value.to_bits());
         }
         assert_eq!(repr(set), "{0.1, 1.5, 0.0, 2.5, inf, 1e+300, -2.0}");
+        // One NaN value added twice is one item, as one NaN object is in CPython; a NaN of
+        // other bits is another item, as another NaN object is (ADR-0171).
         typy_rt_set_add(set, f64::NAN.to_bits());
         typy_rt_set_add(set, f64::NAN.to_bits());
+        assert_eq!(inline_value(typy_rt_set_length(set)), 8);
+        typy_rt_set_add(set, (-f64::NAN).to_bits());
         assert_eq!(inline_value(typy_rt_set_length(set)), 9);
     }
     release(set);

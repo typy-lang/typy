@@ -304,6 +304,7 @@ nav:
           - adr/0168-write-python-lines-as-dwarf-declaring-variables-by-one-llvm-call.md
           - adr/0169-build-with-the-runtime-that-addresssanitizer-instruments.md
           - adr/0170-free-a-long-chain-on-a-stack-of-bounded-depth.md
+          - adr/0171-find-a-containers-item-by-its-identity-first-a-float-by-its-bits.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

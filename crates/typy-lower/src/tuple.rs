@@ -324,7 +324,7 @@ impl FunctionLowerer<'_> {
         {
             let a = self.borrowed_item(left, index, left_type, span);
             let b = self.borrowed_item(right, index, right_type, span);
-            let equal = self.compare(CompareOperator::Eq, a, b, span);
+            let equal = self.same_or_equal(a, b, span);
             let next = self.builder.create_block();
             let differ = self.builder.create_block();
             self.builder.terminate(Terminator::Branch {

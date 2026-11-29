@@ -141,7 +141,7 @@ impl FunctionLowerer<'_> {
         let found = self.builder.add_block_parameter(join, TyirType::Bool);
         for (index, ty) in items.into_iter().enumerate() {
             let candidate = self.tuple_item(Self::borrowed(tuple.value, tuple.ty), index, ty, span);
-            let equal = self.compare(CompareOperator::Eq, item, candidate, span);
+            let equal = self.same_or_equal(item, candidate, span);
             let next = self.builder.create_block();
             let yes = self.constant(Constant::Bool(true), span);
             let hit = self.builder.create_block();
@@ -164,6 +164,55 @@ impl FunctionLowerer<'_> {
         });
         self.builder.switch_to(join);
         found
+    }
+
+    /// Returns whether two items of a tuple are the same as CPython's containers find them: the
+    /// same object, or two floats of the same bits, before `==`, as `PyObject_RichCompareBool`
+    /// tests identity first, so a NaN, or an instance whose `__eq__` is false, is found
+    /// (ADR-0171).
+    pub(crate) fn same_or_equal(&mut self, left: Lowered, right: Lowered, span: Span) -> ValueId {
+        if left.ty == TyirType::Float && right.ty == TyirType::Float {
+            return self
+                .call_runtime(
+                    RuntimeFunction::FloatSame,
+                    vec![left.value, right.value],
+                    span,
+                )
+                .value;
+        }
+        let objects = matches!(
+            left.ty,
+            TyirType::Object(_) | TyirType::Optional(OptionalBase::Object(_))
+        );
+        if !objects || left.ty != right.ty {
+            return self.compare(CompareOperator::Eq, left, right, span);
+        }
+        let same = self.identity(true, left, right, span);
+        let (hit, test, join) = (
+            self.builder.create_block(),
+            self.builder.create_block(),
+            self.builder.create_block(),
+        );
+        let result = self.builder.add_block_parameter(join, TyirType::Bool);
+        self.builder.terminate(Terminator::Branch {
+            condition: same,
+            then: hit,
+            otherwise: test,
+        });
+        self.builder.switch_to(hit);
+        let yes = self.constant(Constant::Bool(true), span);
+        self.builder.terminate(Terminator::Jump {
+            target: join,
+            arguments: vec![yes],
+        });
+        self.builder.switch_to(test);
+        let equal = self.compare(CompareOperator::Eq, left, right, span);
+        self.builder.terminate(Terminator::Jump {
+            target: join,
+            arguments: vec![equal],
+        });
+        self.builder.switch_to(join);
+        result
     }
 
     /// Returns `left is right`, or `left is not right` when `is` is false.

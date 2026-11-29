@@ -148,6 +148,13 @@ fn out_of_range() -> *mut ExceptionObject {
     exception
 }
 
+/// Returns whether two float items of a tuple are the same, as a container compares them:
+/// equal, or of the same bits, one value stored twice (ADR-0171).
+#[unsafe(no_mangle)]
+pub extern "C" fn typy_rt_float_same(left: f64, right: f64) -> bool {
+    crate::list::same_float(left.to_bits(), right.to_bits())
+}
+
 /// Returns `abs(value)`.
 #[unsafe(no_mangle)]
 pub extern "C" fn typy_rt_float_absolute(value: f64) -> f64 {
