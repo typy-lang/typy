@@ -6,12 +6,15 @@
 )]
 
 use crate::Raising;
-use crate::exception::{ExceptionKind, raise};
+use crate::exception::{ExceptionKind, ExceptionObject, raise};
 use crate::int::ZERO_DIVISION;
 use crate::libm::{absolute, copy_sign, floor, fmod, pow};
 
 /// CPython reports a result too large for a double with the text of `ERANGE`.
 pub(crate) const OUT_OF_RANGE: &str = "(34, 'Numerical result out of range')";
+
+/// The C library's error number of a result out of range.
+const ERANGE: i32 = 34;
 
 fn zero_division() -> Raising<f64> {
     Raising::error(0.0, raise(ExceptionKind::ZeroDivisionError, ZERO_DIVISION))
@@ -131,9 +134,18 @@ pub(crate) fn float_power(base: f64, exponent: f64) -> Raising<f64> {
     }
     let result = pow(size, exponent);
     if result.is_infinite() {
-        return Raising::error(0.0, raise(ExceptionKind::OverflowError, OUT_OF_RANGE));
+        return Raising::error(0.0, out_of_range());
     }
     Raising::ok(if negate { -result } else { result })
+}
+
+/// Returns the `OverflowError` of a power too large for a double, holding the arguments
+/// `(34, 'Numerical result out of range')`, the `errno` and the text of the C library's
+/// `ERANGE`, as CPython's does, which `str` writes as that tuple (EXC-08).
+fn out_of_range() -> *mut ExceptionObject {
+    let exception = raise(ExceptionKind::OverflowError, OUT_OF_RANGE);
+    crate::text_file::set_errno_arguments(exception, ERANGE);
+    exception
 }
 
 /// Returns `abs(value)`.

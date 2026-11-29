@@ -228,6 +228,14 @@ impl BodyChecker<'_> {
         if let Some(class) = receiver.ty.class_id() {
             return self.instance_method_call(receiver, class, name, arguments, keywords, span);
         }
+        // A `bool` is an `int` in CPython and has every method of one, called on 0 or 1
+        // (DAT-19).
+        let receiver = if receiver.ty == Type::Bool && Method::of(&Type::Int, &name.name).is_some()
+        {
+            Self::int_of_bool(receiver)
+        } else {
+            receiver
+        };
         let Some(method) = Method::of(&receiver.ty, &name.name) else {
             return self.unknown_method(&receiver.ty, name, span);
         };

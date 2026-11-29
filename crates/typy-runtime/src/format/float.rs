@@ -49,6 +49,18 @@ fn parts(value: f64) -> (u64, i64) {
 
 /// Returns `value * 10^power` rounded to an integer, a half to the even one.
 fn scaled(value: f64, power: i64) -> Limbs {
+    let (numerator, denominator) = fraction(value, power);
+    round_quotient(numerator.as_slice(), denominator.as_slice())
+}
+
+/// Returns `value * 10^power` with its fraction dropped.
+fn truncated(value: f64, power: i64) -> Limbs {
+    let (numerator, denominator) = fraction(value, power);
+    crate::int::natural::divide(numerator.as_slice(), denominator.as_slice()).0
+}
+
+/// Returns `value * 10^power` exactly, as a numerator and a denominator.
+fn fraction(value: f64, power: i64) -> (Limbs, Limbs) {
     let (mantissa, exponent) = parts(value);
     let mut numerator = Limbs::from_slice(&[mantissa]);
     let mut denominator = Limbs::from_slice(&[1]);
@@ -63,7 +75,7 @@ fn scaled(value: f64, power: i64) -> Limbs {
     } else {
         denominator = crate::int::natural::multiply(denominator.as_slice(), ten.as_slice());
     }
-    round_quotient(numerator.as_slice(), denominator.as_slice())
+    (numerator, denominator)
 }
 
 /// Returns the decimal digits of a natural number, most significant first; zero has none.
@@ -125,34 +137,37 @@ fn shortest_digits(value: f64) -> Digits {
 }
 
 /// Returns `count` significant digits of `value`, positive and finite, rounded half to even.
+/// The shortest digits only guess where the point is: `1e23` reads back from `1e+23`, but the
+/// double is 99999999999999991611392, a digit shorter. So the point is fixed by the exact
+/// value with its fraction dropped, and the digits are rounded only once it is known.
 fn significant(value: f64, count: usize) -> Digits {
     let count = i64::try_from(count).unwrap_or(i64::MAX);
+    let low = power_of_ten((count - 1).unsigned_abs());
+    let high = power_of_ten(count.unsigned_abs());
     let mut point = shortest(value).point();
     loop {
-        let rounded = scaled(value, count - point);
-        let low = power_of_ten((count - 1).unsigned_abs());
-        let high = power_of_ten(count.unsigned_abs());
-        if compare(rounded.as_slice(), low.as_slice()).is_lt() {
+        let whole = truncated(value, count - point);
+        if compare(whole.as_slice(), low.as_slice()).is_lt() {
             point -= 1;
-            continue;
+        } else if compare(whole.as_slice(), high.as_slice()).is_ge() {
+            point += 1;
+        } else {
+            break;
         }
-        match compare(rounded.as_slice(), high.as_slice()) {
-            core::cmp::Ordering::Greater => point += 1,
-            core::cmp::Ordering::Equal => {
-                let mut digits = StrBuilder::with_capacity(1);
-                digits.push(1);
-                return Digits {
-                    digits,
-                    point: point + 1,
-                };
-            }
-            core::cmp::Ordering::Less => {
-                return Digits {
-                    digits: trimmed(decimal(rounded.as_slice())),
-                    point,
-                };
-            }
-        }
+    }
+    let rounded = scaled(value, count - point);
+    // Rounding up `99...9.5` carries into one more digit.
+    if compare(rounded.as_slice(), high.as_slice()).is_eq() {
+        let mut digits = StrBuilder::with_capacity(1);
+        digits.push(1);
+        return Digits {
+            digits,
+            point: point + 1,
+        };
+    }
+    Digits {
+        digits: trimmed(decimal(rounded.as_slice())),
+        point,
     }
 }
 
