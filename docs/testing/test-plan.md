@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.130 |
+| Version | 1.131 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-30 |
@@ -693,7 +693,7 @@ that the specification does not define.
 | DOC-02 | 0.2 | Static, IT | `make docs-lint`; every rule ID on the pages is checked to exist by `make traceability`; samples by DOC-04 |
 | DOC-03 | 0.2 | IT | `crates/typy-conformance/tests/integration/documentation.rs` lists every active code of the registry and fails when `docs/diagnostics/troubleshooting.md` has no section for one |
 | DOC-04 | 0.2 | IT | `crates/typy-conformance/tests/integration/documentation.rs` extracts every `python` sample from the user documentation, every page under `docs/` outside the engineering documents' directories, with the outcome its `typy-expect` comment states, and judges it as a conformance test: a rejected sample by its code and place, an accepted one by running it and comparing with CPython |
-| DOC-05 | 0.6 | Static, IT | `make docs`, which `make check` runs: `scripts/build-docs.sh` builds the site with Zensical in strict mode, which fails on a link to a page or an anchor that does not exist; then `scripts/check-docs-nav.py` fails on a page under `docs/` that the `nav` of `mkdocs.yml` leaves out and on a `nav` entry with no page; `.github/workflows/pages.yml` publishes the build of each release |
+| DOC-05 | 0.6 | Static, IT | `make docs`, which `make check` runs for a change to the documents: `scripts/build-docs.sh` builds the site with Zensical in strict mode, which fails on a link to a page or an anchor that does not exist; then `scripts/check-docs-nav.py` fails on a page under `docs/` that the `nav` of `mkdocs.yml` leaves out and on a `nav` entry with no page; `.github/workflows/pages.yml` publishes the build of each release |
 | DOC-06 | 1.0 | E2E | The release workflow fetches every page address of the documentation's navigation at <https://typy-lang.org> and checks that each redirects to the same page at <https://docs.typy-lang.org>, and that the landing page links to both sites |
 | NFR-01 | 0.1 | IT | `crates/typy-driver/tests/integration/size.rs`: hello world, `--release-small`, linked statically with musl, run, and under 100 KB (75 KB in 0.1, 17 KB stripped) |
 | NFR-02 | 0.1 | Static | `make runtime-size`, `scripts/check-runtime-size.py`: a hello world built with `--release-small` and linked for each target with a link map; the runtime sections linked are under 48 KB, and under 32 KB less the large-integer sections (10.3 KB and 10.3 KB in 0.2, ADR-0009) |
@@ -705,7 +705,7 @@ that the specification does not define.
 | NFR-08 | 0.1 | IT | `tests/sanitized.rs`, run by `make check-full`: the conformance suite under LeakSanitizer |
 | NFR-09 | 0.1 | Fuzz | `make fuzz`, target `stages` over parsing, checking and lowering; 30 minutes with zero crashes before a release |
 | NFR-10 | 0.1 | IT | Coverage report of `typy-conformance`: an accepted and a rejected test per requirement |
-| NFR-11 | 0.10 | CI gate | `make coverage-branches`, run by `make check-full`, and `make coverage-quick`, run by `make check` without the conformance suite's sanitizer, other-architecture and determinism runs: `cargo llvm-cov` with the pinned nightly over the compiler and runtime crates, with subprocesses, at least 96 percent of lines and of branches (97.6 and 95.1 in 0.1, 97.9 and 97.2 when the gate rose to 96) |
+| NFR-11 | 0.10 | CI gate | `make coverage-branches`, run by `make check-full`, and `make coverage-quick`, run by `make check-push` before every push without the conformance suite's sanitizer, other-architecture and determinism runs: `cargo llvm-cov` with the pinned nightly over the compiler and runtime crates, with subprocesses, at least 96 percent of lines and of branches (97.6 and 95.1 in 0.1, 97.9 and 97.2 when the gate rose to 96) |
 | NFR-12 | 0.2 | UT | `typy-runtime` layout test: `size_of::<ObjectHeader>() == 8` |
 | NFR-13 | 0.2 | UT | `typy-runtime` list test: a million `int` values appended one at a time; the list and its buffer take at most 8.5 MB |
 | NFR-14 | 1.0 | Benchmark | `tests/bench/build_time.py`: peak memory of each build within 1 GB |

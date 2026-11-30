@@ -90,6 +90,13 @@ impl Suite {
     pub fn run(&self, root: &Utf8Path) -> std::io::Result<Report> {
         let mut files = Vec::new();
         collect(root, &mut files)?;
+        Ok(self.run_files(files))
+    }
+
+    /// Judges the test files `files`, several at a time, and returns the report: the files a
+    /// change touches, which a commit checks alone (ADR-0175).
+    #[must_use]
+    pub fn run_files(&self, mut files: Vec<Utf8PathBuf>) -> Report {
         files.sort();
         let next = AtomicUsize::new(0);
         let results = Mutex::new(Vec::new());
@@ -124,7 +131,7 @@ impl Suite {
             }
             report.results.push((path, verdict));
         }
-        Ok(report)
+        report
     }
 
     /// Judges one file.

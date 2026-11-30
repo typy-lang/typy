@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy development guide |
-| Version | 0.36 |
+| Version | 0.37 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-30 |
@@ -37,10 +37,10 @@ make check
 ```
 
 `make hooks` points Git at `.githooks`, so every commit runs `make check`
-and every push `make check-full`. `make dev` builds the dev image the first
-time, which downloads Rust, TyPy's build of LLVM, the cargo tools and Node,
-and starts the `dev` service. `make check` runs the gate once to show the
-set-up works.
+and every push `make check-push` (ADR-0175). `make dev` builds the dev
+image the first time, which downloads Rust, TyPy's build of LLVM, the
+cargo tools and Node, and starts the `dev` service. `make check` runs the
+gate once to show the set-up works.
 
 To work in VS Code, open the folder and run "Dev Containers: Reopen in
 Container". VS Code attaches to the same `dev` service.
@@ -87,15 +87,19 @@ The `macos-15` job of CI does the same on every pull request.
 | `make stdlib-names` | Writes `crates/typy-source/src/stdlib_names.rs`, the standard library module names of CPython 3.12 to 3.15, which the loader leaves to the checker (LIB-08); `make check` runs `make stdlib-names-check` |
 | `make typeshed` | Fetches, once, the standard library stubs of the typeshed revision `crates/typy-stdlib/typeshed-revision` pins, about 3 MB, into `/var/cache/typy/typeshed` |
 | `make stdlib-signatures` | Fails when a standard library module of `crates/typy-stdlib/lib` differs from typeshed's stub of it beyond the differences `crates/typy-stdlib/signature-differences.toml` lists with their reasons (ADR-0097); `make check` runs it |
-| `make check` | Runs the sweep below, then the gate of each commit, quickest checks first so a mistake stops it in seconds: formatting, the ASCII check, the Markdown lint, the traceability check, the signature check of the standard library modules, the site build, the checks of the tables taken from CPython and glibc, the diagrams, Clippy, the runtime size check, and last the tests with line and branch coverage, but the conformance suite's sanitizer, other-architecture and determinism runs; the pre-commit hook runs it |
-| `make check-full` | Runs the whole quality gate: `make check` with every test, the three conformance runs included; the pre-push hook and CI run it |
+| `make check` | Runs the gate of a commit, `scripts/gate.sh`: the checks and tests of the files that differ from `HEAD`, without coverage. Always the sweep below, the formatting and the ASCII check; the traceability check for code, documents or tests; the Markdown lint and the site build for a document, and the diagrams for a diagram; the signature check for a module of `typy-stdlib`; the table checks and Clippy for the code, and the runtime size check for the runtime and the code generator. Then `make test-quick` for a change to the code, the changed conformance tests alone, or the documentation's samples for a document. A change to the Makefile, a script, a hook, CI or the dev container, or no change, runs every check (ADR-0175); the pre-commit hook runs it |
+| `make check-push` | Runs every static check, then every test with line and branch coverage but the conformance suite's sanitizer, other-architecture and determinism passes; the pre-push hook runs it |
+| `make check-full` | Runs the whole quality gate: `make check-push` with the three conformance passes; CI runs it, and a developer before a push that changes what those passes check |
+| `make test-quick` | Runs every test on the debug build without coverage, but the three conformance passes |
+| `make test-conformance` | Judges the conformance tests `TYPY_CONFORMANCE_ONLY` names, one path per line, or the whole suite |
+| `make test-samples` | Checks every Python sample of the user documentation against the compiler (DOC-04) |
 | `make fmt` | Formats the Rust code |
 | `make lint` | Runs Clippy on every crate and test, with warnings as errors |
 | `make type` | Type checks every crate and test |
 | `make test` | Runs the unit tests with `cargo nextest` |
 | `make coverage` | Runs the tests with coverage on the stable toolchain and fails below 96 percent of lines |
 | `make coverage-branches` | Runs every test with coverage on the pinned nightly toolchain and fails below 96 percent of lines or of branches (NFR-11); `make check-full` runs it |
-| `make coverage-quick` | Runs `make coverage-branches` without the conformance suite's sanitizer, other-architecture and determinism runs; `make check` runs it |
+| `make coverage-quick` | Runs `make coverage-branches` without the conformance suite's sanitizer, other-architecture and determinism runs; `make check-push` runs it |
 | `make test-int` | Runs the integration tests: the conformance suite and its sanitizer run, the golden files and the pipeline |
 | `make test-e2e` | Runs the end-to-end tests of the `typy` executable |
 | `make test-all` | Runs `make test` and `make miri` |
@@ -156,7 +160,7 @@ samples (DOC-04).
 | --- | --- |
 | `.devcontainer/` | The dev image, and the compose file with the `dev` and `diagrams` services |
 | `.github/` | The CI, release and code scanning workflows, Dependabot's settings and the pull request template |
-| `.githooks/` | The pre-commit hook, which runs `make check`, and the pre-push hook, which runs `make check-full` |
+| `.githooks/` | The pre-commit hook, which runs `make check`, and the pre-push hook, which runs `make check-push` |
 | `docs/` | The user documentation, whose sections `docs/index.md` lists: `tutorial/`, `reference/`, `library/`, `using/`, `extending/` and `diagnostics/`; and the engineering documents, listed with their status in `docs/engineering.md` |
 | `docs/diagrams/` | PlantUML sources, the shared `style.puml`, and the rendered SVG of each |
 | `fuzz/` | The fuzz targets, a Cargo workspace of their own that builds with the pinned nightly |
@@ -231,7 +235,8 @@ installed on the host.
 
 ## 7. Commits
 
-- The quality gate passes before every commit; the pre-commit hook runs it.
+- The gate of a commit passes before every commit, and the gate of a push
+  before every push; the hooks run them (ADR-0175).
 - One change per commit, small enough to review alone, with its tests and
   documents.
 - The subject says what the change does, in the imperative and in ASCII:

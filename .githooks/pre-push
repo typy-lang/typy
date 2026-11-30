@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the whole quality gate in the containers before every push, with the conformance
-# passes the gate of each commit leaves out.
+# Runs the gate of a push in the containers: every check, and every test with line and branch
+# coverage but the conformance suite's sanitizer, other-architecture and determinism passes,
+# which CI runs with the rest of the whole gate (ADR-0175).
 set -euo pipefail
-exec make --no-print-directory check-full
+exec make --no-print-directory check-push

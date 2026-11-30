@@ -180,3 +180,4 @@ supersedes it.
 | [ADR-0172](0172-refer-to-the-classes-behind-a-fields-pointers-without-holding-them.md) | Refer to the classes behind a field's pointers without holding them | Accepted | 2026-11-29 |
 | [ADR-0173](0173-run-the-compiler-on-a-stack-of-1-gib.md) | Run the compiler on a stack of 1 GiB | Accepted | 2026-11-30 |
 | [ADR-0174](0174-serve-the-documentation-and-the-packages-from-subdomains.md) | Serve the documentation and the packages from subdomains | Accepted | 2026-11-30 |
+| [ADR-0175](0175-check-each-commit-by-what-it-changes.md) | Check each commit by what it changes | Accepted | 2026-11-30 |

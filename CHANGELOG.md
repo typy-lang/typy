@@ -6,6 +6,14 @@ All notable changes to TyPy are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The pre-commit hook runs the checks and tests of the files a commit
+  changes, without coverage: a change to the documents takes about two
+  minutes, and a change to the code runs every test on the debug build. The
+  pre-push hook runs `make check-push`, every check and every test with
+  line and branch coverage, and CI runs `make check-full` (ADR-0175).
+
 ## [0.13.0] - 2026-11-30
 
 ### Added

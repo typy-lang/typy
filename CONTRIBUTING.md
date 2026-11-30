@@ -17,8 +17,9 @@ copy into TyPy.
 1. Run `make hooks` once, so every commit runs the quality gate.
 2. Make one change: the code, its tests and the documents it touches,
    together. A defect gets a failing test before the fix.
-3. Run `make check`, which the pre-commit hook runs too, and `make check-full`
-   before you push. Both shall pass.
+3. Run `make check`, which the pre-commit hook runs too, and
+   `make check-push`, which the pre-push hook runs. Both shall pass; CI runs
+   `make check-full`.
 4. Commit with a subject in the imperative that says what the change does,
    such as "Add negative indexes to str". Name the requirement or decision
    in the body when the subject does not.

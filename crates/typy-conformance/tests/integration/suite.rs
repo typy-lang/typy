@@ -24,12 +24,28 @@ fn workspace() -> Utf8PathBuf {
     Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn run() -> Report {
+/// Returns the test files `TYPY_CONFORMANCE_ONLY` names, one path from the workspace per line,
+/// which the gate of a commit that changes only them sets; `None` runs the whole suite
+/// (ADR-0175).
+fn only() -> Option<Vec<Utf8PathBuf>> {
+    let list = std::env::var("TYPY_CONFORMANCE_ONLY").ok()?;
+    let files: Vec<Utf8PathBuf> = list
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| workspace().join(line))
+        .collect();
+    (!files.is_empty()).then_some(files)
+}
+
+fn run(only: Option<Vec<Utf8PathBuf>>) -> Report {
     let target = option_env!("CARGO_TARGET_DIR")
         .map_or_else(|| workspace().join("target"), Utf8PathBuf::from);
-    Suite::new(target.join("debug/typy"))
-        .run(&workspace().join("tests/conformance"))
-        .unwrap()
+    let suite = Suite::new(target.join("debug/typy"));
+    match only {
+        Some(files) => suite.run_files(files),
+        None => suite.run(&workspace().join("tests/conformance")).unwrap(),
+    }
 }
 
 /// The releases whose requirements the suite must cover: every one up to the version being
@@ -56,13 +72,20 @@ fn planned_requirements() -> BTreeSet<String> {
 
 #[test]
 fn every_conformance_test_passes_and_every_planned_requirement_has_both_kinds() {
-    let report = run();
+    let only = only();
+    // A commit's own files are judged alone, and the whole suite judges the coverage of the
+    // requirements before a push.
+    let judges_coverage = only.is_none();
+    let report = run(only);
     let problems: Vec<String> = report
         .problems()
         .iter()
         .map(|(path, verdict)| format!("{path}: {verdict}"))
         .collect();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+    if !judges_coverage {
+        return;
+    }
     let mut missing = Vec::new();
     for id in planned_requirements() {
         let coverage = report.coverage.get(&id).copied().unwrap_or_default();

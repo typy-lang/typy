@@ -8,14 +8,15 @@ COMPOSE := USER_UID=$(shell id -u) USER_GID=$(shell id -g) \
 	docker compose -f .devcontainer/compose.yaml
 # CARGO_PROFILE_DEV_DEBUG and NEXTEST_PROFILE pass through when set, so a
 # debugging session can build with full debug information and a CI job can
-# choose nextest's `ci` profile, which runs every test.
-EXEC := $(COMPOSE) exec -T -e CARGO_PROFILE_DEV_DEBUG -e NEXTEST_PROFILE dev
+# choose nextest's `ci` profile, which runs every test; TYPY_CONFORMANCE_ONLY
+# names the conformance tests the gate of a commit judges alone (ADR-0175).
+EXEC := $(COMPOSE) exec -T -e CARGO_PROFILE_DEV_DEBUG -e NEXTEST_PROFILE -e TYPY_CONFORMANCE_ONLY dev
 DIAGRAMS := $(filter-out docs/diagrams/style.puml,$(wildcard docs/diagrams/*.puml))
 MARKDOWN := "**/*.md" "\#.tmp/**" "\#target/**" "\#dist/**" "\#site/**"
 
 
 .PHONY: dev image shell runtime fmt fmt-check lint type test coverage sweep docs docs-lint ascii-check traceability test-int test-e2e test-all \
-	build dist bless typeshed stdlib-signatures bench-peers bench-compare bench-agreement corpus corpus-select corpus-check coverage-branches coverage-quick miri fuzz runtime-size diagrams diagrams-check unicode-tables unicode-tables-check format-cases format-cases-check stdlib-names stdlib-names-check errno-texts errno-texts-check mutants mutants-package bench check check-full hooks clean
+	build dist bless typeshed stdlib-signatures bench-peers bench-compare bench-agreement corpus corpus-select corpus-check coverage-branches coverage-quick miri fuzz runtime-size diagrams diagrams-check unicode-tables unicode-tables-check format-cases format-cases-check stdlib-names stdlib-names-check errno-texts errno-texts-check mutants mutants-package bench check check-push check-full test-quick test-conformance test-samples hooks clean
 
 dev: ## Start the dev service, building its image the first time
 ifneq ($(EXEC),)
@@ -56,6 +57,16 @@ test-int: build ## Run the integration tests: the conformance suite, its sanitiz
 
 test-e2e: runtime ## Run the end-to-end tests of the typy executable
 	@$(EXEC) cargo nextest run -p typy-cli --test end_to_end --locked
+
+test-quick: build ## Run every test without coverage but the conformance suite's sanitizer, other-architecture and determinism passes; the gate of a commit that changes the code runs it
+	@$(EXEC) cargo nextest run --workspace --locked \
+		-E 'not (test(/^sanitized::/) | test(/^other_architecture::/) | test(/^determinism::/))'
+
+test-conformance: build ## Judge the conformance tests TYPY_CONFORMANCE_ONLY names, one per line, or the whole suite
+	@$(EXEC) cargo nextest run -p typy-conformance --test integration --locked -E 'test(/^suite::/)'
+
+test-samples: build ## Check every Python sample of the user documentation against the compiler (DOC-04)
+	@$(EXEC) cargo nextest run -p typy-conformance --test integration --locked -E 'test(/^documentation::/)'
 
 test-all: test miri ## Run every test level that runs on each commit, and Miri
 coverage: build ## Run the tests with coverage; fail below 96 percent of lines (NFR-11)
@@ -183,8 +194,11 @@ errno-texts-check: dev ## Fail when the committed table of error texts differs f
 # seconds; Clippy and the build follow, and the tests with coverage, the longest step, run last.
 STATIC_CHECKS = sweep fmt-check ascii-check docs-lint traceability stdlib-signatures docs unicode-tables-check format-cases-check stdlib-names-check errno-texts-check diagrams-check lint runtime-size
 
-check: $(STATIC_CHECKS) coverage-quick ## Run the gate of every commit: every check, and every test but three passes of the conformance suite
-check-full: $(STATIC_CHECKS) coverage-branches ## Run the whole quality gate, every test included, before a push and in CI
+check: ## Run the gate of a commit: the checks and tests of the files it changes, without coverage (ADR-0175)
+	@scripts/gate.sh
+
+check-push: $(STATIC_CHECKS) coverage-quick ## Run the gate of a push: every check, and every test with coverage but three passes of the conformance suite
+check-full: $(STATIC_CHECKS) coverage-branches ## Run the whole quality gate, every test included, in CI
 
 hooks: ## Use the hooks in .githooks for this clone
 	git config core.hooksPath .githooks
