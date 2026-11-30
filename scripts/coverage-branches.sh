@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Measures line and branch coverage of the compiler and runtime with the
 # pinned nightly toolchain, which branch coverage needs, and fails below 96
-# percent of either (NFR-11). The conformance harness is test code and is left
-# out, as in `make coverage`. The build has a target directory of its own:
-# profiles from the stable build of `make coverage` in the same directory would
-# not match and spoil the report.
+# percent of either (NFR-11); `make coverage` and `make check-full` run it.
+# The conformance harness is test code and is left out. The build has a target
+# directory of its own, whose profiles a stable build would not match.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Coverage counts what the tests run, so every program is built and run again, whatever
+# the conformance suite's result cache holds (ADR-0177).
+export TYPY_RESULT_CACHE=off
 
 target="${CARGO_TARGET_DIR:-target}"
 coverage="${target}/coverage-branches"

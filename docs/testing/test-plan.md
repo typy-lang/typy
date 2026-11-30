@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.129 |
+| Version | 1.132 |
 | Status | Draft |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-29 |
+| Last updated | 2026-11-30 |
 
 ## 1. Purpose
 
@@ -327,6 +327,7 @@ that the specification does not define.
 | CLI-38 | 1.0 | IT, E2E | `typy-cli` tests of the protocol's messages over standard input and output: diagnostics, hover, completion and definition |
 | CLI-39 | 1.0 | E2E | `crates/typy-cli/tests/end_to_end/command_line.rs`, a test on macOS that runs a program with a double free through the C library and reads the report |
 | CLI-40 | 1.0 | IT, E2E | ShellCheck over `install.sh`; a test that runs it in a clean container against a local HTTPS server serving a release archive: it installs and `typy --version` runs, a wrong checksum or a cut-off download installs nothing, `TYPY_VERSION` installs that version beside the other, and an unsupported machine is refused |
+| CLI-41 | 1.0 | E2E | The release workflow installs the new release back from <https://packages.typy-lang.org> in clean containers, through `install.sh`, `apt` and `dnf`, checks each signature and runs `typy --version`, and follows <https://typy-lang.org/install.sh> to the same file |
 | LEX-01 | 0.1 | IT | `tests/conformance/lex/LEX-01_*.py` |
 | LEX-02 | 0.1 | IT | `tests/conformance/lex/LEX-02_*.py` |
 | LEX-03 | 0.1 | IT | `tests/conformance/lex/LEX-03_*.py` |
@@ -692,7 +693,8 @@ that the specification does not define.
 | DOC-02 | 0.2 | Static, IT | `make docs-lint`; every rule ID on the pages is checked to exist by `make traceability`; samples by DOC-04 |
 | DOC-03 | 0.2 | IT | `crates/typy-conformance/tests/integration/documentation.rs` lists every active code of the registry and fails when `docs/diagnostics/troubleshooting.md` has no section for one |
 | DOC-04 | 0.2 | IT | `crates/typy-conformance/tests/integration/documentation.rs` extracts every `python` sample from the user documentation, every page under `docs/` outside the engineering documents' directories, with the outcome its `typy-expect` comment states, and judges it as a conformance test: a rejected sample by its code and place, an accepted one by running it and comparing with CPython |
-| DOC-05 | 0.6 | Static, IT | `make docs`, which `make check` runs: `scripts/build-docs.sh` builds the site with Zensical in strict mode, which fails on a link to a page or an anchor that does not exist; then `scripts/check-docs-nav.py` fails on a page under `docs/` that the `nav` of `mkdocs.yml` leaves out and on a `nav` entry with no page; `.github/workflows/pages.yml` publishes the build of each release |
+| DOC-05 | 0.6 | Static, IT | `make docs`, which `make check` runs for a change to the documents: `scripts/build-docs.sh` builds the site with Zensical in strict mode, which fails on a link to a page or an anchor that does not exist; then `scripts/check-docs-nav.py` fails on a page under `docs/` that the `nav` of `mkdocs.yml` leaves out and on a `nav` entry with no page; `.github/workflows/pages.yml` publishes the build of each release |
+| DOC-06 | 1.0 | E2E | The release workflow fetches every page address of the documentation's navigation at <https://typy-lang.org> and checks that each redirects to the same page at <https://docs.typy-lang.org>, and that the landing page links to both sites |
 | NFR-01 | 0.1 | IT | `crates/typy-driver/tests/integration/size.rs`: hello world, `--release-small`, linked statically with musl, run, and under 100 KB (75 KB in 0.1, 17 KB stripped) |
 | NFR-02 | 0.1 | Static | `make runtime-size`, `scripts/check-runtime-size.py`: a hello world built with `--release-small` and linked for each target with a link map; the runtime sections linked are under 48 KB, and under 32 KB less the large-integer sections (10.3 KB and 10.3 KB in 0.2, ADR-0009) |
 | NFR-03 | 1.0 | Benchmark | `tests/bench/` suite against its C versions, geometric mean within 1.5 times |
@@ -703,7 +705,7 @@ that the specification does not define.
 | NFR-08 | 0.1 | IT | `tests/sanitized.rs`, run by `make check-full`: the conformance suite under LeakSanitizer |
 | NFR-09 | 0.1 | Fuzz | `make fuzz`, target `stages` over parsing, checking and lowering; 30 minutes with zero crashes before a release |
 | NFR-10 | 0.1 | IT | Coverage report of `typy-conformance`: an accepted and a rejected test per requirement |
-| NFR-11 | 0.10 | CI gate | `make coverage-branches`, run by `make check-full`, and `make coverage-quick`, run by `make check` without the conformance suite's sanitizer, other-architecture and determinism runs: `cargo llvm-cov` with the pinned nightly over the compiler and runtime crates, with subprocesses, at least 96 percent of lines and of branches (97.6 and 95.1 in 0.1, 97.9 and 97.2 when the gate rose to 96) |
+| NFR-11 | 0.10 | CI gate | `make coverage`, run by `make check-full` in CI on every pull request (ADR-0176): `cargo llvm-cov` with the pinned nightly over the compiler and runtime crates, with subprocesses, at least 96 percent of lines and of branches (97.6 and 95.1 in 0.1, 97.9 and 97.2 when the gate rose to 96) |
 | NFR-12 | 0.2 | UT | `typy-runtime` layout test: `size_of::<ObjectHeader>() == 8` |
 | NFR-13 | 0.2 | UT | `typy-runtime` list test: a million `int` values appended one at a time; the list and its buffer take at most 8.5 MB |
 | NFR-14 | 1.0 | Benchmark | `tests/bench/build_time.py`: peak memory of each build within 1 GB |

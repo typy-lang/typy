@@ -308,6 +308,11 @@ nav:
           - adr/0171-find-a-containers-item-by-its-identity-first-a-float-by-its-bits.md
           - adr/0172-refer-to-the-classes-behind-a-fields-pointers-without-holding-them.md
           - adr/0173-run-the-compiler-on-a-stack-of-1-gib.md
+          - adr/0174-serve-the-documentation-and-the-packages-from-subdomains.md
+          - adr/0175-check-each-commit-by-what-it-changes.md
+          - adr/0176-measure-coverage-in-ci-and-classify-changes-once.md
+          - adr/0177-reuse-a-tests-result-while-its-generated-code-is-unchanged.md
+          - adr/0178-run-ci-as-jobs-side-by-side-that-keep-the-test-caches.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

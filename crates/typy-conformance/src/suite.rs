@@ -2,8 +2,8 @@
 //! requirements they cover (NFR-10).
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use typy_codegen::{Target, TargetTriple};
@@ -52,6 +52,9 @@ pub struct Suite {
     pipeline: Pipeline,
     sanitizers: bool,
     target: TargetTriple,
+    /// The directory of the result cache and the fingerprint of the later stages, found once
+    /// (ADR-0177).
+    results: OnceLock<Option<(Utf8PathBuf, String)>>,
 }
 
 impl Suite {
@@ -65,7 +68,38 @@ impl Suite {
             compiler,
             sanitizers: false,
             target: Target::host().triple,
+            results: OnceLock::new(),
         }
+    }
+
+    /// Returns where the passes of accepted tests are kept and the fingerprint of the stages
+    /// after LLVM IR for this suite's target, or `None` when no result is kept: without a build
+    /// directory, with `TYPY_RESULT_CACHE=off`, or with a runtime archive or a source that
+    /// cannot be read (ADR-0177).
+    fn results(&self) -> Option<(&Utf8Path, &str)> {
+        self.results
+            .get_or_init(|| {
+                // CI keeps `TYPY_CACHE_DIR` between runs; elsewhere the build directory holds
+                // the cache.
+                let target = std::env::var("TYPY_CACHE_DIR")
+                    .or_else(|_| std::env::var("CARGO_TARGET_DIR"))
+                    .ok();
+                let switch = std::env::var("TYPY_RESULT_CACHE").ok();
+                let directory =
+                    crate::result_cache::directory(target.as_deref(), switch.as_deref())?;
+                let archive = self
+                    .compiler
+                    .parent()?
+                    .parent()?
+                    .join("lib/typy")
+                    .join(self.target.as_str())
+                    .join("libtypy_runtime.a");
+                let workspace = Utf8Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+                let fingerprint = crate::result_cache::fingerprint(&archive, workspace)?;
+                Some((directory, fingerprint))
+            })
+            .as_ref()
+            .map(|(directory, fingerprint)| (directory.as_path(), fingerprint.as_str()))
     }
 
     /// Builds each accepted test for `target` instead of the host, and runs it under the
@@ -90,6 +124,13 @@ impl Suite {
     pub fn run(&self, root: &Utf8Path) -> std::io::Result<Report> {
         let mut files = Vec::new();
         collect(root, &mut files)?;
+        Ok(self.run_files(files))
+    }
+
+    /// Judges the test files `files`, several at a time, and returns the report: the files a
+    /// change touches, which a commit checks alone (ADR-0176).
+    #[must_use]
+    pub fn run_files(&self, mut files: Vec<Utf8PathBuf>) -> Report {
         files.sort();
         let next = AtomicUsize::new(0);
         let results = Mutex::new(Vec::new());
@@ -124,7 +165,7 @@ impl Suite {
             }
             report.results.push((path, verdict));
         }
-        Ok(report)
+        report
     }
 
     /// Judges one file.
@@ -214,7 +255,7 @@ impl Suite {
                 if self.sanitizers && self.target == Target::host().triple {
                     return judge_sanitized(&pipeline, &self.compiler, case, expected);
                 }
-                judge_accepted(&pipeline, case, expected, self.target)
+                judge_accepted(&pipeline, case, expected, self.target, self.results())
             }
         }
     }

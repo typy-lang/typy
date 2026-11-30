@@ -11,7 +11,7 @@ relates to, such as MOD-06, #12 or ADR-0008. -->
 
 ## Checklist
 
-- [ ] `make check-full` passes.
+- [ ] `make check-push` passes; CI runs `make check-full`.
 - [ ] Each changed behaviour has an accepted and a rejected test.
 - [ ] The specification, design and test plan are updated where the
       behaviour changed.

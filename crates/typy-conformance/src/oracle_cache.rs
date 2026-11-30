@@ -21,11 +21,14 @@ use crate::observation::Observation;
 /// The format of an entry; a change to how the oracles run or what an entry holds changes it.
 const FORMAT: &str = "typy-oracle-cache 1: -E -s -B -X utf8 -W ignore::SyntaxWarning";
 
-/// Returns the directory the cache is kept in, under the build directory Cargo uses, or `None`
-/// when no build directory is set, which keeps nothing.
+/// Returns the directory the cache is kept in: under `TYPY_CACHE_DIR`, which CI sets to a
+/// directory it keeps between runs, or else under the build directory Cargo uses; `None` when
+/// neither is set, which keeps nothing.
 fn directory() -> Option<Utf8PathBuf> {
-    let target = std::env::var("CARGO_TARGET_DIR").ok()?;
-    Some(Utf8PathBuf::from(target).join("oracle-cache"))
+    let root = std::env::var("TYPY_CACHE_DIR")
+        .or_else(|_| std::env::var("CARGO_TARGET_DIR"))
+        .ok()?;
+    Some(Utf8PathBuf::from(root).join("oracle-cache"))
 }
 
 /// Returns the `sys.version` of the interpreter `program`, asked once for each, or `None` when

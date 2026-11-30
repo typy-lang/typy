@@ -48,9 +48,70 @@ fn running(executable: &Utf8Path, target: TargetTriple) -> Command {
     command
 }
 
+/// Returns the key of the result of an accepted test: its target, the fingerprint of the stages
+/// after LLVM IR, what CPython showed, and the program's LLVM IR before optimisation in debug
+/// and in release mode; `None` when the compiler gives no IR, whose build reports why
+/// (ADR-0177).
+fn result_key(
+    pipeline: &Pipeline,
+    case: &TestCase,
+    (expected, target): (&Observation, TargetTriple),
+    fingerprint: &str,
+) -> Option<String> {
+    let mut parts: Vec<Vec<u8>> = vec![
+        target.as_str().as_bytes().to_vec(),
+        fingerprint.as_bytes().to_vec(),
+        expected.to_string().into_bytes(),
+    ];
+    for mode in [BuildMode::DEBUG, BuildMode::RELEASE] {
+        let request = BuildRequest::new(case.path.clone())
+            .ok()?
+            .with_mode(mode)
+            .with_target(Target { triple: target })
+            .with_emit(EmitStage::LlvmIrUnoptimised);
+        let Ok(Outcome::Emitted(emitted)) = pipeline.run(&request).map(|success| success.outcome)
+        else {
+            return None;
+        };
+        for (_, emission) in emitted {
+            parts.push(match emission {
+                Emission::Text(text) => text.into_bytes(),
+                Emission::Bytes(bytes) => bytes,
+            });
+        }
+    }
+    let parts: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+    Some(crate::result_cache::key(&parts))
+}
+
+/// Builds the program in debug and in release mode for `target`, runs each build and compares
+/// it with what CPython showed; a pass is kept in the result cache `results`, and a program
+/// whose key a pass was kept under is not built again (ADR-0177).
+pub(crate) fn judge_accepted(
+    pipeline: &Pipeline,
+    case: &TestCase,
+    expected: &Observation,
+    target: TargetTriple,
+    results: Option<(&Utf8Path, &str)>,
+) -> Verdict {
+    let cached = results.and_then(|(directory, fingerprint)| {
+        result_key(pipeline, case, (expected, target), fingerprint).map(|key| (directory, key))
+    });
+    if let Some((directory, key)) = &cached
+        && crate::result_cache::passed(directory, key)
+    {
+        return Verdict::Pass;
+    }
+    let verdict = judge_built(pipeline, case, expected, target);
+    if let (Verdict::Pass, Some((directory, key))) = (&verdict, &cached) {
+        crate::result_cache::record(directory, key);
+    }
+    verdict
+}
+
 /// Builds the program for `target` in debug and in release mode, runs each build, and compares
 /// it with what the oracles showed (STD-02, NFR-16).
-pub(crate) fn judge_accepted(
+fn judge_built(
     pipeline: &Pipeline,
     case: &TestCase,
     expected: &Observation,

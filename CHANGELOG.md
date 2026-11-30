@@ -6,6 +6,28 @@ All notable changes to TyPy are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The pre-commit hook runs the checks and tests of the files a commit
+  changes, without coverage: a change to the documents takes about two
+  minutes, and a change to the code runs every test on the debug build. The
+  pre-push hook runs `make check-push`, every check and every test without
+  coverage, and CI runs `make check-full`, which measures coverage
+  (ADR-0175, ADR-0176).
+- `make coverage` replaces `coverage-branches` and `coverage-quick`, with
+  `SCOPE=quick`; `make tables-check` replaces the four checks of the
+  generated tables; `make test` runs every test but the conformance suite's
+  three extra passes, `make test-all` every test, and `make test-docs` the
+  documentation's samples.
+- The conformance suite builds and runs again only an accepted program whose
+  LLVM IR, runtime or later stages changed since it last passed; a gate of a
+  commit that changes the code takes minutes. `TYPY_RESULT_CACHE=off` builds
+  every program (ADR-0177).
+- CI runs its static checks, the tests with coverage, and the tests and the
+  conformance suite's three extra passes on each platform as jobs side by
+  side, each keeping CPython's results and the passes between its runs on a
+  pull request; `make check-static` runs every static check (ADR-0178).
+
 ## [0.13.0] - 2026-11-30
 
 ### Added
