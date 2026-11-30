@@ -1,38 +1,21 @@
 #!/usr/bin/env bash
-# Runs the gate of one commit: the checks that read the files the commit changes, and no
-# others (ADR-0175). Every test of a change to the code runs, on the plain debug build; the
-# coverage, the release builds of the suite and its three other passes run before a push
-# (`make check-push`) and in CI (`make check-full`). With no change against HEAD, every check
-# of this gate runs.
+# Runs the gate of a commit: the checks and tests of what the commit changes, without
+# coverage (ADR-0176). `scripts/changes.sh` says what the change touches; a change to the
+# code runs every test but the conformance suite's three extra passes, changed conformance
+# tests run alone, and a page with Python samples runs the documentation test. With no
+# change against HEAD, or a change to the tooling, every check of the gate runs.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-mapfile -t changed < <(git diff --name-only HEAD --)
-
-code=false
-stdlib=false
-runtime=false
-docs=false
-diagrams=false
-tooling=false
-conformance=()
-for file in "${changed[@]}"; do
-    case "${file}" in
-        crates/typy-stdlib/*) code=true stdlib=true ;;
-        crates/typy-runtime/* | crates/typy-codegen/*) code=true runtime=true ;;
-        crates/* | fuzz/* | Cargo.toml | Cargo.lock | rust-toolchain*) code=true ;;
-        tests/conformance/*) conformance+=("${file}") ;;
-        docs/diagrams/*) docs=true diagrams=true ;;
-        docs/* | *.md | mkdocs.yml) docs=true ;;
-        Makefile | scripts/* | .githooks/* | .github/* | .devcontainer/* | about.*) tooling=true ;;
-    esac
-done
-if [ "${#changed[@]}" -eq 0 ] || [ "${tooling}" = true ]; then
-    code=true stdlib=true runtime=true docs=true diagrams=true
+while IFS='=' read -r key value; do
+    printf -v "${key}" '%s' "${value}"
+done < <(scripts/changes.sh)
+if [ "${none}" = true ]; then
+    code=true stdlib=true runtime=true docs=true samples=true diagrams=true
 fi
 
 targets=(sweep fmt-check ascii-check)
-if [ "${code}" = true ] || [ "${docs}" = true ] || [ "${#conformance[@]}" -gt 0 ]; then
+if [ "${code}" = true ] || [ "${docs}" = true ] || [ -n "${conformance}" ]; then
     targets+=(traceability)
 fi
 if [ "${docs}" = true ]; then
@@ -45,7 +28,7 @@ if [ "${stdlib}" = true ]; then
     targets+=(stdlib-signatures)
 fi
 if [ "${code}" = true ]; then
-    targets+=(unicode-tables-check format-cases-check stdlib-names-check errno-texts-check lint)
+    targets+=(tables-check lint)
 fi
 if [ "${runtime}" = true ]; then
     targets+=(runtime-size)
@@ -54,27 +37,14 @@ printf 'gate: %s\n' "${targets[*]}"
 make --no-print-directory "${targets[@]}"
 
 if [ "${code}" = true ]; then
-    printf 'gate: every test but the coverage and the three extra passes of the suite\n'
-    exec make --no-print-directory test-quick
+    printf 'gate: every test but the conformance suite'"'"'s three extra passes\n'
+    exec make --no-print-directory test
 fi
-# A test of several modules is judged through its `main.py`; a file it no longer has is
-# left out.
-only=()
-for file in "${conformance[@]}"; do
-    directory="$(dirname "${file}")"
-    if [ -f "${directory}/main.py" ] && [ "${directory}" != tests/conformance ]; then
-        file="${directory}/main.py"
-    fi
-    if [ -f "${file}" ] && [[ "${file}" == *.py ]]; then
-        only+=("${file}")
-    fi
-done
-if [ "${#only[@]}" -gt 0 ]; then
-    printf 'gate: the changed conformance tests: %s\n' "${only[*]}"
-    TYPY_CONFORMANCE_ONLY="$(printf '%s\n' "${only[@]}" | sort -u)" \
-        make --no-print-directory test-conformance
+if [ -n "${conformance}" ]; then
+    printf 'gate: the changed conformance tests: %s\n' "${conformance}"
+    make --no-print-directory test ONLY="${conformance}"
 fi
-if [ "${docs}" = true ]; then
+if [ "${samples}" = true ]; then
     printf 'gate: the samples of the documentation\n'
-    make --no-print-directory test-samples
+    make --no-print-directory test-docs
 fi

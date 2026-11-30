@@ -9,14 +9,14 @@ COMPOSE := USER_UID=$(shell id -u) USER_GID=$(shell id -g) \
 # CARGO_PROFILE_DEV_DEBUG and NEXTEST_PROFILE pass through when set, so a
 # debugging session can build with full debug information and a CI job can
 # choose nextest's `ci` profile, which runs every test; TYPY_CONFORMANCE_ONLY
-# names the conformance tests the gate of a commit judges alone (ADR-0175).
+# names the conformance tests the gate of a commit judges alone (ADR-0176).
 EXEC := $(COMPOSE) exec -T -e CARGO_PROFILE_DEV_DEBUG -e NEXTEST_PROFILE -e TYPY_CONFORMANCE_ONLY dev
 DIAGRAMS := $(filter-out docs/diagrams/style.puml,$(wildcard docs/diagrams/*.puml))
 MARKDOWN := "**/*.md" "\#.tmp/**" "\#target/**" "\#dist/**" "\#site/**"
 
 
-.PHONY: dev image shell runtime fmt fmt-check lint type test coverage sweep docs docs-lint ascii-check traceability test-int test-e2e test-all \
-	build dist bless typeshed stdlib-signatures bench-peers bench-compare bench-agreement corpus corpus-select corpus-check coverage-branches coverage-quick miri fuzz runtime-size diagrams diagrams-check unicode-tables unicode-tables-check format-cases format-cases-check stdlib-names stdlib-names-check errno-texts errno-texts-check mutants mutants-package bench check check-push check-full test-quick test-conformance test-samples hooks clean
+.PHONY: dev image shell runtime fmt fmt-check lint type test test-int test-e2e test-docs test-all coverage sweep docs docs-lint ascii-check traceability \
+	build dist bless typeshed stdlib-signatures bench-peers bench-compare bench-agreement corpus corpus-select corpus-check miri fuzz runtime-size diagrams diagrams-check unicode-tables format-cases stdlib-names errno-texts tables-check mutants mutants-package bench check check-push check-full hooks clean
 
 dev: ## Start the dev service, building its image the first time
 ifneq ($(EXEC),)
@@ -49,8 +49,17 @@ lint: dev ## Run Clippy on every crate and test, with warnings as errors
 type: dev ## Type check every crate and test
 	@$(EXEC) cargo check --workspace --all-targets --locked
 
-test: build ## Run the unit tests
-	@$(EXEC) cargo nextest run --workspace --locked
+# The conformance suite's sanitizer, other-architecture and determinism passes, which only
+# `make test-all`, `make coverage` and CI run.
+PASSES := test(/^sanitized::/) | test(/^other_architecture::/) | test(/^determinism::/)
+
+test: build ## Run every test but the conformance suite's three extra passes, without coverage; ONLY="FILES" judges those conformance tests alone
+ifeq ($(ONLY),)
+	@$(EXEC) cargo nextest run --workspace --locked -E 'not ($(PASSES))'
+else
+	@TYPY_CONFORMANCE_ONLY="$(ONLY)" $(EXEC) cargo nextest run -p typy-conformance \
+		--test integration --locked -E 'test(/^suite::/)'
+endif
 
 test-int: build ## Run the integration tests: the conformance suite, its sanitizer run, golden files and the pipeline
 	@$(EXEC) cargo nextest run -p typy-conformance -p typy-driver --locked
@@ -58,27 +67,13 @@ test-int: build ## Run the integration tests: the conformance suite, its sanitiz
 test-e2e: runtime ## Run the end-to-end tests of the typy executable
 	@$(EXEC) cargo nextest run -p typy-cli --test end_to_end --locked
 
-test-quick: build ## Run every test without coverage but the conformance suite's sanitizer, other-architecture and determinism passes; the gate of a commit that changes the code runs it
-	@$(EXEC) cargo nextest run --workspace --locked \
-		-E 'not (test(/^sanitized::/) | test(/^other_architecture::/) | test(/^determinism::/))'
-
-test-conformance: build ## Judge the conformance tests TYPY_CONFORMANCE_ONLY names, one per line, or the whole suite
-	@$(EXEC) cargo nextest run -p typy-conformance --test integration --locked -E 'test(/^suite::/)'
-
-test-samples: build ## Check every Python sample of the user documentation against the compiler (DOC-04)
+test-docs: build ## Check every Python sample of the user documentation against the compiler (DOC-04)
 	@$(EXEC) cargo nextest run -p typy-conformance --test integration --locked -E 'test(/^documentation::/)'
 
-test-all: test miri ## Run every test level that runs on each commit, and Miri
-coverage: build ## Run the tests with coverage; fail below 96 percent of lines (NFR-11)
-	@$(EXEC) cargo llvm-cov nextest --workspace --locked --status-level fail \
-		--final-status-level fail --fail-under-lines 96 --summary-only \
-		--ignore-filename-regex 'typy-conformance/'
-
-coverage-branches: build ## Measure line and branch coverage with nightly over every test; fail below 96 percent of either (NFR-11)
-	@$(EXEC) scripts/coverage-branches.sh
-
-coverage-quick: build ## As coverage-branches, without the sanitizers', the other architecture's and the determinism pass of the conformance suite
-	@$(EXEC) scripts/coverage-branches.sh --quick
+test-all: build ## Run every test, the conformance suite's three extra passes included, without coverage
+	@$(EXEC) cargo nextest run --workspace --locked
+coverage: build ## Measure line and branch coverage with nightly over every test, and fail below 96 percent of either (NFR-11); SCOPE=quick leaves out the three extra passes
+	@$(EXEC) scripts/coverage-branches.sh $(if $(filter quick,$(SCOPE)),--quick)
 
 sweep: dev ## Delete the build outputs Cargo keeps but no build uses: older copies of each crate and test program, and caches, untouched for 12 hours
 	@$(EXEC) python3.15 scripts/sweep.py
@@ -169,36 +164,30 @@ runtime-size: build ## Fail when the runtime a hello world links is over the siz
 unicode-tables: dev ## Write the runtime's Unicode tables from CPython 3.15's unicodedata (OI-15)
 	@$(EXEC) python3.15 scripts/generate-unicode-tables.py
 
-unicode-tables-check: dev ## Fail when the committed Unicode tables differ from CPython 3.15's
-	@$(EXEC) python3.15 scripts/generate-unicode-tables.py --check
-
 format-cases: dev ## Write the runtime's table of format() results from CPython 3.12 to 3.15 (LEX-07)
 	@$(EXEC) python3.15 scripts/generate-format-cases.py
-
-format-cases-check: dev ## Fail when the committed table of format() results differs from CPython's
-	@$(EXEC) python3.15 scripts/generate-format-cases.py --check
 
 stdlib-names: dev ## Write the loader's tables of CPython 3.12 to 3.15's standard library modules and where each is read (LIB-08, MOD-18)
 	@$(EXEC) python3.15 scripts/generate-stdlib-names.py
 
-stdlib-names-check: dev ## Fail when the committed table of standard library module names differs from CPython's
-	@$(EXEC) python3.15 scripts/generate-stdlib-names.py --check
-
 errno-texts: dev ## Write the runtime's table of glibc's error texts, which OSError shows (ADR-0019)
 	@$(EXEC) python3.15 scripts/generate-errno-texts.py
 
-errno-texts-check: dev ## Fail when the committed table of error texts differs from glibc's
+tables-check: dev ## Fail when a committed table differs from what CPython or glibc gives: the Unicode tables, the format() results, the standard library names and the error texts
+	@$(EXEC) python3.15 scripts/generate-unicode-tables.py --check
+	@$(EXEC) python3.15 scripts/generate-format-cases.py --check
+	@$(EXEC) python3.15 scripts/generate-stdlib-names.py --check
 	@$(EXEC) python3.15 scripts/generate-errno-texts.py --check
 
 # The quickest checks run first, so a formatting, text or document mistake stops the gate in
 # seconds; Clippy and the build follow, and the tests with coverage, the longest step, run last.
-STATIC_CHECKS = sweep fmt-check ascii-check docs-lint traceability stdlib-signatures docs unicode-tables-check format-cases-check stdlib-names-check errno-texts-check diagrams-check lint runtime-size
+STATIC_CHECKS = sweep fmt-check ascii-check docs-lint traceability stdlib-signatures docs tables-check diagrams-check lint runtime-size
 
-check: ## Run the gate of a commit: the checks and tests of the files it changes, without coverage (ADR-0175)
+check: ## Run the gate of a commit: the checks and tests of the files it changes, without coverage (ADR-0176)
 	@scripts/gate.sh
 
-check-push: $(STATIC_CHECKS) coverage-quick ## Run the gate of a push: every check, and every test with coverage but three passes of the conformance suite
-check-full: $(STATIC_CHECKS) coverage-branches ## Run the whole quality gate, every test included, in CI
+check-push: $(STATIC_CHECKS) test ## Run the gate of a push: every check, and every test but the conformance suite's three extra passes, without coverage (ADR-0176)
+check-full: $(STATIC_CHECKS) coverage ## Run the whole quality gate in CI: every check, and every test with line and branch coverage (NFR-11)
 
 hooks: ## Use the hooks in .githooks for this clone
 	git config core.hooksPath .githooks

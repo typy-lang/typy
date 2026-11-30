@@ -11,8 +11,14 @@ All notable changes to TyPy are recorded here. The format follows
 - The pre-commit hook runs the checks and tests of the files a commit
   changes, without coverage: a change to the documents takes about two
   minutes, and a change to the code runs every test on the debug build. The
-  pre-push hook runs `make check-push`, every check and every test with
-  line and branch coverage, and CI runs `make check-full` (ADR-0175).
+  pre-push hook runs `make check-push`, every check and every test without
+  coverage, and CI runs `make check-full`, which measures coverage
+  (ADR-0175, ADR-0176).
+- `make coverage` replaces `coverage-branches` and `coverage-quick`, with
+  `SCOPE=quick`; `make tables-check` replaces the four checks of the
+  generated tables; `make test` runs every test but the conformance suite's
+  three extra passes, `make test-all` every test, and `make test-docs` the
+  documentation's samples.
 
 ## [0.13.0] - 2026-11-30
 

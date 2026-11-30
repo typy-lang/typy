@@ -1,7 +1,7 @@
 # Runs the quality gate and the package check on every pull request, in the
 # same dev container and through the same make targets as a developer's
 # machine; a pull request of documents alone gets the light run, which
-# scripts/ci-changes.sh decides. `main` changes only through pull requests that are up to date and
+# scripts/changes.sh decides. `main` changes only through pull requests that are up to date and
 # pass this job, so a second run after the merge would test the same tree.
 # Run by hand, it also runs Miri and fuzzes for 30 minutes, which a release
 # needs (NFR-09); CI minutes are spent on whole changes, not on a schedule.
@@ -36,7 +36,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "${BASE}"
-          scripts/ci-changes.sh "${BASE}" >> "${GITHUB_OUTPUT}"
+          scripts/changes.sh "${BASE}" >> "${GITHUB_OUTPUT}"
       # setup-uv publishes no tag of its major version, so its release is
       # pinned; Dependabot raises it.
       - uses: astral-sh/setup-uv@v10.3.3
@@ -103,7 +103,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "${BASE}"
-          scripts/ci-changes.sh "${BASE}" >> "${GITHUB_OUTPUT}"
+          scripts/changes.sh "${BASE}" >> "${GITHUB_OUTPUT}"
       - uses: ./.github/actions/dev-image
         if: steps.changes.outputs.light != 'true'
       - name: Start the dev container
@@ -115,7 +115,7 @@ jobs:
         if: steps.changes.outputs.light != 'true'
         env:
           NEXTEST_PROFILE: ci
-        run: make test
+        run: make test-all
       # The archive for AArch64 hosts, which builds and runs a program itself,
       # so a release finds no new fault in it.
       - name: Release archive
@@ -125,7 +125,7 @@ jobs:
   # The tests on macOS for Apple silicon, natively, without the dev container
   # (NFR-17, ADR-0055): the LLVM that llvm.lock pins, from the local action
   # pinned-llvm, the CPython oracles the dev image holds, installed with uv,
-  # and `make EXEC= test`, which runs the targets on the runner itself, then
+  # and `make EXEC= test-all`, which runs the targets on the runner itself, then
   # the release archive for macOS.
   macos:
     name: macOS tests
@@ -142,7 +142,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "${BASE}"
-          scripts/ci-changes.sh "${BASE}" >> "${GITHUB_OUTPUT}"
+          scripts/changes.sh "${BASE}" >> "${GITHUB_OUTPUT}"
       - uses: ./.github/actions/pinned-llvm
         if: steps.changes.outputs.light != 'true'
       - name: Read the pinned tools
@@ -177,7 +177,7 @@ jobs:
         if: steps.changes.outputs.light != 'true'
         env:
           NEXTEST_PROFILE: ci
-        run: make EXEC= test
+        run: make EXEC= test-all
       # The archive for macOS, which builds and runs a program itself; GNU tar
       # writes its entries in a fixed order.
       - name: Release archive

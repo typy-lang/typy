@@ -19,7 +19,7 @@ copy into TyPy.
    together. A defect gets a failing test before the fix.
 3. Run `make check`, which the pre-commit hook runs too, and
    `make check-push`, which the pre-push hook runs. Both shall pass; CI runs
-   `make check-full`.
+   `make check-full`, which measures coverage.
 4. Commit with a subject in the imperative that says what the change does,
    such as "Add negative indexes to str". Name the requirement or decision
    in the body when the subject does not.

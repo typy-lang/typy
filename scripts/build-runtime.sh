@@ -6,8 +6,8 @@
 # `--release-small` builds link (ADR-0100). Each is staged where a compiler in
 # <target>/debug or <target>/release finds it, <target>/lib/typy/<triple>/ and
 # <target>/lib/typy-small/<triple>/, as an installed compiler finds them in
-# <prefix>/lib/. The copy under llvm-cov-target serves the compiler that
-# `make coverage` builds there. Each archive has its runtime as LLVM bitcode
+# <prefix>/lib/; `make coverage` copies them beside the compiler it builds.
+# Each archive has its runtime as LLVM bitcode
 # beside it, `libtypy_runtime.bc`, which `-C inline-runtime=yes` links into the
 # program (CLI-31, ADR-0167).
 set -euo pipefail
@@ -16,19 +16,17 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 target="${CARGO_TARGET_DIR:-target}"
 host="$(rustc -vV | sed -n 's/^host: //p')"
 
-# Copies the archive `built` to lib/typy`suffix`/`triple`/ in each staging
+# Copies the archive `built` to lib/typy`suffix`/`triple`/ in the staging
 # directory, with the tools of both systems, and its bitcode beside it when it
 # has one.
 stage() {
     local built="$1" suffix="$2" triple="$3"
-    for directory in "${target}" "${target}/llvm-cov-target"; do
-        mkdir -p "${directory}/lib/typy${suffix}/${triple}"
-        install -m 644 "${built}" "${directory}/lib/typy${suffix}/${triple}/libtypy_runtime.a"
-        if [[ -f "${built%.a}.bc" ]]; then
-            install -m 644 "${built%.a}.bc" \
-                "${directory}/lib/typy${suffix}/${triple}/libtypy_runtime.bc"
-        fi
-    done
+    mkdir -p "${target}/lib/typy${suffix}/${triple}"
+    install -m 644 "${built}" "${target}/lib/typy${suffix}/${triple}/libtypy_runtime.a"
+    if [[ -f "${built%.a}.bc" ]]; then
+        install -m 644 "${built%.a}.bc" \
+            "${target}/lib/typy${suffix}/${triple}/libtypy_runtime.bc"
+    fi
 }
 
 for triple in $(scripts/host-targets.sh); do

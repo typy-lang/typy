@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy development guide |
-| Version | 0.37 |
+| Version | 0.38 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-30 |
@@ -37,7 +37,7 @@ make check
 ```
 
 `make hooks` points Git at `.githooks`, so every commit runs `make check`
-and every push `make check-push` (ADR-0175). `make dev` builds the dev
+and every push `make check-push` (ADR-0176). `make dev` builds the dev
 image the first time, which downloads Rust, TyPy's build of LLVM, the
 cargo tools and Node, and starts the `dev` service. `make check` runs the
 gate once to show the set-up works.
@@ -84,25 +84,21 @@ The `macos-15` job of CI does the same on every pull request.
 | `make corpus-check` | Builds and runs the corpus as `make corpus` does, and fails when a share falls below the one the report holds; the release workflow runs it |
 | `make bench` | Builds the compiler in release mode and times it on generated 10,000-line projects, in one file and in 200 modules, against the budgets of NFR-04, NFR-05 and NFR-14, with a check that checking time grows linearly with the modules |
 | `make bench-peers` | Downloads, once, the languages the cross-language benchmark compares with TyPy that the image lacks, about 0.5 GB: Go 1.27.4, the Temurin JDK 25.0.5, PyPy 3.11 v7.3.23 and Codon 0.20.6 from their release archives, and mypyc, Cython and Nuitka into a CPython 3.14 environment from `tests/bench/peers/requirements.txt`. Each archive is checked against the sha256 its project publishes and each wheel against its hash; everything goes into the `bench-tools` volume, `/var/cache/typy/bench`, and a tool already there is kept. It also links `lib/libz.so` there to the image's zlib, which Codon links its programs with |
-| `make stdlib-names` | Writes `crates/typy-source/src/stdlib_names.rs`, the standard library module names of CPython 3.12 to 3.15, which the loader leaves to the checker (LIB-08); `make check` runs `make stdlib-names-check` |
+| `make stdlib-names` | Writes `crates/typy-source/src/stdlib_names.rs`, the standard library module names of CPython 3.12 to 3.15, which the loader leaves to the checker (LIB-08); `make tables-check` checks it |
 | `make typeshed` | Fetches, once, the standard library stubs of the typeshed revision `crates/typy-stdlib/typeshed-revision` pins, about 3 MB, into `/var/cache/typy/typeshed` |
 | `make stdlib-signatures` | Fails when a standard library module of `crates/typy-stdlib/lib` differs from typeshed's stub of it beyond the differences `crates/typy-stdlib/signature-differences.toml` lists with their reasons (ADR-0097); `make check` runs it |
-| `make check` | Runs the gate of a commit, `scripts/gate.sh`: the checks and tests of the files that differ from `HEAD`, without coverage. Always the sweep below, the formatting and the ASCII check; the traceability check for code, documents or tests; the Markdown lint and the site build for a document, and the diagrams for a diagram; the signature check for a module of `typy-stdlib`; the table checks and Clippy for the code, and the runtime size check for the runtime and the code generator. Then `make test-quick` for a change to the code, the changed conformance tests alone, or the documentation's samples for a document. A change to the Makefile, a script, a hook, CI or the dev container, or no change, runs every check (ADR-0175); the pre-commit hook runs it |
-| `make check-push` | Runs every static check, then every test with line and branch coverage but the conformance suite's sanitizer, other-architecture and determinism passes; the pre-push hook runs it |
-| `make check-full` | Runs the whole quality gate: `make check-push` with the three conformance passes; CI runs it, and a developer before a push that changes what those passes check |
-| `make test-quick` | Runs every test on the debug build without coverage, but the three conformance passes |
-| `make test-conformance` | Judges the conformance tests `TYPY_CONFORMANCE_ONLY` names, one path per line, or the whole suite |
-| `make test-samples` | Checks every Python sample of the user documentation against the compiler (DOC-04) |
+| `make check` | Runs the gate of a commit, `scripts/gate.sh`, on what `scripts/changes.sh` says the change touches, without coverage: always the sweep below, the formatting and the ASCII check; the traceability check for code, documents or tests; the Markdown lint and the site build for a document, and the diagrams for a diagram; the signature check for a module of `typy-stdlib`; `make tables-check` and Clippy for the code, and the runtime size check for the runtime and the code generator. Then `make test` for a change to the code, the changed conformance tests alone, and `make test-docs` for a page with Python samples. A change to the Makefile, a script, a hook, CI or the dev container, or no change, runs every check (ADR-0176); the pre-commit hook runs it |
+| `make check-push` | Runs every static check, then every test but the conformance suite's sanitizer, other-architecture and determinism passes, without coverage; the pre-push hook runs it (ADR-0176) |
+| `make check-full` | Runs the whole quality gate: every static check, then every test with line and branch coverage, the three conformance passes included; CI runs it |
+| `make test-docs` | Checks every Python sample of the user documentation against the compiler (DOC-04) |
 | `make fmt` | Formats the Rust code |
 | `make lint` | Runs Clippy on every crate and test, with warnings as errors |
 | `make type` | Type checks every crate and test |
-| `make test` | Runs the unit tests with `cargo nextest` |
-| `make coverage` | Runs the tests with coverage on the stable toolchain and fails below 96 percent of lines |
-| `make coverage-branches` | Runs every test with coverage on the pinned nightly toolchain and fails below 96 percent of lines or of branches (NFR-11); `make check-full` runs it |
-| `make coverage-quick` | Runs `make coverage-branches` without the conformance suite's sanitizer, other-architecture and determinism runs; `make check-push` runs it |
+| `make test` | Runs every test but the conformance suite's three extra passes, on the debug build without coverage; `ONLY="FILES"` judges those conformance tests alone |
+| `make coverage` | Runs every test with line and branch coverage on the pinned nightly toolchain and fails below 96 percent of either (NFR-11); `SCOPE=quick` leaves out the three conformance passes; `make check-full` runs it |
 | `make test-int` | Runs the integration tests: the conformance suite and its sanitizer run, the golden files and the pipeline |
 | `make test-e2e` | Runs the end-to-end tests of the `typy` executable |
-| `make test-all` | Runs `make test` and `make miri` |
+| `make test-all` | Runs every test, the conformance suite's sanitizer, other-architecture and determinism passes included, without coverage; the AArch64 and macOS jobs of CI run it |
 | `make sweep` | Deletes the build outputs Cargo keeps but no build uses: in each `deps` directory of the build volume, every copy of a crate's library or a test program but the newest and those rebuilt in the last 12 hours, and incremental caches untouched for 12 hours. A test program that links LLVM is about 140 MB, and Cargo keeps a copy for every change of code, version or flags, so without the sweep the volume grows past 30 GB |
 | `make docs-lint` | Lints every Markdown file with markdownlint-cli2 |
 | `make docs` | Builds the documentation site into `site/` with `scripts/build-docs.sh`: Zensical in strict mode, which fails on a link to a page or an anchor that does not exist (DOC-05). The first run installs Zensical 0.1.1 and its dependencies from `scripts/docs-requirements.txt`, each checked against its sha256, into a CPython 3.14 environment at `/var/cache/typy/docs` in the dev container, about 20 MB to download, which a container built anew installs again. Open `site/index.html`, or serve the directory, to read the result |
@@ -111,9 +107,8 @@ The `macos-15` job of CI does the same on every pull request.
 | `make diagrams` | Renders every PlantUML source to the SVG beside it |
 | `make diagrams-check` | Renders, then fails when an SVG differs from the one staged |
 | `make unicode-tables` | Writes `crates/typy-runtime/src/string/unicode/tables.rs` from the `unicodedata` of CPython 3.15 (OI-15); never edit that file by hand |
-| `make unicode-tables-check` | Fails when the committed Unicode tables differ from the ones CPython 3.15 gives |
 | `make format-cases` | Writes `crates/typy-runtime/src/format/tests/cases.rs`, the results `format(value, spec)` gives under CPython 3.12 to 3.15 for a table of cases, keeping those all four agree on; never edit that file by hand |
-| `make format-cases-check` | Fails when the committed table of `format()` results differs from the one CPython 3.12 to 3.15 give |
+| `make tables-check` | Fails when a committed table differs from what CPython or glibc gives: the Unicode tables, the `format()` results, the standard library module names and glibc's error texts; `make check` runs it for a change to the code |
 | `make image` | Rebuilds the dev image after a change under `.devcontainer/` |
 | `make clean` | Stops the containers and removes `.tmp/preview`, `dist/`, `site/` and Zensical's cache, `.cache/` |
 
@@ -137,11 +132,11 @@ a build script shares with the tests twice. To run one crate's tests, filter
 the workspace run, as in `cargo nextest run --workspace -E 'package(typy-check)'`;
 `-p typy-check` selects fewer features and compiles the crates below it again.
 
-`cargo llvm-cov` measures branch coverage only on a nightly toolchain, so `make
-coverage-branches` uses the pinned nightly in a target directory of its own;
-profiles from the stable build of `make coverage` would not match its build.
-Both leave out `typy-conformance`, which is test code; NFR-11 covers the
-compiler and the runtime. A passing `make coverage-branches` deletes its raw
+`cargo llvm-cov` measures branch coverage only on a nightly toolchain, so
+`make coverage` uses the pinned nightly in a target directory of its own,
+whose profiles a stable build would not match. It leaves out
+`typy-conformance`, which is test code; NFR-11 covers the compiler and the
+runtime. A passing `make coverage` deletes its raw
 profiles, about 900 MB; a failing one keeps them, so `cargo llvm-cov report`
 with `CARGO_LLVM_COV_TARGET_DIR` set to its directory shows what the tests
 missed. The runtime's branches are measured by its unit tests,
@@ -236,7 +231,7 @@ installed on the host.
 ## 7. Commits
 
 - The gate of a commit passes before every commit, and the gate of a push
-  before every push; the hooks run them (ADR-0175).
+  before every push; the hooks run them (ADR-0176).
 - One change per commit, small enough to review alone, with its tests and
   documents.
 - The subject says what the change does, in the imperative and in ASCII:
@@ -270,8 +265,9 @@ to GitHub Pages.
 A pull request whose every file is a document that no compiled test reads
 gets a light run of the same job, which builds no dev image and takes a
 minute or two: markdownlint, the strict site build with its navigation
-check, the diagrams, the ASCII check and traceability. `scripts/ci-changes.sh`
-decides from the files the pull request changes. The engineering documents,
+check, the diagrams, the ASCII check and traceability. `scripts/changes.sh`,
+which the gate of a commit reads too, decides from the files the pull
+request changes. The engineering documents,
 the diagrams, the site's settings and style, and the Markdown files at the
 root and in `.github/` qualify; so does a page of the user documentation
 while it holds no Python block, which the documentation test compiles

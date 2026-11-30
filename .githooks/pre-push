@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the gate of a push in the containers: every check, and every test with line and branch
-# coverage but the conformance suite's sanitizer, other-architecture and determinism passes,
-# which CI runs with the rest of the whole gate (ADR-0175).
+# Runs the gate of a push in the containers: every check, and every test but the
+# conformance suite's sanitizer, other-architecture and determinism passes, without
+# coverage; CI runs those passes and measures coverage (ADR-0176).
 set -euo pipefail
 exec make --no-print-directory check-push

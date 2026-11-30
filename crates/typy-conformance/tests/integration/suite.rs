@@ -24,16 +24,14 @@ fn workspace() -> Utf8PathBuf {
     Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Returns the test files `TYPY_CONFORMANCE_ONLY` names, one path from the workspace per line,
-/// which the gate of a commit that changes only them sets; `None` runs the whole suite
-/// (ADR-0175).
+/// Returns the test files `TYPY_CONFORMANCE_ONLY` names, paths from the workspace separated by
+/// white space, which the gate of a commit that changes only them sets; `None` runs the whole
+/// suite (ADR-0176).
 fn only() -> Option<Vec<Utf8PathBuf>> {
     let list = std::env::var("TYPY_CONFORMANCE_ONLY").ok()?;
     let files: Vec<Utf8PathBuf> = list
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(|line| workspace().join(line))
+        .split_whitespace()
+        .map(|path| workspace().join(path))
         .collect();
     (!files.is_empty()).then_some(files)
 }

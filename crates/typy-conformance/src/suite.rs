@@ -94,7 +94,7 @@ impl Suite {
     }
 
     /// Judges the test files `files`, several at a time, and returns the report: the files a
-    /// change touches, which a commit checks alone (ADR-0175).
+    /// change touches, which a commit checks alone (ADR-0176).
     #[must_use]
     pub fn run_files(&self, mut files: Vec<Utf8PathBuf>) -> Report {
         files.sort();
