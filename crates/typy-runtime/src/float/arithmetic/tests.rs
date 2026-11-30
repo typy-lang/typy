@@ -106,10 +106,13 @@ fn powers_follow_the_special_cases_of_cpython() {
 #[cfg_attr(miri, ignore = "Miri cannot call the C maths library's `pow`")]
 fn powers_out_of_range_raise() {
     assert_eq!(message(&float_power(0.0, -1.0)), "zero to a negative power");
-    assert_eq!(
-        message(&float_power(10.0, 400.0)),
+    // The text of `ERANGE` is the C library's.
+    let too_large = if cfg!(target_os = "macos") {
+        "(34, 'Result too large')"
+    } else {
         "(34, 'Numerical result out of range')"
-    );
+    };
+    assert_eq!(message(&float_power(10.0, 400.0)), too_large);
     assert_eq!(message(&float_power(-8.0, 0.5)), "math domain error");
 }
 

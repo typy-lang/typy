@@ -223,7 +223,13 @@ fn lib_30_a_zone_with_daylight_time_in_january_breaks_down_locally() {
         [2024, 1, 15, 11, 0, 0, 0, 15, 1, 39600]
     );
     assert_eq!(text(typy_rt_system_zone_of(1.7e9, true).value), "AEDT");
-    assert_eq!(text(typy_rt_system_zone_of(0.0, false).value), "GMT");
+    // The zone of UTC is named by the C library: `GMT` by glibc and `UTC` by macOS's.
+    let utc = if cfg!(target_os = "macos") {
+        "UTC"
+    } else {
+        "GMT"
+    };
+    assert_eq!(text(typy_rt_system_zone_of(0.0, false).value), utc);
 }
 
 #[test]
