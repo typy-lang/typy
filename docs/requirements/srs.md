@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.184 |
+| Version | 1.185 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-29 |
+| Last updated | 2026-11-30 |
 
 ## 1. Introduction
 
@@ -181,6 +181,7 @@ or later.
 | CLI-38 | `typy lsp` shall serve the Language Server Protocol, giving diagnostics, the type of the name under the cursor, completion and the definition of a name. | C | 1.0 |
 | CLI-39 | `--sanitize address` shall build for macOS on Apple silicon, with the runtime built with AddressSanitizer and without leak detection, which that platform lacks (ADR-0169). | C | 1.0 |
 | CLI-40 | `https://typy-lang.org/install.sh`, run as `curl -fsSL https://typy-lang.org/install.sh \| sh`, shall install the release archive for the machine, or the version `TYPY_VERSION` names, into `~/.typy/VERSION/` after checking its SHA-256, and its attestation where `gh` is installed; point `~/.typy/current` at it; print the line that adds `~/.typy/current/bin` to `PATH`; and refuse a machine no archive runs on with a message that names it, without `sudo` and without editing a shell's files. | S | 1.0 |
+| CLI-41 | <https://packages.typy-lang.org> shall serve `install.sh` (CLI-40), each release archive with its checksum, signature and bill of materials, and signed apt and dnf repositories, and <https://typy-lang.org/install.sh> shall redirect to its `install.sh` (ADR-0174). | S | 1.0 |
 
 TyPy has no formatter of its own. TyPy source is Python, so a standard
 formatter applies; Ruff's formatter is the project's recommendation.
@@ -643,6 +644,7 @@ describes the release it ships with.
 | DOC-03 | A troubleshooting page shall list each active diagnostic code with its cause and how to change the program. | M | 0.2 |
 | DOC-04 | Every Python sample in the user documentation shall be checked by the test suite against the current compiler, with the outcome the page states. | M | 0.2 |
 | DOC-05 | The documentation shall be published at <https://typy-lang.org>, built in strict mode from the sources of each release, with every page in the site's navigation. | M | 0.6 |
+| DOC-06 | The documentation shall be served at <https://docs.typy-lang.org>, <https://typy-lang.org> shall be the project's landing page that links to the documentation and the packages, and each page address of the documentation at <https://typy-lang.org> shall redirect to the same page at <https://docs.typy-lang.org> (ADR-0174). | S | 1.0 |
 
 ## 4. Non-functional requirements
 
@@ -760,6 +762,7 @@ resolved issues below.
 | OI-56 | How are objects laid out once a program may add attributes when it runs, read them through `__getattr__` or list them with `vars()` (CLS-61, CLS-62, LIB-47), without slowing the typed code of classes that never do? | 2.0 |
 | OI-57 | How does a class with several bases lay out its instances and find its methods, so that the methods of each base, compiled once for that base, read their attributes (CLS-59)? CPython keeps attributes in a dictionary and refuses bases whose layouts in C conflict; C++ places a part of the instance for each base and moves `self` to it. 1.x keeps the layouts of 1.0 (ADR-0074), so the answer comes with 2.0. | 2.0 |
 | OI-60 | Should every refusal of a planned feature carry E0201? `int ** int` with an exponent that is not a literal (E0302), imaginary literals (E0104), `del` of a variable (E0421), an import inside `__init__` of a module that imports this one (E0426) and a codec held in a variable (E0404) name their release in the message but keep the code of the check that refuses them. | 0.14 |
+| OI-61 | Which host serves <https://typy-lang.org>, <https://docs.typy-lang.org> and <https://packages.typy-lang.org>, given that GitHub Pages gives one custom domain to a repository, and how are the apt and dnf repositories signed when the project keeps no long-lived key (NFR-26)? | 1.0 |
 
 ## 8. Resolved issues
 
