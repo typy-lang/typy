@@ -131,7 +131,8 @@ impl BodyChecker<'_> {
             attribute: attribute.clone(),
             span,
         };
-        let candidates = self.named_candidates(&attribute.name);
+        let mut candidates = self.named_candidates(&attribute.name);
+        candidates.extend(self.class_object_candidates(&attribute.name, true));
         let operation = Operation {
             checked: Checked::Written(written),
             places: &places,
@@ -163,6 +164,7 @@ impl BodyChecker<'_> {
             span,
         };
         let mut candidates = self.named_candidates(&name.name);
+        candidates.extend(self.class_object_candidates(&name.name, false));
         // A method of a built-in type takes `*` and `**` only in `print` (EXP-24), so a call
         // that unpacks reaches the methods of classes and the runtime's collections only.
         let unpacked = arguments
@@ -505,6 +507,32 @@ impl BodyChecker<'_> {
         }
     }
 
+    /// Returns the operation checked with the `Any` variable `symbol` held as `candidate`,
+    /// which `test` finds.
+    fn arm_of(
+        &mut self,
+        (symbol, candidate, test): (SymbolId, &Type, &MemberTest),
+        operation: &Operation<'_>,
+        span: Span,
+    ) -> TypedExpr {
+        self.splitting
+            .push((Split::variable(symbol), candidate.clone()));
+        // A class found by its type object is that class itself (CLS-39).
+        self.exact_class = matches!(test, MemberTest::Identical(_)).then_some(symbol);
+        let body = match &operation.checked {
+            Checked::Written(written) => self.expression(written),
+            Checked::Stored {
+                receiver,
+                attribute,
+                holder,
+                value,
+            } => self.stored_arm((receiver, attribute), (*holder, value), span),
+        };
+        self.splitting.pop();
+        self.exact_class = None;
+        body
+    }
+
     /// Returns the operation checked for each candidate type of the `Any` operand, the
     /// operands evaluated first, in order. A candidate whose check says it does not define the
     /// operation has no arm; one whose check fails otherwise raises `TypeError` with the
@@ -522,18 +550,7 @@ impl BodyChecker<'_> {
         let mark = self.diagnostics.len();
         let mut checked = Vec::new();
         for (candidate, test) in candidates {
-            self.splitting
-                .push((Split::variable(symbol), candidate.clone()));
-            let body = match &operation.checked {
-                Checked::Written(written) => self.expression(written),
-                Checked::Stored {
-                    receiver,
-                    attribute,
-                    holder,
-                    value,
-                } => self.stored_arm((receiver, attribute), (*holder, value), span),
-            };
-            self.splitting.pop();
+            let body = self.arm_of((symbol, &candidate, &test), operation, span);
             self.assigned.clone_from(&before);
             let found: Vec<Diagnostic> = self
                 .diagnostics
@@ -678,6 +695,43 @@ impl BodyChecker<'_> {
             })
             .filter_map(|info| self.program.instances.get(&info.id).cloned())
             .filter_map(|candidate| candidate_test(&candidate).map(|test| (candidate, test)))
+            .collect()
+    }
+}
+
+impl BodyChecker<'_> {
+    /// Returns the classes themselves, held as `object` or `Any`, on which CPython finds
+    /// `name`: a class method or a static method, or with `variables` a class variable, that
+    /// the class or a base defines; each is found by its type object (CLS-39).
+    fn class_object_candidates(&self, name: &str, variables: bool) -> Vec<(Type, MemberTest)> {
+        let defines = |class: ClassId| {
+            let info = &self.program.classes[class.0 as usize];
+            (variables && info.class_variables.iter().any(|each| each == name))
+                || info.static_methods.iter().any(|each| each == name)
+                || info.class_methods.iter().any(|(each, _)| each == name)
+        };
+        let inherits = |class: ClassId| {
+            let mut found = Some(class);
+            while let Some(each) = found {
+                if defines(each) {
+                    return true;
+                }
+                found = self.program.classes[each.0 as usize].base;
+            }
+            false
+        };
+        self.program
+            .classes
+            .iter()
+            .filter(|info| !self.program.is_opaque_class(info.id) && inherits(info.id))
+            .filter_map(|info| self.program.instances.get(&info.id))
+            .filter_map(super::each_member::member_class)
+            .map(|class| {
+                (
+                    Type::TypeObject(Some(Box::new(class.clone()))),
+                    MemberTest::Identical(class),
+                )
+            })
             .collect()
     }
 }

@@ -37,9 +37,7 @@ impl BodyChecker<'_> {
                 .iter()
                 .filter_map(|test| match test {
                     MemberTest::Kind(kind) => Some(*kind),
-                    MemberTest::Class(_) | MemberTest::Exact(_) | MemberTest::Container { .. } => {
-                        None
-                    }
+                    _ => None,
                 })
                 .collect();
             kinds

@@ -11,6 +11,7 @@ mod items;
 mod list_methods;
 mod set_methods;
 mod table;
+
 #[cfg(test)]
 mod tests;
 
@@ -42,7 +43,7 @@ pub unsafe extern "C" fn typy_rt_any_method_found(
         if table::lookup(name, receiver).is_some() {
             return core::ptr::null_mut();
         }
-        crate::any_failure::typy_rt_any_attribute_error(type_of(receiver), name)
+        crate::any_failure::typy_rt_any_attribute_error(type_of(receiver), word(receiver), name)
     }
 }
 
@@ -66,6 +67,7 @@ pub unsafe extern "C" fn typy_rt_any_method(
         let Some(entry) = table::lookup(name, receiver) else {
             return failed(crate::any_failure::typy_rt_any_attribute_error(
                 type_of(receiver),
+                word(receiver),
                 name,
             ));
         };
@@ -163,4 +165,9 @@ unsafe fn integer(object: *mut ObjectHeader) -> Result<i64, *mut ExceptionObject
             message.raise(ExceptionKind::TypeError)
         })
     }
+}
+
+/// Returns the word that holds `receiver`, as the runtime's functions take an object.
+fn word(receiver: *const crate::header::ObjectHeader) -> u64 {
+    u64::try_from(receiver.expose_provenance()).unwrap_or(0)
 }

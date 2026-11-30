@@ -292,6 +292,9 @@ pub(crate) struct BodyChecker<'program> {
     structure_owner: Option<(std::sync::Arc<crate::ctypes::StructureClass>, SymbolId)>,
     /// `cls` of the class method being checked, which holds its class exactly (ADR-0025).
     class_parameter: Option<SymbolId>,
+    /// The `Any` variable an arm of a dispatch found is one class itself, by its type object,
+    /// so the arm reads that class's own members (CLS-39).
+    exact_class: Option<SymbolId>,
     /// Whether a use of the incomplete instance has been reported, so one cause gives one error.
     reported_incomplete: bool,
     /// How many `except` clauses enclose the statement being checked, in this function.
@@ -371,6 +374,7 @@ impl<'program> BodyChecker<'program> {
             method: None,
             structure_owner: None,
             class_parameter: None,
+            exact_class: None,
             narrowings: Vec::new(),
             paths: attribute_path::Paths::default(),
             splitting: Vec::new(),

@@ -90,23 +90,35 @@ pub unsafe extern "C" fn typy_rt_any_builtin_error(
     message.raise(ExceptionKind::TypeError)
 }
 
-/// Returns the `AttributeError` of reading `name`, or calling it, on a value whose type has
-/// no such attribute: `'int' object has no attribute 'upper'`.
+/// Returns the `AttributeError` of reading `name`, or calling it, on `object`, a value of the
+/// type `found` that has no such attribute: `'int' object has no attribute 'upper'`, or for a
+/// class, `type object 'C' has no attribute 'x'`, as CPython words it (CLS-39).
 ///
 /// # Safety
 ///
-/// `found` points to a live type object, and `name` to a live `str`.
+/// `found` points to a live type object, `object` is the value's word, the address of a live
+/// type object when `found` is `type`, and `name` points to a live `str`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn typy_rt_any_attribute_error(
     found: *const TypeObject,
+    object: u64,
     name: *const StrObject,
 ) -> *mut ExceptionObject {
     let mut message = MessageBuffer::new();
-    message.push_str("'");
     // SAFETY: the caller's guarantee.
     unsafe {
-        message.push_str((*found).name());
-        message.push_str("' object has no attribute '");
+        if core::ptr::eq(found, &raw const crate::type_object::TYPE) {
+            let class = core::ptr::with_exposed_provenance::<TypeObject>(
+                usize::try_from(object).unwrap_or(0),
+            );
+            message.push_str("type object '");
+            message.push_str((*class).name());
+            message.push_str("' has no attribute '");
+        } else {
+            message.push_str("'");
+            message.push_str((*found).name());
+            message.push_str("' object has no attribute '");
+        }
         message.push_text(name);
     }
     message.push_str("'");

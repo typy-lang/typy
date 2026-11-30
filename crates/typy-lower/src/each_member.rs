@@ -76,6 +76,11 @@ impl FunctionLowerer<'_> {
                 let class = self.type_object(class, span);
                 self.identical(own, class, span)
             }
+            // A class held as `object` or `Any` is its class's type object (CLS-39).
+            typy_check::MemberTest::Identical(class) => {
+                let class = self.type_object(class, span);
+                self.identical(Self::borrowed(value.value, value.ty), class, span)
+            }
             typy_check::MemberTest::Kind(kind) => {
                 let id = match kind {
                     typy_check::RuntimeKind::Iterator => typy_tyir::TypeId::ITERATOR,

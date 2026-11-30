@@ -33,15 +33,25 @@ fn typ_25_an_attribute_no_type_has_raises_attribute_error() {
     // SAFETY: the string is live, and the type objects are the runtime's statics.
     unsafe {
         assert_eq!(
-            shown(super::typy_rt_any_attribute_error(&raw const INT, name)),
+            shown(super::typy_rt_any_attribute_error(&raw const INT, 3, name)),
             "'int' object has no attribute 'upper'"
         );
         assert_eq!(
             shown(super::typy_rt_any_attribute_error(
                 &raw const NONE_TYPE,
+                0,
                 name
             )),
             "'NoneType' object has no attribute 'upper'"
+        );
+        let class = (&raw const INT).expose_provenance() as u64;
+        assert_eq!(
+            shown(super::typy_rt_any_attribute_error(
+                &raw const crate::type_object::TYPE,
+                class,
+                name
+            )),
+            "type object 'int' has no attribute 'upper'"
         );
         crate::refcount::typy_rt_decrement(name.cast());
     }

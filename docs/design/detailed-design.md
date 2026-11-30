@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.210 |
+| Version | 2.211 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-29 |
+| Last updated | 2026-11-30 |
 
 ## 1. Purpose and scope
 
@@ -2519,15 +2519,21 @@ ordering and a unary operator of an `Any` value (ADR-0125). It stores each
 operand in a hidden variable with `Named`, in source order, except a literal,
 which stays as written since some checks read its value, then checks the
 operation, written with the variables' names, once for each candidate: the
-scalar types, `bool` before `int`, and each class that defines the name where
-its base does not. A candidate whose check gives E0401, E0407, E0411 or E0412
+scalar types, `bool` before `int`, each class that defines the name where
+its base does not, and for an attribute or a method each class itself whose
+class variable, class method or static method of the name it or a base
+defines, found by `MemberTest::Identical`, the identity of its type object, and
+read in the arm as that class exactly (CLS-39). A candidate whose check gives
+E0401, E0407, E0411 or E0412
 at the operation's own places does not define it and has no arm; one whose
 check fails otherwise gets an arm that raises `TypeError` with the reason; and
 when no candidate passes, the first failure is reported. The result is
 `EachMember` whose `otherwise` is `TypedExprKind::AnyFailure`, which lowering's
 `any_failure` turns into `typy_rt_any_attribute_error`,
 `typy_rt_any_operands_error`, `typy_rt_ordering_unsupported` or
-`typy_rt_any_unary_error` of the operands' type objects; with `otherwise`,
+`typy_rt_any_unary_error` of the operands' type objects, the attribute error
+also of the receiver's word, which names a class held as `Any` as CPython
+does; with `otherwise`,
 every arm is tested. `x += y` with an `Any` operand is `x = x + y`, the item or
 attribute of an expression read and assigned through hidden variables.
 Assigning an attribute of an `Any` object is `AssignTarget::Dispatched`: the

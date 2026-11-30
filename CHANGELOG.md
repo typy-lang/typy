@@ -521,6 +521,11 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Fixed
 
+- A value of a union of scalars, such as the `float | int` that
+  `statistics.mean` returns, is formatted by its specification as the
+  member it holds formats it, so `f"{mean(times):.5f}"` gives CPython's
+  text, where it raised `TypeError: unsupported format string passed to
+  float.__format__` (TYP-14, LEX-07).
 - A container finds an item by its identity before `==`, as CPython does:
   a NaN stored in a list, a tuple, a set or a dict is found where it is,
   `[x] == [x]` holds, and a dict keeps one entry for a NaN key; an instance

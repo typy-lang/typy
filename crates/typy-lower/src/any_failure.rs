@@ -131,14 +131,20 @@ impl FunctionLowerer<'_> {
         span: Span,
     ) -> Lowered {
         let mut types = Vec::new();
+        let mut words = Vec::new();
         for operand in operands {
             let lowered = self.expression(operand);
+            words.push(self.bits(Self::borrowed(lowered.value, lowered.ty), span));
             types.push(self.runtime_type(lowered, &operand.ty, span).value);
         }
         let (function, arguments) = match operation {
+            // A class held as `Any` is named in the message (CLS-39).
             AnyOperation::Attribute(name) => {
                 let name = self.string(name, span);
-                (RuntimeFunction::AnyAttributeError, vec![types[0], name])
+                (
+                    RuntimeFunction::AnyAttributeError,
+                    vec![types[0], words[0], name],
+                )
             }
             AnyOperation::Store(name) => {
                 let name = self.string(name, span);

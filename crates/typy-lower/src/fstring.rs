@@ -166,6 +166,14 @@ impl FunctionLowerer<'_> {
                 vec![value.value, spec.value],
                 span,
             ),
+            // A union of scalars is formatted by the rules of the member it holds, as
+            // CPython calls the value's own `__format__`.
+            _ if self.is_tagged(value.ty) => {
+                let members = ty.members().to_vec();
+                self.tag_switch(value, TyirType::STR, span, |lowerer, position, held| {
+                    lowerer.format_value(held, &members[position], spec, span)
+                })
+            }
             _ if self.formats_itself(ty) => self.format_through_class(value, spec, span),
             _ => {
                 let text = self.string_of(value, span);

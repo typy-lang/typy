@@ -1837,7 +1837,8 @@ impl RuntimeFunction {
             Self::OperandsUnsupported | Self::OrderingUnsupported => {
                 signature(&[STR, TYPE, TYPE], Unit, true)
             }
-            Self::AnyAttributeError | Self::AnyStoreError => signature(&[TYPE, STR], Unit, true),
+            Self::AnyAttributeError => signature(&[TYPE, Bits, STR], Unit, true),
+            Self::AnyStoreError => signature(&[TYPE, STR], Unit, true),
             Self::AnyBuiltinError => signature(&[STR, TYPE, TYPE], Unit, true),
             Self::AnySliceBound => signature(&[TyirType::UNION], OPTIONAL_INT, true),
             Self::AnySlice => signature(&[TyirType::UNION; 4], TyirType::UNION, true),
