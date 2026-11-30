@@ -215,9 +215,12 @@ fn lib_30_a_zone_with_daylight_time_in_january_breaks_down_locally() {
         assert_eq!(text((*names).item(0) as *mut StrObject), "AEST");
         assert_eq!(text((*names).item(1) as *mut StrObject), "AEDT");
     }
+    // The C library of macOS counts the rule's changes from 1970 only, so the first of
+    // January 1970, inside a daylight period that began in 1969, is in standard time there;
+    // January 2024 is in daylight time on both systems.
     assert_eq!(
-        items(typy_rt_system_broken_down(0.0, true).value),
-        [1970, 1, 1, 11, 0, 0, 3, 1, 1, 39600]
+        items(typy_rt_system_broken_down(1_705_276_800.0, true).value),
+        [2024, 1, 15, 11, 0, 0, 0, 15, 1, 39600]
     );
     assert_eq!(text(typy_rt_system_zone_of(1.7e9, true).value), "AEDT");
     assert_eq!(text(typy_rt_system_zone_of(0.0, false).value), "GMT");

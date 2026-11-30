@@ -143,7 +143,15 @@ pub fn bind_preprocessed(
     (paths, names): (&[String], &[String]),
     library: Option<&str>,
 ) -> Bound {
-    let classify = |file: &str| paths.iter().position(|path| path == file);
+    // A header found through an include directory that a symbolic link names, as macOS's
+    // temporary directories are, is named by the link; its real path tells it apart.
+    let classify = |file: &str| {
+        paths.iter().position(|path| path == file).or_else(|| {
+            let real = std::fs::canonicalize(file).ok()?;
+            let real = real.to_string_lossy();
+            paths.iter().position(|path| *path == real)
+        })
+    };
     let lexed = lexer::lex(text, &classify);
     let parser = parser::Parser::new(&lexed.tokens, emit::known_names());
     let (declarations, constants) = parser.read();

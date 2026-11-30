@@ -1003,6 +1003,12 @@ result has the type `int | float`, where typeshed gives the type of the
 data. The `weights` of `fmean` and `harmonic_mean` are of the type of
 the data. `Fraction` and `Decimal` data are not taken.
 
+`NormalDist.inv_cdf`, `quantiles`, `samples` and `overlap` compute as the
+Python code of CPython's `statistics` does. CPython computes the inverse
+in C, and on AArch64 and on macOS its compiler may build that code with
+fused multiply-adds, so a result can differ from TyPy's in its last
+digit, as it differs between CPython's own builds.
+
 From the Python floor 3.13, `kde` estimates the density of the data, or
 with `cumulative=True` its distribution, under one of CPython's kernels,
 and `kde_random` draws values from that estimate, as Python 3.13 adds

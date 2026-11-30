@@ -201,7 +201,12 @@ fn lib_35_getenv_and_home_give_a_value_or_nothing() {
     let own = byte_items(with_text("", typy_rt_system_home).value);
     assert_eq!(own.len(), 1);
     let root = byte_items(with_text("root", typy_rt_system_home).value);
-    assert_eq!(root, [b"/root".to_vec()]);
+    let home: &[u8] = if cfg!(target_os = "macos") {
+        b"/var/root"
+    } else {
+        b"/root"
+    };
+    assert_eq!(root, [home.to_vec()]);
     let nobody = byte_items(with_text("typy_no_such_user", typy_rt_system_home).value);
     assert_eq!(nobody, Vec::<Vec<u8>>::new());
     let refused = with_text("a\0b", typy_rt_system_home);

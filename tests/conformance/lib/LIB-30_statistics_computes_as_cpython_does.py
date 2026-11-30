@@ -28,13 +28,17 @@ print(statistics.quantiles([105, 129, 87, 86, 111, 111, 89, 81, 108, 92, 110, 10
 print(statistics.quantiles([1, 2, 3, 4, 5], method="inclusive"), statistics.quantiles([1.0, 2.5, 7.0], n=3))
 normal = statistics.NormalDist(100, 15)
 print(normal, normal.mean, normal.median, normal.mode, normal.stdev, normal.variance)
-print(normal.cdf(130), normal.pdf(100), normal.inv_cdf(0.975), normal.zscore(130), normal.quantiles())
-print(normal.overlap(statistics.NormalDist(110, 10)), normal + 5, 5 + normal, normal - 5, 10 - normal)
+# The inverse and the overlap differ in their last digit between CPython's builds, as a
+# compiler may build CPython's C code with fused multiply-adds, so they are shown to 12 places.
+quartiles = [round(cut, 12) for cut in normal.quantiles()]
+print(normal.cdf(130), normal.pdf(100), round(normal.inv_cdf(0.975), 12), normal.zscore(130), quartiles)
+overlap = round(normal.overlap(statistics.NormalDist(110, 10)), 12)
+print(overlap, normal + 5, 5 + normal, normal - 5, 10 - normal)
 print(normal * 2, 2 * normal, normal / 3, -normal, +normal, normal + statistics.NormalDist(5, 20))
 print(normal == statistics.NormalDist(100.0, 15.0), hash(normal) == hash(statistics.NormalDist(100, 15)))
 print(statistics.NormalDist.from_samples([2.5, 3.25, 5.5, 11.25, 11.75]))
 for p in [0.001, 0.01, 0.3, 0.5, 0.9, 0.999, 1e-10, 1 - 1e-10]:
-    print(statistics.NormalDist().inv_cdf(p))
+    print(round(statistics.NormalDist().inv_cdf(p), 12))
 print(statistics.mean([1.0, float("inf")]), statistics.variance([1.0, float("nan")]))
 empty: list[int] = []
 try:

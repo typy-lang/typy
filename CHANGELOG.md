@@ -550,7 +550,8 @@ All notable changes to TyPy are recorded here. The format follows
   `9.999999999999999e+22` and `f"{1e-07:.17g}"` gives
   `9.9999999999999995e-08`, where they gave `1e+23` and `1e-07` (DAT-02).
 - The `OverflowError` of a float power too large holds the arguments
-  `(34, 'Numerical result out of range')`, as CPython's does, so its
+  `(34, 'Numerical result out of range')`, or `(34, 'Result too large')`
+  on macOS, the C library's text, as CPython's does, so its
   `args` and `repr` agree with CPython's, where it held one string (EXC-08).
 - `any` and `all` over a generator, or any iterable that is not a list,
   read one item at a time and stop at the first that decides, as CPython
