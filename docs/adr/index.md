@@ -99,7 +99,7 @@ supersedes it.
 | [ADR-0091](0091-check-a-typing-cast-when-the-program-runs.md) | Check a `typing.cast` when the program runs | Accepted | 2026-11-21 |
 | [ADR-0092](0092-infer-a-functions-result-and-an-empty-collections-items.md) | Infer a function's result and an empty collection's items | Accepted | 2026-11-21 |
 | [ADR-0093](0093-expand-enum-and-abc-classes-in-the-checker.md) | Expand `enum` and `abc` classes in the checker | Accepted | 2026-11-21 |
-| [ADR-0094](0094-bind-the-operations-of-an-any-value-when-the-program-runs.md) | Bind the operations of an `Any` value when the program runs | Accepted | 2026-11-21 |
+| [ADR-0094](0094-bind-the-operations-of-an-any-value-when-the-program-runs.md) | Bind the operations of an `Any` value when the program runs | Superseded by ADR-0125 | 2026-11-21 |
 | [ADR-0095](0095-follow-each-cpython-version-from-its-final-release-to-its-end-of-life.md) | Follow each CPython version from its final release to its end of life | Accepted | 2026-11-21 |
 | [ADR-0096](0096-run-threads-in-parallel-over-shared-objects-with-biased-reference-counts.md) | Run threads in parallel over shared objects with biased reference counts | Accepted | 2026-11-21 |
 | [ADR-0097](0097-check-the-standard-librarys-signatures-against-typeshed.md) | Check the standard library's signatures against typeshed | Superseded by ADR-0119 | 2026-11-21 |
@@ -129,3 +129,53 @@ supersedes it.
 | [ADR-0121](0121-give-copy-from-the-compiler-in-0-13.md) | Give copy from the compiler in 0.13 | Accepted | 2026-11-23 |
 | [ADR-0122](0122-give-hash-as-the-hash-a-dict-keeps-a-key-by.md) | Give hash as the hash a dict keeps a key by | Accepted | 2026-11-23 |
 | [ADR-0123](0123-write-frozendict-as-a-class-every-module-of-the-floor-imports.md) | Write frozendict as a class every module of the floor imports | Accepted | 2026-11-24 |
+| [ADR-0124](0124-narrow-attributes-as-mypy-does-and-read-them-through-a-check.md) | Narrow attributes as mypy does, and read them through a check | Accepted | 2026-11-24 |
+| [ADR-0125](0125-bind-an-operation-on-any-by-a-test-of-the-value-s-type-at-each-site.md) | Bind an operation on `Any` by a test of the value's type at each site | Accepted | 2026-11-24 |
+| [ADR-0126](0126-check-a-write-through-any-by-the-item-kind-a-collection-records.md) | Check a write through `Any` by the item kind a collection records | Accepted | 2026-11-24 |
+| [ADR-0127](0127-keep-an-any-container-when-its-items-are-as-declared-else-copy-it.md) | Keep an `Any` container when its items are as declared, else copy it | Accepted | 2026-11-25 |
+| [ADR-0128](0128-call-an-any-value-through-a-boxed-entry-of-its-function.md) | Call an `Any` value through a boxed entry of its function | Accepted | 2026-11-25 |
+| [ADR-0129](0129-write-hidden-python-functions-for-what-any-values-need.md) | Write hidden Python functions for what `Any` values need | Accepted | 2026-11-25 |
+| [ADR-0130](0130-reach-the-operating-system-through-a-private-builtin-module.md) | Reach the operating system through a private built-in module | Accepted | 2026-11-25 |
+| [ADR-0131](0131-expand-variadic-and-signature-type-parameters-into-each-copy.md) | Expand variadic and signature type parameters into each copy | Accepted | 2026-11-26 |
+| [ADR-0132](0132-share-a-default-typed-by-a-type-parameter-as-one-object.md) | Share a default typed by a type parameter as one object | Accepted | 2026-11-26 |
+| [ADR-0133](0133-fit-generic-overrides-to-each-copy-and-copy-special-methods-per-call.md) | Fit generic overrides to each copy and copy special methods per call | Accepted | 2026-11-26 |
+| [ADR-0134](0134-dispatch-every-protocol-member-and-built-in-values-through-any.md) | Dispatch every protocol member, and built-in values through Any | Accepted | 2026-11-26 |
+| [ADR-0135](0135-narrow-to-a-view-of-every-copy-of-a-generic-class.md) | Narrow to a view of every copy of a generic class | Accepted | 2026-11-26 |
+| [ADR-0136](0136-make-each-copy-of-a-generic-exception-class-an-exception-class.md) | Make each copy of a generic exception class an exception class | Accepted | 2026-11-26 |
+| [ADR-0137](0137-resolve-every-form-of-overload-at-the-call.md) | Resolve every form of overload at the call | Accepted | 2026-11-26 |
+| [ADR-0138](0138-run-a-generic-implementation-as-a-copy-for-each-overload.md) | Run a generic implementation as a copy for each overload | Accepted | 2026-11-26 |
+| [ADR-0139](0139-read-a-lambda-argument-after-the-arguments-that-type-it.md) | Read a lambda argument after the arguments that type it | Accepted | 2026-11-26 |
+| [ADR-0140](0140-fit-a-positional-only-overload-parameter-by-its-place.md) | Fit a positional-only overload parameter by its place | Accepted | 2026-11-26 |
+| [ADR-0141](0141-let-an-init-overload-name-the-copy-its-calls-make.md) | Let an `__init__` overload name the copy its calls make | Accepted | 2026-11-26 |
+| [ADR-0142](0142-convert-an-any-value-to-a-type-parameter-in-each-copy.md) | Convert an `Any` value to a type parameter in each copy | Accepted | 2026-11-26 |
+| [ADR-0143](0143-make-an-instance-of-a-class-derived-from-dict-or-list-that-built-in.md) | Make an instance of a class derived from dict or list that built-in | Superseded by ADR-0145 | 2026-11-26 |
+| [ADR-0144](0144-make-the-copy-of-a-generic-class-that-its-declared-type-names.md) | Make the copy of a generic class that its declared type names | Accepted | 2026-11-26 |
+| [ADR-0145](0145-hold-a-dict-or-list-class-that-redefines-its-base-only-as-itself.md) | Hold a dict or list class that redefines its base only as itself | Accepted | 2026-11-26 |
+| [ADR-0146](0146-call-a-classs-numeric-conversions-and-format-as-cpython-does.md) | Call a class's numeric conversions and `__format__` as CPython does | Accepted | 2026-11-27 |
+| [ADR-0147](0147-assign-a-class-variable-declared-without-a-value-after-its-class.md) | Assign a class variable declared without a value after its class | Accepted | 2026-11-27 |
+| [ADR-0148](0148-let-an-override-take-more-parameters-with-defaults.md) | Let an override take more parameters with defaults | Accepted | 2026-11-27 |
+| [ADR-0149](0149-give-os-as-a-package-of-path-names-and-call-fspath.md) | Give os as a package of path names, and call `__fspath__` | Accepted | 2026-11-27 |
+| [ADR-0150](0150-give-pathlib-under-cpython-s-class-names.md) | Give pathlib under CPython's class names | Accepted | 2026-11-27 |
+| [ADR-0151](0151-run-re-as-cpython-s-engine-in-typed-python-over-text.md) | Run re as CPython's engine in typed Python over text | Accepted | 2026-11-27 |
+| [ADR-0152](0152-copy-values-by-their-runtime-layout.md) | Copy values by their runtime layout | Accepted | 2026-11-27 |
+| [ADR-0153](0153-plan-every-feature-of-standard-python-for-a-release.md) | Plan every feature of standard Python for a release | Superseded by ADR-0161 | 2026-11-27 |
+| [ADR-0154](0154-read-a-program-module-with-a-standard-name-where-cpython-does.md) | Read a program module with a standard name where CPython does | Accepted | 2026-11-27 |
+| [ADR-0155](0155-give-the-variables-of-a-copy-the-types-of-its-generic-body.md) | Give the variables of a copy the types of its generic body | Accepted | 2026-11-27 |
+| [ADR-0156](0156-pass-the-place-of-a-call-to-a-function-that-warns-for-its-caller.md) | Pass the place of a call to a function that warns for its caller | Accepted | 2026-11-28 |
+| [ADR-0157](0157-hold-a-typeddict-value-as-a-dict-typed-by-its-keys.md) | Hold a TypedDict value as a dict typed by its keys | Accepted | 2026-11-28 |
+| [ADR-0158](0158-read-self-inside-another-type-as-the-class-that-declares-it.md) | Read Self inside another type as the class that declares it | Accepted | 2026-11-28 |
+| [ADR-0159](0159-narrow-a-container-by-a-test-of-its-items-as-a-guard-declares-it.md) | Narrow a container by a test of its items as a guard declares it | Accepted | 2026-11-28 |
+| [ADR-0160](0160-make-a-template-string-a-call-of-string-templatelib-s-classes.md) | Make a template string a call of string.templatelib's classes | Accepted | 2026-11-28 |
+| [ADR-0161](0161-plan-after-1-0-only-what-changes-how-code-runs-or-objects-are-laid-out.md) | Plan after 1.0 only what changes how code runs or objects are laid out | Accepted | 2026-11-28 |
+| [ADR-0162](0162-make-a-ctypes-class-known-only-when-the-program-runs-in-the-runtime.md) | Make a ctypes class known only when the program runs in the runtime | Accepted | 2026-11-28 |
+| [ADR-0163](0163-compile-a-structure-class-s-members-as-module-functions-of-hidden-names.md) | Compile a structure class's members as module functions of hidden names | Accepted | 2026-11-29 |
+| [ADR-0164](0164-make-a-loaded-library-an-immortal-object-and-a-c-function-a-hidden-function.md) | Make a loaded library an immortal object and a C function a hidden function | Accepted | 2026-11-29 |
+| [ADR-0165](0165-write-the-c-function-of-each-callback-when-the-program-is-built.md) | Write the C function of each callback when the program is built | Accepted | 2026-11-29 |
+| [ADR-0166](0166-bind-a-c-header-with-the-c-preprocessor-and-a-reader-of-c-declarations.md) | Bind a C header with the C preprocessor and a reader of C declarations | Accepted | 2026-11-29 |
+| [ADR-0167](0167-link-the-runtime-s-bitcode-into-the-program-and-make-its-functions-internal.md) | Link the runtime's bitcode into the program and make its functions internal | Accepted | 2026-11-29 |
+| [ADR-0168](0168-write-python-lines-as-dwarf-declaring-variables-by-one-llvm-call.md) | Write Python lines as DWARF, declaring variables by one LLVM call | Accepted | 2026-11-29 |
+| [ADR-0169](0169-build-with-the-runtime-that-addresssanitizer-instruments.md) | Build with the runtime that AddressSanitizer instruments | Accepted | 2026-11-29 |
+| [ADR-0170](0170-free-a-long-chain-on-a-stack-of-bounded-depth.md) | Free a long chain on a stack of bounded depth | Accepted | 2026-11-29 |
+| [ADR-0171](0171-find-a-containers-item-by-its-identity-first-a-float-by-its-bits.md) | Find a container's item by its identity first, a float by its bits | Accepted | 2026-11-29 |
+| [ADR-0172](0172-refer-to-the-classes-behind-a-fields-pointers-without-holding-them.md) | Refer to the classes behind a field's pointers without holding them | Accepted | 2026-11-29 |
+| [ADR-0173](0173-run-the-compiler-on-a-stack-of-1-gib.md) | Run the compiler on a stack of 1 GiB | Accepted | 2026-11-30 |

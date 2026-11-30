@@ -196,11 +196,27 @@ impl Walker {
                 if matches!(
                     value.as_ref(),
                     Expr::Name { id, .. } | Expr::Attribute { attribute: typy_source::syntax::Identifier { name: id, .. }, .. }
-                        if matches!(id.as_str(), "Iterator" | "Iterable" | "ClassVar" | "Final")
+                        if matches!(id.as_str(), "Iterator" | "Iterable" | "ClassVar" | "Final" | "Unpack")
                 ) =>
             {
                 self.annotation(index);
             }
+            // `Concatenate[A, P]` of a `Callable`'s parameters (GEN-06).
+            Expr::Subscript { value, index, .. }
+                if matches!(
+                    value.as_ref(),
+                    Expr::Name { id, .. } | Expr::Attribute { attribute: typy_source::syntax::Identifier { name: id, .. }, .. }
+                        if id == "Concatenate"
+                ) =>
+            {
+                if let Expr::Tuple { elements, .. } = index.as_ref() {
+                    for element in elements {
+                        self.annotation(element);
+                    }
+                }
+            }
+            // `*Ts` in `*args: *Ts`, `tuple[*Ts]` and `Callable[[*Ts], R]` (GEN-06).
+            Expr::Starred { value, .. } => self.annotation(value),
             // `Optional`, `Union`, `List`, `Dict`, `Set`, `Tuple` and `Type` of `typing`, by
             // name or through the module, which the checker resolves (LIB-17).
             Expr::Subscript { value, index, .. }
@@ -237,7 +253,7 @@ impl Walker {
             // or a name of another module, which the checker reads (SMT-12).
             Expr::Subscript { value, index, .. }
                 if matches!(value.as_ref(), Expr::Name { id, .. } if self.generic_classes.contains(id) || self.generic_aliases.contains(id) || self.imported.contains(id) || id == "frozendict")
-                    || matches!(value.as_ref(), Expr::Attribute { value: module, .. } if matches!(module.as_ref(), Expr::Name { id, .. } if self.imported_modules.contains(id))) =>
+                    || matches!(value.as_ref(), Expr::Attribute { value: module, .. } if root_name(module).is_some_and(|id| self.imported_modules.contains(id))) =>
             {
                 match index.as_ref() {
                     Expr::Tuple { elements, .. } => {
@@ -268,15 +284,20 @@ impl Walker {
                 self.annotation(left);
                 self.annotation(right);
             }
+            // A whole annotation written as a string is read now; a string inside one is not
+            // yet, and beside `|` CPython raises `TypeError` before Python 3.14 where it
+            // evaluates the annotation, in a signature or a class body.
             Expr::Constant {
                 value: Constant::Str(_),
                 span,
             } => {
-                self.report(
+                let help = "write the whole annotation as one string, such as \
+                            `\"Node | None\"`; before Python 3.14, CPython raises `TypeError` \
+                            for a string beside `|` in a signature or a class body";
+                self.report_with_help(
                     *span,
-                    Feature::Excluded {
-                        what: "annotations written as strings",
-                    },
+                    planned("strings inside annotations", "1.0", RuleId::TYP_39),
+                    help,
                 );
             }
             other => self.expression(other),
@@ -303,9 +324,7 @@ impl Walker {
                 if *operator == BinaryOperator::MatMult {
                     self.report(
                         *span,
-                        Feature::Excluded {
-                            what: "the `@` operator",
-                        },
+                        planned("uses of the `@` operator", "1.0", RuleId::EXP_25),
                     );
                 }
                 self.expression(left);
@@ -380,15 +399,13 @@ impl Walker {
                     Diagnostic::new(
                         DiagnosticCode::error(104),
                         *span,
-                        "imaginary literals are not supported",
+                        "imaginary literals are planned for TyPy 1.0 (LEX-13)",
                     )
                     .with_rule(RuleId::LEX_08),
                 ),
                 Constant::Ellipsis => self.report(
                     *span,
-                    Feature::Excluded {
-                        what: "`...` as a value",
-                    },
+                    planned("uses of `...` as a value", "1.0", RuleId::EXP_26),
                 ),
                 Constant::None
                 | Constant::Bool(_)
@@ -536,4 +553,13 @@ fn names_callable(value: &Expr) -> bool {
             | Expr::Attribute { attribute: typy_source::syntax::Identifier { name: id, .. }, .. }
             if id == "Callable"
     )
+}
+
+/// Returns the name a dotted module path starts with, `collections` of `collections.abc`.
+fn root_name(path: &Expr) -> Option<&str> {
+    match path {
+        Expr::Name { id, .. } => Some(id),
+        Expr::Attribute { value, .. } => root_name(value),
+        _ => None,
+    }
 }

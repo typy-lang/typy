@@ -38,7 +38,7 @@ impl BodyChecker<'_> {
         };
         let (forward, _) = super::operator_method::binary_names(operator);
         let name = format!("__i{}", &forward[2..]);
-        let Some(method) = self.operator_method(&current.ty, &name, &value.ty) else {
+        let Some(method) = self.operator_method(&current.ty, &name, &value.ty, span) else {
             // CPython calls the in-place method whatever the value is, so one that does not
             // take the value is refused, never passed over for the plain operator's method.
             if let Some(defined) = self.program.method(class.id, &name)
@@ -203,6 +203,38 @@ impl BodyChecker<'_> {
         let first = (!pins.is_empty()).then(|| pins.remove(0));
         self.following.splice(0..0, pins);
         Pinned::Checked(Box::new(first))
+    }
+
+    /// Returns `name op= value` for a variable a test narrowed, such as a `str | None` known
+    /// not to be `None`: the variable is read as its narrowed type into a hidden variable,
+    /// combined there, in place for a list or a set, and assigned back (TYP-07, SMT-01).
+    pub(super) fn narrowed_augmented(
+        &mut self,
+        target: &Expr,
+        operator: BinaryOperator,
+        value: &Expr,
+        current: TypedExpr,
+        span: Span,
+    ) -> Option<TypedStmt> {
+        let hidden = self.pinned_value(current);
+        let combined = self.statement(&Stmt::AugAssign {
+            target: hidden.clone(),
+            operator,
+            value: value.clone(),
+            span,
+        });
+        let back = self.statement(&Stmt::Assign {
+            targets: vec![target.clone()],
+            value: hidden,
+            span,
+        });
+        // The hidden variable is assigned first, then combined, then assigned back.
+        let mut pins = std::mem::take(&mut self.pins);
+        pins.extend(combined);
+        pins.extend(back);
+        let first = (!pins.is_empty()).then(|| pins.remove(0));
+        self.following.splice(0..0, pins);
+        first
     }
 
     /// Returns a name for `expression`, after noting the statement that assigns its value to

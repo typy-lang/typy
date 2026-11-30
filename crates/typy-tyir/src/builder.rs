@@ -32,6 +32,8 @@ pub struct FunctionBuilder {
     current: BlockId,
     generator: Option<crate::function::GeneratorFrame>,
     stands_for: crate::function::StandsFor,
+    boxed: Option<(FunctionId, Option<crate::types::TupleTypeId>)>,
+    span: Option<Span>,
 }
 
 impl FunctionBuilder {
@@ -61,6 +63,8 @@ impl FunctionBuilder {
             current: BlockId(0),
             generator: None,
             stands_for: crate::function::StandsFor::Itself,
+            boxed: None,
+            span: None,
         }
     }
 
@@ -198,6 +202,11 @@ impl FunctionBuilder {
         self.qualified_name = Some(qualified_name.into());
     }
 
+    /// Records where the function is defined, which debug information names (CLI-34).
+    pub fn set_span(&mut self, span: Span) {
+        self.span = Some(span);
+    }
+
     /// Makes the function a generator's resume function, whose frame lives in its object
     /// (ADR-0063).
     pub fn set_generator(&mut self, frame: crate::function::GeneratorFrame) {
@@ -207,6 +216,12 @@ impl FunctionBuilder {
     /// Sets what the function stands for as a value (FUN-08).
     pub fn set_stands_for(&mut self, stands_for: crate::function::StandsFor) {
         self.stands_for = stands_for;
+    }
+
+    /// Names the function's boxed entry, which a call of an `Any` value holding it runs, with
+    /// the layout of its captures when it captures the function object (ADR-0128).
+    pub fn set_boxed(&mut self, boxed: FunctionId, captures: Option<crate::types::TupleTypeId>) {
+        self.boxed = Some((boxed, captures));
     }
 
     /// Returns the types of the slots made so far, in order.
@@ -242,6 +257,8 @@ impl FunctionBuilder {
             slots: self.slots,
             generator: self.generator,
             stands_for: self.stands_for,
+            boxed: self.boxed,
+            span: self.span,
         }
     }
 }

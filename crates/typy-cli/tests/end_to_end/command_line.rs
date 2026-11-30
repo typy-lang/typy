@@ -333,6 +333,221 @@ fn cli_20_every_level_builds_a_program_that_runs_and_marks_its_size() {
 }
 
 #[test]
+fn cli_31_an_inlined_runtime_gives_a_program_that_runs_alike_and_exports_no_runtime_functions() {
+    let project = Project::new();
+    std::fs::write(project.root.join("app.py"), FLOATS).unwrap();
+    let inlined = project.typy(&["run", "-O2", "-C", "inline-runtime=yes", "app.py"], None);
+    assert_eq!(stdout(&inlined), "18.0\n", "{}", stderr(&inlined));
+    let built = project.typy(
+        &[
+            "build",
+            "app.py",
+            "-O2",
+            "-C",
+            "inline-runtime=yes",
+            "--emit",
+            "llvm-ir",
+        ],
+        None,
+    );
+    let text = stdout(&built);
+    assert!(text.contains("define internal"), "{}", stderr(&built));
+    assert!(!text.contains("define i64 @typy_rt_int_add"));
+    let plain = stdout(&project.typy(&["build", "app.py", "-O2", "--emit", "llvm-ir"], None));
+    assert!(!plain.contains("@main("));
+    let wrong = project.typy(&["build", "app.py", "-C", "inline-runtime=maybe"], None);
+    assert_eq!(status(&wrong), 2);
+}
+
+/// Each workload of `tests/bench/programs` with the size `tests/bench/compare.py` checks its
+/// output at.
+const BENCHMARKS: [(&str, &str); 12] = [
+    ("nbody", "1000"),
+    ("spectralnorm", "100"),
+    ("fannkuchredux", "7"),
+    ("binarytrees", "10"),
+    ("mandelbrot", "200"),
+    ("fasta", "1000"),
+    ("knucleotide", "10000"),
+    ("strings", "2000"),
+    ("dicts", "20000"),
+    ("dispatch", "100"),
+    ("recursion", "22"),
+    ("parser", "2000"),
+];
+
+#[test]
+fn cli_31_the_benchmark_programs_print_cpythons_output_with_the_runtime_inlined_or_not() {
+    let programs = Utf8Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/bench/programs");
+    let project = Project::new();
+    for (name, size) in BENCHMARKS {
+        let source = programs.join(name).join(format!("{name}.py"));
+        let oracle = Command::new("python3.15")
+            .args(["-I", source.as_str(), size])
+            .output()
+            .unwrap();
+        assert!(oracle.status.success(), "{name}: {}", stderr(&oracle));
+        for flags in [&["-O2"][..], &["-O2", "-C", "inline-runtime=yes"]] {
+            let arguments = [&["run"][..], flags, &[source.as_str(), "--", size]].concat();
+            let output = project.typy(&arguments, None);
+            assert!(
+                output.stdout == oracle.stdout,
+                "{name} {flags:?}: {}",
+                stderr(&output)
+            );
+        }
+    }
+}
+
+/// A program with a variable of a name that only debug information holds.
+const DEBUGGED: &str = "def total_of(values: list[int]) -> int:\n    running_total = 0\n    \
+                        for value in values:\n        running_total += value\n    \
+                        return running_total\n\n\nprint(total_of([1, 2, 3]))\n";
+
+/// Returns the path of `tool` among the LLVM tools of the Rust toolchain.
+fn llvm_tool(tool: &str) -> Utf8PathBuf {
+    let rustc = |argument: &str| {
+        let output = Command::new("rustc").arg(argument).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let host = rustc("-vV")
+        .lines()
+        .find_map(|line| line.strip_prefix("host: ").map(str::to_owned))
+        .unwrap();
+    Utf8PathBuf::from(rustc("--print=sysroot").trim())
+        .join("lib/rustlib")
+        .join(host)
+        .join("bin")
+        .join(tool)
+}
+
+/// Returns the disassembly of `executable` with the source lines `llvm-objdump` finds, and
+/// the bytes of the file that holds its debug information: the executable, or on macOS the
+/// file of its `.dSYM` when it has one.
+fn debug_lines(project: &Project, executable: &str) -> (String, Vec<u8>) {
+    let symbols = project.root.join(format!(
+        "{executable}.dSYM/Contents/Resources/DWARF/{executable}"
+    ));
+    let mut command = Command::new(llvm_tool("llvm-objdump"));
+    command.args(["-d", "-l", "--no-show-raw-insn"]);
+    let file = if symbols.exists() {
+        command.arg(format!("--dsym={symbols}"));
+        symbols
+    } else {
+        project.root.join(executable)
+    };
+    let output = command
+        .arg(executable)
+        .current_dir(&project.root)
+        .output()
+        .unwrap();
+    assert_eq!(status(&output), 0, "{}", stderr(&output));
+    (stdout(&output), std::fs::read(file).unwrap())
+}
+
+#[test]
+fn cli_34_g_writes_the_python_lines_and_variables_and_debuginfo_1_only_the_lines() {
+    let project = Project::new();
+    std::fs::write(project.root.join("app.py"), DEBUGGED).unwrap();
+    let builds: [(&[&str], &str); 5] = [
+        (&["-g"], "full"),
+        (&["-C", "debuginfo=1"], "lines"),
+        (&[], "none"),
+        (&["--release", "-g"], "release"),
+        (&["--release"], "plain"),
+    ];
+    for (flags, executable) in builds {
+        let arguments = [&["build", "app.py", "-o", executable][..], flags].concat();
+        let built = project.typy(&arguments, None);
+        assert_eq!(status(&built), 0, "{flags:?}: {}", stderr(&built));
+    }
+    let names = |bytes: &[u8]| bytes.windows(14).any(|window| window == b"running_total\0");
+    let (full, bytes) = debug_lines(&project, "full");
+    assert!(full.contains("app.py:4"), "{full}");
+    assert!(names(&bytes));
+    let (lines, bytes) = debug_lines(&project, "lines");
+    assert!(lines.contains("app.py:4"), "{lines}");
+    assert!(!names(&bytes));
+    for (executable, kept) in [("none", false), ("release", true), ("plain", false)] {
+        let (text, _) = debug_lines(&project, executable);
+        assert_eq!(text.contains("app.py:"), kept, "{executable}: {text}");
+    }
+    let run = project.typy(
+        &["run", "-O2", "-g", "-C", "inline-runtime=yes", "app.py"],
+        None,
+    );
+    assert_eq!(stdout(&run), "6\n", "{}", stderr(&run));
+}
+
+/// The declarations of the C library's `malloc` and `free`, which the sanitized programs
+/// call.
+const C_MEMORY: &str = "import ctypes\n\nlibc = ctypes.CDLL(None)\n\
+                        libc.malloc.restype = ctypes.c_void_p\n\
+                        libc.malloc.argtypes = [ctypes.c_size_t]\n\
+                        libc.free.argtypes = [ctypes.c_void_p]\nlibc.free.restype = None\n";
+
+/// Allocates 48 bytes three times and drops each address on line 11, inside a function, so no
+/// copy of it is left for LeakSanitizer to find.
+const LEAKS: &str = "\n\ndef forget(size: int) -> None:\n    libc.malloc(size)\n\n\n\
+                     for size in [48, 48, 48]:\n    forget(size)\nprint('forgotten')\n";
+
+/// Frees one block twice, the second time on line 10.
+const FREES_TWICE: &str = "block = libc.malloc(16)\nlibc.free(block)\nlibc.free(block)\n";
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_35_a_sanitized_build_reports_a_leak_and_a_double_free_through_c_at_their_lines() {
+    let project = Project::new();
+    std::fs::write(project.root.join("leaks.py"), format!("{C_MEMORY}{LEAKS}")).unwrap();
+    std::fs::write(
+        project.root.join("twice.py"),
+        format!("{C_MEMORY}{FREES_TWICE}"),
+    )
+    .unwrap();
+    let leaked = project.typy(&["run", "--sanitize", "address", "-g", "leaks.py"], None);
+    let report = stderr(&leaked);
+    assert_eq!(stdout(&leaked), "forgotten\n", "{report}");
+    assert_eq!(status(&leaked), 1, "{report}");
+    for expected in [
+        "ERROR: LeakSanitizer: detected memory leaks",
+        "144 byte(s) leaked in 3 allocation(s)",
+        "in forget ",
+        "leaks.py:11",
+    ] {
+        assert!(report.contains(expected), "{expected}: {report}");
+    }
+    let freed = project.typy(&["run", "--sanitize", "address", "-g", "twice.py"], None);
+    let report = stderr(&freed);
+    assert_eq!(status(&freed), 1, "{report}");
+    assert!(report.contains("attempting double-free"), "{report}");
+    assert!(report.contains("twice.py:10"), "{report}");
+    let plain = project.typy(&["run", "leaks.py"], None);
+    assert_eq!((status(&plain), stderr(&plain)), (0, String::new()));
+}
+
+#[test]
+fn cli_35_a_sanitizer_the_build_cannot_link_is_wrong_usage() {
+    let project = Project::new();
+    let mut cases: Vec<&[&str]> = vec![&["--lib", "static"], &["-C", "inline-runtime=yes"]];
+    // A host builds for musl on Linux only.
+    if cfg!(target_os = "linux") {
+        cases.push(&["--target", "x86_64-unknown-linux-musl"]);
+    }
+    for flags in cases {
+        let arguments = [&["build", "app.py", "--sanitize", "address"][..], flags].concat();
+        let refused = project.typy(&arguments, None);
+        assert_eq!(status(&refused), 2, "{flags:?}: {}", stderr(&refused));
+        assert!(
+            stderr(&refused).starts_with("error: --sanitize address "),
+            "{}",
+            stderr(&refused)
+        );
+    }
+    let unknown = project.typy(&["build", "app.py", "--sanitize", "thread"], None);
+    assert_eq!(status(&unknown), 2);
+}
+
+#[test]
 fn cli_21_a_processor_is_checked_and_native_is_only_for_the_host() {
     let project = Project::new();
     std::fs::write(project.root.join("app.py"), FLOATS).unwrap();

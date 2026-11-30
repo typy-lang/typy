@@ -62,6 +62,45 @@ pub(crate) fn tested_by_class(target: &Type) -> bool {
     })
 }
 
+/// Returns E0202 when a guard's parameter, of type `given`, never holds a value of `target`,
+/// a container, as the same object, as a `list[object]` never holds its items as a
+/// `list[int]` does: the guard could only narrow a copy, where CPython narrows the value
+/// itself (TYP-37, ADR-0159). `None` for a parameter that may hold one, or any other target.
+pub(crate) fn never_the_same(
+    target: &Type,
+    given: &Type,
+    span: typy_diagnostics::Span,
+) -> Option<typy_diagnostics::Diagnostic> {
+    if tested_by_class(target) || given.has_error() {
+        return None;
+    }
+    let held = given.without_none();
+    let may_hold = held.is_open()
+        || held
+            .members()
+            .iter()
+            .any(|member| member.is_open() || member.matches(target));
+    if may_hold {
+        return None;
+    }
+    Some(
+        typy_diagnostics::Diagnostic::new(
+            typy_diagnostics::DiagnosticCode::error(202),
+            span,
+            format!(
+                "{} never holds its items as {} does, so a guard cannot narrow one to the other \
+                 as the same object, as CPython narrows it",
+                given.with_article(),
+                target.with_article()
+            ),
+        )
+        .with_rule(typy_diagnostics::RuleId::TYP_37)
+        .with_help(
+            "declare the parameter `object`, or build a new list from the items that pass the test",
+        ),
+    )
+}
+
 impl fmt::Display for GuardType {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{}[{}]", self.kind.name(), self.target)

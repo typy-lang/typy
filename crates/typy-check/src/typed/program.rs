@@ -52,6 +52,16 @@ pub struct TypedProgram {
     /// Whether the program closes a text file, by `close()` or a `with` block, which may be
     /// `sys.stdout`; `print` then checks that standard output is open (LIB-14).
     pub closes_text_files: bool,
+    /// Whether the program orders `Any` values, whose comparison inside the runtime may
+    /// raise `TypeError`, which the program then raises after the call (TYP-25, ADR-0039).
+    pub orders_any_values: bool,
+    /// The boxed entry of each function the program makes a value of, which a call of an
+    /// `Any` value holding the function runs (TYP-25, ADR-0128).
+    pub boxed: std::collections::BTreeMap<super::function::FunctionId, super::function::FunctionId>,
+    /// The boxed constructor of each class, which a call of an `Any` value holding the class
+    /// runs (TYP-25, ADR-0128).
+    pub boxed_classes:
+        std::collections::BTreeMap<super::class::ClassId, super::function::FunctionId>,
     /// Whether the program can make a `str` with a surrogate that standard output's
     /// `surrogateescape` cannot write: it calls `chr`, or a literal holds one outside U+DC80
     /// to U+DCFF; `print` then checks what it writes and may raise `UnicodeEncodeError`
@@ -64,6 +74,12 @@ pub struct TypedProgram {
     pub foreign_libraries: Vec<crate::ctypes::ForeignLibrary>,
     /// The C functions the program calls, indexed by `TypedExprKind::ForeignCall` (FFI-02).
     pub foreign_functions: Vec<crate::ctypes::ForeignFunction>,
+    /// The callbacks the program makes, indexed by `CDataExpr::Callback` (FFI-06).
+    pub foreign_callbacks: Vec<crate::ctypes::ForeignCallback>,
+    /// The `ctypes.Structure` and `ctypes.Union` subclasses, by their numbers, held as long as
+    /// the program, since a field refers to the classes behind its pointers without holding
+    /// them (FFI-11, ADR-0172).
+    pub foreign_structures: Vec<std::sync::Arc<crate::ctypes::StructureClass>>,
     /// The functions a library exports, or `None` when the program is an executable
     /// (FFI-05).
     pub exports: Option<Vec<crate::exports::Export>>,
@@ -102,6 +118,8 @@ pub(crate) struct ClassTables {
         std::collections::BTreeMap<super::ClassId, crate::iterator_fits::Iteration>,
     /// The bases of each class, nearest first (CLS-18).
     pub(crate) bases: std::collections::BTreeMap<super::ClassId, Vec<super::ClassId>>,
+    /// Each built-in type and a protocol its values satisfy (GEN-17).
+    pub(crate) builtins: Vec<(crate::types::Type, super::ClassId)>,
 }
 
 /// What a hidden function of a built-in stands for (FUN-08, ADR-0077).
@@ -116,6 +134,8 @@ pub enum BuiltinValue {
     /// An adapter that fits a function of the program with defaults, `*args` or `**kwargs`
     /// to a `Callable`, and stands for that function (FUN-13, ADR-0080).
     Adapter(FunctionId),
+    /// A C function a `ctypes` declaration declares, held as a value (FFI-09, ADR-0164).
+    ForeignFunction,
 }
 
 /// One capture of a nested function: a copy of a variable's value, or the cell it lives in.

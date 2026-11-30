@@ -51,6 +51,13 @@ pub(super) enum Called<'name> {
         module: &'name str,
         name: &'name str,
     },
+    /// The C function `function` of the library a hidden name, `library`, reads, called with
+    /// every argument, which messages name as the program writes it (FFI-09).
+    Foreign {
+        library: &'name str,
+        function: &'name str,
+        written: &'name str,
+    },
 }
 
 impl<'name> Called<'name> {
@@ -64,6 +71,9 @@ impl<'name> Called<'name> {
             }
             Self::Method { class, method } => format!("{class}.{method}"),
             Self::Module { module, name, .. } => format!("{module}.{name}"),
+            Self::Foreign {
+                library, function, ..
+            } => format!("{library}.{function}"),
         }
     }
 
@@ -78,6 +88,15 @@ impl<'name> Called<'name> {
         }
     }
 
+    /// Returns the name a message gives the built-in: its `__qualname__`, or a C function as
+    /// the program writes it, `libc.abs`.
+    fn shown(self) -> String {
+        match self {
+            Self::Foreign { written, .. } => written.to_owned(),
+            other => other.qualified_name(),
+        }
+    }
+
     /// Returns the `__name__` CPython gives the built-in: `len`, `upper` or `sqrt`.
     const fn short_name(self) -> &'name str {
         match self {
@@ -85,7 +104,8 @@ impl<'name> Called<'name> {
             | Self::Type(name)
             | Self::Module { name, .. }
             | Self::Adapter { name, .. }
-            | Self::Direct { name, .. } => name,
+            | Self::Direct { name, .. }
+            | Self::Foreign { function: name, .. } => name,
             Self::Method { method, .. } => method,
         }
     }
@@ -99,6 +119,7 @@ impl<'name> Called<'name> {
                 BuiltinValue::Adapter(function)
             }
             Self::Function(_) | Self::Module { .. } => BuiltinValue::Function,
+            Self::Foreign { .. } => BuiltinValue::ForeignFunction,
         }
     }
 
@@ -107,6 +128,7 @@ impl<'name> Called<'name> {
         match self {
             Self::Adapter { .. } => RuleId::FUN_13,
             Self::Direct { .. } => RuleId::FUN_19,
+            Self::Foreign { .. } => RuleId::FFI_09,
             Self::Function(_) | Self::Type(_) | Self::Method { .. } | Self::Module { .. } => {
                 RuleId::FUN_08
             }
@@ -337,9 +359,10 @@ impl BodyChecker<'_> {
             ModuleFunction::Exit => ("sys", "exit"),
             ModuleFunction::GetRecursionLimit => ("sys", "getrecursionlimit"),
             ModuleFunction::SetRecursionLimit => ("sys", "setrecursionlimit"),
-            ModuleFunction::LoadLibrary
+            ModuleFunction::LoadLibrary(_)
             | ModuleFunction::CtypesType(_)
-            | ModuleFunction::Ctypes(_) => return None,
+            | ModuleFunction::Ctypes(_)
+            | ModuleFunction::System(_) => return None,
         };
         Some((module.to_owned(), name))
     }
@@ -405,6 +428,26 @@ impl BodyChecker<'_> {
     ) -> TypedExpr {
         let class = TypeObjectOf::of(&object.ty);
         let expected = self.expected_method.take().filter(|(at, ..)| *at == span);
+        // Held as `Any` or `object`, it runs a call through `Any` with its value first
+        // (TYP-25, ADR-0129).
+        if expected.is_none()
+            && self.value_context == super::ValueContext::Open
+            && let Some(class) = &class
+            && let Some(function) =
+                self.builtin_any_method((class.name(), &attribute.name), &object.ty, span)
+        {
+            let ty = Self::entry_value(function, span).ty;
+            let bound = Self::typed(
+                TypedExprKind::BoundMethod {
+                    object: Box::new(object),
+                    methods: vec![(crate::typed::ClassId(0), function)],
+                    binds_class: false,
+                },
+                ty,
+                span,
+            );
+            return Self::converted(bound, Some(&Type::Any));
+        }
         let (Some(class), Some((_, parameters, returns))) = (class, expected) else {
             let message = format!(
                 "`{}` of {} as a value needs the `Callable` type its context expects",
@@ -435,6 +478,7 @@ impl BodyChecker<'_> {
             returns: Box::new(result),
         };
         // A hidden function binds no class; the one entry is the method the value binds.
+        self.program.valued.insert(function);
         Self::typed(
             TypedExprKind::BoundMethod {
                 object: Box::new(object),
@@ -477,6 +521,13 @@ impl BodyChecker<'_> {
         if let Some((parameter, result)) = fixed {
             return self.builtin_value(Called::Function(name), span, &[parameter], Some(&result));
         }
+        // Held as `Any` or `object`, it runs a call through `Any` as it runs one by name
+        // (TYP-25, ADR-0129).
+        if self.value_context == super::ValueContext::Open
+            && let Some(value) = self.builtin_any_value(builtin, span)
+        {
+            return value;
+        }
         self.error(
             Diagnostic::new(
                 DiagnosticCode::error(203),
@@ -506,9 +557,19 @@ impl BodyChecker<'_> {
         parameters: &[Type],
         returns: Option<&Type>,
     ) -> TypedExpr {
-        let function = match self.program.builtin_value(&called.key(), parameters) {
+        // A built-in type called with no arguments, such as `list` where a `Callable[[],
+        // list[int]]` is expected, makes the empty value of the result expected (GEN-19).
+        let made = match (called, parameters, returns) {
+            (Called::Type(_), [], Some(wanted)) => Some(wanted),
+            _ => None,
+        };
+        let key = match made {
+            Some(wanted) => format!("{} -> {wanted}", called.key()),
+            None => called.key(),
+        };
+        let function = match self.program.builtin_value(&key, parameters) {
             Some(function) => function,
-            None => match self.make_builtin_value(called, span, parameters) {
+            None => match self.make_builtin_value(called, (span, &key), parameters, made) {
                 Some(function) => function,
                 None => {
                     return Self::typed(
@@ -529,7 +590,7 @@ impl BodyChecker<'_> {
                     span,
                     format!(
                         "`{}` called with {} gives {}, and this `Callable` returns {wanted}",
-                        called.qualified_name(),
+                        called.shown(),
                         argument_types(parameters),
                         result.with_article()
                     ),
@@ -542,6 +603,7 @@ impl BodyChecker<'_> {
             parameters: parameters.to_vec(),
             returns: Box::new(result),
         };
+        self.program.valued.insert(function);
         Self::typed(TypedExprKind::FunctionValue(function), ty, span)
     }
 
@@ -551,12 +613,16 @@ impl BodyChecker<'_> {
     fn make_builtin_value(
         &mut self,
         called: Called<'_>,
-        span: Span,
+        (span, key): (Span, &str),
         parameters: &[Type],
+        made: Option<&Type>,
     ) -> Option<FunctionId> {
         let function = self.program.next_function();
         let names = hidden_parameters(parameters.len());
-        let signature = hidden_signature(&names, parameters);
+        let mut signature = hidden_signature(&names, parameters);
+        if let Some(made) = made {
+            signature.returns = made.clone();
+        }
         self.program.signatures.push(signature.clone());
         self.program.functions.push(None);
         let statements = hidden_body(called, &names, span);
@@ -570,6 +636,7 @@ impl BodyChecker<'_> {
             home: None,
             signature,
             type_parameters: Vec::new(),
+            type_arguments: Vec::new(),
             parameters: names.iter().map(|each| (each.clone(), span)).collect(),
             body: &statements,
             span,
@@ -584,7 +651,7 @@ impl BodyChecker<'_> {
             return None;
         }
         self.program
-            .add_builtin_value(&called.key(), parameters.to_vec(), function, called.kind());
+            .add_builtin_value(key, parameters.to_vec(), function, called.kind());
         Some(function)
     }
 }
@@ -628,10 +695,18 @@ fn hidden_body(called: Called<'_>, names: &[String], span: Span) -> Vec<Stmt> {
             attribute(read(&names[0]), method),
             names[1..].iter().map(read).collect(),
         ),
-        Called::Module { module, name } => (
+        Called::Module {
+            module: value,
+            name,
+        }
+        | Called::Foreign {
+            library: value,
+            function: name,
+            ..
+        } => (
             attribute(
                 Expr::Name {
-                    id: module.to_owned(),
+                    id: value.to_owned(),
                     span,
                 },
                 name,
@@ -655,7 +730,8 @@ fn hidden_body(called: Called<'_>, names: &[String], span: Span) -> Vec<Stmt> {
         | Called::Type(_)
         | Called::Adapter { .. }
         | Called::Direct { .. }
-        | Called::Method { .. } => None,
+        | Called::Method { .. }
+        | Called::Foreign { .. } => None,
     };
     import
         .into_iter()

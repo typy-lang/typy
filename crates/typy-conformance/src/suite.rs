@@ -77,8 +77,9 @@ impl Suite {
         self
     }
 
-    /// Also builds each accepted test with AddressSanitizer and LeakSanitizer, which must show
-    /// the same results with no report (NFR-07, NFR-08).
+    /// Builds each accepted test with AddressSanitizer and LeakSanitizer in place of the plain
+    /// debug and release builds, which the suite's own pass runs; it must show the same results
+    /// with no report (NFR-07, NFR-08).
     #[must_use]
     pub fn with_sanitizers(mut self) -> Self {
         self.sanitizers = true;
@@ -208,14 +209,12 @@ impl Suite {
                         version.as_str()
                     ));
                 }
-                let verdict = judge_accepted(&pipeline, case, expected, self.target);
-                if verdict != Verdict::Pass
-                    || !self.sanitizers
-                    || self.target != Target::host().triple
-                {
-                    return verdict;
+                // The suite's own pass checks the plain builds, so the sanitizers' pass builds
+                // the sanitized program alone.
+                if self.sanitizers && self.target == Target::host().triple {
+                    return judge_sanitized(&pipeline, &self.compiler, case, expected);
                 }
-                judge_sanitized(&pipeline, &self.compiler, case, expected)
+                judge_accepted(&pipeline, case, expected, self.target)
             }
         }
     }

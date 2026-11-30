@@ -77,6 +77,20 @@ fn typ_24_a_wrong_cast_raises_type_error_naming_the_type_and_the_class() {
 }
 
 #[test]
+fn typ_25_an_any_value_of_another_type_raises_type_error_naming_both() {
+    use crate::type_object::STR;
+    let target = crate::string::from_str("int | None");
+    // SAFETY: the string is live, and the type object is the runtime's static.
+    unsafe {
+        assert_eq!(
+            shown(super::typy_rt_any_failed(target, &raw const STR)),
+            "Any holds str, not int | None"
+        );
+        crate::refcount::typy_rt_decrement(target.cast());
+    }
+}
+
+#[test]
 fn typ_31_a_guard_that_does_not_fit_its_value_raises_type_error() {
     use crate::type_object::{INT, STR};
     let function = crate::string::from_str("the TypeIs[int] function is_int");

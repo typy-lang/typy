@@ -39,6 +39,13 @@ pub struct TyirFunction {
     /// What the function stands for as a value: itself, or a built-in function or a method of
     /// a built-in type, whose object CPython writes otherwise (FUN-08, ADR-0077).
     pub stands_for: StandsFor,
+    /// The function's boxed entry, which a call of an `Any` value holding it runs, when the
+    /// program has one, with the layout of its captures when it captures the function object
+    /// (TYP-25, ADR-0128).
+    pub boxed: Option<(FunctionId, Option<crate::types::TupleTypeId>)>,
+    /// Where the function is defined, whose line debug information gives it (CLI-34), or
+    /// `None` for one the compiler makes without a definition of its own.
+    pub span: Option<typy_diagnostics::Span>,
 }
 
 /// What a function's object stands for, which its type and its text follow (FUN-08).
@@ -60,6 +67,9 @@ pub enum StandsFor {
     /// The adapter of a nested function or a `lambda` captures the function object first and
     /// stands for it (FUN-19).
     Adapter(FunctionId),
+    /// A C function a `ctypes` declaration declares, held as a value: a `_FuncPtr` object
+    /// whose code makes the call (FFI-09, ADR-0164).
+    ForeignFunction,
 }
 
 /// What a generator's object holds between steps: the arguments its maker stores, then each

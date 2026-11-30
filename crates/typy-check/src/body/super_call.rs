@@ -24,6 +24,10 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        // A method of a structure class calls through its base structure (FFI-11).
+        if let Some(owner) = self.structure_owner.clone() {
+            return self.structure_super_call(owner, name, (arguments, keywords), span);
+        }
         let Some(method) = self.method else {
             let diagnostic = Diagnostic::new(
                 DiagnosticCode::error(414),
@@ -362,6 +366,15 @@ impl BodyChecker<'_> {
                 Type::NoneType,
                 span,
             )
+        } else if let Some(built_in) =
+            super::built_in_class::built_in_of(&self.program.instance_type(initializing.class))
+            && (!arguments.is_empty() || !keywords.is_empty())
+        {
+            // `dict.__init__` and `list.__init__` fill the instance as the built-in's
+            // constructor does (CLS-48).
+            let instance = self.enclosing_instance(initializing, span);
+            let contents = self.built_in_contents(&built_in, (arguments, keywords), span);
+            Self::filled(instance, contents, span)
         } else {
             if !arguments.is_empty() || !keywords.is_empty() {
                 for argument in arguments {

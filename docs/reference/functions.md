@@ -94,8 +94,9 @@ decorators other than `@dataclass` for 1.0 (CLS-38).
 
 ## Overloads
 
-`@overload` of `typing` gives a function, or an instance method, several
-signatures and one body (TYP-29, ADR-0112). The `@overload` definitions
+`@overload` of `typing` gives a function, or a method, several
+signatures and one body (TYP-29, ADR-0112). A call of a class is a call
+of its `__init__`, so it takes `__init__`'s overloads. The `@overload` definitions
 come first, with `...` as their bodies, and the implementation, the `def`
 of the same name without `@overload`, follows them. A call takes the
 first overload whose parameters take its arguments, which gives the
@@ -136,10 +137,86 @@ implementation. The implementation's result holds each overload's, in a
 form a test of the value's class tells apart; `list[int] | list[str]`
 gives no such test.
 
-Overloads of static, class and special methods, inside functions and
-blocks, with decorated or generic implementations, in generic and protocol
-classes, on a method a derived class overrides, and calls of an overloaded
-function that unpack with `*` or `**` are planned for 0.13 (TYP-35).
+A positional-only parameter, before `/`, is passed by its place, so it is
+the implementation's positional parameter in that place, whatever its
+name, or one value of its `*args` (ADR-0140). An overload per number of
+values, as typeshed writes `itertools.product`, fits an implementation
+that takes them all with `*args`:
+
+<!-- typy-expect: accepted -->
+```python
+from typing import overload
+
+
+@overload
+def total(a: int, /) -> int: ...
+@overload
+def total(a: str, b: str, /) -> str: ...
+def total(*values: int | str) -> int | str:
+    if isinstance(values[0], str):
+        return "".join(str(value) for value in values)
+    return sum(value for value in values if isinstance(value, int))
+
+
+print(total(1) + 1, total("a", "b").upper())
+```
+
+A value `*args` takes has no default, so an overload that lets a call
+leave out such a value is E0432. A keyword-only parameter of an overload
+is the implementation's parameter of its name that takes it by position
+or by keyword, and an overload's `*args` or `**kwargs` is the
+implementation's, each value held by the implementation's item type.
+
+Overloads stand on static, class and special methods too, inside a
+function or a block, in a generic class and in a protocol, and on a
+method a derived class overrides (TYP-35, ADR-0137). `@staticmethod` and
+`@classmethod` stay on each overload; any other decorator on an overload
+is E0404. A call that unpacks with `*` or `**` takes the overload its
+values fit. A call with an `Any` value that more than one overload takes
+runs the implementation with the value and gives `Any`, as type
+checkers read it, since the value may be either overload's when the
+program runs (TYP-25). The implementation may be decorated, and it may have type
+parameters, as each overload may. A call solves the overload's type
+parameters from its arguments and runs the implementation's copy for the
+types they give (ADR-0138). In that copy each parameter has the
+overload's type, so a test such as `key is None`, which that type
+decides, leaves out the code for the other overloads:
+
+<!-- typy-expect: accepted -->
+```python
+from collections.abc import Callable
+from typing import overload
+
+
+@overload
+def largest[T](items: list[T], key: None = None) -> T: ...
+@overload
+def largest[T, K](items: list[T], key: Callable[[T], K]) -> T: ...
+def largest[T, K](
+    items: list[T], key: Callable[[T], K] | None = None
+) -> T:
+    if key is None:
+        return max(items)
+    return max(items, key=key)
+
+
+class Box:
+    def __init__(self, size: int) -> None:
+        self.size = size
+
+    @overload
+    def __add__(self, other: int) -> int: ...
+    @overload
+    def __add__(self, other: str) -> str: ...
+    def __add__(self, other: int | str) -> int | str:
+        if isinstance(other, int):
+            return self.size + other
+        return str(self.size) + other
+
+
+print(largest([3, 8]), largest(["bb", "a"], key=len))
+print(Box(2) + 3, (Box(2) + "x").upper())
+```
 
 ## Variable numbers of arguments
 
@@ -254,7 +331,10 @@ read to its end, before its keyword arguments, as CPython does.
 From the first `*iterable` of unknown length on, the positional values
 have one type: the one the parameters they may reach share, which each
 value must fit, E0404, or else the first value's, which the others must
-have, E0409, and which must fit each of those parameters. The values of
+have, E0409, and which must fit each of those parameters. An unpacked
+value of one member of a union those parameters take, such as an `int`
+for `*values: int | str` or a `str` for `os.path.join(*parts)`, is held
+as the union, one value at a time. The values of
 the `**` dicts
 have one type too, which must fit each parameter a keyword may still
 fill and the values of `**kwargs`.
@@ -837,12 +917,34 @@ def first(values: list[int]):
 print(label(20).upper(), first([]))
 ```
 
+A nested function without the annotation returns what its `return`
+statements give too. TyPy looks at its body where its `def` runs, so the
+names it captures have the types they hold there (TYP-33):
+
+<!-- typy-expect: accepted -->
+```python
+def tally(words: list[str]):
+    seen = 0
+
+    def shout(word: str):
+        nonlocal seen
+        seen += 1
+        return word.upper() + "!"
+
+    return [shout(word) for word in words], seen
+
+
+print(tally(["a", "b"]))
+```
+
 A static or class method, a special method such as `__len__`, a property,
-a method that overrides another or that another overrides, a nested
-function, a generator, a function that calls itself, directly or through
-others, and a function a library exports need the annotation, `-> None`
-when they return nothing, E0204 otherwise (ADR-0109). A nested function's
-result is inferred from 0.13 on (TYP-33):
+a method that overrides another or that another overrides, a generator, a
+function that calls itself, directly or through others, and a function a
+library exports need the annotation, `-> None` when they return nothing,
+E0204 otherwise (ADR-0109). So does a nested function with type
+parameters of its own, and one that reads a variable the function around
+it assigns only after the `def`, or a function defined after it, since
+that name has no type where the `def` runs:
 
 <!-- typy-expect: rejected E0204 at 1:5 -->
 ```python

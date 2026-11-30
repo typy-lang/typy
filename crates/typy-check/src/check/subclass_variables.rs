@@ -48,7 +48,32 @@ pub(crate) fn subclass_variables(modules: &[Module]) -> SubclassVariables {
             }
         }
     }
+    // A class whose body gives a variable again, as `delimiter = "%"` in a subclass of
+    // `string.Template` does, has one of its own: a read through an instance of the base
+    // that gives it reads the variable of the instance's class.
+    for (class, body, _) in index.classes() {
+        // A special name, such as the `__match_args__` a dataclass writes, is the class's.
+        let given = body.iter().filter_map(given_name);
+        for variable in given.filter(|name| !(name.starts_with("__") && name.ends_with("__"))) {
+            let bases = index.chain(class).into_iter().skip(1);
+            if let Some(holder) = bases
+                .into_iter()
+                .find(|base| gives(&index, base, &variable))
+            {
+                found.shared.insert((holder.0, holder.1, variable));
+            }
+        }
+    }
     found
+}
+
+/// Returns whether the body of `class` gives `variable`.
+fn gives(index: &ClassIndex<'_>, class: &(String, String), variable: &str) -> bool {
+    index
+        .body(class)
+        .iter()
+        .filter_map(given_name)
+        .any(|name| name == variable)
 }
 
 /// Returns the class whose body gives `variable`: `class` itself or the nearest base.
@@ -57,13 +82,10 @@ fn holder(
     class: &(String, String),
     variable: &str,
 ) -> Option<(String, String)> {
-    index.chain(class).into_iter().find(|each| {
-        index
-            .body(each)
-            .iter()
-            .filter_map(given_name)
-            .any(|name| name == variable)
-    })
+    index
+        .chain(class)
+        .into_iter()
+        .find(|each| gives(index, each, variable))
 }
 
 /// Returns the name a statement of a class body gives a value: a class variable or the

@@ -63,11 +63,32 @@ impl Closure {
             ty,
             cell: false,
             function: Some(original),
+            self_bearing: None,
         };
         Self {
             captures: BTreeMap::from([(name.to_owned(), captured)]),
             ..Self::default()
         }
+    }
+
+    /// Returns the type of the variable `name` the function captures, if it captures it.
+    pub(super) fn captured_type(&self, name: &str) -> Option<Type> {
+        self.captures.get(name).map(|captured| captured.ty.clone())
+    }
+
+    /// Returns the type declared with `Self` of the captured variable at `position`, if it
+    /// has one (TYP-36).
+    pub(super) fn captured_self_bearing(&self, position: u32) -> Option<Type> {
+        self.captures
+            .values()
+            .find(|captured| captured.position == position)?
+            .self_bearing
+            .clone()
+    }
+
+    /// Returns the type declared with `Self` of the variable `name` the function captures.
+    pub(super) fn named_self_bearing(&self, name: &str) -> Option<Type> {
+        self.captures.get(name)?.self_bearing.clone()
     }
 
     /// Returns the position and the value type of the captured cell of the variable `name`.
@@ -86,6 +107,8 @@ struct Captured {
     ty: Type,
     cell: bool,
     function: Option<FunctionId>,
+    /// The variable's type declared with `Self` in the method around the function (TYP-36).
+    self_bearing: Option<Type>,
 }
 
 /// A nested `def` whose body is checked after the body around it.
@@ -134,8 +157,17 @@ impl BodyChecker<'_> {
         let mut found = self.definition_of(&parts);
         found.qualified_name = format!("{}.<locals>.{name}", self.qualified_name);
         let function = self.program.next_function();
+        // In a copy, `*args: P.args, **kwargs: P.kwargs` are the parameters `P` stands for,
+        // and the function's value keeps them as they are (GEN-06).
+        let (signature, spread) = crate::callable_signature::expanded(found.signature.clone());
+        let signed = spread.is_some();
+        if let Some(spread) = spread {
+            found.signature = signature;
+            self.program.spreads.insert(function, spread);
+        }
         self.program.signatures.push(found.signature.clone());
         self.program.functions.push(None);
+        self.nested_overloads(&parts, function, (&found.signature, &found.type_parameters));
         // A nested function inside a generic function is checked, and compiled, in each copy
         // (ADR-0081); one with type parameters of its own is checked with them opaque, and
         // its copies once the body around it is (FUN-18).
@@ -150,13 +182,30 @@ impl BodyChecker<'_> {
             );
         }
         self.nested_functions.insert(symbol, function);
-        self.types.insert(symbol, callable_of(&found.signature));
+        let value_type = if signed {
+            signed_callable(&found.signature)
+        } else {
+            callable_of(&found.signature)
+        };
+        self.types.insert(symbol, value_type);
         let (mut closure, captures) = match self.group_captures(name, function, &group, parts.span)
         {
             Some(found) => found,
             None => self.capture_values(name, function, &names, parts.span),
         };
         closure.group = group;
+        // A function without a result annotation returns what its body gives (TYP-33).
+        if parts.returns.is_none() {
+            let result = self.nested_result((&parts, &found), function, &closure);
+            found.signature.returns = result.clone();
+            self.program.signatures[function.0 as usize].returns = result;
+            let value_type = if signed {
+                signed_callable(&found.signature)
+            } else {
+                callable_of(&found.signature)
+            };
+            self.types.insert(symbol, value_type);
+        }
         if let Some(facts) = &mut self.assigned {
             facts.insert(super::flow::Fact::Assigned(symbol));
         }
@@ -173,12 +222,48 @@ impl BodyChecker<'_> {
             },
             closure,
         });
+        self.program.valued.insert(function);
         Some(TypedStmt::FunctionDef {
             function,
             target: symbol,
             captures,
             span: parts.span,
         })
+    }
+
+    /// Gives the nested function `function` its overloads, read where it is, after reporting
+    /// each its implementation, of `signature` with type parameters `parameters`, does not
+    /// fit (TYP-35).
+    fn nested_overloads(
+        &mut self,
+        parts: &FunctionParts<'_>,
+        function: FunctionId,
+        (signature, parameters): (&FunctionSignature, &[crate::generic::TypeParameter]),
+    ) {
+        let Some(stubs) = self.program.nested_overloads.get(&parts.name.span).cloned() else {
+            return;
+        };
+        let scope = super::locals::annotation_scope(self.program);
+        let in_scope = self.program.type_arguments.clone();
+        let scope = crate::check::AnnotationScope {
+            parameters: &in_scope,
+            ..scope
+        };
+        let signatures =
+            crate::check::function_overload_signatures(&stubs, &scope, self.diagnostics);
+        for (position, overload) in signatures.iter().enumerate() {
+            if let Err(reason) =
+                crate::check::overload_fit::fit_generic(overload, signature, parameters)
+            {
+                self.diagnostics.push(crate::check::overload_fit::unfit(
+                    &parts.name.name,
+                    position,
+                    &reason,
+                    parts.span,
+                ));
+            }
+        }
+        self.program.overloads.insert(function, signatures);
     }
 
     /// Returns the definition of a nested `def`, its annotations read where it is.
@@ -246,6 +331,7 @@ impl BodyChecker<'_> {
                     ty: read.ty.clone(),
                     cell,
                     function: if cell { None } else { self.function_held(each) },
+                    self_bearing: self.named_self_bearing(each),
                 },
             );
             values.push(read);
@@ -400,6 +486,32 @@ impl BodyChecker<'_> {
         } else {
             self.closure_read(name, name_span)?
         };
+        // A nested function with overloads takes the arguments the first that fits takes,
+        // passed with the closure to its own code, or to the copy the overload's types give
+        // for one with type parameters (TYP-35).
+        if super::call_expression::unpacking(arguments, keywords).is_none()
+            && let Some(overloaded) =
+                self.overloaded_call(function, 0, name, (arguments, keywords), span)
+        {
+            return Some(match overloaded {
+                Ok((runs, bound, result)) => {
+                    let returns = self.program.signatures[runs.0 as usize].returns.clone();
+                    Self::overload_result(
+                        Self::typed(
+                            TypedExprKind::CallNested {
+                                function: runs,
+                                closure: Box::new(closure),
+                                arguments: bound,
+                            },
+                            returns,
+                            span,
+                        ),
+                        &result,
+                    )
+                }
+                Err(error) => error,
+            });
+        }
         // A nested function with type parameters of its own runs the copy for the types the
         // arguments give, with its one function object (FUN-18).
         let (target, signature) =
@@ -475,8 +587,15 @@ impl BodyChecker<'_> {
                 ),
             );
         }
-        if let Some(refused) = self.refused_variadic_value(function, name, span) {
+        if let Some(refused) = self
+            .refused_placed_value(function, name, span)
+            .or_else(|| self.refused_variadic_value(function, name, span))
+        {
             return Some(refused);
+        }
+        // A function that spells `P` out keeps its signature as a value (GEN-06).
+        if self.program.spreads.contains_key(&function) {
+            return None;
         }
         let parameter = self.program.signatures[function.0 as usize]
             .parameters
@@ -561,6 +680,7 @@ impl BodyChecker<'_> {
                 home: None,
                 signature: nested.definition.signature,
                 type_parameters: Vec::new(),
+                type_arguments: Vec::new(),
                 parameters: nested.definition.parameters,
                 body: &nested.body,
                 span: nested.definition.span,
@@ -578,13 +698,43 @@ impl BodyChecker<'_> {
     }
 }
 
-/// Returns the `Callable` type of a signature: its parameters by position, and its result.
+/// Returns the `Callable` type of a signature: its parameters by position, and its result. A
+/// function that takes `*args: P.args, **kwargs: P.kwargs` is a `Callable[P, R]`, with the
+/// parameters before them first (GEN-06).
 fn callable_of(signature: &FunctionSignature) -> Type {
+    let spec = signature
+        .parameters
+        .iter()
+        .find_map(|parameter| match &parameter.ty {
+            Type::Parameter(spec)
+                if parameter.kind == ParameterKind::VarPositional
+                    && spec.kind == crate::generic::TypeParameterKind::Parameters =>
+            {
+                Some(parameter.ty.clone())
+            }
+            _ => None,
+        });
+    let mut parameters: Vec<Type> = signature
+        .parameters
+        .iter()
+        .filter(|parameter| spec.is_none() || !parameter.kind.is_variadic())
+        .map(|parameter| parameter.ty.clone())
+        .collect();
+    parameters.extend(spec);
     Type::Callable {
+        parameters,
+        returns: Box::new(signature.returns.clone()),
+    }
+}
+
+/// Returns the type of a function value that keeps its parameters' names, kinds and
+/// defaults, as a function a copy spells `P` out in is (GEN-06, ADR-0131).
+pub(super) fn signed_callable(signature: &FunctionSignature) -> Type {
+    Type::SignedCallable {
         parameters: signature
             .parameters
             .iter()
-            .map(|parameter| parameter.ty.clone())
+            .map(crate::callable_signature::CallableParameter::of)
             .collect(),
         returns: Box::new(signature.returns.clone()),
     }

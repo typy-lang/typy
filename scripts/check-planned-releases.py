@@ -37,12 +37,15 @@ def releases() -> dict[str, str]:
 
 
 def sources() -> list[pathlib.Path]:
-    """Returns the compiler's source files, leaving out tests."""
-    return sorted(
+    """Returns the compiler's source files, leaving out tests, and the modules of the
+    standard library written in Python, whose errors name planned releases too."""
+    compiler = [
         path
         for path in (ROOT / "crates").glob("*/src/**/*.rs")
         if "tests" not in path.parts and not path.name.endswith("tests.rs")
-    )
+    ]
+    library = list((ROOT / "crates" / "typy-stdlib" / "lib").glob("**/*.py"))
+    return sorted(compiler + library)
 
 
 def main() -> int:

@@ -4,12 +4,13 @@
 use std::fmt;
 
 use camino::{Utf8Path, Utf8PathBuf};
-use typy_codegen::{CodegenOptions, Target};
+use typy_codegen::{CodegenOptions, DebugInfo, Target};
 use typy_source::MainSource;
 
 use crate::emit_stage::EmitStage;
 use crate::library_kind::LibraryKind;
 use crate::mode::BuildMode;
+use crate::sanitizer::Sanitizer;
 
 /// Why a build request cannot be made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +43,12 @@ pub struct BuildRequest {
     processor: Option<String>,
     /// The features beside the processor's, as LLVM writes them (CLI-30).
     features: String,
+    /// Whether the runtime is linked as LLVM bitcode, which the optimiser inlines (CLI-31).
+    inline_runtime: bool,
+    /// How much DWARF debug information the build writes (CLI-34).
+    debug_info: DebugInfo,
+    /// The sanitizer the build links with, or `None` (CLI-35).
+    sanitizer: Option<Sanitizer>,
 }
 
 impl BuildRequest {
@@ -67,6 +74,9 @@ impl BuildRequest {
             library: None,
             processor: None,
             features: String::new(),
+            inline_runtime: false,
+            debug_info: DebugInfo::None,
+            sanitizer: None,
         })
     }
 
@@ -117,14 +127,65 @@ impl BuildRequest {
         self
     }
 
-    /// Returns what the build asks of code generation: the mode's optimisation, the processor
-    /// and its features.
+    /// Links the runtime into the program as LLVM bitcode when `inline` is true, so the
+    /// optimiser inlines it (CLI-31).
+    #[must_use]
+    pub const fn with_inline_runtime(mut self, inline: bool) -> Self {
+        self.inline_runtime = inline;
+        self
+    }
+
+    /// Returns whether the runtime is linked into the program as LLVM bitcode (CLI-31).
+    #[must_use]
+    pub const fn inline_runtime(&self) -> bool {
+        self.inline_runtime
+    }
+
+    /// Writes DWARF debug information at `level` (CLI-34).
+    #[must_use]
+    pub const fn with_debug_info(mut self, level: DebugInfo) -> Self {
+        self.debug_info = level;
+        self
+    }
+
+    /// Returns how much DWARF debug information the build writes (CLI-34).
+    #[must_use]
+    pub const fn debug_info(&self) -> DebugInfo {
+        self.debug_info
+    }
+
+    /// Links the runtime built with `sanitizer`, and the sanitizer's library (CLI-35).
+    #[must_use]
+    pub const fn with_sanitizer(mut self, sanitizer: Option<Sanitizer>) -> Self {
+        self.sanitizer = sanitizer;
+        self
+    }
+
+    /// Returns the sanitizer the build links with, or `None` (CLI-35).
+    #[must_use]
+    pub const fn sanitizer(&self) -> Option<Sanitizer> {
+        self.sanitizer
+    }
+
+    /// Returns whether the link leaves out the debug information: for a build that optimises
+    /// and asks for none, as `--release` does (CLI-05, CLI-34).
+    #[must_use]
+    pub fn strips_debug_info(&self) -> bool {
+        !self.mode.is_debug() && self.debug_info == DebugInfo::None
+    }
+
+    /// Returns what the build asks of code generation: the mode's optimisation, the processor,
+    /// its features and the debug information; the pipeline adds the runtime's bitcode when it
+    /// is inlined, and the directory of the sources.
     #[must_use]
     pub fn codegen_options(&self) -> CodegenOptions {
         CodegenOptions {
             optimization: self.mode.optimization(),
             processor: self.processor.clone(),
             features: self.features.clone(),
+            runtime_bitcode: None,
+            debug_info: self.debug_info,
+            source_directory: std::path::PathBuf::new(),
         }
     }
 

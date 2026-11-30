@@ -9,7 +9,7 @@ use typy_source::{Project, ProjectSettings};
 
 /// The stack the stages run on, as large as the one `typy` gives the compiler, since its passes
 /// recurse over trees nested up to `typy_source::MAX_DEPTH` levels.
-const COMPILER_STACK: usize = 512 * 1024 * 1024;
+const COMPILER_STACK: usize = 1024 * 1024 * 1024;
 
 fuzz_target!(|bytes: &[u8]| {
     let bytes = bytes.to_vec();

@@ -16,9 +16,15 @@ mkdir -p "${coverage}"
 printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > "${coverage}/CACHEDIR.TAG"
 rm -rf "${coverage}/lib"
 cp -r "${target}/lib" "${coverage}/lib"
+# With `--quick`, the conformance passes that `make check-full` runs before a push, the
+# sanitizers', the other architecture's and the determinism pass, are left out.
+filter=()
+if [ "${1:-}" = "--quick" ]; then
+    filter=(-E 'not (test(/^sanitized::/) | test(/^other_architecture::/) | test(/^determinism::/))')
+fi
 report="$(CARGO_LLVM_COV_TARGET_DIR="${coverage}" cargo +nightly-2026-11-05 llvm-cov nextest \
     --workspace --locked --branch --status-level fail --final-status-level fail \
-    --summary-only --color never --ignore-filename-regex 'typy-conformance/')"
+    --summary-only --color never --ignore-filename-regex 'typy-conformance/' "${filter[@]}")"
 printf '%s\n' "${report}"
 # cargo-llvm-cov has no branch threshold, so the TOTAL row is read: its tenth
 # and thirteenth columns are the line and branch percentages.
@@ -29,3 +35,7 @@ printf '%s\n' "${report}" | awk '
         if (lines < 96 || branches < 96) exit 1
     }
     END { if (!found) exit 1 }'
+# The raw profiles, about 900 MB, serve only the report above. A passing run
+# deletes them; a failing one keeps them, so `cargo llvm-cov report` can show
+# the lines and branches the tests missed.
+find "${coverage}" -maxdepth 1 -name '*.profraw' -delete

@@ -3,8 +3,8 @@
 
 use camino::Utf8PathBuf;
 use clap::{ArgMatches, Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
-use typy_build::{BuildMode, EmitStage, LibraryKind};
-use typy_codegen::{Optimization, Target, TargetTriple};
+use typy_build::{BuildMode, EmitStage, LibraryKind, Sanitizer};
+use typy_codegen::{DebugInfo, Optimization, Target, TargetTriple};
 use typy_diagnostics::{WarningLevel, WarningLevels, WarningSelector};
 use typy_source::{MainSource, ModuleName, PythonFloor, SettingOverrides};
 
@@ -186,6 +186,29 @@ pub(crate) enum Command {
         #[command(flatten)]
         target: TargetFlag,
     },
+    /// Write a Python module of ctypes declarations for the functions, types and constants of
+    /// C headers (FFI-07).
+    Bind {
+        /// The C headers whose declarations the module holds.
+        #[arg(required = true, value_name = "HEADER")]
+        headers: Vec<Utf8PathBuf>,
+        #[command(flatten)]
+        levels: Levels,
+        /// The library the header's functions are in, as `ctypes.CDLL` loads it, such as
+        /// `libshapes.so.1`; the C library and the C maths library when absent.
+        #[arg(long, value_name = "NAME")]
+        library: Option<String>,
+        /// Where to write the module; standard output when absent.
+        #[arg(short, long, value_name = "PATH")]
+        output: Option<Utf8PathBuf>,
+        /// A directory the C preprocessor looks in for the headers the header includes.
+        #[arg(short = 'I', long = "include", value_name = "DIR")]
+        include: Vec<Utf8PathBuf>,
+        /// A macro the C preprocessor defines before it reads the header: NAME, or
+        /// NAME=VALUE.
+        #[arg(long = "define", value_name = "NAME[=VALUE]")]
+        define: Vec<String>,
+    },
     /// Explain a diagnostic code, with a program that causes it and the corrected program.
     Explain {
         /// The code, such as E0402.
@@ -240,9 +263,10 @@ impl Command {
     /// a program.
     const fn levels(&self) -> Option<&Levels> {
         match self {
-            Self::Check { levels, .. } | Self::Build { levels, .. } | Self::Run { levels, .. } => {
-                Some(levels)
-            }
+            Self::Check { levels, .. }
+            | Self::Build { levels, .. }
+            | Self::Run { levels, .. }
+            | Self::Bind { levels, .. } => Some(levels),
             _ => None,
         }
     }
@@ -266,7 +290,7 @@ pub(crate) enum PrintRequest {
 }
 
 /// The flags that choose how code is generated: the optimisation level, the processor and its
-/// features (CLI-05, CLI-20, CLI-21, CLI-30, ADR-0104).
+/// features, and the debug information (CLI-05, CLI-20, CLI-21, CLI-30, CLI-34, ADR-0104).
 #[derive(Clone, Debug, Default, Args)]
 pub(crate) struct Generation {
     /// Optimise for speed: `-O2`.
@@ -283,8 +307,16 @@ pub(crate) struct Generation {
     /// absent.
     #[arg(long, value_name = "NAME")]
     target_cpu: Option<String>,
-    /// A code generation option, KEY=VALUE: opt-level, target-cpu or target-feature; `typy -C
-    /// help` lists them.
+    /// Write DWARF debug information whose lines are the program's Python lines, with its
+    /// variables: `-C debuginfo=2`.
+    #[arg(short = 'g')]
+    debug: bool,
+    /// Link the runtime built with a sanitizer, which reports invalid memory use and leaks:
+    /// `address`, for this machine's Linux target.
+    #[arg(long, value_name = "SANITIZER", value_parser = parse_sanitizer)]
+    sanitize: Option<Sanitizer>,
+    /// A code generation option, KEY=VALUE: opt-level, target-cpu, target-feature,
+    /// inline-runtime or debuginfo; `typy -C help` lists them.
     #[arg(short = 'C', value_name = "KEY=VALUE", value_parser = parse_codegen_option)]
     options: Vec<CodegenOption>,
 }
@@ -298,10 +330,16 @@ pub(crate) enum CodegenOption {
     TargetCpu(String),
     /// `target-feature=LIST`, features to turn on or off beside the processor's.
     TargetFeature(String),
+    /// `inline-runtime=yes` or `no`: whether the runtime is linked into the program as LLVM
+    /// bitcode, which the optimiser inlines (CLI-31).
+    InlineRuntime(bool),
+    /// `debuginfo=0`, `1` or `2`: how much DWARF debug information the build writes, as `-g`
+    /// gives level 2 (CLI-34).
+    DebugInfo(DebugInfo),
 }
 
 /// The keys `-C` takes, each with what its value is, as `typy -C help` lists them.
-pub(crate) const CODEGEN_KEYS: [(&str, &str); 3] = [
+pub(crate) const CODEGEN_KEYS: [(&str, &str); 5] = [
     (
         "opt-level=LEVEL",
         "the optimisation level, 0, 1, 2, 3, s or z, as -O gives it",
@@ -314,6 +352,16 @@ pub(crate) const CODEGEN_KEYS: [(&str, &str); 3] = [
         "target-feature=LIST",
         "features to turn on or off beside the processor's, such as +avx2,-sse4a",
     ),
+    (
+        "inline-runtime=yes|no",
+        "link the runtime as LLVM bitcode, which the optimiser inlines; slower to build, no by \
+         default",
+    ),
+    (
+        "debuginfo=LEVEL",
+        "debug information: 0 none, the default, 1 the lines, 2 the lines and the variables, \
+         as -g gives it",
+    ),
 ];
 
 /// What the code generation flags choose, before a named processor is checked.
@@ -325,6 +373,12 @@ pub(crate) struct Choice {
     pub(crate) processor: Option<String>,
     /// The features `-C target-feature` gives, joined by commas.
     pub(crate) features: String,
+    /// Whether `-C inline-runtime=yes` links the runtime as bitcode (CLI-31).
+    pub(crate) inline_runtime: bool,
+    /// The debug information `-g` or `-C debuginfo` asks for (CLI-34).
+    pub(crate) debug_info: DebugInfo,
+    /// The sanitizer `--sanitize` names (CLI-35).
+    pub(crate) sanitizer: Option<Sanitizer>,
 }
 
 impl Generation {
@@ -347,6 +401,11 @@ impl Generation {
             .map(|name| (format!("--target-cpu {name}"), name.clone()))
             .collect();
         let mut features: Vec<&str> = Vec::new();
+        let mut inline: Vec<(String, bool)> = Vec::new();
+        let mut debug: Vec<(String, DebugInfo)> = Vec::new();
+        if self.debug {
+            debug.push(("-g".to_owned(), DebugInfo::Full));
+        }
         for option in &self.options {
             match option {
                 CodegenOption::OptLevel(level) => {
@@ -356,6 +415,16 @@ impl Generation {
                     processors.push((format!("-C target-cpu={name}"), name.clone()));
                 }
                 CodegenOption::TargetFeature(list) => features.push(list),
+                CodegenOption::InlineRuntime(inline_runtime) => inline.push((
+                    format!(
+                        "-C inline-runtime={}",
+                        if *inline_runtime { "yes" } else { "no" }
+                    ),
+                    *inline_runtime,
+                )),
+                CodegenOption::DebugInfo(level) => {
+                    debug.push((format!("-C debuginfo={}", debug_level(*level)), *level));
+                }
             }
         }
         let level = one(&levels, "optimisation level")?.unwrap_or_default();
@@ -363,7 +432,19 @@ impl Generation {
             mode: BuildMode::of(level),
             processor: one(&processors, "processor")?,
             features: features.join(","),
+            inline_runtime: one(&inline, "runtime linking")?.unwrap_or(false),
+            debug_info: one(&debug, "debug information level")?.unwrap_or_default(),
+            sanitizer: self.sanitize,
         })
+    }
+}
+
+/// Returns the digit `-C debuginfo` gives `level` with.
+const fn debug_level(level: DebugInfo) -> char {
+    match level {
+        DebugInfo::None => '0',
+        DebugInfo::LineTables => '1',
+        DebugInfo::Full => '2',
     }
 }
 
@@ -381,6 +462,10 @@ fn one<T: Clone + PartialEq>(given: &[(String, T)], what: &str) -> Result<Option
     Ok(Some(first.clone()))
 }
 
+fn parse_sanitizer(text: &str) -> Result<Sanitizer, String> {
+    Sanitizer::parse(text).ok_or_else(|| format!("`{text}` is not a sanitizer; use address"))
+}
+
 fn parse_level(text: &str) -> Result<Optimization, String> {
     Optimization::parse(text)
         .ok_or_else(|| format!("`{text}` is not a level; use 0, 1, 2, 3, s or z"))
@@ -395,6 +480,17 @@ fn parse_codegen_option(text: &str) -> Result<CodegenOption, String> {
         "target-cpu" if !value.is_empty() => Ok(CodegenOption::TargetCpu(value.to_owned())),
         "target-feature" if !value.is_empty() => Ok(CodegenOption::TargetFeature(value.to_owned())),
         "target-cpu" | "target-feature" => Err(format!("`{key}` needs a value")),
+        "inline-runtime" => match value {
+            "yes" => Ok(CodegenOption::InlineRuntime(true)),
+            "no" => Ok(CodegenOption::InlineRuntime(false)),
+            _ => Err(format!("`{value}` is not yes or no")),
+        },
+        "debuginfo" => match value {
+            "0" => Ok(CodegenOption::DebugInfo(DebugInfo::None)),
+            "1" => Ok(CodegenOption::DebugInfo(DebugInfo::LineTables)),
+            "2" => Ok(CodegenOption::DebugInfo(DebugInfo::Full)),
+            _ => Err(format!("`{value}` is not a level; use 0, 1 or 2")),
+        },
         _ => Err(format!(
             "`{key}` is not a code generation option; `typy -C help` lists them"
         )),

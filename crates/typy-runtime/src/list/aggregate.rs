@@ -247,7 +247,9 @@ fn checked(answer: bool) -> Result<bool, super::listsort::Raised> {
 /// Returns the smallest item, or with `largest`, an `int` word that is not 0, the largest, with
 /// a reference of its own (`min` and `max`). As in CPython, an item replaces the one kept so far
 /// only when it is less, or greater, so the first of equal items wins; an empty list raises
-/// `ValueError`. A tuple is returned as its address in the list, which the caller copies.
+/// `ValueError`. A tuple is returned as its address in the list, which the caller copies. A
+/// comparison that raised ends the call, as it ends CPython's: its exception waits with the
+/// runtime, which the program raises without reading the item, so the item takes no reference.
 ///
 /// # Safety
 ///
@@ -270,14 +272,16 @@ pub unsafe extern "C" fn typy_rt_list_extreme(
             return Raising::error(0, raise(ExceptionKind::ValueError, message));
         }
         let comparison = if largest { GREATER } else { LESS };
-        let kept = (1..(*list).length).fold((*list).item(0), |kept, index| {
+        let mut kept = (*list).item(0);
+        for index in 1..(*list).length {
             let item = (*list).item(index);
             if item_type.order(item, kept, comparison) {
-                item
-            } else {
-                kept
+                kept = item;
             }
-        });
+            if crate::slot::pending() {
+                return Raising::ok(kept);
+            }
+        }
         item_type.retain(kept);
         Raising::ok(kept)
     }

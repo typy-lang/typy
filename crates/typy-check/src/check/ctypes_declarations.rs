@@ -7,6 +7,8 @@
 //! each structure class statement becomes the binding of its name to the class (FFI-01 to
 //! FFI-03, ADR-0047 to ADR-0049).
 
+mod length;
+mod members;
 mod structure;
 
 pub(crate) use structure::hidden_id;
@@ -18,7 +20,7 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, Diagnostics, RuleId, Span, Te
 use typy_source::ModuleName;
 use typy_source::syntax::{BinaryOperator, Constant, Expr, Stmt};
 
-use crate::ctypes::{CData, CType, StructureClass};
+use crate::ctypes::{CData, CType, StructureClass, lay_out};
 
 /// A library a module declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +74,9 @@ impl Restype {
 pub(crate) struct ModuleDeclarations {
     pub(crate) libraries: Vec<DeclaredLibrary>,
     pub(crate) functions: Vec<DeclaredFunction>,
+    /// The names module-level assignments bind to a `ctypes` class, such as
+    /// `IntPointer = ctypes.POINTER(ctypes.c_int)`, which annotations name (FFI-06).
+    pub(crate) aliases: BTreeMap<String, CData>,
 }
 
 impl ModuleDeclarations {
@@ -183,10 +188,12 @@ impl CtypesNames {
 }
 
 /// What a declaration's types are read with: the module's names of `ctypes` and of the
-/// program, the names earlier assignments bind to a type, and the structures declared so far.
+/// program, the names earlier assignments bind to a type, the lengths earlier `Final` names
+/// hold, and the structures declared so far.
 pub(super) struct Types<'scope> {
     names: &'scope CtypesNames,
     aliases: &'scope BTreeMap<String, CData>,
+    lengths: &'scope length::Lengths,
     structures: &'scope [Arc<StructureClass>],
 }
 
@@ -219,10 +226,17 @@ impl Types<'_> {
                 )));
             };
             let target = self.declared(target, true)?;
-            if !target.is_item() {
-                return Err(Box::new(pointer_of_pointer(*span)));
-            }
             return Ok(CData::Pointer(Box::new(target)));
+        }
+        if let Expr::Call {
+            function,
+            arguments,
+            keywords,
+            span,
+        } = expression
+            && self.names.member(function) == Some("CFUNCTYPE")
+        {
+            return self.prototype(arguments, keywords, *span);
         }
         if arrays
             && let Expr::BinOp {
@@ -247,6 +261,40 @@ impl Types<'_> {
                      `ctypes.c_char_p` or `ctypes.POINTER(ctypes.c_int)`",
                 ))
             })
+    }
+
+    /// Returns the class `CFUNCTYPE(restype, *argtypes)` makes, of a result type or `None` and
+    /// parameter types other than arrays (FFI-06).
+    fn prototype(
+        &self,
+        arguments: &[Expr],
+        keywords: &[typy_source::syntax::Keyword],
+        span: Span,
+    ) -> Result<CData, Box<Diagnostic>> {
+        let (Some((restype, argtypes)), []) = (arguments.split_first(), keywords) else {
+            return Err(Box::new(refused(
+                span,
+                "`CFUNCTYPE` takes the result's type, or `None`, then each parameter's type"
+                    .to_owned(),
+                RuleId::FFI_06,
+                "write the prototype as `ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)`",
+            )));
+        };
+        let result = match restype {
+            Expr::Constant {
+                value: Constant::None,
+                ..
+            } => None,
+            other => Some(self.declared(other, false)?),
+        };
+        let parameters = argtypes
+            .iter()
+            .map(|each| self.declared(each, false))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(CData::Function(Box::new(crate::ctypes::Prototype {
+            result,
+            parameters,
+        })))
     }
 
     /// Returns the class a name stands for: one an earlier assignment binds, or a structure
@@ -279,54 +327,35 @@ impl Types<'_> {
             .map(|each| CData::Structure(Arc::clone(each)))
     }
 
-    /// Returns the array class `left * right`, whose length is an integer literal on either
-    /// side.
+    /// Returns the array class `left * right`, whose length, on either side, is known when the
+    /// program compiles, since it fixes the layout of what the declaration declares.
     fn array(&self, left: &Expr, right: &Expr, span: Span) -> Result<CData, Box<Diagnostic>> {
-        let literal = |expression: &Expr| match expression {
-            Expr::Constant {
-                value: Constant::Int(digits),
-                ..
-            } => digits.parse::<u32>().ok(),
-            _ => None,
-        };
-        let (item, length) = match (literal(left), literal(right)) {
+        let (item, length) = match (self.lengths.value(left), self.lengths.value(right)) {
             (_, Some(length)) => (left, length),
             (Some(length), None) => (right, length),
             (None, None) => {
-                return Err(Box::new(
-                    Diagnostic::new(
-                        DiagnosticCode::error(201),
-                        span,
-                        "an array whose length is not an integer literal is planned for TyPy \
-                         0.13 (FFI-10)",
-                    )
-                    .with_rule(RuleId::FFI_10),
-                ));
+                return Err(Box::new(refused(
+                    span,
+                    "the length of an array in a declaration is an integer known when the \
+                     program compiles, since it fixes the layout"
+                        .to_owned(),
+                    RuleId::FFI_10,
+                    "write the length as an integer literal, or a name declared `Final` at \
+                     module level before, as `SIZE: Final = 16`",
+                )));
             }
         };
         let item = self.declared(item, true)?;
-        if !item.is_item() {
-            return Err(Box::new(
-                Diagnostic::new(
-                    DiagnosticCode::error(201),
-                    span,
-                    "an array of pointers or arrays is planned for TyPy 0.13 (FFI-10)",
-                )
-                .with_rule(RuleId::FFI_10),
-            ));
-        }
-        Ok(CData::Array(Box::new(item), length))
+        let Ok(length) = u32::try_from(length) else {
+            return Err(Box::new(refused(
+                span,
+                format!("an array of {length} items is not one TyPy lays out"),
+                RuleId::FFI_10,
+                "give an array a length from 0 to 4294967295",
+            )));
+        };
+        Ok(CData::Array(Box::new(item), Some(length)))
     }
-}
-
-/// Returns the error for a pointer to a pointer or an array, which is planned for 1.0.
-pub(crate) fn pointer_of_pointer(span: Span) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        span,
-        "a pointer to a pointer or to an array is planned for TyPy 0.13 (FFI-10)",
-    )
-    .with_rule(RuleId::FFI_10)
 }
 
 /// The module being read: its name, which a structure's `repr` shows, and its package,
@@ -349,21 +378,45 @@ pub(crate) fn read(
     if names.modules.is_empty() && names.members.is_empty() {
         return ModuleDeclarations::default();
     }
+    let warns = body.iter().any(|statement| {
+        matches!(statement, Stmt::Import { names, .. }
+            if names.iter().any(|alias| alias.as_name.as_ref()
+                .is_some_and(|bound| bound.name == typy_source::WARNINGS)))
+    });
+    let first = structures.len();
     let mut reader = Reader {
         module,
         names: &names,
         aliases: BTreeMap::new(),
+        lengths: length::Lengths::default(),
         structures,
         declarations: ModuleDeclarations::default(),
         diagnostics,
+        warns,
     };
     for statement in std::mem::take(body) {
-        if let Some(kept) = reader.statement(statement) {
-            body.push(kept);
+        body.extend(reader.statement(statement));
+    }
+    // A class whose `_fields_` are never assigned has its base's, or none, as in CPython.
+    for class in &reader.structures[first..] {
+        if !class.is_laid_out()
+            && let Ok(layout) = lay_out(
+                class.union,
+                class.base.as_deref(),
+                class.options,
+                Vec::new(),
+            )
+        {
+            class.lay_out(layout);
         }
     }
+    reader.declarations.aliases = reader.aliases;
     reader.declarations
 }
+
+/// Whether a structure class statement makes a union, and the program's class it derives
+/// from.
+type StructureBase = (bool, Option<Arc<StructureClass>>);
 
 /// What reading a module keeps between its statements.
 struct Reader<'read, 'module> {
@@ -371,9 +424,13 @@ struct Reader<'read, 'module> {
     names: &'read CtypesNames,
     /// The names bound to a type so far.
     aliases: BTreeMap<String, CData>,
+    /// The lengths the `Final` names declared so far hold.
+    lengths: length::Lengths,
     structures: &'read mut Vec<Arc<StructureClass>>,
     declarations: ModuleDeclarations,
     diagnostics: &'read mut Diagnostics,
+    /// Whether the module imports `warnings` under the hidden name a structure warns through.
+    warns: bool,
 }
 
 impl Reader<'_, '_> {
@@ -381,88 +438,235 @@ impl Reader<'_, '_> {
         Types {
             names: self.names,
             aliases: &self.aliases,
+            lengths: &self.lengths,
             structures: self.structures,
         }
     }
 
     /// Reads one statement at module level, and returns what stays of it in the module.
-    fn statement(&mut self, statement: Stmt) -> Option<Stmt> {
+    fn statement(&mut self, statement: Stmt) -> Vec<Stmt> {
+        self.lengths.note(&statement);
         match &statement {
             Stmt::ClassDef {
                 name,
                 bases,
                 body,
                 decorators,
-                keyword_count,
+                keywords,
                 type_parameters,
                 span,
-            } if bases.len() == 1 && self.names.member(&bases[0]) == Some("Structure") => {
+            } if let Some(base) = self.structure_base(bases) => {
+                let Ok((union, base)) = base else {
+                    self.diagnostics.push(
+                        Diagnostic::new(
+                            DiagnosticCode::error(201),
+                            *span,
+                            "a `Structure` or `Union` subclass with several bases is planned \
+                             for TyPy 2.0 (CLS-59)",
+                        )
+                        .with_rule(RuleId::CLS_59),
+                    );
+                    return Vec::new();
+                };
                 let class = structure::ClassParts {
                     body,
                     decorated: !decorators.is_empty()
-                        || *keyword_count > 0
+                        || !keywords.is_empty()
                         || !type_parameters.is_empty(),
                     span: *span,
                 };
-                Some(self.structure(name, &class))
+                self.structure(name, (union, base), &class)
             }
-            Stmt::ClassDef { bases, span, .. } if let Some(what) = self.planned_base(bases) => {
-                self.diagnostics.push(structure::planned(*span, what));
-                None
+            Stmt::Assign { targets, value, .. }
+                if let [
+                    Expr::Attribute {
+                        value: owner,
+                        attribute,
+                        ..
+                    },
+                ] = targets.as_slice()
+                    && attribute.name == "_fields_"
+                    && let Some(CData::Structure(class)) = self.types().named(owner) =>
+            {
+                self.late_fields(&class, value, statement.span());
+                Vec::new()
             }
-            Stmt::Assign { targets, value, .. } => self
-                .assignment(targets, value, statement.span())
-                .then_some(statement),
-            _ => Some(statement),
+            Stmt::Assign { targets, value, .. } => {
+                if self.assignment(targets, value, statement.span()) {
+                    vec![statement]
+                } else {
+                    Vec::new()
+                }
+            }
+            _ => vec![statement],
         }
     }
 
-    /// Returns what a class statement with `bases` is, when it is a form of a `ctypes` class
-    /// planned for 1.0: a `Union`, a structure with other bases, or a subclass of a structure.
-    fn planned_base(&self, bases: &[Expr]) -> Option<&'static str> {
+    /// Returns whether a class statement with `bases` makes a structure or union class: with
+    /// whether it is a union and the program's class it derives from, or an error when it has
+    /// several bases; `None` when it makes no such class.
+    fn structure_base(&self, bases: &[Expr]) -> Option<Result<StructureBase, ()>> {
         let types = self.types();
-        bases.iter().find_map(|base| match self.names.member(base) {
-            Some("Union") => Some("a `ctypes.Union` subclass"),
-            Some("Structure") => Some("a `Structure` subclass with other bases"),
-            _ => matches!(types.named(base), Some(CData::Structure(_)))
-                .then_some("a subclass of a `Structure` subclass"),
-        })
+        let read = |base: &Expr| match self.names.member(base) {
+            Some("Structure") => Some((false, None)),
+            Some("Union") => Some((true, None)),
+            _ => match types.named(base) {
+                Some(CData::Structure(class)) => Some((class.union, Some(class))),
+                _ => None,
+            },
+        };
+        let found: Vec<StructureBase> = bases.iter().filter_map(read).collect();
+        match (found.len(), bases.len()) {
+            (0, _) => None,
+            (1, 1) => found.into_iter().next().map(Ok),
+            _ => Some(Err(())),
+        }
     }
 
-    /// Reads a structure class statement, and returns the binding of its name to the class.
+    /// Reads a structure or union class statement, and returns the statements that stay for
+    /// it: CPython's warning for `_pack_` without `_layout_`, then the binding of its name to
+    /// the class.
     fn structure(
         &mut self,
         name: &typy_source::syntax::Identifier,
+        (union, base): (bool, Option<Arc<StructureClass>>),
         class: &structure::ClassParts<'_>,
-    ) -> Stmt {
-        let span = &class.span;
+    ) -> Vec<Stmt> {
+        let span = class.span;
         let id = u32::try_from(self.structures.len()).unwrap_or(u32::MAX);
         let types = Types {
             names: self.names,
             aliases: &self.aliases,
+            lengths: &self.lengths,
             structures: self.structures,
         };
-        let fields = structure::fields(&types, class, self.diagnostics);
-        let class = Arc::new(StructureClass::new(
-            id,
-            &name.name,
-            self.module.name,
-            fields,
+        let reading = structure::read_class(&types, class, self.diagnostics);
+        if let Some(base) = &base
+            && !base.is_laid_out()
+        {
+            self.diagnostics.push(refused(
+                span,
+                format!(
+                    "the class `{}` is derived from before its `_fields_` are assigned",
+                    base.name
+                ),
+                RuleId::FFI_11,
+                "assign the base's `_fields_` before the class statement",
+            ));
+        }
+        let members = members::members((id, base.as_deref()), &reading.members, self.diagnostics);
+        let declared = Arc::new(StructureClass::declared(
+            (id, &name.name, self.module.name),
+            union,
+            base,
+            (reading.options, members.table),
         ));
-        self.structures.push(Arc::clone(&class));
+        self.structures.push(Arc::clone(&declared));
         self.aliases
-            .insert(name.name.clone(), CData::Structure(class));
-        Stmt::Assign {
+            .insert(name.name.clone(), CData::Structure(Arc::clone(&declared)));
+        if let Some(fields) = reading.fields {
+            self.complete(&declared, fields, reading.anonymous.as_ref(), span);
+        } else if let Some((_, written)) = reading.anonymous {
+            self.diagnostics.push(refused(
+                written,
+                "`_anonymous_` names fields of the class's own `_fields_`".to_owned(),
+                RuleId::FFI_11,
+                "list `_fields_` in the class with the fields `_anonymous_` names",
+            ));
+        }
+        let mut kept = Vec::new();
+        if self.warns && declared.options.warns() {
+            kept.push(structure::pack_warning(&declared, span));
+        }
+        kept.push(Stmt::Assign {
             targets: vec![Expr::Name {
                 id: name.name.clone(),
                 span: name.span,
             }],
             value: Expr::Name {
                 id: structure::hidden_name(id),
-                span: *span,
+                span,
             },
-            span: *span,
+            span,
+        });
+        // The members follow the binding, as the class body runs before the name is bound,
+        // and a method's body runs only when it is called.
+        kept.extend(members.statements);
+        kept
+    }
+
+    /// Reads `NAME._fields_ = [...]` of the class `class`, whose class statement assigned no
+    /// `_fields_`; CPython's `AttributeError` for fields already fixed is E0430.
+    fn late_fields(&mut self, class: &Arc<StructureClass>, value: &Expr, span: Span) {
+        if class.is_laid_out() {
+            self.diagnostics.push(refused(
+                span,
+                "_fields_ is final".to_owned(),
+                RuleId::FFI_11,
+                "assign `_fields_` once, in the class or after it",
+            ));
+            return;
         }
+        let types = Types {
+            names: self.names,
+            aliases: &self.aliases,
+            lengths: &self.lengths,
+            structures: self.structures,
+        };
+        let fields = structure::fields(&types, value, self.diagnostics);
+        self.complete(class, fields, None, span);
+    }
+
+    /// Lays out `class` with `fields`, and `_anonymous_` as `anonymous` names it, reporting
+    /// CPython's error for a layout it refuses.
+    fn complete(
+        &mut self,
+        class: &StructureClass,
+        fields: Vec<crate::ctypes::FieldRequest>,
+        anonymous: Option<&(Vec<String>, Span)>,
+        span: Span,
+    ) {
+        if let Some(field) = fields.iter().find(|field| !field.class.is_laid_out()) {
+            self.diagnostics.push(refused(
+                span,
+                format!(
+                    "the field `{}` holds a class whose `_fields_` are not assigned yet",
+                    field.name
+                ),
+                RuleId::FFI_11,
+                "assign that class's `_fields_` first, or hold a pointer to it",
+            ));
+            return;
+        }
+        let mut layout = match lay_out(class.union, class.base.as_deref(), class.options, fields) {
+            Ok(layout) => layout,
+            Err(error) => {
+                self.diagnostics.push(refused(
+                    span,
+                    error.0,
+                    RuleId::FFI_11,
+                    "lay the class out as CPython 3.15 accepts it",
+                ));
+                return;
+            }
+        };
+        for name in anonymous.iter().flat_map(|(names, _)| names.iter()) {
+            let found = layout.fields.iter().position(|field| field.name == *name);
+            match found {
+                Some(position)
+                    if matches!(layout.fields[position].class(), CData::Structure(_)) =>
+                {
+                    layout.anonymous.push(position);
+                }
+                _ => self.diagnostics.push(refused(
+                    anonymous.map_or(span, |(_, written)| *written),
+                    format!("`_anonymous_` names `{name}`, which is no field of a structure or union class"),
+                    RuleId::FFI_11,
+                    "name a field whose class is a structure or a union",
+                )),
+            }
+        }
+        class.lay_out(layout);
     }
 
     /// Reads an assignment at module level, and returns whether it stays in the module: a
@@ -506,6 +710,7 @@ impl Reader<'_, '_> {
             let types = Types {
                 names: self.names,
                 aliases: &self.aliases,
+                lengths: &self.lengths,
                 structures: self.structures,
             };
             let declared = declaration(&types, value, declares, span, self.diagnostics);

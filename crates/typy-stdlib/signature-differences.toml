@@ -1,24 +1,15 @@
 # Each difference between a standard library module TyPy gives and typeshed's
 # stub of it that TyPy keeps on purpose, with its reason (ADR-0097, ADR-0119).
+# A difference marked `added = true` is a parameter or names the module has and
+# the stub has not, one marked `keyword_only = true` a parameter the module takes
+# by keyword only; any other is one the module leaves out.
 # scripts/check-stdlib-signatures.py fails on any other difference, and on a
 # difference listed here that no longer exists.
 
 [[difference]]
-module = "bisect"
-names = ["bisect_left", "bisect_right", "insort_left", "insort_right", "bisect", "insort"]
-parameter = "key"
-reason = "A key function makes the value another type than the items, which needs @overload with type parameters, planned for 0.13 (TYP-35)."
-
-[[difference]]
-module = "heapq"
-names = ["merge", "nlargest", "nsmallest"]
-parameter = "key"
-reason = "A key function orders the items by values of another type, which needs @overload with type parameters, planned for 0.13 (TYP-35)."
-
-[[difference]]
 module = "string"
 names = ["Formatter"]
-reason = "Formatter's methods take and give values of any type, which needs typing.Any, planned for 0.13 (TYP-25)."
+reason = "Formatter reads the fields of its arguments by their names when the program runs, which TyPy does not do."
 
 [[difference]]
 module = "base64"
@@ -26,6 +17,93 @@ names = ["encode", "decode"]
 reason = "They read and write binary files of any kind, typed IO[bytes], which needs typing.BinaryIO, planned for 1.0 (LIB-19)."
 
 [[difference]]
-module = "binascii"
-names = ["a2b_uu", "b2a_uu", "a2b_qp", "b2a_qp", "crc_hqx"]
-reason = "The uuencode and quoted-printable codecs and crc_hqx are planned for 0.13 (LIB-31)."
+module = "collections"
+names = ["ChainMap", "UserDict", "UserList", "UserString", "namedtuple"]
+reason = "ChainMap, UserDict, UserList and UserString derive from the abstract collections of collections.abc, which a class may derive from in 0.14 (CLS-37); namedtuple makes a class when the program runs, which the compiler writes in 0.14 (LIB-41)."
+
+[[difference]]
+module = "pathlib"
+names = ["PureWindowsPath", "WindowsPath"]
+reason = "The paths of Windows are planned for 0.14 (LIB-43)."
+
+[[difference]]
+module = "os"
+names = ["*"]
+reason = "os gives path, fspath, PathLike and the separators; its other names, which a program is told come in 1.0, are the rest of os (LIB-07, LIB-42)."
+
+[[difference]]
+module = "os.path"
+names = ["samestat"]
+reason = "samestat compares two os.stat_result values, which os.stat gives with the rest of os in 1.0 (LIB-07)."
+
+[[difference]]
+module = "copy"
+names = ["PyStringMap"]
+reason = "typeshed declares it for Jython's string maps; CPython's copy defines no such name."
+
+[[difference]]
+module = "copy"
+names = ["deepcopy"]
+parameter = "nil"
+reason = "An internal sentinel, `_nil`, that Python 3.15 removed; deepcopy takes x and memo, as Python 3.15's does."
+
+[[difference]]
+module = "datetime"
+names = ["datetime_CAPI"]
+reason = "A capsule of C function pointers for extension modules written in C, which a TyPy program does not load."
+
+[[difference]]
+module = "re"
+names = ["T", "TEMPLATE", "template"]
+reason = "Python 3.11 deprecated them and Python 3.13 removed them; a program compiles its pattern with re.compile."
+
+[[difference]]
+module = "time"
+names = ["CLOCK_BOOTTIME", "CLOCK_HIGHRES", "CLOCK_MONOTONIC", "CLOCK_MONOTONIC_RAW", "CLOCK_PROCESS_CPUTIME_ID", "CLOCK_PROF", "CLOCK_REALTIME", "CLOCK_TAI", "CLOCK_THREAD_CPUTIME_ID", "CLOCK_UPTIME", "CLOCK_UPTIME_RAW", "clock_getres", "clock_gettime", "clock_gettime_ns", "clock_settime", "clock_settime_ns", "pthread_getcpuclockid"]
+reason = "The clock IDs, and which clocks exist, differ from one operating system to another; a program reads the clocks every system has through time, monotonic, perf_counter, process_time and thread_time."
+
+[[difference]]
+module = "time"
+names = ["get_clock_info"]
+reason = "It describes a clock as a types.SimpleNamespace, which TyPy does not give."
+
+[[difference]]
+module = "warnings"
+names = ["warn"]
+parameter = "_place"
+added = true
+reason = "The place of the call, which the compiler gives each call, since a TyPy program has no frames for warn to walk (LIB-38, ADR-0156); no program passes it."
+
+[[difference]]
+module = "warnings"
+names = ["defaultaction", "onceregistry"]
+added = true
+reason = "CPython's warnings module defines them for its implementation in Python, as TyPy's does; typeshed's stub of warnings leaves them out."
+
+[[difference]]
+module = "re"
+names = ["sub", "subn", "split"]
+parameter = "args"
+added = true
+reason = "Python 3.13 and later take the count, or maxsplit, and the flags passed by position through *args, to warn that they are; typeshed's stub writes the earlier signature (LIB-38)."
+
+[[difference]]
+module = "re"
+names = ["sub", "subn"]
+parameter = "count"
+keyword_only = true
+reason = "By position, count arrives through *args, as Python 3.13 and later take it (LIB-38)."
+
+[[difference]]
+module = "re"
+names = ["split"]
+parameter = "maxsplit"
+keyword_only = true
+reason = "By position, maxsplit arrives through *args, as Python 3.13 and later take it (LIB-38)."
+
+[[difference]]
+module = "re"
+names = ["sub", "subn", "split"]
+parameter = "flags"
+keyword_only = true
+reason = "By position, flags arrives through *args, as Python 3.13 and later take it (LIB-38)."

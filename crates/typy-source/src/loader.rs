@@ -14,12 +14,50 @@ use crate::syntax::{Alias, Stmt};
 /// only (TYP-15, ADR-0015).
 pub const ANNOTATION_MODULES: [&str; 4] = ["collections", "collections.abc", "types", "typing"];
 
-/// Returns whether a module belongs to CPython's standard library, by its top-level name.
+/// Returns whether a module belongs to CPython's standard library, by its top-level name, or
+/// is `_typy`, the private module TyPy's standard library reaches the system through
+/// (ADR-0130), which the loader refuses to any other module.
 pub(crate) fn is_standard(name: &ModuleName) -> bool {
     let top = name.as_str().split('.').next().unwrap_or_default();
-    crate::stdlib_names::STDLIB_NAMES
+    top == "_typy"
+        || crate::stdlib_names::STDLIB_NAMES
+            .binary_search(&top)
+            .is_ok()
+}
+
+/// Returns whether every CPython build has the standard module `name`, or the package it is
+/// in, before it reads the script's directory: built in, or imported at startup, so a file of
+/// the program with its name is never read (MOD-18).
+pub(crate) fn is_preloaded(name: &ModuleName) -> bool {
+    let top = name.as_str().split('.').next().unwrap_or_default();
+    crate::stdlib_names::PRELOADED_MODULES
         .binary_search(&top)
         .is_ok()
+}
+
+/// Returns whether some CPython builds have the standard module `name`, or the package it is
+/// in, before they read the script's directory and others read that directory first, so a
+/// file of the program with its name has no one meaning (MOD-18).
+pub(crate) fn is_build_dependent(name: &ModuleName) -> bool {
+    let top = name.as_str().split('.').next().unwrap_or_default();
+    crate::stdlib_names::BUILD_DEPENDENT_MODULES
+        .binary_search(&top)
+        .is_ok()
+}
+
+/// Returns E0202 for the program's module at `path`, named like the build-dependent standard
+/// module `top` an import at `span` reaches (MOD-18).
+pub(crate) fn build_dependent(span: Span, top: &str, path: &Utf8Path) -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticCode::error(202),
+        span,
+        format!(
+            "the program's module `{path}` has the name of the standard module `{top}`, which \
+             some CPython builds build in and others read from the program's directory"
+        ),
+    )
+    .with_rule(RuleId::MOD_18)
+    .with_help("rename the module, so that no standard module has its name")
 }
 
 /// One module an import statement needs: the module it names or a package above it.
@@ -167,7 +205,13 @@ impl Collector {
         optional: bool,
     ) {
         let mut chain = vec![name.clone()];
-        while let Some(parent) = chain.last().and_then(ModuleName::parent) {
+        // `collections.abc` is built into the compiler, not a module of the `collections`
+        // that TyPy writes in Python, so importing it runs none of that module (LIB-35).
+        while let Some(parent) = chain
+            .last()
+            .filter(|module| module.as_str() != "collections.abc")
+            .and_then(ModuleName::parent)
+        {
             chain.push(parent);
         }
         for module in chain.into_iter().rev() {
@@ -195,14 +239,48 @@ pub(crate) struct Location {
     pub(crate) embedded: Option<&'static str>,
 }
 
+/// The directory the path of a standard library module TyPy gives in Python names, which
+/// no file of a program is in.
+pub(crate) const STDLIB_DIRECTORY: &str = "<typy-stdlib>";
+
 /// Returns the location of the standard library module `name` that TyPy gives in Python,
 /// whose path names it under `<typy-stdlib>`; `None` when TyPy gives no such module.
 pub(crate) fn embedded(name: &ModuleName) -> Option<Location> {
+    let is_package = typy_stdlib::is_package(name.as_str());
+    // A package's source is its `__init__.py`, as for a package of the program.
+    let file = if is_package {
+        format!(
+            "{STDLIB_DIRECTORY}/{}/__init__.py",
+            name.as_str().replace('.', "/")
+        )
+    } else {
+        format!("{STDLIB_DIRECTORY}/{}.py", name.as_str().replace('.', "/"))
+    };
     typy_stdlib::source(name.as_str()).map(|source| Location {
-        path: Utf8PathBuf::from(format!("<typy-stdlib>/{name}.py")),
-        is_package: false,
+        path: Utf8PathBuf::from(file),
+        is_package,
         embedded: Some(source),
     })
+}
+
+/// Returns true when `path`, the path of a module, is that of a standard library module TyPy
+/// gives in Python, under `<typy-stdlib>`.
+#[must_use]
+pub fn is_embedded_path(path: &str) -> bool {
+    path.strip_prefix(STDLIB_DIRECTORY)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Returns the public standard library modules TyPy gives in Python, in order.
+pub fn stdlib_modules() -> impl Iterator<Item = &'static str> {
+    typy_stdlib::names().filter(|module| !module.starts_with('_'))
+}
+
+/// Returns the minor version of the Python 3 that adds `name` to the standard library module
+/// `module` TyPy gives in Python, for a name a Python after 3.12 adds (LIB-32).
+#[must_use]
+pub fn name_added_in(module: &str, name: &str) -> Option<u8> {
+    typy_stdlib::name_added_in(module, name)
 }
 
 /// Finds a module in the root, then in each module path in order, as CPython searches the

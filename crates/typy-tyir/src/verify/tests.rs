@@ -34,6 +34,7 @@ fn module(function: TyirFunction) -> TyirModule {
         allocator: crate::module::TyirAllocator::default(),
         foreign_libraries: Vec::new(),
         foreign_functions: Vec::new(),
+        callbacks: Vec::new(),
         cdata_classes: Vec::new(),
         library: None,
     }
@@ -507,6 +508,7 @@ fn every_operation() -> TyirModule {
         allocator: crate::module::TyirAllocator::default(),
         foreign_libraries: Vec::new(),
         foreign_functions: Vec::new(),
+        callbacks: Vec::new(),
         cdata_classes: Vec::new(),
         library: None,
     }
@@ -702,6 +704,7 @@ fn a_call_of_a_c_function_the_module_lacks_or_with_wrong_arguments_fails() {
                 library: 0,
                 parameters: vec![crate::library::CType::Int64],
                 result: Some(crate::library::CType::Int64),
+                indirect: false,
             });
         break_rule(&mut module);
         let found = message(&module);
@@ -1198,6 +1201,21 @@ fn fun_04_a_cell_of_another_layout_or_value_fails() {
 /// A resume function that yields 1 and then 2, through a slot, or, with `crossing`, through a
 /// value of the first step that the second reads.
 fn resume_function(crossing: bool) -> TyirFunction {
+    resume_function_where(crossing, Wrong::Nothing)
+}
+
+/// What a resume function gets wrong.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wrong {
+    Nothing,
+    /// The step after the yield takes a parameter, which a resume gives no value for.
+    ResumedWithParameter,
+    /// The first step reads the closure of a generator whose frame keeps none.
+    ReadsMissingClosure,
+}
+
+/// As `resume_function`, with `wrong` made wrong.
+fn resume_function_where(crossing: bool, wrong: Wrong) -> TyirFunction {
     let mut builder = FunctionBuilder::new(
         FunctionId(0),
         "_TY8__main__5count.<generator>",
@@ -1209,7 +1227,20 @@ fn resume_function(crossing: bool) -> TyirFunction {
     let slot = builder.add_slot("n", TyirType::Int);
     let start = builder.create_block();
     let resume = builder.create_block();
+    if wrong == Wrong::ResumedWithParameter {
+        builder.add_block_parameter(resume, TyirType::Int);
+    }
     builder.switch_to(start);
+    if wrong == Wrong::ReadsMissingClosure {
+        builder.push_value(
+            Operation::GeneratorClosure {
+                generator,
+                function: FunctionId(0),
+            },
+            TyirType::FUNCTION,
+            span(),
+        );
+    }
     let one = builder.push_value(
         Operation::Constant(Constant::Int("1".to_owned())),
         TyirType::Int,
@@ -1280,6 +1311,19 @@ fn smt_11_a_yield_resumes_only_where_the_entry_says_and_only_a_resume_function_r
         error.message.contains("only a resume function resumes"),
         "{error:?}"
     );
+}
+
+#[test]
+fn smt_11_a_step_a_resume_starts_takes_no_parameters_and_a_closure_is_read_only_if_kept() {
+    for (wrong, expected) in [
+        (Wrong::ResumedWithParameter, "is resumed with parameters"),
+        (Wrong::ReadsMissingClosure, "fn0 keeps no closure"),
+    ] {
+        let mut function = module(resume_function_where(false, wrong));
+        function.tuple_types.intern_id(vec![TyirType::Int]);
+        let error = verify(&function).unwrap_err();
+        assert!(error.message.contains(expected), "{error:?}");
+    }
 }
 
 /// A resume function whose second step reads what the step was given: the exception

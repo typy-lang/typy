@@ -18,21 +18,53 @@ pub(super) fn check(
 ) {
     program.generic_pass = Some(id);
     for arguments in combinations(&definition.type_parameters) {
+        let arguments = bounded_by_choices(program, &arguments);
         program.type_arguments = definition
             .type_parameters
             .iter()
             .zip(&arguments)
             .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
             .collect();
+        let signature = program.instantiated(id, &arguments);
+        // The copies the bounds and the signature name are made before the body reads them:
+        // a method's `self` is its class's copy for a constraint, whose attributes hold the
+        // constraint's type (GEN-02).
+        program.make_class_copies();
         let checked = Definition {
-            signature: program.instantiated(id, &arguments),
+            signature,
             type_parameters: Vec::new(),
+            type_arguments: Vec::new(),
             ..definition.clone()
         };
         BodyChecker::check_function(program, id, &checked, diagnostics);
     }
     program.type_arguments.clear();
     program.generic_pass = None;
+}
+
+/// Returns the arguments with each opaque parameter's bound naming the arguments, so a
+/// parameter of type `S | PathLike[S]` is bounded by the copy `PathLike[str]` where `S` is
+/// `str`, and reads that copy's members (GEN-17).
+fn bounded_by_choices(program: &mut Program, arguments: &[Type]) -> Vec<Type> {
+    let made: Vec<Type> = arguments
+        .iter()
+        .map(|argument| match argument {
+            Type::Parameter(parameter)
+                if parameter.bound.as_ref().is_some_and(Type::has_parameter) =>
+            {
+                let bound = parameter
+                    .bound
+                    .as_ref()
+                    .map(|bound| program.substitute(bound, parameter.owner, arguments));
+                Type::parameter(crate::generic::TypeParameter {
+                    bound,
+                    ..parameter.as_ref().clone()
+                })
+            }
+            other => other.clone(),
+        })
+        .collect();
+    made
 }
 
 /// Returns each list of type arguments the body is checked with: each unconstrained

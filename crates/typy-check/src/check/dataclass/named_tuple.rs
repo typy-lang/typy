@@ -293,8 +293,10 @@ fn methods(
             "def __eq__(self, other: \"{class}\") -> bool:\n    return {mine} == {theirs}\n"
         );
     }
-    // A class that defines `__eq__` and not `__hash__` has no hash, as in CPython.
-    if hashable && !own("__hash__") && !own("__eq__") {
+    // A named tuple keeps the hash of its tuple when it defines `__eq__`, as CPython's
+    // `NamedTuple` sets the class's methods after making the tuple class, so `__eq__` alone
+    // does not take its hash away.
+    if hashable && !own("__hash__") {
         let _ = write!(
             source,
             "def __hash__(self) -> int:\n    return HASH({mine})\n"

@@ -11,15 +11,21 @@ const AARCH64: TargetTriple = TargetTriple::Aarch64LinuxGnu;
 fn scalar(ty: CType, size: u64) -> TyirCDataClass {
     TyirCDataClass {
         name: String::new(),
+        type_name: String::new(),
+        module: String::new(),
         shape: CDataShape::Scalar(ty),
         size,
         align: size,
+        repr: None,
+        str: None,
     }
 }
 
 fn structure(fields: &[(u64, u32)], size: u64) -> TyirCDataClass {
     TyirCDataClass {
         name: String::new(),
+        type_name: String::new(),
+        module: String::new(),
         shape: CDataShape::Structure(
             fields
                 .iter()
@@ -28,9 +34,12 @@ fn structure(fields: &[(u64, u32)], size: u64) -> TyirCDataClass {
                     class: *class,
                 })
                 .collect(),
+            None,
         ),
         size,
         align: 8,
+        repr: None,
+        str: None,
     }
 }
 
@@ -68,9 +77,13 @@ fn classes() -> Vec<TyirCDataClass> {
         scalar(CType::CharPointer, 8),
         TyirCDataClass {
             name: String::new(),
+            type_name: String::new(),
+            module: String::new(),
             shape: CDataShape::Array(2, 3),
             size: 12,
             align: 4,
+            repr: None,
+            str: None,
         },
         scalar(CType::Int8, 1),
         scalar(CType::Int64, 8),

@@ -20,6 +20,30 @@ enum Positional {
 }
 
 impl BodyChecker<'_> {
+    /// Reports E0404 for the class pattern `whole` whose class is a value held as `Any`, which
+    /// the pattern cannot narrow the subject to, and returns the steps checked so far
+    /// (TYP-25).
+    fn any_class_pattern(
+        &mut self,
+        whole: &Pattern,
+        class: &Expr,
+        steps: Vec<crate::typed::TypedPattern>,
+        span: Span,
+    ) -> TypedPattern {
+        let error = self.error(
+            Diagnostic::new(
+                DiagnosticCode::error(404),
+                class.span(),
+                "a class pattern names a class, and this is an `Any` value",
+            )
+            .with_rule(RuleId::TYP_25)
+            .with_help("test the value with `isinstance` instead"),
+            span,
+        );
+        self.bind_after_error(whole, &error);
+        TypedPattern::All(steps)
+    }
+
     /// Returns the steps of a class pattern: the class test, then each sub-pattern against
     /// the attribute it names, positional ones first.
     pub(super) fn class_pattern(
@@ -49,6 +73,10 @@ impl BodyChecker<'_> {
         }
         let mut held = Vec::new();
         let tested = match self.isinstance_classes_holding(class, &mut held) {
+            // A class pattern names a class, which a value held as `Any` is not known to be.
+            Ok(_) if held.iter().any(|value| value.ty == Type::Any) => {
+                return self.any_class_pattern(whole, class, steps, span);
+            }
             // A class held in a value is tested when the program runs (CLS-18).
             Ok(_) if !held.is_empty() => {
                 let held = held.remove(0);

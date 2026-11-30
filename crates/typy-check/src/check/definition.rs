@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use typy_diagnostics::{Diagnostic, DiagnosticCode, Diagnostics, RuleId, Span};
-use typy_source::syntax::{Constant, Expr, Identifier, Parameter, ParameterKind, Stmt};
+use typy_source::syntax::{Constant, Expr, Identifier, Parameter, Stmt};
 
 use super::annotation::{AnnotationScope, annotation_type};
 use crate::typed::ClassId;
@@ -30,6 +30,9 @@ pub(crate) struct Definition<'tree> {
     pub(crate) signature: FunctionSignature,
     /// The type parameters of a generic function, whose copies run in its place (GEN-01).
     pub(crate) type_parameters: Vec<crate::generic::TypeParameter>,
+    /// For a class method a class inherits through a copy of a generic class, the type the
+    /// generic class's parameters stand for, which its body's annotations read (GEN-15).
+    pub(crate) type_arguments: Vec<(String, Type)>,
     pub(crate) parameters: Vec<(String, Span)>,
     pub(crate) body: &'tree [Stmt],
     pub(crate) span: Span,
@@ -170,6 +173,7 @@ pub(super) fn collect_functions<'tree>(
             imported_aliases: &names.aliases,
             names: &names.names,
             standard: &names.standard,
+            structures: &names.structures,
             parameters: &super::annotation::NO_PARAMETERS,
             copies,
             bound: if floor_defers {
@@ -189,7 +193,7 @@ pub(super) fn collect_functions<'tree>(
         // (TYP-26, ADR-0092).
         let mut made = definition(&parts, (None, true), &scope, diagnostics);
         made.type_parameters = type_parameters;
-        super::protocol::protocol_parameters(&mut made, false, diagnostics);
+        super::protocol::protocol_parameters(&mut made, false);
         let signatures =
             overload_signatures(stubs.of_function(&made.name), None, &scope, diagnostics);
         if !signatures.is_empty() {
@@ -214,7 +218,30 @@ pub(super) fn overload_signatures(
         .iter()
         .filter_map(FunctionParts::of)
         .map(|parts| {
-            let mut signature = definition(&parts, (owner, false), scope, diagnostics).signature;
+            // An overload's own type parameters stand in its annotations, which each call
+            // solves (TYP-35).
+            let own =
+                resolve_type_parameters(parts.type_parameters, parts.span, scope, diagnostics);
+            let mut in_scope = scope.parameters.clone();
+            in_scope.extend(
+                own.iter()
+                    .map(|parameter| (parameter.name.clone(), Type::parameter(parameter.clone()))),
+            );
+            let scope = AnnotationScope {
+                parameters: &in_scope,
+                ..*scope
+            };
+            // An overload of `__init__` may name the copy of its generic class that its calls
+            // make (ADR-0141).
+            let named = owner
+                .and_then(|owner| named_copy(&parts, owner, &scope))
+                .map(|(owner, instance)| Owner {
+                    id: owner.id,
+                    instance,
+                    takes_instance: true,
+                });
+            let owner = named.as_ref().or(owner);
+            let mut signature = definition(&parts, (owner, false), &scope, diagnostics).signature;
             // An overload's default, often `...`, only says a call may leave the parameter
             // out; the implementation's default is the value.
             for (parameter, written) in signature.parameters.iter_mut().zip(parts.parameters) {
@@ -228,6 +255,43 @@ pub(super) fn overload_signatures(
             signature
         })
         .collect()
+}
+
+/// Returns the type of the copy of the generic class `owner` that the `self` of an
+/// overload of `__init__`, `parts`, names, with its owner, or `None` for any other overload.
+fn named_copy<'owner>(
+    parts: &FunctionParts<'_>,
+    owner: &'owner Owner,
+    scope: &AnnotationScope<'_>,
+) -> Option<(&'owner Owner, Type)> {
+    if parts.name.name != "__init__" {
+        return None;
+    }
+    let annotation = parts.parameters.first()?.annotation.as_ref()?;
+    // The annotation is read again with the signature, which reports what is wrong in it.
+    let named = annotation_type(annotation, scope, &mut Diagnostics::new());
+    match &named {
+        Type::Instance(copy)
+            if copy.id != owner.id
+                && copy
+                    .generic
+                    .as_ref()
+                    .is_some_and(|(root, _)| *root == owner.id) =>
+        {
+            Some((owner, named))
+        }
+        _ => None,
+    }
+}
+
+/// Returns the signatures of the overloads of a function, `stubs`, as `overload_signatures`
+/// reads them for a function that is no method (TYP-35).
+pub(crate) fn function_overload_signatures(
+    stubs: &[Stmt],
+    scope: &AnnotationScope<'_>,
+    diagnostics: &mut Diagnostics,
+) -> Vec<FunctionSignature> {
+    overload_signatures(stubs, None, scope, diagnostics)
 }
 
 /// Returns the type parameters of a generic function, each with its bound or its
@@ -248,30 +312,43 @@ pub(crate) fn resolve_type_parameters(
     scope: &AnnotationScope<'_>,
     diagnostics: &mut Diagnostics,
 ) -> Vec<crate::generic::TypeParameter> {
-    parameters
-        .iter()
-        .enumerate()
-        .map(|(index, parameter)| {
-            let (bound, constraints) = match &parameter.bound {
-                Some(Expr::Tuple { elements, .. }) => (
-                    None,
-                    elements
-                        .iter()
-                        .map(|each| annotation_type(each, scope, diagnostics))
-                        .collect(),
-                ),
-                Some(bound) => (Some(annotation_type(bound, scope, diagnostics)), Vec::new()),
-                None => (None, Vec::new()),
-            };
-            crate::generic::TypeParameter {
-                owner,
-                index,
-                name: parameter.name.name.clone(),
-                bound,
-                constraints,
-            }
-        })
-        .collect()
+    let mut made: Vec<crate::generic::TypeParameter> = Vec::new();
+    for (index, parameter) in parameters.iter().enumerate() {
+        // A default may name a parameter before it, as in `[A, B = A]` (GEN-06).
+        let earlier: BTreeMap<String, Type> = made
+            .iter()
+            .map(|each| (each.name.clone(), Type::parameter(each.clone())))
+            .collect();
+        let with_earlier = AnnotationScope {
+            parameters: &earlier,
+            ..*scope
+        };
+        let default = parameter
+            .default
+            .as_ref()
+            .map(|default| annotation_type(default, &with_earlier, diagnostics));
+        let (bound, constraints) = match &parameter.bound {
+            Some(Expr::Tuple { elements, .. }) => (
+                None,
+                elements
+                    .iter()
+                    .map(|each| annotation_type(each, scope, diagnostics))
+                    .collect(),
+            ),
+            Some(bound) => (Some(annotation_type(bound, scope, diagnostics)), Vec::new()),
+            None => (None, Vec::new()),
+        };
+        made.push(crate::generic::TypeParameter {
+            owner,
+            index,
+            name: parameter.name.name.clone(),
+            bound,
+            constraints,
+            default,
+            kind: parameter.kind,
+        });
+    }
+    made
 }
 
 /// The class a method belongs to, which types its first parameter.
@@ -312,20 +389,14 @@ fn instance_parameter(
     instance
 }
 
-/// Returns the definition of a nested function, its annotations read in `scope` (FUN-04). Its
-/// result is not inferred until 0.13, so a missing result annotation is E0204 (TYP-33).
+/// Returns the definition of a nested function, its annotations read in `scope` (FUN-04). A
+/// missing result annotation leaves the error type, which the result its body gives replaces
+/// (TYP-33).
 pub(crate) fn function_definition<'tree>(
     parts: &FunctionParts<'tree>,
     scope: &AnnotationScope<'_>,
     diagnostics: &mut Diagnostics,
 ) -> Definition<'tree> {
-    if parts.returns.is_none() {
-        let reason = (
-            "the result of a nested function is inferred from TyPy 0.13 on (TYP-33)",
-            "write its result type, such as `-> int`",
-        );
-        missing_result(&parts.name.name, parts.name.span, Some(reason), diagnostics);
-    }
     definition(parts, (None, true), scope, diagnostics)
 }
 
@@ -333,6 +404,24 @@ pub(crate) fn function_definition<'tree>(
 /// may be inferred, `infers`, takes the error type for a missing result annotation, which the
 /// inference replaces; any other is E0204 without one.
 pub(super) fn definition<'tree>(
+    parts: &FunctionParts<'tree>,
+    (owner, infers): (Option<&Owner>, bool),
+    scope: &AnnotationScope<'_>,
+    diagnostics: &mut Diagnostics,
+) -> Definition<'tree> {
+    let made = signed_definition(parts, (owner, infers), scope, diagnostics);
+    let signature = &made.signature;
+    refuse_unheld_target(
+        (&signature.returns, owner),
+        (&signature.parameters, parts),
+        diagnostics,
+    );
+    made
+}
+
+/// Returns the definition `definition` gives, without the checks that read its signature
+/// whole.
+fn signed_definition<'tree>(
     parts: &FunctionParts<'tree>,
     (owner, infers): (Option<&Owner>, bool),
     scope: &AnnotationScope<'_>,
@@ -346,7 +435,13 @@ pub(super) fn definition<'tree>(
             (Some(owner), annotation) if index == 0 && owner.takes_instance => {
                 instance_parameter(owner, annotation.as_ref(), scope, diagnostics)
             }
-            (_, Some(annotation)) => annotation_type(annotation, scope, diagnostics),
+            // `*args: *Ts`, `*args: P.args` and `**kwargs: P.kwargs` name the whole (GEN-06).
+            (_, Some(annotation)) => super::spread_annotation::variadic_parameter(
+                (annotation, parameter.kind),
+                scope,
+                diagnostics,
+            )
+            .unwrap_or_else(|| annotation_type(annotation, scope, diagnostics)),
             // The parameters of `__exit__` have the types CPython gives them (CST-10).
             (Some(owner), None)
                 if owner.takes_instance && name == "__exit__" && (1..=3).contains(&index) =>
@@ -369,12 +464,10 @@ pub(super) fn definition<'tree>(
                 Type::Error
             }
         };
-        // `*args: T` holds a `tuple[T, ...]` and `**kwargs: T` a `dict[str, T]` (EXP-17).
-        let ty = match parameter.kind {
-            ParameterKind::VarPositional => Type::TupleOf(Box::new(ty)),
-            ParameterKind::VarKeyword => Type::Dict(Box::new(Type::Str), Box::new(ty)),
-            _ => ty,
-        };
+        // `*args: T` holds a `tuple[T, ...]` and `**kwargs: T` a `dict[str, T]` (EXP-17);
+        // `*Ts` and `P` already name what the parameter holds (GEN-06).
+        let ty =
+            super::spread_annotation::packed(ty, parameter.kind, parameter.annotation.as_ref());
         let default_call = parameter.default.as_ref().and_then(factory_call);
         let default = parameter
             .default
@@ -430,6 +523,7 @@ pub(super) fn definition<'tree>(
         copy_of: None,
         home: None,
         type_parameters: Vec::new(),
+        type_arguments: Vec::new(),
         signature: FunctionSignature {
             parameters: signature_parameters,
             returns,
@@ -437,6 +531,26 @@ pub(super) fn definition<'tree>(
         parameters: parameter_names,
         body: parts.body,
         span: parts.span,
+    }
+}
+
+/// Reports a guard whose narrowed parameter, the first after a method's instance, never
+/// holds the guard's container as the same object (TYP-37, ADR-0159).
+fn refuse_unheld_target(
+    (returns, owner): (&Type, Option<&Owner>),
+    (parameters, parts): (&[SignatureParameter], &FunctionParts<'_>),
+    diagnostics: &mut Diagnostics,
+) {
+    let Type::Guard(guard) = returns else {
+        return;
+    };
+    let narrowed = usize::from(owner.is_some_and(|owner| owner.takes_instance));
+    if let (Some(parameter), Some(given)) =
+        (parameters.get(narrowed), parts.parameters.get(narrowed))
+        && let Some(refused) =
+            crate::guard_type::never_the_same(&guard.target, &parameter.ty, given.name.span)
+    {
+        diagnostics.push(refused);
     }
 }
 
@@ -453,26 +567,31 @@ pub(crate) fn factory_call(default: &Expr) -> Option<String> {
     else {
         return None;
     };
+    if !arguments.is_empty() || !keywords.is_empty() {
+        return None;
+    }
     match function.as_ref() {
-        Expr::Name { id, .. }
-            if id.starts_with("<default ") && arguments.is_empty() && keywords.is_empty() =>
+        Expr::Name { id, .. } if id.starts_with("<default ") => Some(id.clone()),
+        // `_typy.caller_place()`, which only a standard library module can read, gives each
+        // call the place of the call (LIB-38, ADR-0156).
+        Expr::Attribute {
+            value, attribute, ..
+        } if attribute.name == "caller_place"
+            && matches!(value.as_ref(), Expr::Name { id, .. } if id == "_typy") =>
         {
-            Some(id.clone())
+            Some(crate::body::CALLER_PLACE.to_owned())
         }
         _ => None,
     }
 }
 
 /// Returns the constant of a default value, checked against the parameter's type (TYP-09).
-fn default_value(
-    default: &Expr,
-    ty: &Type,
-    diagnostics: &mut Diagnostics,
-) -> Option<TypedConstant> {
-    let Expr::Constant { value, span } = default else {
+/// Returns the constant an expression writes, when it is a constant TyPy holds.
+pub(super) fn constant_of(default: &Expr) -> Option<TypedConstant> {
+    let Expr::Constant { value, .. } = default else {
         return None;
     };
-    let constant = match value {
+    Some(match value {
         Constant::None => TypedConstant::None,
         Constant::Bool(value) => TypedConstant::Bool(*value),
         Constant::Int(digits) => TypedConstant::Int(digits.clone()),
@@ -481,7 +600,17 @@ fn default_value(
         Constant::StrPoints(points) => TypedConstant::StrPoints(points.clone()),
         Constant::Bytes(value) => TypedConstant::Bytes(value.clone()),
         Constant::Complex { .. } | Constant::Ellipsis => return None,
-    };
+    })
+}
+
+fn default_value(
+    default: &Expr,
+    ty: &Type,
+    diagnostics: &mut Diagnostics,
+) -> Option<TypedConstant> {
+    let constant = constant_of(default)?;
+    let span = default.span();
+    let span = &span;
     if !constant.ty().is_assignable_to(ty) {
         let mut diagnostic = Diagnostic::new(
             DiagnosticCode::error(404),
@@ -524,9 +653,11 @@ fn default_value(
 pub(crate) fn exit_parameter(index: usize) -> Type {
     use crate::exception::{BuiltinException, ExceptionClass};
     Type::optional(match index {
-        // The class of an exception is known only when the program runs, so
-        // `type[BaseException]` holds any type object, as it does in an annotation.
-        1 => Type::TypeObject(None),
+        // The class of an exception is known only when the program runs; `type[BaseException]`
+        // holds it, as it does in an annotation.
+        1 => Type::TypeObject(Some(Box::new(crate::types::TypeObjectOf::Exception(
+            ExceptionClass::Builtin(BuiltinException::BaseException),
+        )))),
         2 => Type::Exception(ExceptionClass::Builtin(BuiltinException::BaseException)),
         _ => Type::Traceback,
     })
@@ -535,7 +666,7 @@ pub(crate) fn exit_parameter(index: usize) -> Type {
 /// Returns the error type after reporting a function without a result annotation whose
 /// result is not inferred, with the reason and the help when one is given (TYP-26,
 /// ADR-0092).
-pub(super) fn missing_result(
+pub(crate) fn missing_result(
     name: &str,
     span: Span,
     reason: Option<(&str, &str)>,

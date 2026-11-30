@@ -45,6 +45,11 @@ impl Program {
     /// when the method may give way or the class is one of a chain of bases, where the
     /// operands may be of different classes (CLS-21, CLS-22).
     pub(crate) fn add_comparison_bridges(&mut self, class: ClassId) {
+        // A copy for another generic definition's type parameters is never run, so its
+        // methods are not compiled and nothing calls a bridge of it.
+        if self.is_opaque_class(class) {
+            return;
+        }
         for (name, reflected, kind, bridge) in COMPARISON_BRIDGES {
             let own = self.classes[class.0 as usize]
                 .methods
@@ -80,8 +85,16 @@ impl Program {
         };
         let instance = self.instance_type(class);
         let other = self.instance_type(takes);
-        let left_reflected = self.method(class, reflected);
-        let reflected = self.method(takes, reflected).filter(|method| {
+        // A comparison method with type parameters runs as the copy for the objects the slot
+        // passes (GEN-16).
+        let method = self.slot_copy(class, method, std::slice::from_ref(&other));
+        let left_reflected = self
+            .method(class, reflected)
+            .map(|each| self.slot_copy(class, each, std::slice::from_ref(&instance)));
+        let reflected = self
+            .method(takes, reflected)
+            .map(|each| self.slot_copy(takes, each, std::slice::from_ref(&instance)));
+        let reflected = reflected.filter(|method| {
             self.signatures[method.0 as usize]
                 .parameters
                 .get(1)

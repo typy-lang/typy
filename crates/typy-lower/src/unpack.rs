@@ -32,6 +32,15 @@ impl FunctionLowerer<'_> {
             self.assign_tuple_unpacked((before, rest, after), item, value, span);
             return;
         }
+        // An `Any` value is gone over through an iterator that gives each item as an object,
+        // which the targets take as `Any` values (TYP-25).
+        let value = if value.ty == TyirType::OPEN {
+            let iterator = self.call_runtime(RuntimeFunction::AnyIterator, vec![value.value], span);
+            self.release(value, span);
+            iterator
+        } else {
+            value
+        };
         let (kind, descriptor) = self.item_layout(item, span);
         let source = self.bits(Self::borrowed(value.value, value.ty), span);
         let counts = [before.len(), after.len()]

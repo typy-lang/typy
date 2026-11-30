@@ -96,6 +96,7 @@ impl FunctionLowerer<'_> {
                 self.text_call(bytes, RuntimeFunction::StrIsascii, vec![text], span)
             }
             Method::BytesHex => self.text_call(bytes, RuntimeFunction::BytesHex, vec![text], span),
+            Method::IntFromBytes => self.int_from_bytes(text, given, span),
             Method::StrEncode | Method::BytesDecode => {
                 self.codec(text, bytes, method, argument(0), argument(1), span)
             }

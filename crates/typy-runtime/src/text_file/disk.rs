@@ -142,7 +142,7 @@ unsafe fn mode_value(mode: *const StrObject) -> Result<(Access, bool), *mut Exce
 /// # Safety
 ///
 /// `path` points to a live `str`.
-unsafe fn path_bytes(
+pub(crate) unsafe fn path_bytes(
     path: *const StrObject,
 ) -> Result<crate::byte_buffer::ByteBuffer, *mut ExceptionObject> {
     let mut bytes = crate::byte_buffer::ByteBuffer::new();

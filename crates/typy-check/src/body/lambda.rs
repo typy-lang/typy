@@ -99,6 +99,7 @@ impl BodyChecker<'_> {
             home: None,
             signature,
             type_parameters: Vec::new(),
+            type_arguments: Vec::new(),
             parameters: parameters
                 .iter()
                 .map(|parameter| (parameter.name.name.clone(), parameter.name.span))
@@ -122,6 +123,7 @@ impl BodyChecker<'_> {
             parameters: types,
             returns: Box::new(returns.clone()),
         };
+        self.program.valued.insert(function);
         let value = Self::typed(TypedExprKind::Lambda { function, captures }, ty, *span);
         match expected.parameters {
             Some(given) if adapted => {

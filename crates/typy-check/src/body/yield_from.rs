@@ -5,6 +5,7 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::{Expr, Stmt};
 
 use super::BodyChecker;
+use crate::iterator_fits::Iteration;
 use crate::typed::{TypedExpr, TypedExprKind, TypedStmt};
 use crate::types::Type;
 
@@ -37,7 +38,7 @@ impl BodyChecker<'_> {
             }
             _ => None,
         };
-        let value = Self::sequence_of(value);
+        let value = self.instance_iteration(Self::sequence_of(value));
         let item = self.iterated_item(&value, "`yield from`");
         let source = match &value.ty {
             Type::Iterator(_) | Type::Error => value,
@@ -84,6 +85,21 @@ impl BodyChecker<'_> {
         }
         let delegated_item = Self::typed(TypedExprKind::DelegatedItem, item, source.span);
         (source, Self::converted(delegated_item, Some(&yields)))
+    }
+
+    /// Returns an instance of an iterator class as the `Iterator[T]` it is, and one of an
+    /// iterable class as the `Iterable[T]` it is (TYP-20), which `yield from` goes over as a
+    /// `for` loop does; any other value as it is.
+    fn instance_iteration(&self, value: TypedExpr) -> TypedExpr {
+        let Type::Instance(instance) = &value.ty else {
+            return value;
+        };
+        let held = match self.program.protocol_values.iterations.get(&instance.id) {
+            Some(Iteration::Iterator(item)) => Type::Iterator(Box::new(item.clone())),
+            Some(Iteration::Iterable(item)) => Type::Iterable(Box::new(item.clone())),
+            None => return value,
+        };
+        Self::converted(value, Some(&held))
     }
 
     /// Checks `target = yield from source`, also with an annotation: the `yield from`, then

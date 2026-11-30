@@ -25,7 +25,10 @@ pub(super) fn run(
     let request = match BuildRequest::of_main(main) {
         Ok(request) => request
             .with_mode(generation.mode)
-            .with_processor(generation.processor.clone(), generation.features.clone()),
+            .with_processor(generation.processor.clone(), generation.features.clone())
+            .with_inline_runtime(generation.inline_runtime)
+            .with_debug_info(generation.debug_info)
+            .with_sanitizer(generation.sanitizer),
         Err(error) => return super::usage(&error),
     };
     let Some(files) = pipeline.sources(request.main()) else {

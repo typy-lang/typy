@@ -30,6 +30,24 @@ pub(crate) static SLICE: TypeObject = TypeObject {
     ..TypeObject::new("slice", &raw const OBJECT)
 };
 
+/// Returns the start, stop and step of `slice`, each an `int` word or 0 for `None`, and the
+/// presence mask of the given ones, as the slicing functions take them; the words stay the
+/// slice's.
+///
+/// # Safety
+///
+/// `slice` points to a live slice.
+pub(crate) unsafe fn parts(slice: *const SliceObject) -> ([i64; 3], i64) {
+    // SAFETY: the caller's guarantee.
+    let bounds = unsafe { (*slice).bounds };
+    let present = [super::START, super::STOP, super::STEP]
+        .into_iter()
+        .zip(bounds)
+        .filter(|(_, word)| *word != 0)
+        .fold(0, |mask, (flag, _)| mask | flag);
+    (bounds, inline(present).unwrap_or(0))
+}
+
 /// Returns `slice(first, last, stride)`, its start, stop and step, which takes its own
 /// references to the words.
 ///

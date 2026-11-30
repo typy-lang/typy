@@ -15,8 +15,8 @@ use crate::abi::{function_type, value_type};
 use crate::error::CodegenError;
 use crate::function::{FunctionEmitter, Shared};
 use crate::layout::{
-    BUILTIN_FUNCTION_TYPE_ID, BUILTIN_TYPE_FUNCTION_TYPE_ID, FUNCTION_TYPE_ID, IMMORTAL,
-    METHOD_DESCRIPTOR_TYPE_ID,
+    BUILTIN_FUNCTION_TYPE_ID, BUILTIN_TYPE_FUNCTION_TYPE_ID, FOREIGN_FUNCTION_TYPE_ID,
+    FUNCTION_TYPE_ID, IMMORTAL, METHOD_DESCRIPTOR_TYPE_ID,
 };
 use typy_tyir::StandsFor;
 
@@ -71,11 +71,15 @@ fn bound_type(context: &Context) -> StructType<'_> {
 }
 
 /// Returns the layout of a descriptor: the `str` objects of the function's name and qualified
-/// name, the address of its code, the descriptor of its captures, null for none, and the
-/// descriptor of the function it stands for (detailed design section 10.2, ADR-0076).
+/// name, the address of its code, the descriptor of its captures, null for none, the
+/// descriptor of the function it stands for (detailed design section 10.2, ADR-0076), and the
+/// descriptor of its boxed entry, null for none (ADR-0128).
 fn descriptor_type(context: &Context) -> StructType<'_> {
     let pointer = context.ptr_type(AddressSpace::default()).into();
-    context.struct_type(&[pointer, pointer, pointer, pointer, pointer], false)
+    context.struct_type(
+        &[pointer, pointer, pointer, pointer, pointer, pointer],
+        false,
+    )
 }
 
 /// Returns the immortal function object of `id`, emitting it with its descriptor and its thunk
@@ -102,6 +106,7 @@ pub(crate) fn function_object<'ctx>(
         StandsFor::BuiltinFunction => BUILTIN_FUNCTION_TYPE_ID,
         StandsFor::BuiltinMethod => METHOD_DESCRIPTOR_TYPE_ID,
         StandsFor::BuiltinType => BUILTIN_TYPE_FUNCTION_TYPE_ID,
+        StandsFor::ForeignFunction => FOREIGN_FUNCTION_TYPE_ID,
     };
     let object = object_type(context).const_named_struct(&[
         context
@@ -125,6 +130,72 @@ pub(crate) fn function_object<'ctx>(
     let object = global.as_pointer_value();
     shared.statics.add_function_object(id.0, object);
     Ok(object)
+}
+
+/// Returns the immortal object of a function of `ctypes`, `CDLL` or `cdll` held as a value,
+/// emitting it the first time it is used: a function object of the runtime's type for a
+/// built-in or a function written in Python, so it is written as CPython writes it, whose code
+/// a call through the value never reaches, as the checker reads that call as the function's
+/// own; `CDLL` and `cdll` are the runtime's (FFI-10).
+pub(crate) fn ctypes_value<'ctx>(
+    shared: &mut Shared<'_, 'ctx>,
+    value: typy_tyir::CtypesValue,
+) -> PointerValue<'ctx> {
+    let (name, type_id) = match value {
+        typy_tyir::CtypesValue::Library => {
+            return crate::class::runtime_global(shared, "typy_rt_ctypes_cdll");
+        }
+        typy_tyir::CtypesValue::Loader => {
+            return crate::class::runtime_global(shared, "typy_rt_ctypes_cdll_loader");
+        }
+        typy_tyir::CtypesValue::Builtin(name) => (name, BUILTIN_FUNCTION_TYPE_ID),
+        typy_tyir::CtypesValue::Function(name) => (name, FUNCTION_TYPE_ID),
+    };
+    let symbol = format!("typy.ctypes.{name}");
+    if let Some(global) = shared.module.get_global(&symbol) {
+        return global.as_pointer_value();
+    }
+    let context = shared.context;
+    let pointer = context.ptr_type(AddressSpace::default());
+    let text = shared.statics.string(shared.module, name);
+    let code = crate::class::runtime_symbol(
+        shared,
+        "typy_rt_ctypes_value_called",
+        context.void_type().fn_type(&[], false),
+    );
+    let descriptor_global = shared.module.add_global(
+        descriptor_type(context),
+        None,
+        &format!("{symbol}.descriptor"),
+    );
+    let own = descriptor_global.as_pointer_value();
+    let descriptor = descriptor_type(context).const_named_struct(&[
+        text.into(),
+        text.into(),
+        code.as_global_value().as_pointer_value().into(),
+        pointer.const_null().into(),
+        own.into(),
+        pointer.const_null().into(),
+    ]);
+    descriptor_global.set_initializer(&descriptor);
+    descriptor_global.set_constant(true);
+    descriptor_global.set_linkage(Linkage::Private);
+    let object = object_type(context).const_named_struct(&[
+        context
+            .i32_type()
+            .const_int(u64::from(IMMORTAL), false)
+            .into(),
+        context
+            .i32_type()
+            .const_int(u64::from(type_id), false)
+            .into(),
+        own.into(),
+    ]);
+    let global = shared.module.add_global(object.get_type(), None, &symbol);
+    global.set_initializer(&object);
+    global.set_constant(true);
+    global.set_linkage(Linkage::Private);
+    global.as_pointer_value()
 }
 
 /// Returns the descriptor of the method `id` as a bound method, emitting it with its thunk the
@@ -173,7 +244,11 @@ fn descriptor<'ctx>(
         .functions
         .get(id.0 as usize)
         .ok_or_else(|| CodegenError(format!("fn{} does not exist", id.0)))?;
-    let (stands_for, own_name) = (function.stands_for, function.qualified_name.clone());
+    let (stands_for, own_name, boxed) = (
+        function.stands_for,
+        function.qualified_name.clone(),
+        function.boxed,
+    );
     let name = shared.statics.string(shared.module, &function.name);
     let qualified_name = shared
         .statics
@@ -205,9 +280,21 @@ fn descriptor<'ctx>(
                 .function_descriptor(original.0)
                 .unwrap_or(own)
         }
-        StandsFor::BuiltinFunction | StandsFor::BuiltinMethod | StandsFor::BuiltinType => {
-            shared.statics.builtin_identity(&own_name, own)
-        }
+        // The hidden functions of one C function of one library share an identity too, as
+        // CPython keeps one `_FuncPtr` object per name in a library (FFI-09).
+        StandsFor::BuiltinFunction
+        | StandsFor::BuiltinMethod
+        | StandsFor::BuiltinType
+        | StandsFor::ForeignFunction => shared.statics.builtin_identity(&own_name, own),
+    };
+    // A call of an `Any` value runs the function's boxed entry, a bound method's with its
+    // instance first (ADR-0128).
+    let boxed = match boxed {
+        // A function that takes a call through `Any` as it is, as a built-in held as `Any`
+        // does, is its own boxed entry (ADR-0129).
+        Some((entry, None)) if entry == id && kind == "function" => own,
+        Some((entry, captures)) => boxed_descriptor(shared, entry, captures)?,
+        None => context.ptr_type(AddressSpace::default()).const_null(),
     };
     let descriptor = descriptor_type(context).const_named_struct(&[
         name.into(),
@@ -215,12 +302,30 @@ fn descriptor<'ctx>(
         code.as_global_value().as_pointer_value().into(),
         captures.into(),
         identity.into(),
+        boxed.into(),
     ]);
     global.set_initializer(&descriptor);
     global.set_constant(true);
     global.set_linkage(Linkage::Private);
     global.set_unnamed_addr(true);
     Ok(own)
+}
+
+/// Returns the descriptor of the boxed entry `entry`: a function's, or a nested function's
+/// whose `captures` lays out the function object it captures.
+fn boxed_descriptor<'ctx>(
+    shared: &mut Shared<'_, 'ctx>,
+    entry: FunctionId,
+    captures: Option<TupleTypeId>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    if let Some(captures) = captures {
+        return closure_descriptor(shared, entry, captures);
+    }
+    function_object(shared, entry)?;
+    shared
+        .statics
+        .function_descriptor(entry.0)
+        .ok_or_else(|| CodegenError(format!("fn{} has no descriptor", entry.0)))
 }
 
 /// Emits the code a call through a function object of `id` runs: it takes the object, then

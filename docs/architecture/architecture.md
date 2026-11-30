@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software architecture |
-| Version | 1.9 |
+| Version | 1.12 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-29 |
 
 ## 1. Purpose
 
@@ -98,6 +98,7 @@ driver, the runtime, the standard library and the conformance suite.
 | `typy-build` | Build | Link, write artifacts atomically, write C headers for exports | `BuildRequest`, `BuildMode`, `EmitStage`, `LinkPlan`, `ExportSpec`, `Artifact` |
 | `typy-driver` | All | Run the stages in order for a `BuildRequest`, and stop at an `EmitStage` | None of its own |
 | `typy-cli` | All | Parse the command line, print diagnostics, set the exit status | None of its own |
+| `typy-bind` | Binding | Turn C headers into a module of `ctypes` declarations, for `typy bind`: run the C preprocessor, read the declarations, write the module (FFI-07, ADR-0166) | `BindRequest`, `Bound`, `Skipped`, `BindError` |
 | `typy-runtime` | Runtime | The library linked into every binary (ADR-0006) | `HeapObject`, `ObjectHeader`, `TypeDescriptor`, `ExceptionObject`, `TracebackEntry`, `Allocator`, `CycleCollector` |
 | `typy-conformance` | Conformance | Run the conformance suite against the oracle (UC-09) | `ConformanceTest`, `OracleRun`, `Verdict` |
 
@@ -113,7 +114,8 @@ the shared kernel, and `typy-source` uses them from there.
   do not appear in the public API of `typy-source` (ADR-0005).
 - Only `typy-codegen` depends on `inkwell` and LLVM.
 - No crate depends on `typy-cli`. Only `typy-cli` and `typy-conformance`
-  depend on `typy-driver`.
+  depend on `typy-driver`. Only `typy-cli` depends on `typy-bind`, which
+  depends on no other crate of the workspace: it reads C, not Python.
 - `typy-runtime` depends on nothing but `core`. The compiler crates do not
   depend on it; `typy-build` links the archive built from it.
 - A CI job reads `cargo metadata` and fails when a dependency between
@@ -180,6 +182,8 @@ form a cycle are ever buffered.
 | --- | --- | --- |
 | `typy` | `<prefix>/bin/typy` | One executable. LLVM 23 is linked in statically, and the standard library sources are embedded. |
 | Runtime archive | `<prefix>/lib/typy/<target>/libtypy_runtime.a`, and `<prefix>/lib/typy-small/<target>/libtypy_runtime.a` for `--release-small` | Two per supported target, one optimised for speed and one for size (ADR-0100). Before a build that links, `typy` checks that the archive's version is its own (E0703). |
+| Runtime archive built with AddressSanitizer | `<prefix>/lib/typy-asan/<target>/libtypy_runtime.a`, on a Linux host for its own target | Built with `-Zsanitizer=address` through the pinned nightly toolchain, for `--sanitize address` and the conformance suite's sanitizer run (CLI-35, ADR-0169). |
+| Runtime bitcode | `libtypy_runtime.bc` beside each runtime archive | The same build of the runtime as LLVM bitcode, which `-C inline-runtime=yes` links into the program (CLI-31, ADR-0167). A build that asks for it and finds none gives E0703. |
 | Build cache | `$TYPY_HOME/cache`, or the platform's user cache directory when `TYPY_HOME` is not set | Used by `typy run` only. Its location never changes a build's output (CLI-11). |
 | Output | The path given by `-o`, or next to the main file | Written atomically |
 

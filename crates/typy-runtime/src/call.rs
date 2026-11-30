@@ -7,6 +7,7 @@
 //! parameter: its kind, `P` positional-only, `N` positional or keyword, `A` `*args`, `K`
 //! keyword-only or `W` `**kwargs`, then `=` when it has a default or `-`, then its name.
 
+mod bind;
 #[cfg(test)]
 mod tests;
 

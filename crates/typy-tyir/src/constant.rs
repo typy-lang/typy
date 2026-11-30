@@ -4,6 +4,20 @@ use std::fmt;
 
 use crate::types::{TupleTypeId, TyirType};
 
+/// A function of `ctypes`, `ctypes.CDLL` or `ctypes.cdll` held as a value, which a call through
+/// it does not reach, since the checker reads the call as the function's own (FFI-10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CtypesValue {
+    /// A function CPython writes as a built-in one, such as `sizeof`, by its name.
+    Builtin(&'static str),
+    /// A function CPython writes as one written in Python, such as `pointer`, by its name.
+    Function(&'static str),
+    /// `ctypes.CDLL`, the class of a loaded library.
+    Library,
+    /// `ctypes.cdll`, the loader of libraries.
+    Loader,
+}
+
 /// Index of a string in the module's string pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringId(pub u32);
@@ -54,6 +68,17 @@ pub enum Constant {
     /// The address of the `ctypes` class at this index of `TyirModule::cdata_classes`, which
     /// the runtime reads to make and read its objects (FFI-03).
     CDataClass(u32),
+    /// The same `ctypes` class as a value of type `type`, which its type object opens
+    /// (FFI-10).
+    CDataType(u32),
+    /// A function of `ctypes` as a value: an immortal object (FFI-10).
+    CtypesValue(CtypesValue),
+    /// The immortal object of the library at this index of `TyirModule::foreign_libraries`
+    /// (FFI-09, ADR-0164).
+    Library(u32),
+    /// The address of the C function the compiler writes for the callback at this index of
+    /// `TyirModule::callbacks` (FFI-06).
+    Callback(u32),
     /// The immortal function object of a function that captures nothing (FUN-05,
     /// ADR-0060).
     Function(crate::function::FunctionId),
@@ -78,14 +103,17 @@ impl Constant {
             Self::PlaceholderDict => TyirType::DICT,
             Self::NoneOf(base) => TyirType::Optional(*base),
             Self::NoInstance(id) => TyirType::Object(*id),
-            Self::TypeObject(_) => TyirType::TYPE,
+            Self::TypeObject(_) | Self::CDataType(_) => TyirType::TYPE,
+            Self::CtypesValue(value) => value.ty(),
             Self::Module(_) => TyirType::MODULE,
+            Self::Library(_) => TyirType::OPEN,
             Self::TypeAlias(_) => TyirType::TYPE_ALIAS,
             Self::TypingValue(_) => TyirType::UNION,
             Self::Function(_) => TyirType::FUNCTION,
-            Self::TupleDescriptor(_) | Self::CDataClass(_) | Self::MethodDescriptor(_) => {
-                TyirType::Bits
-            }
+            Self::TupleDescriptor(_)
+            | Self::CDataClass(_)
+            | Self::MethodDescriptor(_)
+            | Self::Callback(_) => TyirType::Bits,
         }
     }
 }
@@ -107,10 +135,14 @@ impl fmt::Display for Constant {
             Self::NoInstance(id) => write!(formatter, "null {}", TyirType::Object(*id)),
             Self::TypeObject(ty) => write!(formatter, "type {ty}"),
             Self::Module(index) => write!(formatter, "module m{index}"),
+            Self::Library(index) => write!(formatter, "library l{index}"),
+            Self::Callback(index) => write!(formatter, "callback c{index}"),
             Self::TypeAlias(index) => write!(formatter, "type_alias a{index}"),
             Self::TypingValue(index) => write!(formatter, "typing_value t{index}"),
             Self::TupleDescriptor(TupleTypeId(id)) => write!(formatter, "descriptor tuple#{id}"),
             Self::CDataClass(id) => write!(formatter, "cdata_class#{id}"),
+            Self::CDataType(id) => write!(formatter, "cdata_type#{id}"),
+            Self::CtypesValue(value) => write!(formatter, "ctypes {}", value.name()),
             Self::Function(id) => write!(formatter, "function fn{}", id.0),
             Self::MethodDescriptor(id) => write!(formatter, "method_descriptor fn{}", id.0),
         }
@@ -119,3 +151,26 @@ impl fmt::Display for Constant {
 
 #[cfg(test)]
 mod tests;
+
+impl CtypesValue {
+    /// Returns the type of the value: a function, `CDLL`'s type object, or the loader, an
+    /// object.
+    #[must_use]
+    pub const fn ty(self) -> TyirType {
+        match self {
+            Self::Builtin(_) | Self::Function(_) => TyirType::FUNCTION,
+            Self::Library => TyirType::TYPE,
+            Self::Loader => TyirType::OPEN,
+        }
+    }
+
+    /// Returns the value's name in `ctypes`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Builtin(name) | Self::Function(name) => name,
+            Self::Library => "CDLL",
+            Self::Loader => "cdll",
+        }
+    }
+}

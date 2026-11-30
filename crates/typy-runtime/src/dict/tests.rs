@@ -327,7 +327,49 @@ fn iteration_raises_when_the_size_or_the_keys_change() {
 }
 
 #[test]
-fn a_nan_key_is_never_found_again() {
+fn nothing_is_set_while_the_exception_of_a_slot_waits() {
+    let dict = typy_rt_dict_new(
+        word(ItemKind::Int as i64),
+        0,
+        word(ItemKind::Object as i64),
+        0,
+        word(0),
+    );
+    let value = from_str("value");
+    // SAFETY: the dict and the string are live; the exception passes to the runtime, and back
+    // when the program would raise it.
+    unsafe {
+        // A key whose `__eq__` or `__hash__` raised adds nothing (CLS-22).
+        crate::slot::typy_rt_slot_failed(crate::exception::raise(
+            crate::exception::ExceptionKind::ValueError,
+            "raised by __eq__",
+        ));
+        typy_rt_dict_set(
+            dict,
+            word(1).cast_unsigned(),
+            value.expose_provenance() as u64,
+        );
+        assert_eq!((*value).header.reference_count, 1);
+        // A value whose reference the dict would take over is released instead.
+        crate::refcount::typy_rt_increment(value.cast());
+        crate::dict::typy_rt_dict_set_moved(
+            dict,
+            word(2).cast_unsigned(),
+            value.expose_provenance() as u64,
+        );
+        assert_eq!((*value).header.reference_count, 1);
+        assert_eq!(
+            message(crate::slot::typy_rt_slot_raised()),
+            "raised by __eq__"
+        );
+        assert_eq!(inline_value(typy_rt_dict_length(dict)), 0);
+    }
+    release(dict);
+    release(value);
+}
+
+#[test]
+fn a_nan_key_stored_twice_is_one_entry_found_by_its_bits() {
     let float = word(ItemKind::Float as i64);
     let dict = typy_rt_dict_new(float, 0, float, 0, word(0));
     // SAFETY: the dict is live; a float needs no reference.
@@ -337,13 +379,10 @@ fn a_nan_key_is_never_found_again() {
         typy_rt_dict_set(dict, nan, 2.0_f64.to_bits());
         typy_rt_dict_set(dict, (-0.0_f64).to_bits(), 3.0_f64.to_bits());
         typy_rt_dict_set(dict, 0.0_f64.to_bits(), 4.0_f64.to_bits());
-        assert_eq!(repr(dict), "{nan: 1.0, nan: 2.0, -0.0: 4.0}");
-        let popped = typy_rt_dict_popitem(dict);
-        assert_eq!(inline_value(popped.value), 2);
-        let popped = typy_rt_dict_popitem(dict);
-        assert_eq!(inline_value(popped.value), 1);
-        assert_eq!(repr(dict), "{nan: 1.0}");
-        assert!(!typy_rt_dict_contains(dict, nan));
+        assert_eq!(repr(dict), "{nan: 2.0, -0.0: 4.0}");
+        assert!(typy_rt_dict_contains(dict, nan));
+        // A NaN of other bits is another value, as another NaN object is in CPython.
+        assert!(!typy_rt_dict_contains(dict, (-f64::NAN).to_bits()));
     }
     release(dict);
 }

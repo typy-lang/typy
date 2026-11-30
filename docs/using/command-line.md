@@ -11,6 +11,7 @@ The `typy` command checks, builds and runs a program from its main file.
 | `typy run FILE [-- ARGS]` | Builds the program and runs it with `ARGS` | CLI-02 |
 | `typy run -c CODE`, `typy run -m MODULE` | Builds and runs code, or a module of the project in the current directory, as `python -c` and `python -m` run them; see [Running code and modules](#running-code-and-modules) | CLI-28 |
 | `typy explain CODE` | Prints what a diagnostic code means, a program that gives it and the corrected program | CLI-10 |
+| `typy bind HEADER...` | Writes a Python module of `ctypes` declarations for the functions, types and constants of C headers; see [Converting a C header](../extending/c-interop.md#converting-a-c-header) | FFI-07 |
 | `typy print WHAT` | Writes what `typy` would use: `targets`, `target-cpus`, `host`, `paths`, `settings` or `version`; see [Asking typy what it uses](#asking-typy-what-it-uses) | CLI-25 |
 | `typy NAME [ARGS]` | Runs the program `typy-NAME` found on `PATH`, for a NAME that is not a command of `typy`; see [Commands of other tools](#commands-of-other-tools) | CLI-32 |
 | `typy build --lib KIND FILE` | Writes a `static` or `shared` C library of the functions the module's `__all__` lists, and its C header; see [C interoperability](../extending/c-interop.md) | CLI-09 |
@@ -20,7 +21,10 @@ The `typy` command checks, builds and runs a program from its main file.
 | `--release`, `--release-small` | Optimise for speed or for size, without debug information; the default is a debug build, which keeps it | CLI-05 |
 | `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, `-Oz` | The optimisation level of `build` and `run`; `--release` is `-O2` and `--release-small` is `-Oz`, and `-Os` and `-Oz` link the runtime built for size | CLI-20 |
 | `--target-cpu NAME` | Generates code for the processor NAME, or `native` for this machine; without it a build runs on every machine of its target | CLI-21 |
-| `-C KEY=VALUE` | A code generation option: `opt-level`, `target-cpu` or `target-feature`; `typy -C help` lists them | CLI-30 |
+| `-C KEY=VALUE` | A code generation option: `opt-level`, `target-cpu`, `target-feature`, `inline-runtime` or `debuginfo`; `typy -C help` lists them | CLI-30 |
+| `-C inline-runtime=yes` | Links the runtime into the program as LLVM bitcode, so the optimiser inlines it; see [Inlining the runtime](#inlining-the-runtime) | CLI-31 |
+| `-g`, `-C debuginfo=LEVEL` | Writes DWARF debug information whose lines are the program's Python lines: `-g` or `2` with the variables, `1` the lines only, `0` none, the default; see [Debugging a program](#debugging-a-program) | CLI-34 |
+| `--sanitize address` | Links the runtime built with AddressSanitizer, which reports invalid memory use and leaks, for this machine's Linux target; see [Checking memory use](#checking-memory-use) | CLI-35 |
 | `--deny-warnings` | Fails with status 1 when there are warnings, each reported as an error; the same as `-D warnings` given first | DIA-07 |
 | `-W CODE`, `-A CODE`, `-D CODE` | Reports the warning CODE as a warning, not at all, or as an error that fails the command; `warnings` names every warning; see [Choosing which warnings to report](#choosing-which-warnings-to-report) | CLI-27 |
 | `--color WHEN` | Colours diagnostics written as text: `auto`, the default, on a terminal when `NO_COLOR` is not set, `always` or `never` | CLI-26 |
@@ -107,6 +111,73 @@ A flag and its `-C` key are one setting: `-O3` and `-C opt-level=3` say the
 same, and `-O3` with `-C opt-level=1` is refused, as are two different
 processors. `typy run` keeps one build in its cache for each level,
 processor and set of features.
+
+## Inlining the runtime
+
+A build links TyPy's runtime from an archive compiled ahead of time, so
+each call into it, such as a dict lookup or a `len()`, stays a call.
+`-C inline-runtime=yes` links the runtime into the program as LLVM bitcode
+instead, and the optimiser inlines the runtime functions the program calls:
+
+```sh
+typy build app.py -O2 -C inline-runtime=yes
+```
+
+The program prints the same output and only its speed changes. The
+benchmark programs ran 1.10 times as fast as the geometric mean, from 0.89
+to 1.57 times depending on the program. Each build optimises the runtime
+again, so it takes about three seconds longer for a small program and
+about twice as long for a large one. The option is off by default; use it
+with `-O2` or `-O3` for a build you run often, and keep it off while you
+develop. `typy run` keeps one build in its cache for each choice.
+
+## Debugging a program
+
+`-g` writes debug information, so a debugger such as gdb or lldb stops at
+a line of your program and shows its variables:
+
+```sh
+typy build app.py -g
+gdb ./app
+```
+
+In gdb, `break app.py:7` stops at line 7 and `break scale` at the
+function `scale`. `info locals` lists the function's variables, `print
+count` shows one, and `bt` shows each frame with its Python line, such as
+`scale () at app.py:7`. An `int` variable shows its number when it is
+between `-2**62` and `2**62 - 1`, and a variable of a class is a pointer
+to an object of that class.
+
+`-C debuginfo=1` writes the lines without the variables, for a smaller
+file. A release build leaves out debug information unless you give `-g`:
+`typy build app.py --release -g` debugs the optimised program, where a
+breakpoint may move to a nearby line and a variable may be optimised out.
+On macOS the debug information is in `app.dSYM` beside `app`. The
+information names the project's directory, so a build with `-g` differs
+from one made in another directory, while a build without it does not.
+
+## Checking memory use
+
+TyPy code cannot use memory wrongly, but the C code it calls through
+`ctypes` can. `--sanitize address` builds the program with a runtime
+built with AddressSanitizer, which stops the program at a double free or
+a use after free and reports the memory it leaks when it ends:
+
+```sh
+typy run --sanitize address -g app.py
+```
+
+A report goes to standard error and the program exits with status 1. With
+`-g`, each frame of the report names its Python line, such as
+`forget app.py:11`. LeakSanitizer finds a leak by looking for its address
+in memory when the program ends, so a block whose address the program
+still holds then is not reported. An out-of-bounds access inside a C
+library is found only when that library is built with
+`-fsanitize=address` too.
+
+The option builds for this machine on Linux with the GNU C library. It is
+refused for another target, a library and `-C inline-runtime=yes`. A
+sanitized program runs several times slower, so keep it for testing.
 
 ## Seeing what a build does
 

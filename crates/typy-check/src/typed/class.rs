@@ -44,9 +44,11 @@ pub struct TypedClass {
     pub methods: Vec<(String, FunctionId)>,
     /// The `__init__` method, the class's own or the nearest base's, when there is one.
     pub init: Option<FunctionId>,
-    /// For each attribute with a default, its position and the module variable that holds
-    /// the default, which a new instance holds before `__init__` runs (ADR-0024).
-    pub defaults: Vec<(usize, super::symbol::SymbolId)>,
+    /// For each attribute with a default, its position and the read of the module variable
+    /// that holds the default, which a new instance holds before `__init__` runs (ADR-0024);
+    /// in a copy of a generic class, the read converts a default its type parameter types
+    /// to the copy's type (GEN-11, ADR-0132).
+    pub defaults: Vec<(usize, super::expression::TypedExpr)>,
     /// The adapter of each method that overrides one held otherwise, by its name, which the
     /// method table holds where the base's method is (CLS-04).
     pub adapters: Vec<(String, FunctionId)>,
@@ -69,4 +71,7 @@ pub struct TypedClass {
     /// Whether the class is a named tuple or derives from one, whose type object names
     /// `tuple` as the base of the first (CLS-27, ADR-0088).
     pub named_tuple: bool,
+    /// For a class derived from `dict` or `list`, the built-in type its instances are
+    /// (CLS-48, ADR-0143).
+    pub builtin: Option<crate::types::Type>,
 }

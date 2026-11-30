@@ -176,7 +176,7 @@ fn a_loop_over_values_whose_items_one_type_cannot_hold_is_refused() {
 #[test]
 fn enumerate_zip_and_reversed_as_values_are_planned_with_or_without_keywords() {
     let planned = "`enumerate` outside a `for` loop, a comprehension or an iterable argument is \
-                   planned for after TyPy 1.0";
+                   planned for TyPy 1.0 (LIB-45)";
     for source in [
         "numbers = enumerate([7])\n",
         "numbers = enumerate([7], start=2)\n",
@@ -185,7 +185,7 @@ fn enumerate_zip_and_reversed_as_values_are_planned_with_or_without_keywords() {
         assert!(
             found
                 .iter()
-                .any(|(code, text, rule)| code == "E0201" && text == planned && rule == "CST-09"),
+                .any(|(code, text, rule)| code == "E0201" && text == planned && rule == "LIB-45"),
             "{source}: {found:?}"
         );
     }
@@ -195,4 +195,139 @@ fn enumerate_zip_and_reversed_as_values_are_planned_with_or_without_keywords() {
     ] {
         assert_eq!(messages(source), Vec::new(), "{source}");
     }
+}
+
+#[test]
+fn an_augmented_union_that_is_not_all_numbers_is_refused() {
+    let cases = [
+        "def f(step: int | str) -> None:\n    total = 1.5\n    total += step\n",
+        "def f(n: int | float) -> None:\n    text = 'a'\n    text += n\n",
+    ];
+    for source in cases {
+        assert_eq!(app(source), ["E0401"], "{source}");
+    }
+}
+
+#[test]
+fn an_augmented_item_of_a_list_takes_any_index() {
+    let source = "items = [1, 2]\nitems[0] += 1\nitems[len(items) - 1] += 1\nprint(items)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn cast_and_isinstance_take_no_keyword_arguments() {
+    let cases = [
+        "from typing import cast\nprint(cast(int, value=3))\n",
+        "print(isinstance(1, int, extra=2))\n",
+    ];
+    for source in cases {
+        assert_eq!(app(source), ["E0404"], "{source}");
+    }
+}
+
+#[test]
+fn list_takes_one_iterable_by_position_or_none() {
+    assert_eq!(
+        app("made: list[int] = list()\nprint(made)\n"),
+        Vec::<String>::new()
+    );
+    for source in ["print(list([1], [2]))\n", "print(list(iterable=[1]))\n"] {
+        assert_eq!(app(source), ["E0404"], "{source}");
+    }
+}
+
+#[test]
+fn an_object_is_looked_for_in_a_tuple_of_objects_as_it_is() {
+    let source = "def f(o: object) -> bool:\n    return o in (o, o)\n\n\nprint(f(1))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn map_takes_a_named_function_and_more_than_one_iterable() {
+    let source = "def increment(value: int) -> int:\n    return value + 1\n\n\n\
+                  print(list(map(increment, [1, 2])), list(map(lambda a, b: a + b, [1], [2])))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn filter_with_a_builtin_of_many_signatures_as_its_result_is_refused() {
+    let found = app("print(list(filter(lambda value: print, [1])))\n");
+    assert_eq!(found, ["E0203"]);
+}
+
+#[test]
+fn next_with_a_variable_holding_none_as_its_default_gives_the_optional_items() {
+    let source = "\
+values: list[int | None] = [1, None]
+it = iter(values)
+nothing = None
+print(next(it, nothing), next(it, nothing), next(it, nothing))
+";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn bytearray_takes_text_with_its_encoding_by_keyword() {
+    let source = "print(bytearray('abc', encoding='utf-8'), bytes('abc', encoding='utf-8'))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn bytearray_of_an_encoding_alone_or_of_an_undefined_source_is_refused() {
+    let cases = [
+        (
+            "print(bytearray(encoding='utf-8'))\n",
+            "E0404",
+            "`bytes` of a `str` takes the text, its encoding and the errors",
+        ),
+        (
+            "print(bytearray(missing))\n",
+            "E0205",
+            "`missing` is not defined",
+        ),
+    ];
+    for (source, code, message) in cases {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            (code, message),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn bytearray_extend_takes_bytes_or_ints_and_reports_an_undefined_value_once() {
+    let cases = [
+        (
+            "data = bytearray()\ndata.extend(missing)\nprint(data)\n",
+            "E0205",
+            "`missing` is not defined",
+        ),
+        (
+            "data = bytearray()\ndata.extend(['a'])\nprint(data)\n",
+            "E0404",
+            "`iterable_of_ints` of `extend` must be a bytes, and this is a list[str]",
+        ),
+    ];
+    for (source, code, message) in cases {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            (code, message),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_bytearray_slice_is_not_assigned_a_str() {
+    let found = messages("data = bytearray(b'abc')\ndata[0:1] = 'x'\nprint(data)\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].0.as_str(), found[0].1.as_str()),
+        ("E0401", "an item of a bytearray cannot be assigned")
+    );
 }

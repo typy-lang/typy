@@ -24,9 +24,6 @@ impl BodyChecker<'_> {
         if is_super(receiver) {
             return Some(self.super_call(receiver, name, arguments, keywords, span));
         }
-        if let Some(call) = self.foreign_call(receiver, name, arguments, keywords, span) {
-            return Some(call);
-        }
         if let Some(copy) = self.applied_class(receiver) {
             return Some(self.class_method_call(copy, name, arguments, keywords, span));
         }
@@ -139,12 +136,45 @@ impl BodyChecker<'_> {
             return call;
         }
         let receiver = {
-            let receiver = self.expression(receiver);
+            // A narrowed attribute a call reset to `None` raises CPython's error (TYP-38).
+            let receiver = Self::checked_for_attribute(self.expression(receiver), &name.name);
             self.through_union_base(receiver)
         };
+        self.typed_method_call(receiver, name, arguments, keywords, span)
+    }
+
+    /// Checks `receiver.name(arguments)` on a receiver already checked, such as the path
+    /// `open` reads through `__fspath__` (CLS-53).
+    pub(super) fn typed_method_call(
+        &mut self,
+        receiver: TypedExpr,
+        name: &Identifier,
+        arguments: &[Expr],
+        keywords: &[Keyword],
+        span: Span,
+    ) -> TypedExpr {
+        // A method of an `Any` value is bound to the value's type (TYP-25, ADR-0125).
+        if receiver.ty == Type::Any {
+            return self.any_method_call(receiver, name, (arguments, keywords), span);
+        }
         if receiver.ty.has_error() {
             return Self::invalid_call(span);
         }
+        // A library calls the C functions its declarations declare (FFI-02, FFI-09).
+        if let Type::ForeignLibrary(_) = receiver.ty {
+            return self.foreign_call(receiver, name, (arguments, keywords), span);
+        }
+        // A method of a structure class is called through its object or the class (FFI-11).
+        let receiver = match self.structure_method_call(receiver, name, (arguments, keywords), span)
+        {
+            Ok(call) => return call,
+            Err(receiver) => receiver,
+        };
+        // A field that holds a function pointer calls the C function (FFI-06).
+        let receiver = match self.field_pointer_call(receiver, name, (arguments, keywords), span) {
+            Ok(call) => return call,
+            Err(receiver) => receiver,
+        };
         let receiver = match self.named_tuple_call(receiver, name, (arguments, keywords), span) {
             Ok(call) => return call,
             Err(receiver) => receiver,
@@ -152,6 +182,32 @@ impl BodyChecker<'_> {
         // A member of an `IntEnum` or a `StrEnum` has the methods of its value (CLS-44).
         let receiver = self.enum_receiver(receiver, &name.name);
         let receiver = self.frozendict_receiver(receiver, &name.name);
+        // A `TypedDict` value's methods of a key are typed by the key (TYP-32).
+        let receiver = match self.typed_dict_method(receiver, name, (arguments, keywords), span) {
+            Ok(call) => return call,
+            Err(receiver) => receiver,
+        };
+        // An instance of a class derived from `dict` or `list` has the built-in's methods
+        // its class does not define (CLS-48).
+        let receiver = self.built_in_receiver(receiver, &name.name);
+        // `count` and `index` of a fixed tuple read it as a `tuple[T, ...]` (LIB-37).
+        let receiver = Self::tuple_receiver(receiver, &name.name);
+        // A method a later Python adds to a class of the standard library (LIB-32).
+        if let Some(added) = self.added_member_of(&receiver.ty, &name.name, name.span) {
+            for argument in arguments {
+                self.expression(argument);
+            }
+            for keyword in keywords {
+                self.expression(&keyword.value);
+            }
+            return self.error(added, span);
+        }
+        if name.name == "from_bytes"
+            && let Type::TypeObject(Some(of)) = &receiver.ty
+            && **of == crate::types::TypeObjectOf::Int
+        {
+            return self.call_from_bytes(arguments, keywords, span);
+        }
         if name.name == "fromkeys"
             && let Type::TypeObject(Some(of)) = &receiver.ty
             && **of == crate::types::TypeObjectOf::Dict
@@ -172,11 +228,31 @@ impl BodyChecker<'_> {
         if let Some(class) = receiver.ty.class_id() {
             return self.instance_method_call(receiver, class, name, arguments, keywords, span);
         }
+        // A `bool` is an `int` in CPython and has every method of one, called on 0 or 1
+        // (DAT-19).
+        let receiver = if receiver.ty == Type::Bool && Method::of(&Type::Int, &name.name).is_some()
+        {
+            Self::int_of_bool(receiver)
+        } else {
+            receiver
+        };
         let Some(method) = Method::of(&receiver.ty, &name.name) else {
             return self.unknown_method(&receiver.ty, name, span);
         };
         if let Some(position) = Self::sort_key(method, keywords) {
             return self.keyed_sort(receiver, arguments, keywords, position, span);
+        }
+        // `list.sort` orders the items as `sorted` does, so it takes only items with an order
+        // (LIB-02).
+        if method == Method::ListSort
+            && let Type::List(item) = &receiver.ty
+            && !self.orders(item, item)
+        {
+            let before = self.diagnostics.len();
+            self.comparison_error(item, item, span);
+            if self.diagnostics.len() > before {
+                return Self::invalid_call(span);
+            }
         }
         // A program that may close a text file may close `sys.stdout`, so its `print` checks
         // that standard output is open (LIB-14).
@@ -188,6 +264,18 @@ impl BodyChecker<'_> {
         {
             return refused;
         }
+        self.bound_method(receiver, method, (arguments, keywords), span)
+    }
+
+    /// Returns `receiver.method(arguments)` with the arguments bound to the method's
+    /// parameters and checked against them, once the method is known.
+    pub(super) fn bound_method(
+        &mut self,
+        receiver: TypedExpr,
+        method: Method,
+        (arguments, keywords): (&[Expr], &[Keyword]),
+        span: Span,
+    ) -> TypedExpr {
         let signature = method.signature(&receiver.ty);
         let Some(bound) = self.bind(method, &signature, arguments, keywords, span) else {
             return Self::invalid_call(span);
@@ -210,11 +298,11 @@ impl BodyChecker<'_> {
                 ),
             })
             .collect();
-        // `get` without a default gives `None` for a missing key (TYP-06). For an optional value
-        // type that is `get(key, None)`, since `None` is already one of its values.
+        // `get` without a default gives `None` for a missing key (TYP-06). For a value type
+        // that holds `None` already, an optional, `object` or `Any`, that is `get(key, None)`.
         let mut arguments = arguments;
         let result = match (method, arguments.len(), &signature.result) {
-            (Method::DictGet, 1, Type::Optional(_)) => {
+            (Method::DictGet, 1, Type::Optional(_) | Type::Object | Type::Any) => {
                 let none = Self::typed(
                     TypedExprKind::Constant(TypedConstant::None),
                     Type::NoneType,
@@ -276,7 +364,7 @@ impl BodyChecker<'_> {
             );
             return value;
         }
-        self.expect(&value, sends.clone(), "`value` of `send`");
+        let value = self.expected(value, sends, "`value` of `send`");
         Self::converted(value, Some(sends))
     }
 
@@ -397,6 +485,9 @@ impl BodyChecker<'_> {
     /// Reports a method a built-in type does not have; a text file's attribute is not a
     /// method (LIB-14).
     fn unknown_method(&mut self, receiver: &Type, name: &Identifier, span: Span) -> TypedExpr {
+        if let Type::Module(_) = receiver {
+            return self.error(Self::held_module(name.span), span);
+        }
         if receiver.is_file() {
             let Some((_, ty)) = FileAttribute::named(&name.name) else {
                 return self.missing_file_name(receiver, name, span);
@@ -425,8 +516,8 @@ impl BodyChecker<'_> {
             ),
         )
         .with_rule(RuleId::LIB_03);
-        if *receiver == Type::Object {
-            diagnostic = diagnostic.with_help(super::operator::OBJECT_HELP);
+        if let Some(help) = super::operator::open_help(receiver) {
+            diagnostic = diagnostic.with_help(help);
         }
         if matches!(receiver, Type::Iterator(_) | Type::Iterable(_))
             && matches!(name.name.as_str(), "send" | "throw" | "close")
@@ -458,19 +549,20 @@ impl BodyChecker<'_> {
                 if *ty == Type::Bytes && value.ty == Type::Bytearray {
                     return value;
                 }
-                self.expect(&value, ty.clone(), &what);
-                value
+                self.expected(value, ty, &what)
             }
+            ParameterType::Needle => self.needle(argument, &what),
             ParameterType::ByteValues => {
                 let value = self.expression(argument);
                 let ints = |item: &Type| matches!(item, Type::Int | Type::Error);
                 let fits = value.ty.is_bytes_like()
                     || value.ty == Type::Error
                     || matches!(&value.ty, Type::List(item) | Type::TupleOf(item) if ints(item));
-                if !fits {
-                    self.expect(&value, Type::Bytes, &what);
+                if fits {
+                    value
+                } else {
+                    self.expected(value, &Type::Bytes, &what)
                 }
-                value
             }
             ParameterType::Exception => self.exception_operand(argument, "`throw`"),
             ParameterType::StrOrNone | ParameterType::IntOrNone => {
@@ -488,18 +580,28 @@ impl BodyChecker<'_> {
                         text.clone()
                     };
                     if !(wanted == Type::Bytes && value.ty == Type::Bytearray) {
-                        self.expect(&value, wanted, &what);
+                        return self.expected(value, &wanted, &what);
                     }
                 }
                 value
             }
             ParameterType::Affixes => {
                 let wanted = Type::TupleOf(Box::new(text.clone()));
-                let value = self.expression_expecting(argument, Some(&wanted));
-                if value.ty != wanted {
-                    self.expect(&value, text.clone(), &what);
+                let value = if matches!(argument, Expr::Tuple { .. }) {
+                    self.expression_expecting(argument, Some(&wanted))
+                } else {
+                    self.expression(argument)
+                };
+                // An `Any` affix is one affix or a tuple of them, as the program runs (TYP-25).
+                if value.ty == Type::Any {
+                    return self.any_affixes(value, text);
                 }
-                value
+                let value = Self::converted(value, Some(&wanted));
+                if value.ty == wanted {
+                    value
+                } else {
+                    self.expected(value, text, &what)
+                }
             }
             ParameterType::Codec | ParameterType::Handler { .. } => {
                 self.codec_argument(&parameter.ty, argument, &what)
@@ -508,6 +610,11 @@ impl BodyChecker<'_> {
             ParameterType::Pairs(key, value) => self.pairs_argument(argument, key, value, &what),
             ParameterType::Strings => {
                 let value = self.iterable_argument(argument, crate::builtin::Builtin::List);
+                // `Any` items convert to the text the method takes when the program runs.
+                if value.ty.sequence_item() == Some(&Type::Any) {
+                    let open = Self::converted(value, Some(&Type::Any));
+                    return self.converted_from_any(open, &Type::List(Box::new(text.clone())));
+                }
                 if let Some(item) = value.ty.sequence_item()
                     && item != text
                     && !item.has_error()
@@ -537,6 +644,21 @@ impl BodyChecker<'_> {
 }
 
 impl BodyChecker<'_> {
+    /// Returns what a search of `bytes` looks for, named `what`: `bytes`, a bytearray, or an
+    /// `int`, and a `bool` as 0 or 1, as the one byte it is (LIB-39).
+    fn needle(&mut self, argument: &Expr, what: &str) -> TypedExpr {
+        let value = Self::int_of_bool(self.expression(argument));
+        if value.ty == Type::Int {
+            let span = value.span;
+            return Self::typed(TypedExprKind::ByteOf(Box::new(value)), Type::Bytes, span);
+        }
+        // A method that reads bytes takes a bytearray as it takes `bytes` (LIB-28).
+        if value.ty == Type::Bytearray {
+            return value;
+        }
+        self.expected(value, &Type::Bytes, what)
+    }
+
     /// Checks the name of a codec or an error handler, which is a string literal so it can be
     /// resolved when compiling, and returns its number as an `int` constant.
     pub(super) fn codec_argument(
@@ -556,9 +678,12 @@ impl BodyChecker<'_> {
                 Diagnostic::new(
                     DiagnosticCode::error(404),
                     span,
-                    format!("{what} is a string literal, so TyPy can check it when compiling"),
+                    format!(
+                        "{what} is a string literal, so TyPy can check it when compiling; one \
+                         held in a variable is planned for TyPy 1.0 (LIB-52)"
+                    ),
                 )
-                .with_rule(RuleId::LIB_03),
+                .with_rule(RuleId::LIB_52),
                 span,
             );
         };

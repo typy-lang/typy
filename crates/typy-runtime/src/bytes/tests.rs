@@ -3,7 +3,8 @@
 use super::{
     new_bytes, typy_rt_bytes_compare, typy_rt_bytes_concat, typy_rt_bytes_contains,
     typy_rt_bytes_contains_byte, typy_rt_bytes_from_list, typy_rt_bytes_get, typy_rt_bytes_length,
-    typy_rt_bytes_repeat, typy_rt_bytes_repr, typy_rt_bytes_slice, typy_rt_bytes_zeros,
+    typy_rt_bytes_of_byte, typy_rt_bytes_repeat, typy_rt_bytes_repr, typy_rt_bytes_slice,
+    typy_rt_bytes_zeros,
 };
 use crate::header::BYTES_TYPE_ID;
 use crate::int::value::Integer;
@@ -131,4 +132,19 @@ fn bytes_measure_compare_and_contain_as_strings_of_bytes_do() {
         assert!(typy_rt_bytes_contains(left, bytes(&[200])));
         assert!(!typy_rt_bytes_contains(left, bytes(&[201])));
     }
+}
+
+#[test]
+fn lib_39_an_int_of_one_byte_is_a_bytes_of_that_byte() {
+    assert_eq!(values(typy_rt_bytes_of_byte(word(0)).value), [0]);
+    assert_eq!(values(typy_rt_bytes_of_byte(word(255)).value), [255]);
+    let large = Integer::from_i128(1 << 70).into_word();
+    for value in [word(256), word(-1), large] {
+        let refused = typy_rt_bytes_of_byte(value);
+        assert!(refused.value.is_null());
+        // SAFETY: the exception is live and owned here.
+        unsafe { crate::refcount::typy_rt_decrement(refused.exception.cast()) };
+    }
+    // SAFETY: the large integer is owned here.
+    unsafe { crate::refcount::typy_rt_int_decrement(large) };
 }

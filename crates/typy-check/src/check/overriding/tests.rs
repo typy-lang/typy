@@ -60,6 +60,7 @@ fn an_override_widens_parameters_and_narrows_its_result() {
         operators: crate::class_type::Operators::default(),
         generic: None,
         protocol: false,
+        builtin: None,
     });
     let base = signature(vec![parameter("other", circle.clone())], shape.clone());
     let own = signature(
@@ -125,4 +126,27 @@ fn an_override_held_differently_from_its_base_needs_an_adapter() {
     let plain = signature(Vec::new(), Type::Int);
     assert_eq!(fit(&plain, &base_optional), Some(Fit::Adapted));
     assert_eq!(fit(&base, &base), Some(Fit::Exact));
+}
+
+#[test]
+fn cls_52_an_override_takes_more_parameters_with_defaults_through_an_adapter() {
+    use super::Fit;
+    let base = signature(vec![parameter("scale", Type::Int)], Type::Int);
+    let mut more = signature(
+        vec![
+            parameter("scale", Type::Int),
+            parameter("offset", Type::Int),
+        ],
+        Type::Int,
+    );
+    // Without a default, a call through the base could not give the parameter.
+    assert!(message(&more, &base).is_some_and(|text| text.contains("takes 3 parameters")));
+    more.parameters[2].default = Some(TypedConstant::Int("0".to_owned()));
+    assert_eq!(fit(&more, &base), Some(Fit::Adapted));
+    let mut variadic = signature(
+        vec![parameter("scale", Type::Int), parameter("rest", Type::Int)],
+        Type::Int,
+    );
+    variadic.parameters[2].kind = typy_source::syntax::ParameterKind::VarPositional;
+    assert_eq!(fit(&variadic, &base), Some(Fit::Adapted));
 }

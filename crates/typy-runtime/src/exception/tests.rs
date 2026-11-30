@@ -624,3 +624,42 @@ fn fun_11_a_traceback_keeps_what_a_frame_gave_it_until_the_exception_goes() {
         crate::refcount::typy_rt_decrement(kept.cast());
     }
 }
+
+#[test]
+fn fun_11_a_traceback_keeps_every_variable_but_the_exception_itself() {
+    let kept = [from_str("first"), from_str("second")];
+    let exception = raise(ExceptionKind::ValueError, "kept");
+    // SAFETY: each object is live, and the test gives the traceback a reference of its own to
+    // each.
+    unsafe {
+        for each in kept {
+            keep_new_reference(exception, each);
+        }
+        // `raise error` of a local holds the exception itself, which is not kept, as that
+        // would hold it forever.
+        crate::refcount::typy_rt_increment(exception.cast());
+        super::typy_rt_exception_keep(exception, exception.expose_provenance() as u64);
+        assert_eq!(count(exception), 1);
+        for each in kept {
+            assert_eq!((*each).header.reference_count, 2);
+        }
+        crate::refcount::typy_rt_decrement(exception.cast());
+        for each in kept {
+            assert_eq!((*each).header.reference_count, 1);
+            crate::refcount::typy_rt_decrement(each.cast());
+        }
+    }
+}
+
+/// Gives the traceback of `exception` a new reference to `object` to keep.
+///
+/// # Safety
+///
+/// Both are live.
+unsafe fn keep_new_reference(exception: *mut ExceptionObject, object: *mut StrObject) {
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        crate::refcount::typy_rt_increment(object.cast());
+        super::typy_rt_exception_keep(exception, object.expose_provenance() as u64);
+    }
+}

@@ -89,7 +89,7 @@ impl BodyChecker<'_> {
                             Diagnostic::new(
                                 DiagnosticCode::error(302),
                                 right.span,
-                                "the exponent of `int ** int` must be a non-negative integer literal, because CPython returns a float for a negative exponent",
+                                "the exponent of `int ** int` must be a non-negative integer literal, because CPython returns a float for a negative exponent; any exponent, typed `int | float`, is planned for TyPy 0.14 (EXP-27)",
                             )
                             .with_rule(RuleId::EXP_04)
                             .with_help("write the base as a float, such as `2.0 ** n`"),
@@ -211,7 +211,7 @@ impl BodyChecker<'_> {
             | CompareOperator::LtE
             | CompareOperator::Gt
             | CompareOperator::GtE => {
-                if !l.can_order(&r) {
+                if !self.orders(&l, &r) {
                     self.comparison_error(&l, &r, span);
                 }
             }
@@ -226,8 +226,9 @@ impl BodyChecker<'_> {
                 Type::DictView(view, key, value) if l.is_assignable_to(&view.item(key, value)) => {}
                 // A substring test: `in` on a `str` needs a `str` on its left.
                 Type::Str if l == Type::Str => {}
-                // `in` on a range tests an `int` without stepping (DAT-17).
-                Type::Range if l == Type::Int => {}
+                // `in` on a range tests a number without stepping: an `int`, a `bool` as the
+                // `int` it is, and a `float` as the whole number it holds (DAT-17).
+                Type::Range if matches!(l, Type::Int | Type::Bool | Type::Float) => {}
                 // `in` on `bytes` or a bytearray looks for a byte, an `int`, or for bytes-like
                 // values within them.
                 Type::Bytes | Type::Bytearray if l == Type::Int || l.is_bytes_like() => {}
@@ -273,13 +274,55 @@ impl BodyChecker<'_> {
                     | CompareOperator::IsNot
             )
         });
-        if identity_or_equality && operands.iter().any(|operand| operand.ty == Type::Object) {
+        if identity_or_equality && operands.iter().any(|operand| operand.ty.is_open()) {
             return operands.into_iter().map(as_object).collect();
+        }
+        // Fixed tuples whose items differ in being open compare as the objects they make, each
+        // item an object, as CPython compares tuples item by item (TYP-23).
+        if let (
+            [CompareOperator::Eq | CompareOperator::NotEq],
+            [
+                TypedExpr {
+                    ty: left @ Type::Tuple(_),
+                    ..
+                },
+                TypedExpr {
+                    ty: right @ Type::Tuple(_),
+                    ..
+                },
+            ],
+        ) = (operators, operands.as_slice())
+            && left != right
+            && (holds_open(left) || holds_open(right))
+        {
+            return operands.into_iter().map(as_object).collect();
+        }
+        // A fixed tuple with open items, or one an open value is looked for in, is looked
+        // through as a `tuple[object, ...]` (TYP-23).
+        if let ([CompareOperator::In | CompareOperator::NotIn], [value, container]) =
+            (operators, operands.as_slice())
+            && let Type::Tuple(items) = &container.ty
+            && (value.ty.is_open() || items.iter().any(holds_open))
+            && items.iter().any(|item| *item != value.ty)
+        {
+            let mut operands = operands;
+            let container = operands
+                .pop()
+                .unwrap_or_else(|| unreachable!("two operands"));
+            let value = operands
+                .pop()
+                .unwrap_or_else(|| unreachable!("two operands"));
+            // The tuple object boxing makes, each item an object, is the `tuple[object, ...]`.
+            let boxed = as_object(container);
+            let span = boxed.span;
+            let objects = Type::TupleOf(Box::new(Type::Object));
+            let container = Self::typed(TypedExprKind::Downcast(Box::new(boxed)), objects, span);
+            return vec![as_object(value), container];
         }
         if let ([CompareOperator::In | CompareOperator::NotIn], [value, container]) =
             (operators, operands.as_slice())
-            && value.ty != Type::Object
-            && matches!(&container.ty, Type::List(item) | Type::TupleOf(item) | Type::Set(item) | Type::Dict(item, _) if **item == Type::Object)
+            && !value.ty.is_open()
+            && matches!(&container.ty, Type::List(item) | Type::TupleOf(item) | Type::Set(item) | Type::Dict(item, _) if item.is_open())
         {
             let mut operands = operands;
             let container = operands
@@ -430,6 +473,16 @@ impl BodyChecker<'_> {
             .then(|| exception.name().to_owned())
     }
 
+    /// Returns whether values of `left` order against values of `right`, and notes a program
+    /// that orders `Any` values, whose comparison inside the runtime may raise (TYP-25).
+    pub(super) fn orders(&mut self, left: &Type, right: &Type) -> bool {
+        let ordered = left.can_order(right);
+        if ordered && (left.orders_when_run() || right.orders_when_run()) {
+            self.program.orders_any_values = true;
+        }
+        ordered
+    }
+
     pub(super) fn comparison_error(&mut self, left: &Type, right: &Type, span: Span) {
         // A generic function compiles once for each set of types, and each copy checks its
         // comparisons with the types it has, so the body's own check leaves a comparison of a
@@ -454,10 +507,23 @@ impl BodyChecker<'_> {
 pub(super) const OBJECT_HELP: &str =
     "an `object` is narrowed first, such as `if isinstance(value, int):`";
 
+/// The help for an operation on an `Any` value that no type it may hold defines (TYP-25).
+pub(super) const ANY_HELP: &str =
+    "an `Any` value is narrowed first, such as `if isinstance(value, int):`";
+
+/// Returns the help for an operation an open type does not define, `object` or `Any`.
+pub(super) const fn open_help(ty: &Type) -> Option<&'static str> {
+    match ty {
+        Type::Object => Some(OBJECT_HELP),
+        Type::Any => Some(ANY_HELP),
+        _ => None,
+    }
+}
+
 fn with_narrowing_help(diagnostic: Diagnostic, left: &Type, right: &Type) -> Diagnostic {
-    if *left == Type::Object || *right == Type::Object {
+    if let Some(help) = open_help(left).or_else(|| open_help(right)) {
         // An `object` does only what every value does; a test narrows it first (TYP-23).
-        diagnostic.with_help(OBJECT_HELP)
+        diagnostic.with_help(help)
     } else if matches!(left, Type::Optional(_)) || matches!(right, Type::Optional(_)) {
         diagnostic.with_help(
             "an optional value is used after a test shows it is not None, such as `if value is not None:`",
@@ -530,14 +596,21 @@ impl BodyChecker<'_> {
     }
 }
 
+/// Returns true when a value of the type holds an `object` or an `Any`, itself or inside.
+fn holds_open(ty: &Type) -> bool {
+    let mut found = false;
+    ty.visit(&mut |each| found |= each.is_open());
+    found
+}
+
 /// Returns true when CPython defines the identity of every value of the type, as it does for
 /// instances, exceptions, iterators, generators, modules, files, tracebacks and type objects,
 /// and for a union of such types (EXP-08, TYP-14).
 fn has_identity(ty: &Type) -> bool {
     match ty {
         Type::Union(members) => members.iter().all(has_identity),
-        // An `object` is an object, and `is` compares two by their addresses (TYP-23).
-        Type::Object => true,
+        // An `object` is an object, and `is` compares two by their addresses (TYP-23, TYP-25).
+        Type::Object | Type::Any => true,
         other => matches!(
             other,
             Type::Instance(..)
@@ -554,6 +627,10 @@ fn has_identity(ty: &Type) -> bool {
                 | Type::BinaryFile(_)
                 | Type::DescriptorFile(_)
                 | Type::CData(_)
+                | Type::CDataClass(_)
+                | Type::CtypesFunction(_)
+                | Type::CtypesReference(_)
+                | Type::ForeignLibrary(_)
                 | Type::Callable { .. }
                 | Type::TypeObject(_)
         ),

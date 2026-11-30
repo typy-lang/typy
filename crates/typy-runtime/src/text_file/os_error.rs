@@ -108,6 +108,23 @@ pub(crate) fn text_of(errno: i32) -> *mut StrObject {
     text.text()
 }
 
+/// Gives the new `exception`, which has no arguments yet, the arguments `(errno, strerror)`
+/// of `errno`, as an error the C library reports holds them.
+pub(crate) fn set_errno_arguments(exception: *mut ExceptionObject, errno: i32) {
+    let strerror = text_of(errno);
+    let number = crate::word::inline(i64::from(errno))
+        .unwrap_or(1)
+        .cast_unsigned();
+    // SAFETY: the exception is new and has no arguments; it takes the text's reference.
+    unsafe {
+        crate::exception::set_arguments(
+            exception,
+            &ERROR_ARGUMENTS,
+            &[number, strerror.expose_provenance() as u64],
+        );
+    }
+}
+
 /// Returns a new exception of the class for `errno` about a file descriptor, written as
 /// `[Errno 21] Is a directory: 3`, and holding the arguments `(errno, strerror, descriptor)`,
 /// of which `args` shows the first two and `filename` is the descriptor.

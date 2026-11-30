@@ -6,12 +6,12 @@
 )]
 
 use crate::Raising;
-use crate::exception::{ExceptionKind, raise};
+use crate::exception::{ExceptionKind, ExceptionObject, raise};
 use crate::int::ZERO_DIVISION;
 use crate::libm::{absolute, copy_sign, floor, fmod, pow};
 
-/// CPython reports a result too large for a double with the text of `ERANGE`.
-pub(crate) const OUT_OF_RANGE: &str = "(34, 'Numerical result out of range')";
+/// The C library's error number of a result out of range.
+const ERANGE: i32 = 34;
 
 fn zero_division() -> Raising<f64> {
     Raising::error(0.0, raise(ExceptionKind::ZeroDivisionError, ZERO_DIVISION))
@@ -131,9 +131,35 @@ pub(crate) fn float_power(base: f64, exponent: f64) -> Raising<f64> {
     }
     let result = pow(size, exponent);
     if result.is_infinite() {
-        return Raising::error(0.0, raise(ExceptionKind::OverflowError, OUT_OF_RANGE));
+        return Raising::error(0.0, out_of_range());
     }
     Raising::ok(if negate { -result } else { result })
+}
+
+/// Returns the `OverflowError` of a power too large for a double, holding the arguments
+/// `(34, text)`, the `errno` and the C library's text of `ERANGE`, `Numerical result out of
+/// range` on Linux and `Result too large` on macOS, as CPython's does, which `str` writes as
+/// that tuple (EXC-08).
+fn out_of_range() -> *mut ExceptionObject {
+    let text = crate::text_file::text_of(ERANGE);
+    let mut message = crate::message::MessageBuffer::new();
+    message.push_str("(34, '");
+    // SAFETY: the text is a live string, owned here.
+    unsafe {
+        message.push_text(text);
+        crate::refcount::typy_rt_decrement(text.cast());
+    }
+    message.push_str("')");
+    let exception = message.raise(ExceptionKind::OverflowError);
+    crate::text_file::set_errno_arguments(exception, ERANGE);
+    exception
+}
+
+/// Returns whether two float items of a tuple are the same, as a container compares them:
+/// equal, or of the same bits, one value stored twice (ADR-0171).
+#[unsafe(no_mangle)]
+pub extern "C" fn typy_rt_float_same(left: f64, right: f64) -> bool {
+    crate::list::same_float(left.to_bits(), right.to_bits())
 }
 
 /// Returns `abs(value)`.

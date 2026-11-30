@@ -524,7 +524,7 @@ impl FunctionLowerer<'_> {
 
     /// Returns the description the runtime reads: the callee's qualified name, its name with
     /// its module, or that of the class `called`, then a line for each parameter.
-    fn call_description(&self, function: FunctionId, called: Option<&str>) -> String {
+    pub(crate) fn call_description(&self, function: FunctionId, called: Option<&str>) -> String {
         let typed = self.program.function(function);
         let qualified = &typed.qualified_name;
         let full = called.map_or_else(|| format!("{}.{qualified}", typed.module), str::to_owned);

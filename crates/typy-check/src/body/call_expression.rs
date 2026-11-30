@@ -23,6 +23,22 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        // A copy passes on `*args, **kwargs` of the `P` it spells out as its parameters
+        // (GEN-06, ADR-0131).
+        if let Some((arguments, keywords)) = self.spread_arguments(arguments, keywords) {
+            return self.checked_call(function, &arguments, &keywords, span);
+        }
+        // A `Callable[P, R]` is called through its value, which passes on `*args` and
+        // `**kwargs` of `P` (GEN-06).
+        if let Some(Type::Callable { parameters, .. }) = self.peek_type(function)
+            && parameters.last().is_some_and(|last| {
+                matches!(last, Type::Parameter(spec)
+                    if spec.kind == crate::generic::TypeParameterKind::Parameters)
+            })
+        {
+            let callee = self.expression(function);
+            return self.call_value(callee, arguments, keywords, span);
+        }
         self.add_to_empty(function, arguments, keywords, span);
         let Some(at) = unpacking(arguments, keywords) else {
             return self.call_expression(function, arguments, keywords, span);
@@ -120,6 +136,12 @@ impl BodyChecker<'_> {
                 id,
                 span: name_span,
             } => self.call(id, *name_span, arguments, keywords, span),
+            // A name `typing`, `types` or the other modules read by their names do not give.
+            Expr::Attribute {
+                value, attribute, ..
+            } if let Some(refused) = self.name_not_given(value, attribute) => {
+                self.error(refused, span)
+            }
             Expr::Attribute {
                 value, attribute, ..
             } => self.method_call(value, attribute, arguments, keywords, span),
@@ -135,14 +157,20 @@ impl BodyChecker<'_> {
             _ => {
                 let class = self.expression_or_class(function);
                 match class.ty {
-                    Type::CDataClass(class) => self.cdata_new(&class, arguments, keywords, span),
+                    Type::CDataClass(_) => self.cdata_new_value(class, arguments, keywords, span),
                     Type::Error => {
                         for argument in arguments {
                             self.expression(argument);
                         }
                         TypedExpr { span, ..class }
                     }
-                    Type::Callable { .. } => self.call_value(class, arguments, keywords, span),
+                    Type::Callable { .. } | Type::SignedCallable { .. } => {
+                        self.call_value(class, arguments, keywords, span)
+                    }
+                    Type::Any => self.any_call(class, arguments, keywords, span),
+                    Type::CData(crate::ctypes::CData::Function(_)) => {
+                        self.function_pointer_call(class, arguments, keywords, span)
+                    }
                     _ => {
                         for argument in arguments {
                             self.expression(argument);
@@ -173,7 +201,7 @@ impl BodyChecker<'_> {
                 false
             }
             Expr::Name { id, .. } => match self.peek_type(function) {
-                Some(Type::Callable { .. }) => false,
+                Some(Type::Callable { .. } | Type::SignedCallable { .. }) => false,
                 Some(_) => true,
                 None => {
                     self.program.function_ids.contains_key(id)

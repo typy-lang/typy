@@ -102,8 +102,15 @@ impl FunctionLowerer<'_> {
     /// Lowers one target of `del`: a list item, a list slice or a dict key, which is removed
     /// and released (SMT-05).
     pub(crate) fn delete(&mut self, target: &TypedExpr, span: Span) {
-        // `del instance[key]` calls the class's `__delitem__` (CLS-07).
-        if let typy_check::TypedExprKind::Call { .. } = target.kind {
+        // `del instance[key]` calls the class's `__delitem__` (CLS-07), and one of an `Any`
+        // container removes the item as the container's type does (TYP-25).
+        if !matches!(
+            target.kind,
+            TypedExprKind::ListItem { .. }
+                | TypedExprKind::Index { .. }
+                | TypedExprKind::Slice { .. }
+                | TypedExprKind::DictItem { .. }
+        ) {
             let done = self.expression(target);
             self.release(done, span);
             return;

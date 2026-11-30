@@ -67,6 +67,9 @@ impl BodyChecker<'_> {
         (arguments, keywords): (&[Expr], &[Keyword]),
         span: Span,
     ) -> Result<(FunctionId, FunctionSignature), TypedExpr> {
+        if let Some(added) = self.added_arguments(function, skip, (arguments, keywords), span) {
+            return Err(added);
+        }
         if self.program.generic(function).is_none() {
             return Ok((
                 function,
@@ -94,7 +97,11 @@ impl BodyChecker<'_> {
     /// Makes the copy of the generic class whose type parameters `function` is generic over,
     /// first among its own, if it is a method of one, and returns it, so the copy of the
     /// method belongs to it (ADR-0028).
-    fn make_owner_copy(&mut self, function: FunctionId, types: &[Type]) -> Option<ClassId> {
+    pub(super) fn make_owner_copy(
+        &mut self,
+        function: FunctionId,
+        types: &[Type],
+    ) -> Option<ClassId> {
         let parameters = self
             .program
             .generic(function)
@@ -132,9 +139,44 @@ impl BodyChecker<'_> {
             .generic(function)
             .map(|generic| generic.parameters.clone())
             .unwrap_or_default();
-        let solved = self.solve(function, skip, &parameters, arguments, keywords);
+        let signature = self.program.signatures[function.0 as usize].clone();
+        let mut solved = self.solve(&signature, skip, &parameters, (arguments, keywords));
+        // A constrained parameter only a member of a union the arguments did not take names,
+        // such as `S` of `int | S | PathLike[S]` given an `int`, and the result does not name,
+        // takes its first constraint: no value of the call is of its type. The defaults after
+        // it may name it.
+        for (position, parameter) in parameters.iter().enumerate() {
+            if solved.get(position).is_some_and(Option::is_none)
+                && !parameter.constraints.is_empty()
+                && !names_parameter(&signature.returns, parameter)
+            {
+                solved[position] = parameter.constraints.first().cloned();
+            }
+        }
+        // A protocol parameter no argument solves that stands in a union, as `P` of
+        // `S | P` for `S | PathLike[S]` given `str` values only, is another member of the
+        // union, so the copy takes those values as they are, and `*` may unpack them.
+        let mut stand_ins = vec![false; parameters.len()];
+        for (position, parameter) in parameters.iter().enumerate() {
+            if solved.get(position).is_some_and(Option::is_none)
+                && stands_for_a_protocol(parameter)
+                && let Some(partner) = self.union_partner(&signature, parameter, &solved)
+            {
+                solved[position] = Some(partner);
+                stand_ins[position] = true;
+            }
+        }
+        let solved = self.with_made_defaults(&parameters, solved);
+        let bounded = self.solved_bounds(&parameters, &solved);
         let mut types: Vec<Type> = known.to_vec();
-        for (parameter, solution) in parameters.iter().zip(solved).skip(known.len()) {
+        for (position, (parameter, solution)) in
+            bounded.iter().zip(solved).enumerate().skip(known.len())
+        {
+            // A stand-in was given its partner above, which needs no check of the bound.
+            if stand_ins[position] {
+                types.push(solution.unwrap_or(Type::Error));
+                continue;
+            }
             match self.type_argument(parameter, solution, name, span) {
                 Some(ty) => types.push(ty),
                 None => return Err(Self::invalid_call(span)),
@@ -143,18 +185,56 @@ impl BodyChecker<'_> {
         Ok(types)
     }
 
+    /// Returns another member of a union a parameter's type holds `parameter` in, with the
+    /// solutions known, or `None` when no union holds it or the other member is not solved.
+    fn union_partner(
+        &mut self,
+        signature: &FunctionSignature,
+        parameter: &TypeParameter,
+        solved: &[Option<Type>],
+    ) -> Option<Type> {
+        let is_it = |ty: &Type| {
+            matches!(ty, Type::Parameter(each)
+                if each.owner == parameter.owner && each.index == parameter.index)
+        };
+        let mut partner = None;
+        for each in &signature.parameters {
+            each.ty.visit(&mut |ty| {
+                // With two protocols in one union, such as `PathLike[str] | PathLike[bytes]`,
+                // no member tells which the values took, so each stands for its protocol.
+                if partner.is_none()
+                    && let Type::Union(members) = ty
+                    && members.iter().any(is_it)
+                    && members
+                        .iter()
+                        .filter(|member| {
+                            matches!(member, Type::Parameter(each) if stands_for_a_protocol(each))
+                        })
+                        .count()
+                        == 1
+                {
+                    partner = members.iter().find(|member| !is_it(member)).cloned();
+                }
+            });
+        }
+        let known: Vec<Type> = solved
+            .iter()
+            .map(|solution| solution.clone().unwrap_or(Type::Error))
+            .collect();
+        let made = self.program.substitute(&partner?, parameter.owner, &known);
+        (!made.has_error() && !made.has_parameter()).then_some(made)
+    }
+
     /// Solves the type parameters from the types of the arguments, each typed once without
     /// an expected type; what that first look reports is dropped, since the call is then
     /// checked against the solved signature.
-    fn solve(
+    pub(super) fn solve(
         &mut self,
-        function: FunctionId,
+        signature: &FunctionSignature,
         skip: usize,
         parameters: &[TypeParameter],
-        arguments: &[Expr],
-        keywords: &[Keyword],
+        (arguments, keywords): (&[Expr], &[Keyword]),
     ) -> Vec<Option<Type>> {
-        let signature = self.program.signatures[function.0 as usize].clone();
         let mut pairs: Vec<(Type, Type)> = Vec::new();
         let reported = self.diagnostics.len();
         let before = self.assigned.clone();
@@ -162,13 +242,41 @@ impl BodyChecker<'_> {
         // each item of `*args` or `**kwargs`; a value `*` or `**` unpacks, with each type it
         // may have to fit (EXP-17, ADR-0073).
         let shape = Parameters::of(&signature.parameters[skip.min(signature.parameters.len())..]);
+        // `*args: *Ts` takes the tuple of the types of the arguments it is given, a tuple of
+        // a fixed length unpacked giving its items' (GEN-06); only `*Ts` makes the type of
+        // `*args` a tuple of a fixed length.
+        let spread = signature.parameters[skip.min(signature.parameters.len())..]
+            .iter()
+            .find(|parameter| {
+                parameter.kind == typy_source::syntax::ParameterKind::VarPositional
+                    && matches!(&parameter.ty, Type::Tuple(_))
+            })
+            .map(|parameter| parameter.ty.clone());
+        let mut spread_types: Option<Vec<Type>> = spread.as_ref().map(|_| Vec::new());
         let mut position = 0;
         let mut tail = false;
+        // A `lambda`, or a built-in function, is read once the other arguments give the types
+        // of its parameters.
+        let mut lambdas: Vec<(Type, Vec<Type>, &Expr)> = Vec::new();
         for argument in arguments {
             let (value, unpacked) = match argument {
                 Expr::Starred { value, .. } => (value.as_ref(), true),
                 other => (other, false),
             };
+            if !unpacked
+                && !tail
+                && let Some(expected) = shape.of_position(position).and_then(Slot::expected)
+                && let Some((expected, wanted)) = self.deferred(expected, value)
+            {
+                lambdas.push((expected, wanted, value));
+                position += 1;
+                continue;
+            }
+            if spread_types.is_some() && position >= shape.positional() {
+                spread_types = self.spread_argument(value, unpacked, spread_types);
+                position += 1;
+                continue;
+            }
             let reached: Vec<Type> = if tail || unpacked {
                 shape.reached_from(position).into_iter().cloned().collect()
             } else {
@@ -183,7 +291,16 @@ impl BodyChecker<'_> {
                 position += 1;
                 continue;
             }
-            let ty = self.tuple_expression(value).ty;
+            // A function given for a `Callable[P, R]` is read with its signature (GEN-06).
+            let signed = reached.iter().any(crate::generic::holds_specification);
+            let context = if signed {
+                super::ValueContext::Signed
+            } else {
+                self.value_context
+            };
+            let before_context = std::mem::replace(&mut self.value_context, context);
+            let ty = self.solving_type(value, &reached, unpacked);
+            self.value_context = before_context;
             match (&ty, unpacked) {
                 (Type::Tuple(items), true) if !tail => {
                     for item in items {
@@ -205,6 +322,48 @@ impl BodyChecker<'_> {
             }
             position += 1;
         }
+        self.keyword_pairs(&shape, keywords, &mut pairs, &mut lambdas);
+        if let (Some(spread), Some(types)) = (spread, spread_types) {
+            pairs.push((spread, Type::Tuple(types)));
+        }
+        if !lambdas.is_empty() {
+            let solved = self.solve_with_protocols(parameters, pairs.clone());
+            for (expected, wanted, value) in lambdas {
+                if let Some(ty) = self.value_for_solving(&wanted, value, parameters, &solved) {
+                    pairs.push((expected, ty));
+                }
+            }
+        }
+        self.diagnostics.truncate(reported);
+        self.assigned = before;
+        self.solve_with_protocols(parameters, pairs)
+    }
+
+    /// Returns the type of `value` that solves the parameters it reaches: a named tuple solves
+    /// a parameter that stands alone as its own class, and any other form as the tuple of its
+    /// fields.
+    fn solving_type(&mut self, value: &Expr, reached: &[Type], unpacked: bool) -> Type {
+        let alone = !unpacked
+            && reached
+                .iter()
+                .all(|expected| matches!(expected, Type::Parameter(_)));
+        if alone {
+            self.expression(value).ty
+        } else {
+            self.tuple_expression(value).ty
+        }
+    }
+
+    /// Adds the pairs of each keyword argument to `pairs`: its value's type with its
+    /// parameter's, or for `**` each value's with the parameters it may reach; a `lambda` or a
+    /// built-in function goes to `lambdas`, to be read once the other arguments are.
+    fn keyword_pairs<'call>(
+        &mut self,
+        shape: &Parameters<'_>,
+        keywords: &'call [Keyword],
+        pairs: &mut Vec<(Type, Type)>,
+        lambdas: &mut Vec<(Type, Vec<Type>, &'call Expr)>,
+    ) {
         for keyword in keywords {
             let Some(name) = &keyword.name else {
                 let ty = self.expression(&keyword.value).ty;
@@ -221,19 +380,186 @@ impl BodyChecker<'_> {
             let Some(expected) = shape.of_keyword(&name.name).and_then(Slot::expected) else {
                 continue;
             };
-            if expected.has_parameter() {
+            if let Some((expected, wanted)) = self.deferred(expected, &keyword.value) {
+                lambdas.push((expected, wanted, &keyword.value));
+            } else if expected.has_parameter() {
                 let value = self.expression(&keyword.value);
                 pairs.push((expected.clone(), value.ty));
             }
         }
-        self.diagnostics.truncate(reported);
-        self.assigned = before;
+    }
+
+    /// Returns the `Callable` type `value` is given for, with its parameter types, when it is
+    /// a `lambda` or a built-in function and the result names a type parameter: it is read
+    /// after the other arguments solve its parameters' types.
+    fn deferred(&self, expected: &Type, value: &Expr) -> Option<(Type, Vec<Type>)> {
+        let Type::Callable {
+            parameters,
+            returns,
+        } = expected
+        else {
+            return None;
+        };
+        (returns.has_parameter()
+            && (matches!(value, Expr::Lambda { .. }) || self.names_builtin(value)))
+        .then(|| (expected.clone(), parameters.clone()))
+    }
+
+    /// Returns the type of `value`, a `lambda` or a built-in function, given for a `Callable`
+    /// of the parameter types `wanted`, with the types `solved` gives, so its result solves the
+    /// type parameters the other arguments leave open, as a function's does; `None` while the
+    /// types of its parameters are open. The value is read once more when the call is bound,
+    /// so what this read made is undone (ADR-0139).
+    fn value_for_solving(
+        &mut self,
+        wanted: &[Type],
+        value: &Expr,
+        parameters: &[TypeParameter],
+        solved: &[Option<Type>],
+    ) -> Option<Type> {
+        let given: Vec<Type> = parameters
+            .iter()
+            .zip(solved)
+            .map(|(parameter, solution)| {
+                solution
+                    .clone()
+                    .unwrap_or_else(|| Type::parameter(parameter.clone()))
+            })
+            .collect();
+        let wanted: Vec<Type> = wanted
+            .iter()
+            .map(|ty| self.program.substitute_each(ty, parameters, &given))
+            .collect();
+        if wanted.iter().any(|ty| names_any(ty, parameters)) {
+            return None;
+        }
+        let snapshot = self.program.snapshot(self.program.module_first_class());
+        let typed = if matches!(value, Expr::Lambda { .. }) {
+            Some(self.lambda(
+                value,
+                super::lambda::Expected {
+                    parameters: Some(&wanted),
+                    returns: None,
+                },
+            ))
+        } else {
+            self.builtin_as_callable(value, &wanted, None)
+        };
+        self.program.undo(snapshot);
+        typed
+            .map(|typed| typed.ty)
+            .filter(|ty| !matches!(ty, Type::Error))
+    }
+
+    /// Returns the solutions with each parameter no argument solves given its default, a
+    /// generic class it names made the copy for the solutions before it, as the default
+    /// `PathLike[str]` of the protocol parameter of `S | PathLike[S]` is where `S` is `str`
+    /// (GEN-17).
+    fn with_made_defaults(
+        &mut self,
+        parameters: &[TypeParameter],
+        solved: Vec<Option<Type>>,
+    ) -> Vec<Option<Type>> {
+        let unsolved: Vec<bool> = solved.iter().map(Option::is_none).collect();
+        let mut solved = crate::generic::with_defaults(parameters, solved);
+        for (position, parameter) in parameters.iter().enumerate() {
+            let Some(default) = parameter
+                .default
+                .as_ref()
+                .filter(|default| unsolved.get(position) == Some(&true) && default.has_parameter())
+            else {
+                continue;
+            };
+            let earlier: Vec<Type> = parameters[..position]
+                .iter()
+                .zip(&solved)
+                .filter(|(each, _)| each.owner == parameter.owner)
+                .map(|(_, solution)| solution.clone().unwrap_or(Type::Error))
+                .collect();
+            solved[position] = Some(self.program.substitute(default, parameter.owner, &earlier));
+        }
+        self.program.make_class_copies();
+        solved
+    }
+
+    /// Solves `parameters` from `pairs`, then again with the pairs a class given for a
+    /// generic protocol adds from the types of its own members (GEN-13).
+    fn solve_with_protocols(
+        &self,
+        parameters: &[TypeParameter],
+        mut pairs: Vec<(Type, Type)>,
+    ) -> Vec<Option<Type>> {
+        let values = self.protocol_value_pairs(&pairs);
+        pairs.extend(values);
+        let solved = solve_each(parameters, &pairs);
+        let members = self.protocol_member_pairs(parameters, &solved);
+        if members.is_empty() {
+            return solved;
+        }
+        pairs.extend(members);
         solve_each(parameters, &pairs)
+    }
+
+    /// Returns the types `*args: *Ts` takes with the argument `value` added: its type, or the
+    /// items of a tuple of a fixed length it unpacks; `None` once an iterable of no fixed
+    /// length is unpacked, which gives no number of types (GEN-06).
+    fn spread_argument(
+        &mut self,
+        value: &Expr,
+        unpacked: bool,
+        types: Option<Vec<Type>>,
+    ) -> Option<Vec<Type>> {
+        let mut types = types?;
+        match (self.tuple_expression(value).ty, unpacked) {
+            (Type::Tuple(items), true) => types.extend(items),
+            (_, true) => return None,
+            (ty, false) => types.push(ty),
+        }
+        Some(types)
+    }
+
+    /// Returns the parameters with each bound that names other parameters of the definition,
+    /// such as a protocol parameter's `Getter[T]`, made for their solutions, so a class is
+    /// checked against the copy it must satisfy (GEN-13).
+    pub(super) fn solved_bounds(
+        &mut self,
+        parameters: &[TypeParameter],
+        solved: &[Option<Type>],
+    ) -> Vec<TypeParameter> {
+        let made = parameters
+            .iter()
+            .map(|parameter| {
+                let Some(bound) = parameter
+                    .bound
+                    .as_ref()
+                    .filter(|bound| bound.has_parameter())
+                else {
+                    return parameter.clone();
+                };
+                let given: Vec<Type> = parameters
+                    .iter()
+                    .zip(solved)
+                    .filter(|(each, _)| each.owner == parameter.owner)
+                    .map(|(each, solution)| {
+                        solution
+                            .clone()
+                            .unwrap_or_else(|| Type::parameter(each.clone()))
+                    })
+                    .collect();
+                TypeParameter {
+                    bound: Some(self.program.substitute(bound, parameter.owner, &given)),
+                    ..parameter.clone()
+                }
+            })
+            .collect();
+        // A copy a bound names is made, with the classes that satisfy it.
+        self.program.make_class_copies();
+        made
     }
 
     /// Returns the type argument of `parameter`: its solution, made one of its constraints,
     /// after checking its bound; `None` after reporting one that does not fit (GEN-02).
-    fn type_argument(
+    pub(super) fn type_argument(
         &mut self,
         parameter: &TypeParameter,
         solution: Option<Type>,
@@ -241,6 +567,11 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Option<Type> {
         let Some(solution) = solution else {
+            // An iterable of no fixed length unpacked into `*args: *Ts` gives no types, which
+            // this error says rather than the unpacking (GEN-06).
+            if parameter.kind == crate::generic::TypeParameterKind::TypeTuple {
+                self.unpacking_calls.push(span);
+            }
             // A parameter of a generic class may also be given with the class.
             let of_class = self
                 .program
@@ -250,6 +581,14 @@ impl BodyChecker<'_> {
                 .values()
                 .any(|generic| generic.parameters.contains(parameter));
             let help = match name.split_once('.') {
+                _ if parameter.kind == crate::generic::TypeParameterKind::Parameters => {
+                    "pass a function by its name; one that takes `*args` or `**kwargs` is \
+                     planned for TyPy 1.0 (EXP-21)"
+                        .to_owned()
+                }
+                _ if parameter.kind == crate::generic::TypeParameterKind::TypeTuple => {
+                    "pass the values one by one, or a tuple of a fixed length unpacked".to_owned()
+                }
                 Some((class, method)) if of_class => {
                     format!("give the class its type arguments, as in `{class}[int].{method}(...)`")
                 }
@@ -264,7 +603,13 @@ impl BodyChecker<'_> {
                         parameter.name
                     ),
                 )
-                .with_rule(RuleId::GEN_01)
+                .with_rule(
+                    if parameter.kind == crate::generic::TypeParameterKind::Type {
+                        RuleId::GEN_01
+                    } else {
+                        RuleId::GEN_06
+                    },
+                )
                 .with_help(help),
             );
             return None;
@@ -300,7 +645,7 @@ impl BodyChecker<'_> {
             .as_ref()
             .and_then(|bound| self.bound_protocol(bound))
         {
-            if let Some(reason) = self.unsatisfied(&solution, protocol) {
+            if let Some(reason) = self.unsatisfied(&solution, protocol, span) {
                 let protocol = self.program.classes[protocol.0 as usize].name.clone();
                 self.diagnostics.push(
                     Diagnostic::new(
@@ -388,11 +733,42 @@ impl BodyChecker<'_> {
         else {
             return Ok(class);
         };
+        if let Some(copy) = self.expected_copy.take()
+            && (copy == class
+                || self
+                    .program
+                    .class_copies
+                    .borrow()
+                    .copy(copy)
+                    .map(|made| made.root)
+                    == Some(class))
+        {
+            self.program.make_class_copies();
+            return Ok(copy);
+        }
         let name = generic.instance.name.clone();
+        let given = (arguments, keywords);
         let solved = match self.program.method(class, "__init__") {
-            Some(init) => self.solve(init, 1, &generic.parameters, arguments, keywords),
+            // The first overload of `__init__` that takes the arguments gives the copy
+            // (ADR-0141).
+            Some(init)
+                if let Some(types) = self.copy_from_overloads(
+                    (class, &generic.parameters),
+                    init,
+                    &name,
+                    given,
+                    span,
+                ) =>
+            {
+                types
+            }
+            Some(init) => {
+                let signature = self.program.signatures[init.0 as usize].clone();
+                self.solve(&signature, 1, &generic.parameters, given)
+            }
             None => vec![None; generic.parameters.len()],
         };
+        let solved = crate::generic::with_defaults(&generic.parameters, solved);
         let mut types = Vec::new();
         for (parameter, solution) in generic.parameters.iter().zip(solved) {
             match self.type_argument(parameter, solution, &name, span) {
@@ -405,6 +781,58 @@ impl BodyChecker<'_> {
         Ok(instance.class_id().unwrap_or(class))
     }
 
+    /// Returns `Class(...)` of a generic class checked as the copy of it `expected` is, so the
+    /// call takes the copy's type arguments where its own arguments give none, as
+    /// `defaultdict(list)` does where `defaultdict[str, list[int]]` is declared (GEN-19);
+    /// `None` for any other expression.
+    pub(super) fn class_call_expecting(
+        &mut self,
+        expression: &Expr,
+        expected: Option<&Type>,
+    ) -> Option<TypedExpr> {
+        let Expr::Call { function, .. } = expression else {
+            return None;
+        };
+        let Some(Type::Instance(copy)) = expected else {
+            return None;
+        };
+        // Inside the generic class's own body its own type is the class itself.
+        let root = {
+            let copies = self.program.class_copies.borrow();
+            match copies.copy(copy.id) {
+                Some(made) => made.root,
+                None if copies.roots.contains_key(&copy.id) => copy.id,
+                None => return None,
+            }
+        };
+        if self.class_a_call_makes(function) != Some(root) {
+            return None;
+        }
+        self.expected_copy = Some(copy.id);
+        let made = self.expression(expression);
+        self.expected_copy = None;
+        Some(made)
+    }
+
+    /// Returns the class a call of `function` makes an instance of, named alone or through
+    /// its module.
+    fn class_a_call_makes(&self, function: &Expr) -> Option<crate::typed::ClassId> {
+        if let Some(class) = self.class_named_by(function) {
+            return Some(class);
+        }
+        let Expr::Attribute {
+            value, attribute, ..
+        } = function
+        else {
+            return None;
+        };
+        let module = self.module_of(value)?;
+        match self.program.named(&module, &attribute.name) {
+            Some(super::import::Named::Class(class)) => Some(class),
+            _ => None,
+        }
+    }
+
     /// Checks `Class[arguments](...)`: a call of the copy of a generic class for the type
     /// arguments it is given (GEN-01, ADR-0028).
     pub(super) fn applied_class_call(
@@ -414,8 +842,11 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
-        if let Type::Instance(class) = self.annotation(function) {
-            return self.new_instance(class.id, arguments, keywords, span);
+        // A copy of a generic exception class is an exception class (GEN-12).
+        if let ty @ (Type::Instance(_) | Type::Exception(_)) = self.annotation(function)
+            && let Some(class) = ty.class_id()
+        {
+            return self.new_instance(class, arguments, keywords, span);
         }
         for argument in arguments {
             self.expression(argument);
@@ -427,7 +858,10 @@ impl BodyChecker<'_> {
 /// Solves `parameters` from each pair of a parameter's type and its argument's: the parameters
 /// of each definition apart, as a method of a generic class with type parameters of its own has
 /// two (GEN-09).
-fn solve_each(parameters: &[TypeParameter], pairs: &[(Type, Type)]) -> Vec<Option<Type>> {
+pub(super) fn solve_each(
+    parameters: &[TypeParameter],
+    pairs: &[(Type, Type)],
+) -> Vec<Option<Type>> {
     let mut solved = vec![None; parameters.len()];
     let mut owners: Vec<Span> = Vec::new();
     for parameter in parameters {
@@ -451,4 +885,34 @@ fn solve_each(parameters: &[TypeParameter], pairs: &[(Type, Type)]) -> Vec<Optio
         }
     }
     solved
+}
+
+/// Returns true when `ty` names one of `parameters`.
+fn names_any(ty: &Type, parameters: &[TypeParameter]) -> bool {
+    let mut found = false;
+    ty.visit(&mut |each| {
+        found |= matches!(each, Type::Parameter(parameter) if parameters.contains(parameter));
+    });
+    found
+}
+
+/// Returns true when `ty` names the type parameter `parameter`.
+fn names_parameter(ty: &Type, parameter: &TypeParameter) -> bool {
+    let mut found = false;
+    ty.visit(&mut |each| {
+        if let Type::Parameter(named) = each
+            && named.owner == parameter.owner
+            && named.index == parameter.index
+        {
+            found = true;
+        }
+    });
+    found
+}
+
+/// Returns true for the parameter a protocol in a parameter's type makes, which stands for
+/// the protocol when no other type is given (GEN-17).
+fn stands_for_a_protocol(parameter: &TypeParameter) -> bool {
+    matches!(&parameter.bound, Some(Type::Instance(bound)) if bound.protocol)
+        && parameter.default == parameter.bound
 }

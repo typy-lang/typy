@@ -19,6 +19,9 @@ impl BodyChecker<'_> {
         name: &str,
         span: Span,
     ) -> TypedExpr {
+        if let Some(refused) = self.refused_placed_value(function, name, span) {
+            return refused;
+        }
         if self.program.generic(function).is_some() {
             return self.error(
                 Diagnostic::new(
@@ -35,6 +38,33 @@ impl BodyChecker<'_> {
                 )),
                 span,
             );
+        }
+        let signature = &self.program.signatures[function.0 as usize];
+        // Where its signature is wanted, the value keeps its parameters' names, kinds and
+        // defaults (GEN-06).
+        if self.value_context == super::ValueContext::Signed
+            && !signature
+                .parameters
+                .iter()
+                .any(|parameter| parameter.kind.is_variadic())
+        {
+            let ty = super::nested_function::signed_callable(signature);
+            self.program.valued.insert(function);
+            return Self::typed(TypedExprKind::FunctionValue(function), ty, span);
+        }
+        let ty = Type::Callable {
+            parameters: signature
+                .parameters
+                .iter()
+                .map(|parameter| parameter.ty.clone())
+                .collect(),
+            returns: Box::new(signature.returns.clone()),
+        };
+        // Held as `Any` or `object`, the value needs no `Callable` spelling: a call through it
+        // binds as a call by name does (ADR-0128).
+        if self.value_context == super::ValueContext::Open {
+            self.program.valued.insert(function);
+            return Self::typed(TypedExprKind::FunctionValue(function), ty, span);
         }
         if let Some(refused) = self.refused_variadic_value(function, name, span) {
             return refused;
@@ -56,14 +86,7 @@ impl BodyChecker<'_> {
                 span,
             );
         }
-        let ty = Type::Callable {
-            parameters: signature
-                .parameters
-                .iter()
-                .map(|parameter| parameter.ty.clone())
-                .collect(),
-            returns: Box::new(signature.returns.clone()),
-        };
+        self.program.valued.insert(function);
         Self::typed(TypedExprKind::FunctionValue(function), ty, span)
     }
 
@@ -76,10 +99,14 @@ impl BodyChecker<'_> {
         name: &str,
         span: Span,
     ) -> Option<TypedExpr> {
+        // `*args: P.args, **kwargs: P.kwargs` make the value a `Callable[P, R]`; only `P`
+        // makes the type of a variadic parameter a type parameter (GEN-06).
         let parameter = self.program.signatures[function.0 as usize]
             .parameters
             .iter()
-            .find(|parameter| parameter.kind.is_variadic())?;
+            .find(|parameter| {
+                parameter.kind.is_variadic() && !matches!(&parameter.ty, Type::Parameter(_))
+            })?;
         let stars = if parameter.kind == ParameterKind::VarPositional {
             "*"
         } else {
@@ -118,7 +145,7 @@ impl BodyChecker<'_> {
             }
             return self.type_not_known_yet(class, name, span);
         };
-        if let Type::Callable { .. } = ty {
+        if let Type::Callable { .. } | Type::SignedCallable { .. } = ty {
             let callee = Self::typed(
                 TypedExprKind::Attribute {
                     object: Box::new(receiver),
@@ -163,16 +190,34 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        // A value that keeps its signature, and one of `Callable[P, R]`, bind otherwise
+        // (GEN-06).
+        let callee = match self.value_with_signature(callee, (arguments, keywords), span) {
+            Ok(call) => return call,
+            Err(callee) => callee,
+        };
         // Each caller calls only a value of a `Callable` type.
         let (parameters, returns) = callee.ty.callable_parts().map_or_else(
             || (Vec::new(), Type::Error),
             |(parameters, returns)| (parameters.to_vec(), returns.clone()),
         );
         if let Some(keyword) = keywords.first() {
-            for argument in arguments
+            // `**kwargs: P.kwargs` passed on is no value to check here (GEN-06).
+            let passed_on = |each: &&Keyword| {
+                each.name.is_none()
+                    && matches!(&each.value, Expr::Name { id, .. }
+                        if self.names_specification_part(id))
+            };
+            let values: Vec<&Expr> = arguments
                 .iter()
-                .chain(keywords.iter().map(|each| &each.value))
-            {
+                .chain(
+                    keywords
+                        .iter()
+                        .filter(|each| !passed_on(each))
+                        .map(|each| &each.value),
+                )
+                .collect();
+            for argument in values {
                 self.expression(argument);
             }
             // `**` binds by the names of the function the value holds, which its `Callable`
@@ -241,12 +286,7 @@ impl BodyChecker<'_> {
             .enumerate()
             .map(|(position, (argument, parameter))| {
                 let value = self.expression_expecting(argument, Some(parameter));
-                self.expect(
-                    &value,
-                    parameter.clone(),
-                    &format!("argument {}", position + 1),
-                );
-                value
+                self.expected(value, parameter, &format!("argument {}", position + 1))
             })
             .collect();
         Self::typed(

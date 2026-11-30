@@ -41,8 +41,9 @@ impl FunctionLowerer<'_> {
                 self.call_runtime(RuntimeFunction::TypeText, vec![lowered.value], span)
             }
             TyirType::EXCEPTION => self.exception_text(lowered, false, span),
-            // The object's type writes it, as `str` does in CPython (TYP-14).
-            TyirType::UNION => {
+            // The object's type writes it, as `str` does in CPython (TYP-14); a structure
+            // class's `__str__` writes its objects (FFI-11).
+            TyirType::UNION | TyirType::OPEN | TyirType::CDATA => {
                 let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);
                 self.call_runtime(RuntimeFunction::ObjectStr, vec![object], span)
             }
@@ -57,7 +58,6 @@ impl FunctionLowerer<'_> {
             | TyirType::NOT_IMPLEMENTED
             | TyirType::ITERABLE
             | TyirType::TEXT_FILE
-            | TyirType::CDATA
             | TyirType::FUNCTION => {
                 let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);
                 self.call_runtime(RuntimeFunction::ObjectRepr, vec![object], span)
@@ -97,7 +97,10 @@ impl FunctionLowerer<'_> {
             self.tag_switch(lowered, TyirType::STR, span, |this, _, slot| {
                 this.repr_of(slot, span)
             })
-        } else if lowered.ty == TyirType::UNION {
+        } else if matches!(
+            lowered.ty,
+            TyirType::UNION | TyirType::OPEN | TyirType::CDATA
+        ) {
             let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);
             self.call_runtime(RuntimeFunction::ObjectRepr, vec![object], span)
         } else if let TyirType::Object(id) = lowered.ty

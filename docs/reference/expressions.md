@@ -15,9 +15,9 @@ order.
 | Comparisons between values of one type and between `int` and `float`, chained | EXP-06 |
 | `in` and `not in` on `str`, `bytes`, `list`, `tuple`, `dict` and `set` | EXP-07 |
 | `is` and `is not` when one side is `None`, both are `bool` or `bool \| None`, or both are instances or type objects | EXP-08 |
-| `and` and `or` with operands of one type | EXP-09 |
+| `and` and `or` with operands of one type, and of any types in a condition or under `not`; see [Conditions](#conditions) | EXP-09 |
 | Truth tests of numbers, strings, containers, optional values and instances | EXP-10 |
-| `x if c else y` with branches of one type | EXP-11 |
+| `x if c else y` with branches of one type, or of the type declared where it goes, such as `[]` for a `list[int]` or two members of a union | EXP-11 |
 | List, set and dict comprehensions, each with its own scope | EXP-12 |
 | `*iterable` and `**mapping` as comprehension elements, from the Python floor 3.15 | EXP-23 |
 | `*iterable` in list, set and tuple displays and `**dict` in dict displays | EXP-17 |
@@ -99,6 +99,31 @@ stored in a variable that it calls, such as a
 recursive one inside a function, holds itself through the variable's
 cell: a reference cycle that cycle collection frees in 1.0 (MEM-06).
 
+## Conditions
+
+`and` and `or` give one of their operands, so where the result is a
+value they take operands of one type (EXP-09). Where only the result's
+truth is read, in the test of an `if`, an `elif`, a `while`, an
+`assert`, a conditional expression or a comprehension's `if`, or under
+`not`, the operands may be of any types whose truth can be tested: each
+is tested in turn, and the first that decides stops the test, as in
+CPython. A test of an optional operand narrows it for the operands after
+it and for the branch it guards:
+
+<!-- typy-expect: accepted -->
+```python
+def first_word(text: str | None, words: list[str]) -> str:
+    if text and words and text in words:
+        return text.upper()
+    return "none"
+
+
+print(first_word("a", ["a"]), first_word(None, []))
+```
+
+Written as a value, `found = text and words` is E0303; test the operands
+with `if` instead.
+
 ## Generator expressions
 
 A generator expression, `(element for target in source if condition)`,
@@ -146,7 +171,19 @@ print({**defaults, "size": "large"})
 
 The values unpacked must have the type of the display's other items, or
 be held alike, such as `int` values in a `list[int | None]`, E0409. A
-tuple display with `*` is a `tuple[T, ...]`. For unpacking in a call, see
+tuple display with `*` is a `tuple[T, ...]`, unless each value it unpacks
+is a tuple of a fixed number of items: then it is such a tuple too, with
+their items in their places, as mypy types it. Each tuple unpacked is
+evaluated once:
+
+<!-- typy-expect: accepted -->
+```python
+pair = (1, "a")
+row = ("x", *pair, 2.5)
+print(row, row[1] + 1, row[3] * 2)
+```
+
+For unpacking in a call, see
 [Unpacking in a call](functions.md#unpacking-in-a-call).
 
 ## Example
@@ -166,7 +203,8 @@ print("big" if max(numbers) > 5 else "small", "" or "default")
 ```
 
 `**` is refused when CPython's result could have another type, such as a
-`float` for a negative exponent:
+`float` for a negative exponent; `int ** int` of any exponent, typed
+`int | float`, is planned for 0.14 (EXP-27):
 
 <!-- typy-expect: rejected E0302 at 3:15 -->
 ```python

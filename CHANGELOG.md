@@ -6,6 +6,795 @@ All notable changes to TyPy are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-11-30
+
+### Added
+
+- `--sanitize address` builds with the runtime built with AddressSanitizer,
+  which reports a double free, a use after free and the memory a program
+  leaks through C, at the program's Python lines with `-g` (CLI-35,
+  ADR-0169). It builds for the host's Linux target with the GNU C library,
+  and the Linux release archive now ships that runtime. macOS is planned
+  for 1.0 (CLI-39).
+- `-g` writes DWARF debug information whose lines are the program's Python
+  lines, so gdb and lldb stop at `app.py:7` or at a function's name, show
+  each frame's Python line, and print the function's variables (CLI-34,
+  ADR-0168). `-C debuginfo=1` writes the lines only, and `0`, the default,
+  nothing. `--release -g` keeps the debug information a release build
+  otherwise leaves out.
+- `-C inline-runtime=yes` links the runtime into the program as LLVM
+  bitcode, so the optimiser inlines it (CLI-31, ADR-0167). The benchmark
+  programs run 1.10 times as fast as the geometric mean, and a build takes
+  about three seconds longer. It is off by default, and each runtime
+  archive now ships with its bitcode, `libtypy_runtime.bc`.
+- `typy bind HEADER...` writes a Python module of `ctypes` declarations for
+  the functions, structures, unions, enumerations, typedefs and constants of
+  C headers (FFI-07, ADR-0166). It runs `cc -E` over the headers, with `-I`
+  and `--define`, and the module loads the library `--library` names. A
+  declaration with no `ctypes` form, such as a variadic function, is left
+  out with the new warning W0701; a header the preprocessor refuses is the
+  new error E0704.
+- `ctypes.CFUNCTYPE` callbacks (FFI-06, ADR-0165). A function of the program
+  made into a callback, such as a comparison for `qsort`, is called by C
+  through a C function TyPy writes when it builds the program, with the
+  conversions of its prototype; an exception it raises is written as
+  CPython writes it. A function pointer object can be called, kept in a
+  structure's field and passed, and a name bound to a `CFUNCTYPE` or
+  `POINTER` class annotates a parameter. A callback of a closure, a bound
+  method or a function value is planned for 1.0 (FFI-16).
+- Libraries and C functions as values (FFI-09, ADR-0164). A library a
+  `ctypes` declaration loads can be stored, passed, compared, copied and
+  printed as CPython writes it, and `_name` reads its name. A parameter
+  annotated `ctypes.CDLL` takes any library, and calls a function that every
+  library of the program declares alike. `libc.abs` read without a call is a
+  `_FuncPtr` value, which you can pass where a `Callable` is expected; a
+  function whose parameters take values of several types, such as
+  `c_void_p`, needs the `Callable` type of its context (E0203).
+  `print(libc)` runs, where it was E0201.
+- The rest of `ctypes` structures, with CPython 3.15's layouts and results
+  (FFI-11, ADR-0163): `ctypes.Union` subclasses; bit fields, laid out as GCC
+  lays them out, or as Microsoft's compiler does with `_layout_ = "ms"`; a
+  structure derived from another, whose objects stand where the base's do;
+  `_fields_` assigned after the class statement, so a structure holds a
+  pointer to its own class; `_pack_`, which warns as CPython 3.14 does without
+  `_layout_`, `_align_` and `_anonymous_`; and methods, properties, static and
+  class methods, class variables, `__init__`, `__repr__` and `__str__` in a
+  structure class, with `super()` to the base. The other special methods, a
+  member a derived class defines again and a method held as a value are
+  planned for 1.0 (FFI-16).
+- More of `ctypes`, with CPython's results and messages (FFI-10,
+  ADR-0162): the character types `c_char`, `c_wchar` and `c_wchar_p`,
+  `ctypes.ArgumentError`, `create_string_buffer`, `cast`, `addressof`,
+  `byref` held as a value and with an offset, and assigning a pointer's
+  `contents`. Pointers to and arrays of pointers and arrays, and arrays
+  whose length the program knows only when it runs, which are the same
+  class as one written with that length. Slices of arrays and pointers.
+  A `c_char_p` or `c_wchar_p` parameter takes an array of its characters.
+  A structure's field of `c_char` or `c_wchar` items reads and takes
+  `bytes` or a `str`, and the length of an array in a declaration may be
+  a name declared `Final`. `ctypes` classes are values, `type()` gives
+  them, `isinstance` tests them and annotations name them, and `sizeof`,
+  `pointer`, `cast`, `CDLL` and the other functions are values. The other
+  names of `ctypes` and assigning a slice of an array are planned for 1.0
+  (FFI-16); `pythonapi` and the other names that reach CPython's C API
+  are E0202.
+- `binascii.b2a_uu`, `a2b_uu`, `b2a_qp`, `a2b_qp` and `crc_hqx`, the
+  uuencode and quoted-printable codecs and the CRC-CCITT, with CPython's
+  results (LIB-31).
+- The functions, methods and parameters Python 3.13 and 3.14 add to the
+  modules written in Python, each from the Python floor that adds it:
+  `base64.z85encode` and `z85decode`; `heapq.heapify_max`,
+  `heappush_max`, `heappop_max`, `heappushpop_max` and `heapreplace_max`;
+  `date.strptime` and `time.strptime`; `strict` of `itertools.batched`;
+  `os.path.isdevdrive`; `re.PatternError`; and `PurePath.full_match`,
+  `pathlib.UnsupportedOperation`, `follow_symlinks` of `Path.is_dir` and
+  `Path.is_file`, `newline` of `Path.read_text` and `recurse_symlinks` of
+  `Path.glob` and `Path.rglob`; and `statistics.kde` and `kde_random`.
+  Under an earlier floor each is E0425, which names the floor that adds it
+  (LIB-32). `copy.replace` and `warnings.deprecated` of Python 3.13 are
+  planned for 1.0 with what Python 3.15 adds (LIB-51).
+- Template strings, `t"Hi {name}!"`, from the Python floor 3.14, which
+  make a `string.templatelib.Template` with CPython's `strings`,
+  `interpolations`, `values`, iteration and `+`, and the module
+  `string.templatelib` with `Template`, `Interpolation` and `convert`
+  (LEX-12, ADR-0160).
+- `AUTHORS.md` and the Authors page credit TyPy's contributors and the
+  Python community it rests on, and invite Python's contributors to add
+  their names. The About page tells how TyPy began.
+- Classes derived from `typing.TypedDict`, with `total`, `Required`,
+  `NotRequired` and, from the Python floor 3.13, `ReadOnly`: a value is a
+  plain dict, made by calling the class with each key by keyword or by a
+  dict display where the class is declared, and each key named by a `str`
+  literal reads and takes a value of its own type (TYP-32, ADR-0157). The
+  functional form, generic `TypedDict` classes and `**` in a call of one
+  are planned for 1.0 (TYP-41).
+- Enum members annotated, `X: int = 1`, assigned with several targets,
+  `A = B = 2`, or a tuple of names, `C, D = 3, 4`, and `auto(value)`; an
+  `IntEnum` member written as a `str` that `int()` reads; `_ignore_` and
+  `_order_`. A `_sunder_` member name, and an `IntEnum` `str` that
+  `int()` does not read, are E0404 with CPython's `ValueError` (CLS-47).
+- Flag members of several bits and of `0`, which `|` of their bits, `~`
+  and a call of the class give, and which a loop over the class does not
+  list; `re.RegexFlag.NOFLAG` is the member of value `0` (CLS-47).
+- Enum classes derived from `str` or `int` and `Enum`, which compute as
+  their values and show as `Class.NAME`; `@unique`, which refuses aliases
+  with CPython's `ValueError`; `_missing_`; and enum classes derived from
+  an enum class without members, which inherit its methods (CLS-47).
+- `TypeGuard[T]` and `TypeIs[T]` of a list, a set, a dict or a
+  `tuple[T, ...]`, which narrow an `object` or `Any` variable by a test of
+  its items, and as the result of a method, which narrows its first
+  argument after `self` or `cls` (TYP-37, ADR-0159). A guard's parameter
+  that never holds the container as the same object, such as
+  `list[object]` for `list[str]`, and a guard of a protocol are E0202.
+- `typing.Self` in a static method, in a generic or a protocol class, in
+  the annotation of an attribute or a variable, and inside another type,
+  such as `list[Self]`. A plain `Self` read through a derived class gives
+  that class; inside another type it gives the class that declares it
+  (TYP-36, ADR-0158). `Self` outside a class is E0435.
+- A nested function without a result annotation returns what its `return`
+  statements give where its `def` runs. A generator, one that calls
+  itself, one with type parameters of its own and one that reads a
+  variable assigned after its `def` keep the annotation, E0204 (TYP-33).
+- `datetime.datetime.utcnow` and `datetime.datetime.utcfromtimestamp`,
+  each with the `DeprecationWarning` CPython gives, for the line that
+  calls it (LIB-38).
+- `warnings`: `warn`, `warn_explicit`, `filterwarnings`, `simplefilter`,
+  `resetwarnings`, `catch_warnings`, `showwarning`, `formatwarning` and
+  `WarningMessage`, with CPython's default filters, actions and text on
+  standard error. `stacklevel=2` names the line of the caller of the
+  function that warns (LIB-38, ADR-0156); a larger or computed
+  `stacklevel` and `skip_file_prefixes` are planned for 1.0 (LIB-50).
+- The warning categories `Warning`, `UserWarning`, `DeprecationWarning`,
+  `PendingDeprecationWarning`, `SyntaxWarning`, `RuntimeWarning`,
+  `FutureWarning`, `ImportWarning`, `UnicodeWarning`, `BytesWarning`,
+  `ResourceWarning` and `EncodingWarning` are built-in exception classes
+  with CPython's bases, where each was E0202 (LIB-38).
+- `copy` gives `copy.copy`, `copy.deepcopy` and `copy.Error` for a value
+  of any type, with CPython 3.15's results: an instance is made of its
+  class without `__init__`, a deep copy keeps shared objects shared and
+  ends at a cycle, and `deepcopy` takes a `memo`. A class may define
+  `__copy__` and `__deepcopy__`, which return the class or `Self`. An
+  enum member, a compiled pattern, a match and a `Fraction` are their
+  own copies, and a generator, a file, a module or a `ctypes` value that
+  holds a pointer raises CPython's error. `copy.replace` comes with
+  LIB-32 (LIB-33, ADR-0152).
+
+- A `string.Template` subclass may give its own `idpattern`,
+  `braceidpattern`, `flags` or `pattern`, as in CPython (LIB-35).
+
+- `Path.glob`, `Path.rglob` and `PurePath.match` take shell patterns, with
+  `**`, sets and `case_sensitive`, as CPython 3.15 does (LIB-35).
+
+- `time.strptime` and `datetime.strptime` read a time from text by a
+  format, as CPython 3.15 does in the C locale, with CPython's errors
+  for text that does not match and for a bad directive (LIB-35).
+
+- `re` gives CPython's regular expressions, written in typed Python that
+  CPython also runs: `compile`, `search`, `match`, `fullmatch`,
+  `findall`, `finditer`, `split`, `sub`, `subn`, `escape` and `purge`,
+  the flags and `RegexFlag`, and `Pattern[T]` and `Match[T]` for `str`
+  and `bytes`, with CPython 3.15's matches, groups, errors and
+  `re.DEBUG` printout. A group that may not match is `Any`, as typeshed
+  types it. `re.PatternError` and `re.prefixmatch` come with LIB-32, and
+  `\N{name}` in a pattern is planned for 0.14 (LIB-35, LIB-44,
+  ADR-0151).
+
+- `pathlib` gives `PurePath`, `PurePosixPath`, `Path` and `PosixPath`,
+  written in typed Python that CPython also runs: joining, splitting and
+  renaming paths, the tests of the kind of a file, listing and walking
+  directories, reading and writing files, and making, renaming and
+  removing entries, with CPython 3.15's results and errors. `glob` and
+  `match` come with `re`; the paths of Windows, `Path.open`, `stat`,
+  `chmod`, `copy`, `move` and the rest are planned for 0.14 (LIB-35,
+  LIB-43, ADR-0150).
+
+- `import os` gives `os.path`, `os.fspath`, `os.PathLike` and the
+  separators; `os.path` gives CPython's functions of POSIX paths for
+  `str`, `bytes` and path objects, with CPython 3.15's results and
+  errors. Every other name of `os`, such as `os.listdir`, names the
+  release that gives it, 1.0 (LIB-35, LIB-42, ADR-0149).
+
+- A class may define `__fspath__`, which `os.fspath`, `os.path` and
+  `open` call, and its instances are held where `os.PathLike[str]` is
+  declared; `open` also takes a `bytes` path, read as `os.fsdecode`
+  reads it (CLS-53).
+
+- `datetime` gives `date`, `time`, `datetime`, `timedelta`, `tzinfo` and
+  `timezone`, written in typed Python that CPython also runs and typed
+  as typeshed types them, with CPython 3.15's arithmetic, ISO 8601
+  parsing, formatting and messages; `strptime` comes with `re` and
+  `utcnow` with `warnings`, both in 0.13 (LIB-35, LIB-38).
+
+- An override may take parameters after its base method's, each with a
+  default or as `*args` or `**kwargs`, as `datetime.isoformat(sep=...)`
+  overrides `date.isoformat()`; a call through the base leaves them to
+  their defaults (CLS-52, ADR-0148).
+
+- A class variable declared `ClassVar[T]` without a value is assigned at
+  module level after its class, as `date.min = date(1, 1, 1)`; a read
+  before that raises `AttributeError` as in CPython (CLS-51, ADR-0147).
+
+- `fractions` gives `Fraction`, written in typed Python that CPython
+  also runs and typed as typeshed types it, with CPython 3.15's parsing,
+  arithmetic, hashing and formatting (LIB-35).
+
+- A class may define `__float__`, `__int__`, `__round__`, `__floor__`,
+  `__ceil__`, `__trunc__`, `__divmod__`, `__rdivmod__` and `__format__`,
+  which `float()`, `int()`, `round()`, `math.floor`, `math.ceil`,
+  `math.trunc`, `divmod()`, f-strings and `format()` call as CPython
+  does, also through `Any` but in `math` (CLS-50, ADR-0146).
+
+- `collections` gives `deque`, `defaultdict`, `Counter` and
+  `OrderedDict`, written in typed Python that CPython also runs and
+  typed as typeshed types them; `ChainMap`, `UserDict`, `UserList`,
+  `UserString` and `namedtuple` are planned for 0.14 (LIB-35, LIB-41).
+
+- A call of a generic class where a copy of it is declared makes that
+  copy, so `groups: Table[str, list[int]] = Table(list)` is accepted
+  where no argument gives the key type; a built-in type such as `list`
+  passed as a `Callable[[], list[int]]` makes an empty `list[int]`
+  (GEN-19, ADR-0144).
+
+- A class may derive from `dict[K, V]` or `list[T]`: its instances are
+  dicts or lists, with the built-in's methods, `__init__`, `__missing__`
+  and methods of its own; `d[key]` and `d[key] += 1` call `__missing__`
+  also where the dict is declared as a `dict` (CLS-48). The class may
+  define the built-in's methods and operators again, such as `update`,
+  `copy`, `__or__` and `__repr__`; an instance of one that does is held
+  only as its class, `Any`, `object` or an iterable, and one of a class
+  that does not where the built-in is declared (CLS-49, ADR-0145).
+
+- `itertools`, written in typed Python that CPython also runs: `count`,
+  `cycle`, `repeat`, `accumulate`, `batched`, `chain`, `compress`,
+  `dropwhile`, `filterfalse`, `groupby`, `islice`, `pairwise`,
+  `starmap`, `takewhile`, `tee`, `zip_longest`, `product`,
+  `permutations`, `combinations` and `combinations_with_replacement`, as
+  CPython's classes and typed as typeshed types them, so
+  `product([1], "ab")` gives `tuple[int, str]` rows (LIB-35).
+
+- An `Any` value passes where a type parameter is declared, as in
+  `def first[T](rows: list[Any]) -> T`, and each copy of the generic
+  function or class converts it to its own type (TYP-25, ADR-0142).
+
+- An overload of `__init__` whose `self` names a copy of its generic
+  class, such as `self: "Pairs[tuple[A, B]]"` or `self: "Counter[int]"`,
+  makes that copy for the calls it takes (TYP-35, ADR-0141). A
+  constructor overload solves the class's type parameters with its own,
+  so a `lambda` typed by the class's parameter reads the argument that
+  gives it.
+
+- A keyword-only overload parameter fits an implementation parameter
+  that takes it by position or by keyword, and an overload's `*args` or
+  `**kwargs` fits the implementation's by their item types (TYP-29).
+
+- `and` and `or` with an `Any` operand give an `Any` value, the operand
+  that decides, as CPython gives it (TYP-25).
+
+- An overload's positional-only parameter is taken by the
+  implementation's positional parameter in its place, whatever its name,
+  or by `*args`, so overloads per number of values, as typeshed writes
+  them, fit an implementation that takes `*values` (TYP-29, ADR-0140).
+
+- `@overload` in every form (TYP-35, ADR-0137): on static, class and
+  special methods, inside functions and blocks, with a decorated
+  implementation, with type parameters on the overloads and the
+  implementation, in generic classes and protocols, on a method a derived
+  class overrides, and in calls that unpack with `*` or `**`. A generic
+  implementation runs as a copy for each overload with that overload's
+  parameter types, so a test such as `key is None` leaves out the code
+  for the other overloads (ADR-0138).
+
+- `key` for `bisect_left`, `bisect_right`, `bisect`, `insort_left`,
+  `insort_right` and `insort` of `bisect`, and for `merge`, `nlargest`
+  and `nsmallest` of `heapq`, as CPython gives it; the items need no
+  order of their own (LIB-27).
+
+- A `lambda`, or a built-in function such as `len`, passed for a
+  `Callable` whose result is a type parameter gives that parameter its
+  type, as in `mapped(words, len)` or `nlargest(2, words, key=lambda
+  word: len(word))` (GEN-01, ADR-0139).
+
+- Generic exception classes, `class Failure[T](Exception):`, raised and
+  caught as in CPython; `except Failure as error:` binds some copy of the
+  class (GEN-12, ADR-0136).
+
+- `isinstance(x, Box)` and `case Box(...)` with a generic class narrow
+  `x` to some copy of `Box`, whose members not typed by a type parameter
+  keep their types and whose others are `Any` values (GEN-14,
+  ADR-0135). A generic dataclass derived from a dataclass gets its
+  comparison methods.
+
+- Protocols in full (GEN-17, ADR-0134): properties, static methods, class
+  methods, class variables and defaults in a protocol; a protocol named
+  in its own methods' signatures; assigning an attribute through a
+  protocol value; a class derived from a protocol, which inherits its
+  methods with bodies; and values of built-in types that have a
+  protocol's members, such as `size([1, 2])` with `def size(item:
+  HasLen)` or `word: Upper = "abc"`.
+
+- Type parameters in the places 0.12 refused them (GEN-16, ADR-0133): a
+  method that overrides or is overridden by one with other type
+  parameters or none, in a generic class or not, fitted to each copy a
+  call through the base makes; a class method with type parameters
+  called through an instance; a special method, copied for the values
+  an operator, a subscript or `in` passes, so `R(1) + "a"` gives a
+  `list[str]`; and a property, or a special method no operator passes a
+  value to, whose type parameters take their defaults.
+
+- A class derived from a copy of a generic class, `class IntBox(Box[int])`,
+  inherits the generic class's class methods, and a dataclass derived from
+  a copy of a generic dataclass takes its fields (GEN-15).
+
+- Generic protocols, `class Getter[T](Protocol):`, satisfied by each class
+  whose members fit a copy such as `Getter[int]`; a call solves their type
+  arguments from the class it is given (GEN-13).
+
+- A default of a generic class's attribute whose annotation names a type
+  parameter of the class, such as `last: T | None = None`, shared by
+  every copy as CPython shares it (GEN-11, ADR-0132).
+
+- Type variable tuples, `def pack[*Ts](*args: *Ts) -> tuple[*Ts]`,
+  parameter specifications, `def call[**P, R](f: Callable[P, R], *args:
+  P.args, **kwargs: P.kwargs) -> R`, with `Concatenate`, and from the
+  Python floor 3.13 defaults of type parameters, `def first[T = int]`
+  (GEN-06, ADR-0131). A decorator that returns `Callable[P, R]` keeps the
+  names, keywords and defaults of the function it wraps.
+
+- `time`, `random` and `statistics`, written in typed Python that CPython
+  also runs, which reach the system's clocks, calendar and randomness
+  through the private module `_typy` (LIB-30, ADR-0130). `random` is
+  CPython's Mersenne Twister, seeded as CPython seeds it, so
+  `random.seed(42)` gives CPython's numbers; `statistics` sums exactly,
+  so each result is CPython's, an `int | float`. `time.strptime` is
+  planned for 0.13 with `re` (LIB-35).
+
+- `start`, `stop` and `step` of a range, and its `index` and `count` of
+  an `int`, with `ValueError: range.index(x): x not in range` as CPython
+  3.15 words it (LIB-40).
+- `count`, `find`, `rfind`, `index` and `rindex` of `bytes` and of a
+  bytearray take an `int` as the one byte it is, such as
+  `b"hello".find(108)`, with CPython's `ValueError` for one outside 0 to
+  255 (LIB-39).
+- `tuple.count` and `tuple.index` of a fixed tuple whose items have one
+  type, `int.bit_length`, `bit_count`, `to_bytes`, `as_integer_ratio` and
+  `int.from_bytes`, and `float.as_integer_ratio` and `is_integer`, with
+  CPython's results and errors (LIB-37).
+- An attribute of type `T | None`, such as `node.next`, narrows to `T`
+  after a test, as a variable does, and after the assignment of a value
+  that is not `None`, as mypy narrows it. A call does not end the
+  narrowing, so each read checks the value, and a read of an attribute a
+  call set back to `None` raises CPython's `AttributeError` or
+  `TypeError` (TYP-38, ADR-0124).
+- `typing.Any`: a value of any type, held as an `object` is. Any value
+  passes where `Any` is declared, and an `Any` value passes where another
+  type is declared through a test of its class, which raises `TypeError`,
+  such as `Any holds str, not int`, for a value of another type.
+  `isinstance` narrows it, and it does what every object does. An
+  attribute, a method, an operator and an ordering of an `Any` value, and
+  assigning an attribute of one, bind to the value's type when the program
+  runs, with CPython's `AttributeError` and `TypeError` for a type that
+  does not define them (TYP-25, ADR-0125). An item, an item assignment,
+  `len` and `in` of an `Any` value read a built-in collection by the items
+  it holds; a write through `Any` takes a value the collection's item kind
+  holds, and a display built where `Any` is expected holds `Any` items
+  (ADR-0126). A `for` loop, a comprehension, `yield from`, unpacking and
+  the builtins that take an iterable go over an `Any` value as its type
+  does, with CPython's `TypeError` for a value that is not iterable. A key
+  or a member that cannot be hashed raises CPython's `TypeError`. The
+  methods of a list, a tuple, a dict and a set run on an `Any` value as on
+  its type, with CPython's errors for other arguments. Orderings of `Any`
+  values, and `sort`, `sorted`, `min` and `max` of items that hold them,
+  compare as the values' types do, with CPython's `TypeError` for types
+  that do not order. `abs`, `int`, `float`, `round`, `divmod`, `chr`,
+  `ord`, `hex`, `oct`, `bin`, `range` and `format` take an `Any` value as
+  its type does, and so do an index and a slice bound. The operators of
+  lists, tuples, sets and dicts run on `Any` values as their types do,
+  an augmented one in place, and so does a slice; `set()`, `list()` and
+  `dict()` where `Any` is expected hold items of any type. `sum`, `dict`
+  and `reversed` of an `Any` value or of `Any` items, and `min` and `max`
+  of several values one of which is `Any`, run on the objects as CPython
+  3.14 runs them. Lists, tuples, sets and dicts whose item types differ by
+  `Any` compare and order item by item, and a tuple is found by its items
+  among the tuples a typed collection holds. `sort` with a `key` through
+  an `Any` value sorts the list by the keys, and reads `reverse` by its
+  truth, as CPython 3.12 and later do. An `Any` value passes where a list,
+  a set, a dict or a `tuple[T, ...]` of declared item types is expected:
+  the same object when typed code built it with those item types, and a
+  checked copy otherwise (ADR-0127). `Any` pairs update a dict of declared
+  types, and `dict` of them takes keyword arguments. `next` steps the
+  iterator an `Any` value holds. An `Any` value holding a function, a
+  nested function or a `lambda` is called as CPython calls it, each
+  argument converted to its parameter's type (ADR-0128), and so is one
+  holding a class, which makes an instance, or a method bound to an
+  instance; a class variable is read through an `Any` instance as through
+  a typed one.
+- Every other operation of an `Any` value (TYP-25, ADR-0129): a built-in
+  function, type, exception class or method held as `Any` is called with
+  its keywords; an exception class, an enum and a dataclass with field
+  factories held as `Any` are called as CPython calls them; an `Any` value
+  converts to a container of union items or fixed tuples, to a fixed
+  tuple and to a `Callable`; an `Any` argument converts where a builtin or
+  a method reads a typed one, such as the modulus of `pow`, `slice` or
+  `sep` of `split`; `sum` adds an instance through its class's `__add__`
+  or `__radd__`; `isinstance` and `issubclass` take classes held as `Any`;
+  `del`, slice assignment, `**` in a dict display and `%` formatting take
+  `Any` values; a `key` may be held as `Any`; a method of an `Any` value
+  takes unpacked arguments; `**` of two `int`s held as `Any` gives a
+  `float` for a negative exponent; and an `object` tested as a list, a
+  dict or a set is held as `Any`. A generic class held as `Any` raises
+  `TypeError` when called; call it by name.
+
+### Changed
+
+- A special method that no other requirement plans, such as `__post_init__`
+  of a dataclass, is refused naming TyPy 1.0 (CLS-65), where it named a
+  release after 1.0.
+- `import unittest`, `weakref` and `cmath` are refused with E0201 naming
+  1.0 (LIB-49, MEM-07, LEX-13), and `import threading`, `queue`,
+  `concurrent.futures` and `asyncio` naming 1.1 (LIB-46, FUN-21), where
+  they were E0206. The help of E0206 lists every module TyPy provides,
+  where it listed eight of them (LIB-08).
+- A name that `typing`, `collections.abc`, `types`, `dataclasses`, `abc`
+  or `enum` does not give in TyPy, read through the module, such as
+  `types.SimpleNamespace(a=1)`, is refused as `from types import
+  SimpleNamespace` is: E0425, listing the names the module gives, or
+  E0201 for a planned name. Before, it said the module is no value. A
+  module read as a value is shown with a name it gives, such as
+  `typing.Iterator`, where every module was shown with `Optional`.
+- `typing.TypeVar` and `Generic`, `int ** int` with an exponent that is not
+  a literal, `del` of a variable, and a codec or error handler held in a
+  variable are refused naming the release that brings them: 0.14 for the
+  first two (GEN-21, EXP-27) and 1.0 for the others (SMT-15, LIB-52).
+  `TypeVar` and `Generic` are now E0201, a planned feature, where they were
+  E0202.
+- Reading an attribute of a module held other than by a name, such as
+  through a class variable `parser = os.path`, is E0201, planned for 1.0
+  (MOD-19), where it was E0412.
+- A pattern that does not compile raises `re.PatternError`, as CPython
+  3.13 and later name the class; `re.error` names the same class
+  (LIB-32).
+- The forms of enum classes TyPy does not give yet, such as members of a
+  `float` or with `__init__`, are planned for 1.0 (CLS-64), where they
+  were planned for 0.13.
+- A string inside an annotation, such as `"Node" | None`, which is planned,
+  now says to write the whole annotation as one string, `"Node | None"`,
+  and that CPython 3.12 and 3.13 raise `TypeError` for a string beside `|`
+  in a signature or a class body (TYP-39).
+- `and` and `or` take operands of different types where only the result's
+  truth is read, in a condition or under `not`, as in
+  `if node and values:`; each operand is tested in turn. As a value, they
+  still take operands of one type, E0303 (EXP-09).
+- `re.sub`, `re.subn` and `re.split` give the `DeprecationWarning` of
+  Python 3.13 and later for `count`, `maxsplit` and `flags` passed by
+  position, and `os.path.commonprefix` the one of Python 3.15, each for
+  the line that calls it (LIB-38). As they warn for their caller, reading
+  one of them as a value is E0201, planned for 1.0 (LIB-50).
+- `type[E]` of an exception class, as an annotation and as the type of
+  `type(e)`, holds `E` or a class derived from it, as in mypy, where it
+  held any class, so `f(int)` of `def f(c: type[ValueError])` is refused
+  with E0404.
+- Reading `args` or `kwargs` of `*args: P.args, **kwargs: P.kwargs` as a
+  value, such as `len(args)`, is E0201, planned for 1.0 (GEN-20), where it
+  was E0205, "`args` is not defined". Passing them on whole, as
+  `function(*args, **kwargs)`, works as before.
+- Each feature of standard Python that TyPy does not give yet now has a
+  release (ADR-0161). A program that uses one is refused with E0201, whose
+  message names the release and the requirement, such as "uses of the `@`
+  operator are planned for TyPy 1.0 (EXP-25)". The `@` operator, `...` as
+  a value, strings inside annotations, functions defined in a block of a
+  module, classes defined inside functions, the statements of a class
+  body, `__del__`, `__call__`, descriptors and the other special methods,
+  `except*`, `from module import *`, recursive type aliases and complex
+  numbers come in 1.0; `async` and threads in 1.1; several bases,
+  `__getattr__`, metaclasses, `type()` with three arguments and `doctest`
+  in 2.0, since they change how objects are laid out, which every 1.x
+  release keeps. These were E0202, or E0201 planned for a release after
+  1.0. E0202 remains
+  for what TyPy cannot compile with CPython's meaning, such as `eval`.
+
+- A library's export may no longer be named `stat`, `lstat`, `getcwd`,
+  `readlink`, `getenv`, `getuid`, `getpwnam_r`, `getpwuid_r`, `opendir`,
+  `readdir`, `closedir`, `mkdir`, `rmdir`, `unlink`, `rename` or `utimes`,
+  which the runtime now calls for `os.path` and `pathlib`; such a build
+  reports E0429. Give the export another name (FFI-05, LIB-35).
+- A branch under `isinstance(x, C)`, where `x` is an instance of a class
+  not related to `C`, is neither checked nor compiled, since a class has
+  one base; a mistake there is no longer reported (TYP-34).
+- A branch under `if x is None:` where `x` has a type without `None`,
+  or under `if x is not None:` where `x` is of type `None`, is neither
+  checked nor compiled, as a branch an `isinstance` test rules out; a
+  mistake there is no longer reported (TYP-34, ADR-0138).
+- A library's export may no longer be named `time`, `mktime`,
+  `strftime`, `tzset`, `nanosleep`, `clock_gettime`, `gmtime_r`,
+  `localtime_r`, `getrandom` or `getentropy`, which the runtime now calls
+  in the C library for `time` and `random`, or on macOS
+  `memset_pattern16`; such a build reports E0429. Give the export another
+  name (FFI-05, LIB-30).
+- A built-in held as a value no longer adds a frame of its own to a
+  traceback, as CPython adds none for it.
+
+- `dict.update` through an `Any` value words the error of an item that is
+  not iterable as CPython 3.14 and later do: `object is not iterable`, in
+  place of `cannot convert dictionary update sequence element #0 to a
+  sequence` (TYP-25).
+- `a or b` of an optional `a` and a `b` that is never `None` has the type
+  `a` holds, as mypy types it, so `(name or "none").upper()` and
+  `items or []` are accepted. A variable assigned such an `or` is no
+  longer optional, and assigning it `None` later is refused (TYP-38).
+
+### Fixed
+
+- A value of a union of scalars, such as the `float | int` that
+  `statistics.mean` returns, is formatted by its specification as the
+  member it holds formats it, so `f"{mean(times):.5f}"` gives CPython's
+  text, where it raised `TypeError: unsupported format string passed to
+  float.__format__` (TYP-14, LEX-07).
+- A container finds an item by its identity before `==`, as CPython does:
+  a NaN stored in a list, a tuple, a set or a dict is found where it is,
+  `[x] == [x]` holds, and a dict keeps one entry for a NaN key; an instance
+  whose `__eq__` is false is found too. `x == x` stays false for a NaN. Two
+  NaNs made apart have the same bits, so TyPy takes them for one value,
+  where CPython keeps them apart (EXP-07, ADR-0171).
+- A class body reads a class variable an earlier statement gave a value by
+  its bare name, as in `b = a + 1` or `doubled = [v * 2 for v in values]`,
+  as CPython does, where it said the name is not defined (CLS-11).
+- `str(object=value)` is `str(value)`, and `round` takes `number` and
+  `ndigits` by keyword, in any order, as in CPython, where they were
+  refused; `str` with `encoding` or `errors` is refused with `bytes.decode`
+  as what to use, where the message said CPython refuses it (LIB-01).
+- A `bool` has every method of an `int`, such as `True.bit_length()` and
+  `False.to_bytes(2, "big")`, as in CPython, where they were refused with
+  E0412 (DAT-19).
+- A float formatted with 15 to 17 significant digits rounds the exact value
+  of the double, as CPython does: `f"{1e23:.16g}"` gives
+  `9.999999999999999e+22` and `f"{1e-07:.17g}"` gives
+  `9.9999999999999995e-08`, where they gave `1e+23` and `1e-07` (DAT-02).
+- The `OverflowError` of a float power too large holds the arguments
+  `(34, 'Numerical result out of range')`, or `(34, 'Result too large')`
+  on macOS, the C library's text, as CPython's does, so its
+  `args` and `repr` agree with CPython's, where it held one string (EXC-08).
+- `any` and `all` over a generator, or any iterable that is not a list,
+  read one item at a time and stop at the first that decides, as CPython
+  does: the items after it are never made, the generator is closed, and
+  `any(n > 5 for n in itertools.count())` ends. They read every item first
+  before (LIB-02).
+- `reversed` of a `deque`, or of another class instance, is refused with
+  E0201 as planned for 1.0 with `__reversed__` (CLS-57), where it said the
+  deque cannot be iterated over. A `deque` iterates front first by `for`,
+  `list`, `sum`, `in` and comprehensions.
+- Releasing the last reference to a long chain of objects, such as 100000
+  instances linked through an attribute or 300000 nested lists, no longer
+  ends the program with a segmentation fault: the runtime frees the chain
+  on a stack of bounded depth, as CPython does (MEM-01, ADR-0170).
+- An override may name a parameter the base method takes by position only
+  as it likes, as CPython and type checkers allow, where it was refused
+  with E0404 (CLS-04).
+- An operation on a union that a nested function or a `lambda` captures,
+  such as `len(data)` of a `Sequence` parameter or `text.upper()` of a
+  `str | bytes` one, is checked member by member, as it is in the function
+  that holds the variable, where it was refused with E0404 or E0412
+  (TYP-14).
+- A variable passed to a generic function before it is assigned is
+  refused with E0306, as it is for any other function, where the program
+  ran and read a value no statement had assigned (TYP-12).
+- A checked `cast` to an optional union of object types, such as
+  `cast(str | bytes | None, value)`, holds the value as that union, where
+  the build stopped with an internal error (TYP-24).
+- `THIRD-PARTY-NOTICES.md` lists the standard library modules written from
+  CPython's source, under the PSF licence, beside the runtime files.
+- An attribute of what a call returns, such as `self.last().next = node`,
+  takes a value held as the optional it is declared, where the build
+  stopped with an internal error.
+- Each branch of a conditional expression takes the type declared where
+  its value goes, so `items: list[int] = [] if values is None else
+  list(values)` is accepted, where the empty display was refused with
+  E0410 (EXP-11). An `int` branch where `float` is declared is still
+  refused, since CPython keeps the value an `int`.
+- A method read as a value through a protocol parameter, or a parameter of
+  a type parameter bounded by a class, such as `measure = shape.area`,
+  takes the protocol's or the bound's parameters in every class the
+  function is compiled for, where `measure(2)` was refused with E0404 for
+  a class whose method also takes a parameter with a default
+  (GEN-04, ADR-0155).
+- A module of the program named like a standard library module is read
+  where CPython reads it (MOD-18, ADR-0154). A program's `sys.py`,
+  `os.py` or `time.py` is never imported, where TyPy imported it. One
+  named like a module that some CPython builds build in, such as `math.py`
+  or `warnings.py`, is refused with E0202, where `from math import tau`
+  read the program's file and `math.pi` the built-in module. One named
+  like a module written in Python, such as `random.py`, still takes the
+  standard module's place.
+- A generic function passes its `*args: *Ts` on to another, as
+  `pair(*values)`, where the call was refused with E0404 (GEN-06).
+- A tuple display that unpacks only tuples of a fixed number of items, such
+  as `("x", *pair, 2.5)`, is a tuple of a fixed number of items, here a
+  `tuple[str, int, str, float]`, as mypy types it, where it was refused
+  unless every item had one type (EXP-17).
+- A call of a generic class whose `__init__` takes a generic protocol in a
+  union, such as `source: Getter[T] | str`, solves `T` from the members of
+  the class given, where it was refused with E0404 (GEN-13).
+- A conditional expression whose branches have two types a declared union
+  holds, as in `value: int | str = 1 if flag else "a"`, is accepted, where
+  it was refused with E0305 (EXP-11).
+- A chain of comparisons with an operand that holds a union, such as
+  `0 < 1 == value` of an `int | str` `value`, is checked as its comparisons
+  joined by `and`, where it was refused with E0407 (TYP-14, EXP-06).
+- A range of 2**62 values or more, such as `range(2**64)`, is measured,
+  indexed, sliced and reversed as CPython does it: `len()` gives its
+  length up to `sys.maxsize` and raises `OverflowError` past it, and a
+  slice or `reversed()` works for any length. Before, `len()` and a slice
+  raised `OverflowError` from 2**62 values on, and `reversed()` gave no
+  values or wrong ones (DAT-17).
+- `in` on a range takes a `float`, found as the whole number it holds, and
+  a `bool`, found as the `int` it is, as in CPython: `4.0 in range(10)` is
+  `True` and `4.5 in range(10)` is `False`. Both were refused with E0407,
+  and a `float` held as `Any` was compared with each value of the range in
+  turn (DAT-17, EXP-07).
+- A private name of an enum class's body, such as `__secret`, is a class
+  variable and no member, as in CPython 3.11 and later, where it was a
+  member (CLS-44).
+- A named tuple that defines `__eq__` keeps the hash of its tuple, as
+  CPython's does, where `hash()` of it was refused (CLS-27).
+- A tuple of classes is a `tuple[type, ...]` or a `tuple[type, type]`, where
+  it was refused (CLS-12).
+- A module variable that holds a function value is called through its
+  module, as `helper.size("ab")`, where the call was refused (FUN-05).
+- An annotation through a dotted module, such as
+  `collections.abc.Sequence[int]` after `import collections.abc`, is
+  accepted, where it was E0202 (TYP-15).
+- `int(text, base=16)` gives the base by keyword, as CPython's `int` takes
+  it, where it was refused (LIB-01).
+- `bytes(source=...)` and `bytearray(source=...)` take their source by
+  keyword, as CPython does, where it was refused (LIB-02).
+- `dict(source)` and `dict(source, key=value)` of a dict whose keys are
+  `Any` keep the dict's value type, where they gave `dict[Any, Any]`
+  (TYP-25).
+- A named tuple given for a type parameter that stands alone, as in
+  `same(point)` of `def same[T](value: T) -> T`, solves it as its own
+  class, where the call was refused for the tuple of its fields (GEN-01).
+- A class variable a subclass's body gives again with a value of a type
+  its base's does not take is refused with E0402, as mypy refuses it,
+  where a method of the base read the base's value (CLS-25).
+- A class variable a subclass's body gives again, such as `delimiter = "%"`
+  in a subclass of `string.Template`, is read as the subclass's own
+  through `self` in a method of the base, where the base's value was read
+  (CLS-25).
+- A module checked after one whose look at its body made a copy of a
+  generic class, such as for the annotation `last: Box[str] | None`,
+  keeps its classes in its own module, where a later class variable,
+  such as `datetime`'s `timedelta.min`, was refused with E0425 (GEN-07).
+- Deleting a slice of a list or a `bytearray`, such as `del items[n:]`,
+  takes time for the items from the slice's start on, as CPython's does,
+  where it took time for the whole list, so deleting the last items
+  again and again grew with the square of the list's length (SMT-05).
+- `x += y`, and every other augmented assignment, on a variable a test
+  narrowed, such as a `str | None` known not to be `None` or an
+  `int | str` an `isinstance` test made an `int`, works on the narrowed
+  type, where the compiler stopped with E9001; a list is still changed in
+  place (TYP-07).
+- A call of a generic function whose parameter joins a type parameter with
+  a copy of a generic class, such as `given: S | Box[S]`, solves the type
+  parameter from either value, where it was refused with E0404 (GEN-01).
+- A `lambda` where a union with one `Callable` member is expected, such as
+  `str | Callable[[str], str]`, takes that `Callable`'s types, where it was
+  refused with E0203 (EXP-14).
+- An enum class may define `__repr__` and `__str__`, which replace the
+  ones `Enum` gives, where the class was refused with E0202 (CLS-44).
+- A method of a class over a constrained type parameter, such as
+  `class Text[S: (str, bytes)]`, reads an attribute typed `S` as each
+  constraint, so `self.value[:count]` and `self.value.find(other)`
+  compile, where the compiler stopped with E9001 or refused the body
+  with E0401 or E0412; a copy such as `Text[S]` named inside another
+  class over `S` is checked for each constraint too (GEN-02).
+- A call of an overloaded function with an `Any` value that more than one
+  overload takes runs the implementation and gives `Any`, where it took
+  the first overload and raised `TypeError` for a value of another's
+  type (TYP-25, TYP-29).
+- A `tuple[T, ...]` of instances of a class is held where one of a base's
+  instances is declared, so an override may return `tuple[Square, ...]`
+  for its base's `tuple[Shape, ...]`, where it was refused with E0404
+  (CLS-04).
+- A call that unpacks values of one member of the union its `*args`
+  takes, such as `os.path.join("/", *parts)` with `parts` a `list[str]`
+  or `total(*numbers)` for `*values: int | str`, compiles, where it was
+  refused with E0404 (EXP-17, GEN-17).
+- A generic function whose parameter joins a constrained type parameter
+  with a generic protocol, such as `p: S | PathLike[S]`, takes a value
+  of either and a parameter declared with the protocol, and its body
+  reads the protocol's members for each constraint, where calls were
+  refused with E0404 and the body with E0405 (GEN-17).
+- `min` and `max` of several values of a type that orders other than
+  `int`, `float` and `str`, such as `max(date(2024, 1, 2), today)` or
+  instances of a class with `__lt__`, compare them as `max([a, b])`
+  does, where they were refused with E0407 (LIB-01, CLS-07).
+- A class method that a derived class defines again is checked against
+  its base's: one that takes a parameter its base's does not accept is
+  refused with E0404, and one with more parameters, each with a default,
+  is called through an instance of the base, where both stopped the
+  compiler with an internal error (CLS-04, CLS-52).
+- A parameter of an optional union with a default other than `None`,
+  such as `zone: Zone | None | bool = True`, compiles, where a call that
+  left it out stopped the compiler with an internal error (TYP-14).
+- An exception held in a variable of the function it leaves, as in
+  `error = ValueError(...)` then `raise error`, is freed once handled,
+  where the traceback kept it alive (FUN-11).
+- A comparison method whose other operand is a union of values held
+  otherwise than as objects, such as `int | float | Grade`, compiles, and
+  `sorted` and `min` call it, where it stopped the compiler with an
+  internal error (CLS-07).
+- A program that calls an `Any` value and has a generic class whose
+  method makes a `lambda` or another function value compiles, where it
+  stopped the compiler with an internal error (TYP-25).
+- A view of a dict's items held as `Any` gives every pair, and `in` of a
+  view of its values tests every value, where they stopped short of the
+  entries a dict that had room for more held (TYP-25).
+- A copy of a generic class with `__eq__` or `__len__`, made for the type
+  parameters of another generic class that names it, is no longer
+  compiled, where it stopped the compiler with an internal error
+  (GEN-03).
+- An overload of `__init__` that takes the class's own type, such as
+  `other: "Bag[K, V]"`, gives the copy of the argument's type arguments,
+  and one whose `self` names a copy, such as `self: "Bag[str, V]"`,
+  takes the type parameters it leaves open from the other arguments
+  (TYP-35).
+- A generator expression in a method of a copy of a generic class whose
+  types hold a type parameter, a copy the checker reads and never runs,
+  is no longer compiled, where reading an attribute of `self` in it
+  stopped the compiler with an internal error (GEN-03).
+- A call of a class whose `__init__` has overloads is checked against
+  them, as a call of any other method is, and takes the first that
+  takes its arguments, where any call the implementation took was
+  accepted (TYP-29).
+- A call that leaves out a parameter declared `object` or `Any` with a
+  default other than `None`, such as `def f(x: object = 0)`, passes the
+  default as an object, where it stopped the compiler with an internal
+  error (TYP-23).
+- The result of an overload that is a container, such as `list[str]`,
+  and a cast to one, such as `cast(list[str], value)`, are tested by the
+  value's class, where they raised `TypeError: cast to list[str] found
+  list` (TYP-24, TYP-29).
+- A cast of the result of a call through a function value, such as
+  `cast(int, handler(2))`, compiles, where it stopped the compiler with
+  an internal error (TYP-24).
+- A union whose members are objects of one class, such as
+  `list[float] | list[int]` or the `Sequence[float] | Sequence[int]` a
+  parameter declares, holds a tag that names its member, so an item of a
+  `list[int]` is read as an `int`, where it was read as the bits of a
+  `float` (TYP-14).
+- An optional variable or attribute a tuple is unpacked into, as in
+  `first, count = pair()`, or a loop's optional target, is `None` when
+  its part of the value is, where a test of it for `None` was skipped and
+  the value read as a number (TYP-13).
+- A call that leaves out a parameter whose type is a union, such as
+  `x: float | int = 1.0`, in a module that also catches an exception,
+  compiles, where it stopped the compiler with an internal error (TYP-14).
+- Assigning an attribute read through another attribute, as in
+  `holder.child.left = Leaf()`, holds the value as the attribute's
+  `Leaf | None`, where it stopped the compiler with an internal error
+  (CLS-02).
+- `yield from` takes an instance of a class with `__iter__`, as a `for`
+  loop does, where it was E0411, and asks `iter()` of an `Iterator[T]`
+  source, so one that holds an instance of an iterator class steps its
+  `__next__`, where the program crashed (FUN-07, TYP-20).
+- A fixed tuple that holds an `object` compared with a tuple of other
+  types, and an `object` looked for in such a tuple, compare item by
+  item, where the program crashed (TYP-23).
+- Two lists, two dicts or two sets passed as `object` whose items are of
+  different types compare item by item, where the program crashed, and a
+  number is found among keys of another numeric type, so
+  `{1, 2} == {1.0, 2.0}` is `True` (TYP-23).
+- A format specification of a value held as `object`, as in
+  `f"{value:03}"`, formats it by its own type, where it raised
+  `TypeError: unsupported format string passed to int.__format__` (TYP-23).
+- `list.sort()` of items that have no order, such as dicts, `object` or
+  `Any` values, is E0407, as `sorted` of them is, where the program
+  stopped with `typy runtime: a list holds an object it cannot order`
+  (LIB-02).
+- `dict.get(key)` of a dict whose values are `object`, and `cast` of an
+  `object` to an optional type, such as `cast(str | None, value)`, give
+  the value or `None`, where they stopped the compiler with an internal
+  error (TYP-23, TYP-24).
+
 ## [0.12.0] - 2026-11-24
 
 ### Added
@@ -1985,7 +2774,8 @@ compiler needs glibc 2.39 or later and a C toolchain.
   non-ASCII text, checks that every requirement has a row in the test plan,
   and checks that every diagram is rendered from its source.
 
-[Unreleased]: https://github.com/typy-lang/typy/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/typy-lang/typy/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/typy-lang/typy/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/typy-lang/typy/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/typy-lang/typy/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/typy-lang/typy/compare/v0.9.0...v0.10.0

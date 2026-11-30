@@ -1,17 +1,22 @@
 //! Turns TyIR into LLVM IR and object code (the Code generation context).
-#![forbid(unsafe_code)]
+// One function declares a debug variable through LLVM's C API, which inkwell offers no sound
+// call for on LLVM 23, and allows `unsafe` for that call alone (ADR-0168).
+#![deny(unsafe_code)]
 
 mod abi;
 mod arithmetic;
 mod binding;
 mod bits;
 mod call;
+mod callback;
 mod cdata;
 mod cell;
 mod class;
 mod comparison;
 mod constant;
+mod debug_info;
 mod descriptor;
+mod dwarf;
 mod emit;
 mod error;
 mod foreign;
@@ -22,6 +27,7 @@ mod generator;
 mod header;
 mod heap;
 mod in_place_call;
+mod inline_runtime;
 mod layout;
 mod library;
 mod list_item;
@@ -44,6 +50,7 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, Diagnostics, RuleId, SourceLo
 use typy_tyir::TyirModule;
 
 pub use binding::{python_binding, python_stub};
+pub use debug_info::DebugInfo;
 pub use header::c_header;
 pub use layout::{
     BIG_INT_TYPE_ID, BYTES_TYPE_ID, EXCEPTION_TYPE_ID, IMMORTAL, INLINE_MAX, INLINE_MIN,

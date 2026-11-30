@@ -30,6 +30,9 @@ pub enum ParameterType {
     Affixes,
     /// Any iterable of `str`, as the argument of `str.join`.
     Strings,
+    /// A `bytes`, a bytearray, or an `int` that is one byte, as `sub` of `bytes.find`
+    /// (LIB-39).
+    Needle,
     /// A `bytes`, a bytearray, or a list or a `tuple[int, ...]` of `int`s, as the argument of
     /// `bytearray.extend` (LIB-28).
     ByteValues,
@@ -286,10 +289,50 @@ impl Method {
         MethodSignature { parameters, result }
     }
 
+    /// Returns the signature of a method of `int` or `float`, and of `int.from_bytes` on its
+    /// bytes (LIB-37); `None` for any other method.
+    fn number_signature(self) -> Option<MethodSignature> {
+        let (parameters, result) = match self {
+            Self::IntBitLength | Self::IntBitCount => (Vec::new(), Type::Int),
+            Self::IntToBytes => (
+                vec![
+                    either("length", ParameterType::Exact(Type::Int)),
+                    either("byteorder", ParameterType::Exact(Type::Str)),
+                    signed(),
+                ],
+                Type::Bytes,
+            ),
+            Self::IntFromBytes => (
+                vec![
+                    either("byteorder", ParameterType::Exact(Type::Str)),
+                    signed(),
+                ],
+                Type::Int,
+            ),
+            Self::IntAsIntegerRatio | Self::FloatAsIntegerRatio => {
+                (Vec::new(), Type::Tuple(vec![Type::Int, Type::Int]))
+            }
+            _ => return None,
+        };
+        Some(MethodSignature { parameters, result })
+    }
+
     /// Returns the signature of a method of `str`, or of `bytes` when `text` is `bytes`.
     fn str_signature(self, text: &Type) -> MethodSignature {
+        if let Some(signature) = self.number_signature() {
+            return signature;
+        }
         let strings = Type::List(Box::new(text.clone()));
         let (parameters, result) = match self {
+            // A search of `bytes` takes an `int` as the one byte it is (LIB-39).
+            Self::StrFind | Self::StrRfind | Self::StrIndex | Self::StrRindex | Self::StrCount
+                if *text == Type::Bytes =>
+            {
+                (
+                    searched(positional_as("sub", ParameterType::Needle, true)),
+                    Type::Int,
+                )
+            }
             Self::StrFind | Self::StrRfind | Self::StrIndex | Self::StrRindex | Self::StrCount => {
                 (searched(positional("sub", text.clone(), true)), Type::Int)
             }
@@ -369,6 +412,9 @@ impl Method {
                 vec![positional("len", Type::Int, true)],
                 Type::Tuple(vec![Type::Int, Type::Int, Type::Int]),
             ),
+            Self::RangeIndex | Self::RangeCount => {
+                (vec![positional("value", Type::Int, true)], Type::Int)
+            }
             _ => (Vec::new(), Type::Bool),
         };
         MethodSignature { parameters, result }
@@ -383,6 +429,16 @@ fn positional_as(name: &'static str, ty: ParameterType, required: bool) -> Param
 /// An optional parameter given by position or by name.
 fn either(name: &'static str, ty: ParameterType) -> Parameter {
     parameter(name, ty, ParameterKind::Either, false)
+}
+
+/// `signed` of `int.to_bytes` and `int.from_bytes`, given only by its name.
+fn signed() -> Parameter {
+    parameter(
+        "signed",
+        ParameterType::Exact(Type::Bool),
+        ParameterKind::Keyword,
+        false,
+    )
 }
 
 /// What a search looks for, then `start` and `end`.

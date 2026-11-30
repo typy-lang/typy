@@ -26,8 +26,7 @@ impl BodyChecker<'_> {
             bound.map(|bound| {
                 let bound = checker.expression(bound);
                 // A bound of `None` is a missing one (DAT-12).
-                checker.expect(&bound, Type::optional(Type::Int), "a slice bound");
-                Box::new(bound)
+                Box::new(checker.slice_bound(bound))
             })
         };
         let lower = bound(self, bounds.lower);

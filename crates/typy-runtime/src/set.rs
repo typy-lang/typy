@@ -4,15 +4,18 @@
 
 mod algebra;
 mod operations;
-#[cfg(test)]
 pub(crate) use operations::typy_rt_set_add_moved;
 mod others;
 mod views;
 
-#[cfg(test)]
-pub(crate) use operations::{typy_rt_set_add, typy_rt_set_new};
 pub(crate) use operations::{
-    typy_rt_set_compare, typy_rt_set_item, typy_rt_set_next, typy_rt_set_repr,
+    typy_rt_set_add, typy_rt_set_clear, typy_rt_set_compare, typy_rt_set_contains,
+    typy_rt_set_copy, typy_rt_set_discard, typy_rt_set_item, typy_rt_set_new, typy_rt_set_next,
+    typy_rt_set_pop, typy_rt_set_remove, typy_rt_set_repr,
+};
+pub(crate) use others::{
+    typy_rt_set_extend, typy_rt_set_intersect, typy_rt_set_relation, typy_rt_set_remove_all,
+    typy_rt_set_replace, typy_rt_set_subtract, typy_rt_set_symmetric, typy_rt_set_toggle,
 };
 #[cfg(test)]
 mod tests;
@@ -185,7 +188,7 @@ pub(crate) fn new_set(item_type: ItemType) -> *mut SetObject {
             used: 0,
             mask: MINIMUM_SIZE - 1,
             finger: 0,
-            kind: item_type.kind() as u32,
+            kind: item_type.code(),
             words,
             tuple: item_type.descriptor(),
             table,

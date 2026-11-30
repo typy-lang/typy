@@ -301,7 +301,10 @@ impl FunctionLowerer<'_> {
         let generator = self.running_generator();
         let lowered = self.expression(source);
         let iterator = match &source.ty {
-            typy_check::Type::Iterable(each) => {
+            // `yield from` asks `iter()` of its source, as CPython does: an iterator or a
+            // generator is its own, and an instance of an iterator class, which an
+            // `Iterator[T]` may hold, is wrapped to step its `__next__` (TYP-20).
+            typy_check::Type::Iterable(each) | typy_check::Type::Iterator(each) => {
                 let made = self.iterable_iterator(lowered, each, span);
                 self.release(lowered, span);
                 made

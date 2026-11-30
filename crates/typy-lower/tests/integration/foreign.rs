@@ -90,21 +90,33 @@ numbers[0] += 1
     let module = lower(source);
     let int = TyirCDataClass {
         name: "c_int".to_owned(),
+        type_name: "c_int".to_owned(),
+        module: "ctypes".to_owned(),
         shape: CDataShape::Scalar(CType::Int32),
         size: 4,
         align: 4,
+        repr: None,
+        str: None,
     };
     let pointer = TyirCDataClass {
         name: "LP_c_int".to_owned(),
+        type_name: "LP_c_int".to_owned(),
+        module: "ctypes".to_owned(),
         shape: CDataShape::Pointer(0),
         size: 8,
         align: 8,
+        repr: None,
+        str: None,
     };
     let array = TyirCDataClass {
         name: "c_int_Array_3".to_owned(),
+        type_name: "c_int_Array_3".to_owned(),
+        module: "__main__".to_owned(),
         shape: CDataShape::Array(0, 3),
         size: 12,
         align: 4,
+        repr: None,
+        str: None,
     };
     assert_eq!(module.cdata_classes, [int, array, pointer]);
     assert_eq!(
@@ -151,7 +163,7 @@ print(q.y, (Point * 2)(p)[0].x)
         .unwrap();
     let class = &module.cdata_classes[point];
     assert_eq!((class.size, class.align), (16, 8));
-    let CDataShape::Structure(fields) = &class.shape else {
+    let CDataShape::Structure(fields, _) = &class.shape else {
         panic!("{class:?}")
     };
     assert_eq!(fields[1].offset, 8);
@@ -175,4 +187,94 @@ print(q.y, (Point * 2)(p)[0].x)
     for shown in ["rt.cdata_field", "rt.cdata_new", "rt.cdata_get_float"] {
         assert!(text.contains(shown), "{shown} missing from\n{text}");
     }
+}
+
+#[test]
+fn ffi_10_casts_buffers_and_arguments_of_every_type_lower_to_verified_calls() {
+    let source = "\
+import ctypes
+
+libc = ctypes.CDLL(None)
+libc.toupper.argtypes = [ctypes.c_char]
+libc.toupper.restype = ctypes.c_char
+libc.wcslen.argtypes = [ctypes.c_wchar_p]
+libc.wcslen.restype = ctypes.c_size_t
+count = 3
+maybe = ctypes.pointer(ctypes.c_int(1)) if count else None
+data = b'abc' if count else None
+print(ctypes.cast(maybe, ctypes.c_void_p).value, ctypes.cast(data, ctypes.c_char_p).value)
+print(ctypes.cast(True, ctypes.c_void_p).value, ctypes.create_string_buffer(b'x', True).raw)
+rows = ctypes.pointer((ctypes.c_int * count)())
+wide = (ctypes.c_wchar * 4)('a', 'b')
+print(rows.contents[0], libc.toupper(True), libc.wcslen(wide))
+";
+    let module = lower(source);
+    typy_tyir::verify(&module).unwrap();
+    let text = print(&module);
+    for function in [
+        "ctypes_cast",
+        "ctypes_cast_bytes",
+        "ctypes_cast_address",
+        "ctypes_string_buffer",
+        "cdata_pointer_to",
+    ] {
+        assert!(text.contains(function), "{function} missing from\n{text}");
+    }
+}
+
+#[test]
+fn a_library_value_is_its_object_and_a_c_function_value_a_foreign_function() {
+    let source = "\
+import ctypes
+
+lib = ctypes.CDLL(None)
+lib.abs.argtypes = [ctypes.c_int]
+lib.abs.restype = ctypes.c_int
+held = lib
+absolute = lib.abs
+print(held._name, absolute(-2))
+";
+    let module = lower(source);
+    let text = print(&module);
+    assert!(text.contains("library l0"), "{text}");
+    assert!(text.contains("ctypes_library_name"), "{text}");
+    let hidden = module
+        .functions
+        .iter()
+        .find(|function| function.stands_for == typy_tyir::StandsFor::ForeignFunction)
+        .expect("the C function held as a value has a hidden function");
+    assert_eq!(hidden.name, "abs");
+    assert_eq!(hidden.qualified_name, "<library 0>.abs");
+}
+
+#[test]
+fn a_callback_is_its_wrapper_s_address_and_a_call_through_it_reads_the_address_first() {
+    let source = "\
+import ctypes
+
+Unary = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)
+
+
+def double(value: int) -> int:
+    return 2 * value
+
+
+callback = Unary(double)
+print(callback(4))
+";
+    let module = lower(source);
+    assert_eq!(module.callbacks.len(), 1);
+    assert_eq!(module.callbacks[0].name, "double");
+    assert_eq!(module.callbacks[0].parameters, [CType::Int32]);
+    assert_eq!(module.callbacks[0].result, Some(CType::Int32));
+    let indirect = module
+        .foreign_functions
+        .iter()
+        .find(|function| function.indirect)
+        .expect("the call through the callback is indirect");
+    assert_eq!(indirect.parameters, [CType::Int32]);
+    let text = print(&module);
+    assert!(text.contains("callback c0"), "{text}");
+    assert!(text.contains("ctypes_callback"), "{text}");
+    assert!(text.contains("ctypes_function_address"), "{text}");
 }

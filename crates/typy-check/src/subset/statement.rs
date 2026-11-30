@@ -1,9 +1,9 @@
 //! Checks statements against the feature table.
 
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId};
-use typy_source::syntax::{Expr, Parameter, Stmt, TypeParameter, TypeParameterKind};
+use typy_source::syntax::{Expr, Parameter, Stmt, TypeParameter};
 
-use super::feature::{Feature, feature, planned};
+use super::feature::{feature, planned};
 use super::{Place, Walker};
 
 impl Walker {
@@ -72,9 +72,11 @@ impl Walker {
                     Place::Function | Place::ModuleTop | Place::Class => {}
                     Place::ModuleBlock => self.report(
                         *span,
-                        Feature::Excluded {
-                            what: "functions defined inside `if`, `for` or `while` blocks",
-                        },
+                        planned(
+                            "functions defined inside `if`, `for` or `while` blocks",
+                            "1.0",
+                            RuleId::FUN_20,
+                        ),
                     ),
                 }
                 // A method may carry one of the decorators of CLS-06; the checker reads which.
@@ -107,7 +109,7 @@ impl Walker {
             }
             Stmt::ClassDef {
                 bases,
-                keyword_count,
+                keywords,
                 body,
                 decorators,
                 type_parameters,
@@ -116,7 +118,7 @@ impl Walker {
             } => self.class(
                 &super::class::ClassParts {
                     bases,
-                    keyword_count: *keyword_count,
+                    keywords,
                     body,
                     decorators,
                     type_parameters,
@@ -253,9 +255,11 @@ impl Walker {
             {
                 self.report(
                     *span,
-                    Feature::AfterOne {
-                        what: "imports of every name with `from module import *`",
-                    },
+                    planned(
+                        "imports of every name with `from module import *`",
+                        "1.0",
+                        RuleId::MOD_17,
+                    ),
                 );
             }
             // `...` alone does nothing, as `pass` does, and is the usual body of a protocol's
@@ -298,21 +302,12 @@ impl Walker {
         }
     }
 
-    /// Checks a list of type parameters: a bound or the constraints are annotations, and
-    /// `*Ts`, `**P` and defaults are planned (GEN-01, GEN-06).
+    /// Checks a list of type parameters: a bound, the constraints and a default are
+    /// annotations (GEN-01, GEN-06).
     pub(super) fn type_parameters(&mut self, parameters: &[TypeParameter]) {
         for parameter in parameters {
-            if parameter.kind != TypeParameterKind::Type {
-                self.report(
-                    parameter.span,
-                    planned("`*Ts` and `**P` type parameters", "0.13", RuleId::GEN_06),
-                );
-            }
-            if parameter.default.is_some() {
-                self.report(
-                    parameter.span,
-                    planned("defaults of type parameters", "0.13", RuleId::GEN_06),
-                );
+            if let Some(default) = &parameter.default {
+                self.annotation(default);
             }
             match &parameter.bound {
                 Some(Expr::Tuple { elements, .. }) => {

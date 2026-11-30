@@ -13,6 +13,35 @@ use crate::typed::{Argument, FunctionId, Passed, TypedConstant, TypedExpr, Typed
 use crate::types::Type;
 
 impl BodyChecker<'_> {
+    /// Returns the call of `read`, a variable's value, when it holds what `ctypes` calls: a
+    /// class the program makes as it runs, which the call reads from the value, or a function
+    /// of `ctypes`, called as the function (FFI-10); otherwise gives `read` back.
+    fn held_ctypes_call(
+        &mut self,
+        read: TypedExpr,
+        arguments: &[Expr],
+        keywords: &[Keyword],
+        span: Span,
+    ) -> Result<TypedExpr, TypedExpr> {
+        match &read.ty {
+            // A structure class value may hold a class derived from it (FFI-11).
+            Type::CDataClass(class)
+                if !class.is_static() || matches!(class, crate::ctypes::CData::Structure(_)) =>
+            {
+                Ok(self.cdata_new_value(read, arguments, keywords, span))
+            }
+            Type::CtypesFunction(function) => {
+                let function = *function;
+                Ok(self.ctypes_call(function, arguments, keywords, span))
+            }
+            // A function pointer object calls the C function it points to (FFI-06).
+            Type::CData(crate::ctypes::CData::Function(_)) => {
+                Ok(self.function_pointer_call(read, arguments, keywords, span))
+            }
+            _ => Err(read),
+        }
+    }
+
     /// Returns the call of a variable that holds a class: a variable of `type[C]` holds the
     /// type object of `C` itself, such as `cls` in a copy of a class method, so calling it
     /// makes an instance of `C` (ADR-0025); one bound to a `ctypes` class makes an object of
@@ -42,9 +71,45 @@ impl BodyChecker<'_> {
                 let made = self.instance_made(class, arguments, keywords, span);
                 Some(self.abstract_made(class, made))
             }
-            Type::CDataClass(class) => Some(self.cdata_new(class, arguments, keywords, span)),
+            Type::CDataClass(class) => {
+                let class = Self::cdata_class(class.clone(), span);
+                Some(self.cdata_new_value(class, arguments, keywords, span))
+            }
             _ => None,
         }
+    }
+
+    /// Returns the call of `callee`, the value the name `name` holds, read as the result of
+    /// the overload the arguments fit when it holds a decorated function with overloads
+    /// (TYP-35).
+    fn call_named_value(
+        &mut self,
+        name: &str,
+        callee: TypedExpr,
+        (arguments, keywords): (&[Expr], &[Keyword]),
+        span: Span,
+    ) -> TypedExpr {
+        let hidden = format!("{name}{}", crate::check::decorators::UNDECORATED);
+        // A nested decorated function is held by a variable of its own (FUN-06).
+        let undecorated = self
+            .program
+            .function_ids
+            .get(&hidden)
+            .copied()
+            .or_else(|| self.function_held(&hidden));
+        if let Some(function) =
+            undecorated.filter(|function| self.program.overloads_of(*function).is_some())
+        {
+            match self.overloaded_call(function, 0, name, (arguments, keywords), span) {
+                Some(Ok((_, _, result))) => {
+                    let call = self.call_value(callee, arguments, keywords, span);
+                    return Self::overload_result(call, &result);
+                }
+                Some(Err(error)) => return error,
+                None => {}
+            }
+        }
+        self.call_value(callee, arguments, keywords, span)
     }
 
     pub(super) fn call(
@@ -67,8 +132,11 @@ impl BodyChecker<'_> {
         }
         // A captured variable that holds a function value is called through it.
         if let Some(callee) = self.closure_read(name, name_span) {
-            if let Type::Callable { .. } = callee.ty {
-                return self.call_value(callee, arguments, keywords, span);
+            if let Type::Callable { .. } | Type::SignedCallable { .. } = callee.ty {
+                return self.call_named_value(name, callee, (arguments, keywords), span);
+            }
+            if callee.ty == Type::Any {
+                return self.any_call(callee, arguments, keywords, span);
             }
             for argument in arguments {
                 self.expression(argument);
@@ -80,6 +148,11 @@ impl BodyChecker<'_> {
         }
         if let ("<hash>", [value]) = (name, arguments) {
             return self.hash_of(value, span);
+        }
+        // A boxed entry binds its call, and converts `*args` and `**kwargs`, through names only
+        // the compiler writes (ADR-0128).
+        if let Some(call) = self.hidden_entry_call(name, (arguments, keywords), span) {
+            return call;
         }
         // A hidden function calls the method it adapts directly (FUN-19).
         if let Some((function, shown)) = super::builtin_value::direct_function(name) {
@@ -128,12 +201,19 @@ impl BodyChecker<'_> {
         // a class's type object; CPython raises `TypeError` for an `int` or a `str`.
         if self.in_function() && self.program.module_variables.contains(name) {
             let read = self.name(name, name_span);
+            let read = match self.held_ctypes_call(read, arguments, keywords, span) {
+                Ok(made) => return made,
+                Err(read) => read,
+            };
             let held = (&read.ty, false);
             if let Some(made) = self.call_class_value(held, arguments, keywords, span) {
                 return made;
             }
-            if let Type::Callable { .. } = read.ty {
-                return self.call_value(read, arguments, keywords, span);
+            if let Type::Callable { .. } | Type::SignedCallable { .. } = read.ty {
+                return self.call_named_value(name, read, (arguments, keywords), span);
+            }
+            if read.ty == Type::Any {
+                return self.any_call(read, arguments, keywords, span);
             }
             for argument in arguments {
                 self.expression(argument);
@@ -173,17 +253,38 @@ impl BodyChecker<'_> {
         // `cls` of a class method holds its class exactly, as each class has its own copy
         // of the method (ADR-0025).
         let exact = self.is_class_method_class(symbol);
+        if matches!(&ty, Type::CDataClass(class)
+            if !class.is_static() || matches!(class, crate::ctypes::CData::Structure(_)))
+            || matches!(
+                ty,
+                Type::CtypesFunction(_) | Type::CData(crate::ctypes::CData::Function(_))
+            )
+        {
+            let read = self.name(name, name_span);
+            if let Ok(made) = self.held_ctypes_call(read, arguments, keywords, span) {
+                return made;
+            }
+        }
         if let Some(made) = self.call_class_value((&ty, exact), arguments, keywords, span) {
             return made;
         }
         if matches!(
             ty,
-            Type::Callable { .. } | Type::Optional(_) | Type::Union(_)
+            Type::Callable { .. }
+                | Type::SignedCallable { .. }
+                | Type::Optional(_)
+                | Type::Union(_)
         ) {
             let callee = self.name(name, name_span);
-            if let Type::Callable { .. } = callee.ty {
-                return self.call_value(callee, arguments, keywords, span);
+            if let Type::Callable { .. } | Type::SignedCallable { .. } = callee.ty {
+                return self.call_named_value(name, callee, (arguments, keywords), span);
             }
+        }
+        // An `Any` value is called through the boxed entry of the function it holds
+        // (ADR-0128).
+        if ty == Type::Any {
+            let callee = self.name(name, name_span);
+            return self.any_call(callee, arguments, keywords, span);
         }
         // A variable whose type is an error was reported where the error arose.
         if ty.has_error() {
@@ -257,23 +358,24 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
-        if self.program.generic(function).is_some() {
+        if self.program.generic(function).is_some() && self.program.overloads_of(function).is_none()
+        {
             return self.generic_call(function, name, arguments, keywords, span);
         }
         // A function with overloads takes the arguments the first that fits takes, and
-        // gives that overload's result (TYP-29).
+        // gives that overload's result (TYP-29), a generic one running as its copy (TYP-35).
         if let Some(overloaded) =
             self.overloaded_call(function, 0, name, (arguments, keywords), span)
         {
             return match overloaded {
-                Ok((bound, result)) => {
+                Ok((runs, bound, result)) => {
                     let call = Self::typed(
                         TypedExprKind::Call {
-                            function,
+                            function: runs,
                             arguments: bound,
                             dispatch: false,
                         },
-                        self.program.signatures[function.0 as usize].returns.clone(),
+                        self.program.signatures[runs.0 as usize].returns.clone(),
                         span,
                     );
                     Self::overload_result(call, &result)
@@ -294,7 +396,7 @@ impl BodyChecker<'_> {
                     span,
                 );
                 // A guard's call narrows its first argument where it is tested (TYP-31).
-                self.guarded_call(call, name, &returns)
+                self.guarded_call(call, (name, 0), &returns)
             }
             Err(error) => error,
         }
@@ -315,7 +417,12 @@ impl BodyChecker<'_> {
     /// Returns the call of the function that gives a left-out argument its default each
     /// time, a dataclass field's `default_factory` (CLS-15). The function is of the module
     /// that defines the dataclass, by a name no other function has.
-    fn default_call(&mut self, factory: &str, ty: &Type, span: Span) -> TypedExpr {
+    pub(super) fn default_call(&mut self, factory: &str, ty: &Type, span: Span) -> TypedExpr {
+        // A parameter that takes the place of its caller is given the place of this call
+        // (LIB-38, ADR-0156).
+        if factory == super::place::CALLER_PLACE {
+            return self.call_place.take().unwrap_or_else(|| self.place(span));
+        }
         let function = self.program.function_ids.get(factory).copied().or_else(|| {
             self.program
                 .scopes
@@ -350,8 +457,16 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> Result<Vec<Argument>, TypedExpr> {
+        if let Some(added) = self.added_arguments(function, skip, (arguments, keywords), span) {
+            return Err(added);
+        }
         let signature = self.program.signatures[function.0 as usize].clone();
-        self.bind_to(&signature, skip, name, arguments, keywords, span)
+        // A call of `warnings.warn` may name another place than its own (LIB-38).
+        let place = self.warn_place(function, arguments, keywords)?;
+        let outer = std::mem::replace(&mut self.call_place, place);
+        let bound = self.bind_to(&signature, skip, name, arguments, keywords, span);
+        self.call_place = outer;
+        bound
     }
 
     /// Binds the arguments of a call to the parameters of `signature` after the first `skip`:
@@ -482,11 +597,8 @@ impl BodyChecker<'_> {
     ) -> Argument {
         match slot {
             Slot::Named(index, ty) => {
-                self.expect(
-                    &value,
-                    ty.clone(),
-                    &format!("argument `{}`", parameters[index].name),
-                );
+                let value =
+                    self.expected(value, ty, &format!("argument `{}`", parameters[index].name));
                 Argument {
                     parameter: index + skip,
                     passed: if keyword.is_some() {
@@ -503,7 +615,7 @@ impl BodyChecker<'_> {
                     || format!("an argument for `*{}`", parameters[index].name),
                     |keyword| format!("argument `{keyword}`"),
                 );
-                self.expect(&value, item.clone(), &what);
+                let value = self.expected(value, item, &what);
                 Argument {
                     parameter: index + skip,
                     passed: keyword.map_or(Passed::Position, |keyword| {

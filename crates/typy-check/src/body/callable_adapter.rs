@@ -116,6 +116,7 @@ impl BodyChecker<'_> {
             home: None,
             signature,
             type_parameters: Vec::new(),
+            type_arguments: Vec::new(),
             parameters: names.iter().map(|each| (each.clone(), span)).collect(),
             body: &statements,
             span,
@@ -159,6 +160,7 @@ impl BodyChecker<'_> {
             adapter,
             BuiltinValue::Adapter(function),
         );
+        self.program.valued.insert(adapter);
         Self::typed(
             TypedExprKind::Lambda {
                 function: adapter,
@@ -275,6 +277,7 @@ impl BodyChecker<'_> {
             }
         }
         let ty = self.adapted_type(parameters, entries.first().map(|(_, adapter)| *adapter));
+        self.note_valued(&entries);
         Self::typed(
             TypedExprKind::BoundMethod {
                 object: Box::new(object),

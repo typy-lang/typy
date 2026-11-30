@@ -24,6 +24,7 @@ pub(crate) struct ModuleContext {
     type_aliases: BTreeSet<String>,
     annotation_names: BTreeMap<String, crate::check::AnnotationName>,
     annotation_modules: BTreeMap<String, String>,
+    annotation_structures: BTreeMap<String, crate::ctypes::CData>,
     module_functions: BTreeMap<String, super::builtin_module::ModuleFunction>,
     lazy_modules: BTreeSet<String>,
     rebound: BTreeMap<String, super::rebound::Rebound>,
@@ -48,10 +49,37 @@ impl Program {
             type_aliases: self.type_aliases.clone(),
             annotation_names: self.annotation_names.clone(),
             annotation_modules: self.annotation_modules.clone(),
+            annotation_structures: self.annotation_structures.clone(),
             module_functions: self.module_functions.clone(),
             lazy_modules: self.lazy_modules.clone(),
             rebound: self.rebound.clone(),
             rebound_reify: self.rebound_reify.clone(),
+        }
+    }
+
+    /// Returns the tables of a module that binds no name, in which a hidden function the
+    /// checker writes reads the built-ins whatever names the program binds (TYP-25).
+    pub(crate) fn neutral_context(&self) -> ModuleContext {
+        ModuleContext {
+            module: self.module.clone(),
+            path: self.path.clone(),
+            package: self.package.clone(),
+            function_ids: BTreeMap::new(),
+            class_ids: BTreeMap::new(),
+            module_variables: BTreeSet::new(),
+            module_symbols: BTreeMap::new(),
+            assigned_in_functions: BTreeSet::new(),
+            module_classes: BTreeMap::new(),
+            module_aliases: BTreeMap::new(),
+            imported_aliases: crate::check::AliasTable::default(),
+            type_aliases: BTreeSet::new(),
+            annotation_names: BTreeMap::new(),
+            annotation_modules: BTreeMap::new(),
+            annotation_structures: BTreeMap::new(),
+            module_functions: BTreeMap::new(),
+            lazy_modules: BTreeSet::new(),
+            rebound: BTreeMap::new(),
+            rebound_reify: BTreeMap::new(),
         }
     }
 
@@ -76,6 +104,10 @@ impl Program {
         std::mem::swap(
             &mut self.annotation_modules,
             &mut context.annotation_modules,
+        );
+        std::mem::swap(
+            &mut self.annotation_structures,
+            &mut context.annotation_structures,
         );
         std::mem::swap(&mut self.module_functions, &mut context.module_functions);
         std::mem::swap(&mut self.lazy_modules, &mut context.lazy_modules);

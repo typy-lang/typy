@@ -194,6 +194,22 @@ pub(crate) unsafe fn is_subset(set: *const SetObject, other: *const SetObject) -
     // SAFETY: the caller passes two live sets.
     unsafe {
         let source = &*set;
+        let (item_type, other_type) = (source.item_type(), (*other).item_type());
+        // Sets of two item types, as an `object` or an `Any` value compares them, find each
+        // item as the other holds items (TYP-25).
+        if item_type != other_type {
+            return source.used <= (*other).used
+                && source.active().all(|slot| {
+                    let object = item_type.object(source.item(slot));
+                    let found = other_type.sought(object).is_some_and(|sought| {
+                        let found = lookup(other, sought, other_type.hash(sought)).is_some();
+                        other_type.release_sought(sought);
+                        found
+                    });
+                    crate::refcount::typy_rt_decrement(object);
+                    found
+                });
+        }
         source.used <= (*other).used
             && source
                 .active()

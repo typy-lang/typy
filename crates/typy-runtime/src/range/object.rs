@@ -105,26 +105,35 @@ fn made(start: i64, stop: i64, step: i64, length: i64) -> *mut RangeObject {
     range
 }
 
-/// Returns `len(range)`; a length past `sys.maxsize` raises `OverflowError`, as CPython's
-/// `len` does.
+/// Returns `len(range)`, with a reference of its own to a length past 2**62, which is a large
+/// integer; a length past `sys.maxsize` raises `OverflowError`, as CPython's `len` does.
 ///
 /// # Safety
 ///
 /// `range` points to a live range.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn typy_rt_range_length(range: *const RangeObject) -> Raising<i64> {
-    // SAFETY: the caller's guarantee.
-    let length = unsafe { (*range).length };
-    if !is_inline(length) {
-        return Raising::error(
-            0,
-            raise(
-                ExceptionKind::OverflowError,
-                "Python int too large to convert to C ssize_t",
-            ),
-        );
+    // SAFETY: the caller's guarantee; the limit is released once compared.
+    unsafe {
+        let length = (*range).length;
+        if is_inline(length) {
+            return Raising::ok(length);
+        }
+        let limit = crate::int::value::Integer::from_i128(i128::from(i64::MAX)).into_word();
+        let fits = !compare(length, limit, GREATER);
+        typy_rt_int_decrement(limit);
+        if fits {
+            typy_rt_int_increment(length);
+            return Raising::ok(length);
+        }
     }
-    Raising::ok(length)
+    Raising::error(
+        0,
+        raise(
+            ExceptionKind::OverflowError,
+            "Python int too large to convert to C ssize_t",
+        ),
+    )
 }
 
 /// Returns the start, the stop or the step of a range, for `which` 0, 1 or 2 as an `int`
@@ -180,8 +189,9 @@ pub unsafe extern "C" fn typy_rt_range_get(range: *const RangeObject, index: i64
 }
 
 /// Returns `range[start:stop:step]`, a new range, as CPython's `compute_slice` builds it from
-/// the slice's indices; `present` says which bounds are given. A range longer than
-/// `sys.maxsize` raises `OverflowError`.
+/// the slice's indices; `present` says which bounds are given. A range whose length is a large
+/// integer is sliced by large-integer arithmetic, as CPython's `_PySlice_GetLongIndices` finds
+/// the indices.
 ///
 /// # Safety
 ///
@@ -197,11 +207,10 @@ pub unsafe extern "C" fn typy_rt_range_slice(
     // SAFETY: the caller passes live values; each new word is released or kept once.
     unsafe {
         let range = &*range;
-        let length = typy_rt_range_length(range);
-        if !length.exception.is_null() {
-            return Raising::error(core::ptr::null_mut(), length.exception);
+        if !is_inline(range.length) {
+            return long_slice(range, (start, stop, stride), present);
         }
-        let count = usize::try_from(inline_value(length.value)).unwrap_or(0);
+        let count = usize::try_from(inline_value(range.length)).unwrap_or(0);
         let selection = match crate::slice::select(start, stop, stride, present, count) {
             Ok(selection) => selection,
             Err(error) => return Raising::error(core::ptr::null_mut(), error),
@@ -217,6 +226,108 @@ pub unsafe extern "C" fn typy_rt_range_slice(
         let new_step = typy_rt_int_multiply(range.step, word(selection.step));
         let length = super::length(new_start, new_stop, new_step);
         Raising::ok(made(new_start, new_stop, new_step, length))
+    }
+}
+
+/// Returns `range[start:stop:step]` of a range whose length is a large integer: the slice's
+/// indices found as CPython's `_PySlice_GetLongIndices` finds them, each bound counted from the
+/// end when negative and held within the range's indices.
+///
+/// # Safety
+///
+/// As for `typy_rt_range_slice`.
+unsafe fn long_slice(
+    range: &RangeObject,
+    (start, stop, stride): (i64, i64, i64),
+    present: i64,
+) -> Raising<*mut RangeObject> {
+    let mask = inline_value(present);
+    let given = |bit: i64, bound: i64| (mask & bit != 0 && bound != 0).then_some(bound);
+    let step = given(crate::slice::STEP, stride).unwrap_or(word(1));
+    // SAFETY: the caller passes live values; each new word is released or kept once.
+    unsafe {
+        if compare(step, word(0), EQUAL) {
+            return Raising::error(
+                core::ptr::null_mut(),
+                raise(ExceptionKind::ValueError, "slice step cannot be zero"),
+            );
+        }
+        let length = range.length;
+        let (lower, upper) = if compare(step, word(0), LESS) {
+            (word(-1), typy_rt_int_subtract(length, word(1)))
+        } else {
+            typy_rt_int_increment(length);
+            (word(0), length)
+        };
+        let backwards = compare(step, word(0), LESS);
+        let (first_default, last_default) = if backwards {
+            (upper, lower)
+        } else {
+            (lower, upper)
+        };
+        let bounds = (lower, upper);
+        let first = long_index(
+            given(crate::slice::START, start),
+            length,
+            bounds,
+            first_default,
+        );
+        let last = long_index(
+            given(crate::slice::STOP, stop),
+            length,
+            bounds,
+            last_default,
+        );
+        let at = |index: i64| {
+            let offset = typy_rt_int_multiply(index, range.step);
+            let value = typy_rt_int_add(range.start, offset);
+            typy_rt_int_decrement(offset);
+            value
+        };
+        let new_start = at(first);
+        let new_stop = at(last);
+        let new_step = typy_rt_int_multiply(range.step, step);
+        for each in [first, last, upper] {
+            typy_rt_int_decrement(each);
+        }
+        let new_length = super::length(new_start, new_stop, new_step);
+        Raising::ok(made(new_start, new_stop, new_step, new_length))
+    }
+}
+
+/// Returns the index a bound of a slice gives in a range of `length` values, a new word: the
+/// default when the bound is not given, the bound counted from the end when it is negative,
+/// and either held within `lower` and `upper`.
+///
+/// # Safety
+///
+/// Each word is a live `int` word.
+unsafe fn long_index(
+    bound: Option<i64>,
+    length: i64,
+    (lower, upper): (i64, i64),
+    default: i64,
+) -> i64 {
+    // SAFETY: the caller's guarantee; a word given back holds a reference of its own.
+    unsafe {
+        let Some(bound) = bound else {
+            typy_rt_int_increment(default);
+            return default;
+        };
+        let held = if compare(bound, word(0), LESS) {
+            let counted = typy_rt_int_add(bound, length);
+            if !compare(counted, lower, LESS) {
+                return counted;
+            }
+            typy_rt_int_decrement(counted);
+            lower
+        } else if compare(bound, upper, GREATER) {
+            upper
+        } else {
+            bound
+        };
+        typy_rt_int_increment(held);
+        held
     }
 }
 
@@ -245,6 +356,93 @@ pub unsafe extern "C" fn typy_rt_range_contains(range: *const RangeObject, value
         typy_rt_int_decrement(remainder);
         found
     }
+}
+
+/// Returns whether a `float` equals one of the range's values, as CPython compares each value
+/// with it: a whole number the range holds does, and a fraction, an infinity or a NaN equals
+/// none, so no value is stepped through.
+///
+/// # Safety
+///
+/// `range` points to a live range.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_range_contains_float(
+    range: *const RangeObject,
+    value: f64,
+) -> bool {
+    if !value.is_finite() || !crate::list::is_whole(value) {
+        return false;
+    }
+    // A finite whole number converts without an exception.
+    let whole = crate::float::typy_rt_float_to_int(value).value;
+    // SAFETY: the caller's guarantee; the word is released once tested.
+    unsafe {
+        let found = typy_rt_range_contains(range, whole);
+        typy_rt_int_decrement(whole);
+        found
+    }
+}
+
+/// Returns `reversed(range)` as the range of its values from the last to the first, as
+/// CPython's `range_reverse` steps it: `range(start + (length - 1) * step, start - step,
+/// -step)`, of the same length.
+///
+/// # Safety
+///
+/// `range` points to a live range.
+pub(crate) unsafe fn reversed(range: *const RangeObject) -> *mut RangeObject {
+    // SAFETY: the caller's guarantee; each new word is released or kept once.
+    unsafe {
+        let range = &*range;
+        let before = typy_rt_int_subtract(range.length, word(1));
+        let offset = typy_rt_int_multiply(before, range.step);
+        let first = typy_rt_int_add(range.start, offset);
+        typy_rt_int_decrement(offset);
+        typy_rt_int_decrement(before);
+        let stop = typy_rt_int_subtract(range.start, range.step);
+        let step = typy_rt_int_subtract(word(0), range.step);
+        typy_rt_int_increment(range.length);
+        made(first, stop, step, range.length)
+    }
+}
+
+/// Returns `range.index(value)`, the position of a value the range gives, or CPython 3.15's
+/// `ValueError: range.index(x): x not in range` (LIB-40).
+///
+/// # Safety
+///
+/// `range` points to a live range, and `value` is a live `int` word.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_range_index(
+    range: *const RangeObject,
+    value: i64,
+) -> Raising<i64> {
+    // SAFETY: the caller passes live values; each new word is released once used.
+    unsafe {
+        if !typy_rt_range_contains(range, value) {
+            return Raising::error(
+                0,
+                raise(ExceptionKind::ValueError, "range.index(x): x not in range"),
+            );
+        }
+        let range = &*range;
+        let offset = typy_rt_int_subtract(value, range.start);
+        // The range gives the value, so the step divides the offset exactly.
+        let position = crate::int::typy_rt_int_floor_divide(offset, range.step).value;
+        typy_rt_int_decrement(offset);
+        Raising::ok(position)
+    }
+}
+
+/// Returns `range.count(value)`: 1 when the range gives the value, else 0 (LIB-40).
+///
+/// # Safety
+///
+/// `range` points to a live range, and `value` is a live `int` word.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_range_count(range: *const RangeObject, value: i64) -> i64 {
+    // SAFETY: the caller's guarantee.
+    word(i64::from(unsafe { typy_rt_range_contains(range, value) }))
 }
 
 /// Returns whether two ranges give the same values, as CPython's `range_equals` decides: the
@@ -376,22 +574,6 @@ pub(crate) unsafe fn item(range: *const RangeObject, position: usize) -> Option<
         let value = typy_rt_int_add(range.start, offset);
         typy_rt_int_decrement(offset);
         Some(value)
-    }
-}
-
-/// Returns the number of values of a range, or `usize::MAX` for one too long to count, which
-/// no loop reaches the end of.
-///
-/// # Safety
-///
-/// `range` points to a live range.
-pub(crate) unsafe fn count(range: *const RangeObject) -> usize {
-    // SAFETY: the caller's guarantee.
-    let length = unsafe { (*range).length };
-    if is_inline(length) {
-        usize::try_from(inline_value(length)).unwrap_or(0)
-    } else {
-        usize::MAX
     }
 }
 

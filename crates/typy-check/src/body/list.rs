@@ -18,6 +18,49 @@ impl BodyChecker<'_> {
         expression: &Expr,
         expected: Option<&Type>,
     ) -> TypedExpr {
+        // A name or an attribute read where `Any` or `object` is expected may be a function
+        // whose type has no `Callable` spelling, which the open type holds as it is (ADR-0128).
+        let open_expected = matches!(expected, Some(Type::Any | Type::Object));
+        // A `lambda` there takes `Any` parameters, which a call through the value converts
+        // each argument to.
+        if let (Expr::Lambda { parameters, .. }, true) = (expression, open_expected) {
+            let open = vec![Type::Any; parameters.len()];
+            let value = self.lambda(
+                expression,
+                super::lambda::Expected {
+                    parameters: Some(&open),
+                    returns: None,
+                },
+            );
+            return Self::converted(value, expected);
+        }
+        let named = matches!(expression, Expr::Name { .. } | Expr::Attribute { .. });
+        let context = if open_expected && named {
+            super::ValueContext::Open
+        } else if named && matches!(expected, Some(Type::SignedCallable { .. })) {
+            super::ValueContext::Signed
+        } else {
+            super::ValueContext::Declared
+        };
+        let before = std::mem::replace(&mut self.value_context, context);
+        let value = self.expression_expecting_inner(expression, expected);
+        self.value_context = before;
+        // A value of a built-in type converts to a protocol it satisfies (GEN-17).
+        match expected {
+            Some(expected) if value.ty != *expected => {
+                self.note_builtin_fits(&value.ty, expected, value.span);
+                Self::converted(value, Some(expected))
+            }
+            _ => value,
+        }
+    }
+
+    /// Checks `expression` for the type `expected`, as `expression_expecting` does.
+    fn expression_expecting_inner(
+        &mut self,
+        expression: &Expr,
+        expected: Option<&Type>,
+    ) -> TypedExpr {
         // A generator expression yields the item type an iterable expected here has (EXP-15).
         if let Expr::GeneratorExp {
             element,
@@ -31,7 +74,7 @@ impl BodyChecker<'_> {
         if let Expr::Tuple { elements, span } = expression
             && super::expression::has_starred(elements)
         {
-            let made = self.spread_display(SpreadKind::Tuple, elements, expected, *span);
+            let made = self.spread_tuple_expecting(elements, expected, *span);
             return Self::converted(made, expected);
         }
         // A display or a collection call where `T | None` is expected is built as a `T`,
@@ -39,14 +82,37 @@ impl BodyChecker<'_> {
         // An empty display where an iterable is expected is a list, or a set, of its items.
         let iterable_list;
         let iterable_set;
+        // A display where `Any` is expected is built with `Any` items, so a write through
+        // `Any` may add any value to it, as CPython's may (TYP-25, ADR-0126).
+        let open_items;
         // A display where an abstract collection is expected is built as the built-in types
         // it holds (LIB-20).
         let held = expected.map(|expected| match expected {
             Type::Abstract(collection) => collection.display_members().without_abstract(),
             other => other.without_abstract(),
         });
+        // `set()`, `list()` and `dict()` where `Any` is expected hold `Any` items too.
+        let empty_list = matches!(
+            self.called_builtin(expression),
+            Some((Builtin::List, [], []))
+        );
+        let open_call = self
+            .empty_collection(expression)
+            .or(empty_list.then_some(Empty::List))
+            .map(|kind| {
+                let any = || Box::new(Type::Any);
+                match kind {
+                    Empty::List => Type::List(any()),
+                    Empty::Set => Type::Set(any()),
+                    Empty::Dict => Type::Dict(any(), any()),
+                }
+            });
         let target = match (held.as_ref(), expression) {
             (Some(Type::Optional(inner)), _) => Some(inner.as_ref()),
+            (Some(Type::Any), _) if open_display(expression).or(open_call.clone()).is_some() => {
+                open_items = open_display(expression).or(open_call);
+                open_items.as_ref()
+            }
             (Some(Type::Iterable(item)), Expr::Set { .. } | Expr::SetComp { .. }) => {
                 iterable_set = Type::Set(item.clone());
                 Some(&iterable_set)
@@ -66,8 +132,9 @@ impl BodyChecker<'_> {
             _ => None,
         };
         let target = member.as_ref().or(target);
-        // `frozendict(...)` takes the item types of the `frozendict` expected (DAT-18).
-        if let Some(made) = self.frozendict_expecting(expression, target) {
+        // A call of a generic class makes the copy of it expected, as `frozendict(...)` takes
+        // the item types of the `frozendict` expected (DAT-18, GEN-19).
+        if let Some(made) = self.class_call_expecting(expression, target) {
             return Self::converted(made, expected);
         }
         let value = match (expression, target) {
@@ -86,16 +153,6 @@ impl BodyChecker<'_> {
                     returns: Some(returns),
                 },
             ),
-            // Each branch of a conditional gets the `Callable` expected, as a `lambda` needs.
-            (
-                Expr::IfExp {
-                    test,
-                    body,
-                    orelse,
-                    span,
-                },
-                Some(callable @ Type::Callable { .. }),
-            ) => self.conditional((test, body, orelse), Some(callable), *span),
             _ => self.expression_for(expression, target),
         };
         // A value where a literal type is declared must be one of its values (TYP-28), and
@@ -107,16 +164,36 @@ impl BodyChecker<'_> {
             Some(expected) => self.enum_value_for(value, expected),
             None => value,
         };
-        Self::converted(value, expected)
+        match expected {
+            Some(expected) if value.ty == Type::Any => self.converted_from_any(value, expected),
+            _ => Self::converted(value, expected),
+        }
     }
 
     /// Returns `expression` checked for the type `target` its context gives a display or a
     /// collection call.
     fn expression_for(&mut self, expression: &Expr, target: Option<&Type>) -> TypedExpr {
         match expression {
+            // Each branch of a conditional gets the type its place declares, as a display or a
+            // union of the branches' types needs (EXP-11, TYP-25); not a `float`, which an
+            // `int` branch would become where CPython keeps an `int` (TYP-09).
+            Expr::IfExp {
+                test,
+                body,
+                orelse,
+                span,
+            } if target.is_some_and(|given| *given != Type::Float) => {
+                self.conditional((test, body, orelse), target, *span)
+            }
             Expr::List { elements, span } => self.list_display(elements, target, *span),
             Expr::Set { elements, span } => self.set_display(elements, target, *span),
-            Expr::Dict { keys, values, span } => self.dict_display(keys, values, target, *span),
+            // A dict display where a `TypedDict` class is declared is a value of it (TYP-32).
+            Expr::Dict { keys, values, span } => match target {
+                Some(Type::TypedDict(class)) => {
+                    self.typed_dict_display(class, (keys, values), *span)
+                }
+                _ => self.dict_display(keys, values, target, *span),
+            },
             Expr::ListComp { .. } | Expr::SetComp { .. } | Expr::DictComp { .. } => {
                 self.comprehension(expression, target)
             }
@@ -196,6 +273,35 @@ impl BodyChecker<'_> {
         Self::typed(TypedExprKind::Tuple(items), ty, span)
     }
 
+    /// Returns a `TypedDict` value where its class or a base is declared as it is, and gives
+    /// back one where another type is declared as the `dict[str, Any]` it is held as, which it
+    /// is converted as (TYP-32); gives back any other value.
+    fn converted_typed_dict(value: TypedExpr, expected: &Type) -> Result<TypedExpr, TypedExpr> {
+        match (&value.ty, expected) {
+            (Type::TypedDict(_), Type::TypedDict(_)) => Ok(value),
+            (Type::TypedDict(_), _) => Err(Self::built_in_view(value)),
+            _ => Err(value),
+        }
+    }
+
+    /// Returns a class derived from the one `expected` declares as a value of the declared
+    /// type, as `DeprecationWarning` is of `type[Warning]`: a class is held alike whatever it
+    /// is. Gives back any other value.
+    fn converted_class(value: TypedExpr, expected: &Type) -> Result<TypedExpr, TypedExpr> {
+        let derived = matches!(
+            (&value.ty, expected),
+            (Type::TypeObject(Some(_)), Type::TypeObject(Some(_)))
+        ) && value.ty != *expected
+            && value.ty.is_assignable_to(expected);
+        if !derived {
+            return Err(value);
+        }
+        Ok(TypedExpr {
+            ty: expected.clone(),
+            ..value
+        })
+    }
+
     /// Returns `value` as a `tuple[T, ...]` when that is the expected type and `value` is a
     /// fixed tuple of items of type `T`, which Python's typing accepts there (DAT-14); returns
     /// any other value as it is.
@@ -211,13 +317,19 @@ impl BodyChecker<'_> {
             }
             other => other,
         };
-        let expected = match expected {
-            None => return value,
-            Some(Type::Abstract(collection)) => {
-                return Self::converted_to_abstract(value, collection);
-            }
-            Some(expected) => expected,
+        let Some(expected) = expected else {
+            return value;
         };
+        let value = match Self::converted_typed_dict(value, expected)
+            .or_else(|value| Self::converted_open(value, expected))
+            .or_else(|value| Self::converted_class(value, expected))
+        {
+            Ok(held) => return held,
+            Err(value) => value,
+        };
+        if let Type::Abstract(collection) = expected {
+            return Self::converted_to_abstract(value, collection);
+        }
         let value = match Self::converted_to_object_member(value, expected) {
             Ok(held) => return held,
             Err(value) => value,
@@ -302,6 +414,46 @@ impl BodyChecker<'_> {
             },
             _ => value,
         }
+    }
+
+    /// Returns an instance of a class derived from `dict` or `list` held as the built-in, then
+    /// as `expected`, where neither a class nor an open type is expected (CLS-48). Gives back
+    /// any other value.
+    fn converted_derived(value: TypedExpr, expected: &Type) -> Result<TypedExpr, TypedExpr> {
+        let Type::Instance(class) = &value.ty else {
+            return Err(value);
+        };
+        // A class that defines a method of its base again is held only where its items alone
+        // are read (CLS-49).
+        let held = class.held_built_in().is_some() || expected.reads_only_items();
+        if class.builtin.is_none()
+            || !held
+            || matches!(expected, Type::Instance(_) | Type::Object | Type::Any)
+        {
+            return Err(value);
+        }
+        Ok(Self::converted(Self::built_in_view(value), Some(expected)))
+    }
+
+    /// Returns `value` held as `expected` when an open type or a class derived from a built-in
+    /// is involved: `object` and `Any` hold a value alike, and an `Any` value converts to a
+    /// declared type through the test of a cast (TYP-25, ADR-0125). Gives back the value for
+    /// any other conversion.
+    fn converted_open(value: TypedExpr, expected: &Type) -> Result<TypedExpr, TypedExpr> {
+        let value = match Self::converted_derived(value, expected) {
+            Ok(held) => return Ok(held),
+            Err(value) => value,
+        };
+        if expected.is_open() && value.ty.is_open() {
+            return Ok(TypedExpr {
+                ty: expected.clone(),
+                ..value
+            });
+        }
+        if value.ty == Type::Any && !expected.has_error() {
+            return Self::from_any(value, expected);
+        }
+        Err(value)
     }
 
     /// Returns `value` held as the union `expected` through the member that holds it as
@@ -468,14 +620,33 @@ impl BodyChecker<'_> {
             .iter()
             .map(|operand| self.names_builtin(operand))
             .collect();
+        // A dict display compared with a `TypedDict` value is a dict of `Any` values, as the
+        // value is held (TYP-32).
+        let displays: Vec<bool> = operands
+            .iter()
+            .zip(&kinds)
+            .map(|(operand, kind)| kind.is_none() && matches!(operand, Expr::Dict { .. }))
+            .collect();
         let mut typed: Vec<Option<TypedExpr>> = operands
             .iter()
             .zip(&kinds)
-            .zip(&builtins)
-            .map(|((operand, kind), builtin)| {
-                (kind.is_none() && !builtin).then(|| self.expression(operand))
+            .zip(builtins.iter().zip(&displays))
+            .map(|((operand, kind), (builtin, display))| {
+                (kind.is_none() && !builtin && !display).then(|| self.expression(operand))
             })
             .collect();
+        for position in (0..operands.len()).filter(|position| displays[*position]) {
+            let beside_typed_dict = [position.checked_sub(1), Some(position + 1)]
+                .into_iter()
+                .flatten()
+                .filter_map(|other| typed.get(other)?.as_ref())
+                .any(|other| matches!(other.ty, Type::TypedDict(_)));
+            typed[position] = Some(if beside_typed_dict {
+                self.expression_expecting(operands[position], Some(&Type::typed_dict_held()))
+            } else {
+                self.expression(operands[position])
+            });
+        }
         for position in (0..operands.len()).filter(|position| builtins[*position]) {
             let neighbour = [position.checked_sub(1), Some(position + 1)]
                 .into_iter()
@@ -614,7 +785,7 @@ impl BodyChecker<'_> {
         index: TypedExpr,
         span: Span,
     ) -> TypedExpr {
-        self.expect(&index, Type::Int, "an index");
+        let index = self.index_of(index, &list.ty);
         Self::typed(
             TypedExprKind::ListItem {
                 list: Box::new(list),
@@ -667,8 +838,10 @@ pub(super) fn joined_type(items: &[TypedExpr]) -> Option<Type> {
                 (_, other) if other.is_assignable_to(&joined) => joined,
                 (current, _) if current.is_assignable_to(&item.ty) => item.ty.clone(),
                 (Type::NoneType, other) | (other, Type::NoneType) => Type::optional(other.clone()),
-                // Type objects of different types join as `type` (CLS-12).
+                // Type objects of different types join as `type` (CLS-12), and libraries as
+                // `ctypes.CDLL` (FFI-09).
                 (Type::TypeObject(_), Type::TypeObject(_)) => Type::TypeObject(None),
+                (Type::ForeignLibrary(_), Type::ForeignLibrary(_)) => Type::ForeignLibrary(None),
                 _ => joined,
             }),
     )
@@ -682,13 +855,15 @@ pub(super) fn converted_all(items: Vec<TypedExpr>, item_type: &Type) -> Vec<Type
         .collect()
 }
 
-/// Returns the member of a union a display, a comprehension or a call of `list`, `set` or
-/// `dict` builds: the member of its kind, when there is one.
+/// Returns the member of a union a display, a comprehension, a call of `list`, `set` or
+/// `dict`, or a `lambda` builds: the member of its kind, when there is one, so a `lambda`
+/// where `str | Callable[[Match[str]], str]` is expected takes the `Callable` (EXP-14).
 fn display_member(expression: &Expr, called: Option<Builtin>, members: &[Type]) -> Option<Type> {
     let kind = |member: &Type| match (expression, member) {
         (Expr::List { .. } | Expr::ListComp { .. }, Type::List(_))
         | (Expr::Set { .. } | Expr::SetComp { .. }, Type::Set(_))
-        | (Expr::Dict { .. } | Expr::DictComp { .. }, Type::Dict(..)) => true,
+        | (Expr::Dict { .. } | Expr::DictComp { .. }, Type::Dict(..))
+        | (Expr::Lambda { .. }, Type::Callable { .. }) => true,
         (Expr::Call { .. }, Type::List(_)) => called == Some(Builtin::List),
         (Expr::Call { .. }, Type::Set(_)) => called == Some(Builtin::Set),
         (Expr::Call { .. }, Type::Dict(..)) => called == Some(Builtin::Dict),
@@ -737,4 +912,16 @@ fn empty_type(
         };
     }
     kind.holds(&neighbour.ty).then(|| neighbour.ty.clone())
+}
+
+/// Returns the collection of `Any` items a list, set or dict display, or comprehension, is
+/// built as where `Any` is expected (ADR-0126); `None` for any other expression.
+fn open_display(expression: &Expr) -> Option<Type> {
+    let any = || Box::new(Type::Any);
+    match expression {
+        Expr::List { .. } | Expr::ListComp { .. } => Some(Type::List(any())),
+        Expr::Set { .. } | Expr::SetComp { .. } => Some(Type::Set(any())),
+        Expr::Dict { .. } | Expr::DictComp { .. } => Some(Type::Dict(any(), any())),
+        _ => None,
+    }
 }

@@ -47,13 +47,15 @@ for item in (1, "a"):
 ## Code that cannot run
 
 A statement after `return`, `raise`, `break` or `continue` in its block
-cannot run, and neither can a branch that a test of `True` or `False`, an
-`isinstance` test, an `assert` or a class pattern rules out by the types
-(TYP-34, ADR-0111). TyPy checks none of it and compiles none of it, as
-CPython runs such a program; a mistake there is not reported. A pattern
-the subject's type never matches leaves its case unreached, with the
-warning W0402. The branches of a conditional expression and the operands
-of `and` and `or` are always checked.
+cannot run, and neither can a branch that a test of `True` or `False`,
+an `isinstance` test, an `assert` or a class pattern rules out by the
+types (TYP-34, ADR-0111). A test `x is None` or `x is not None` rules a
+branch out too when `x` is of type `None`, which always is `None`, or of
+a type without `None`, which never is (ADR-0138). TyPy checks none of it
+and compiles none of it, as CPython runs such a program; a mistake there
+is not reported. A pattern the subject's type never matches leaves its
+case unreached, with the warning W0402. The branches of a conditional
+expression and the operands of `and` and `or` are always checked.
 
 <!-- typy-expect: accepted -->
 ```python
@@ -70,7 +72,13 @@ def first(values: list[int]) -> int:
     return -1
 
 
-print(label(3), first([4]), first([]))
+def size(count: int) -> int:
+    if count is None:
+        return len(count)
+    return count
+
+
+print(label(3), first([4]), first([]), size(2))
 ```
 
 ## Matching values

@@ -19,6 +19,49 @@ pub(crate) struct MethodObject {
     instance: *mut ObjectHeader,
 }
 
+/// Returns the instance a bound method holds, borrowed: its object, or the class a class
+/// method binds.
+///
+/// # Safety
+///
+/// `method` points to a live bound method, of a method of the program or of a built-in type.
+pub(crate) unsafe fn instance_of(method: *mut ObjectHeader) -> *mut ObjectHeader {
+    #[allow(
+        clippy::cast_ptr_alignment,
+        reason = "a bound method is aligned for its pointers"
+    )]
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        (*method.cast::<MethodObject>()).instance
+    }
+}
+
+/// Returns a new bound method of the function `method` binds, bound to `instance`, with a
+/// reference of its own to it, as `copy` makes a copy of a bound method (LIB-33).
+///
+/// # Safety
+///
+/// `method` points to a live bound method, and `instance` to a live object.
+pub(crate) unsafe fn bound_to(
+    method: *mut ObjectHeader,
+    instance: *mut ObjectHeader,
+) -> *mut ObjectHeader {
+    #[allow(
+        clippy::cast_ptr_alignment,
+        reason = "a bound method is aligned for its pointers"
+    )]
+    // SAFETY: the caller's guarantee; a bound method's descriptor is one the compiler emitted.
+    unsafe {
+        let descriptor = (*method.cast::<MethodObject>()).descriptor;
+        new_method(
+            descriptor.expose_provenance() as u64,
+            instance.expose_provenance() as u64,
+            METHOD_TYPE_ID,
+        )
+        .cast()
+    }
+}
+
 /// The type `method`.
 #[unsafe(export_name = "typy_rt_type_method")]
 pub(crate) static METHOD: TypeObject = TypeObject {

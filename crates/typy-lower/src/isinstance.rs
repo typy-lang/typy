@@ -35,6 +35,25 @@ impl FunctionLowerer<'_> {
     /// function, so a narrowed read never takes a value of another type (TYP-31, ADR-0114).
     fn guarded(&mut self, guard: &GuardCall, test: &IsInstanceTest, span: Span) -> Lowered {
         let returned = self.expression(&guard.call);
+        // Where the call is true, the variable takes its container converted to the guard's
+        // type before the test reads it (TYP-37, ADR-0159).
+        if let Some(converts) = &guard.converts {
+            let convert = self.builder.create_block();
+            let join = self.builder.create_block();
+            self.builder.terminate(typy_tyir::Terminator::Branch {
+                condition: returned.value,
+                then: convert,
+                otherwise: join,
+            });
+            self.builder.switch_to(convert);
+            let stored = self.expression(converts);
+            self.release(stored, span);
+            self.builder.terminate(typy_tyir::Terminator::Jump {
+                target: join,
+                arguments: Vec::new(),
+            });
+            self.builder.switch_to(join);
+        }
         let lowered = self.expression(&test.value);
         let holds = self.tested(Self::borrowed(lowered.value, lowered.ty), test, span);
         let name = self.string(&guard.shown, span);
@@ -143,9 +162,17 @@ impl FunctionLowerer<'_> {
             otherwise: fails,
         });
         self.builder.switch_to(fails);
-        self.call_runtime(RuntimeFunction::CastFailed, vec![name, found.value], span);
+        let failed = if cast.from_any {
+            RuntimeFunction::AnyFailed
+        } else {
+            RuntimeFunction::CastFailed
+        };
+        self.call_runtime(failed, vec![name, found.value], span);
         self.builder.terminate(typy_tyir::Terminator::Unreachable);
         self.builder.switch_to(passes);
+        // The class the message would name is a reference of its own, which the value that
+        // passed no longer needs.
+        self.release(found, span);
         self.cast_narrowed(value, &cast.test.value.ty, target, ty, span)
     }
 
@@ -162,7 +189,7 @@ impl FunctionLowerer<'_> {
         if value.ty == ty {
             return value;
         }
-        if *source == Type::Object {
+        if source.is_open() {
             return self.unboxed(value, target, ty, span);
         }
         if let Type::Optional(inner) = source

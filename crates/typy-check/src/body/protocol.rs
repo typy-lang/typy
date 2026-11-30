@@ -42,7 +42,12 @@ impl BodyChecker<'_> {
     }
 
     /// Returns why a value of type `ty` does not satisfy `protocol`, or `None` when it does.
-    pub(super) fn unsatisfied(&self, ty: &Type, protocol: ClassId) -> Option<String> {
+    pub(super) fn unsatisfied(
+        &mut self,
+        ty: &Type,
+        protocol: ClassId,
+        span: typy_diagnostics::Span,
+    ) -> Option<String> {
         match ty {
             Type::Error => None,
             // An attribute whose type is not known yet is taken to fit, as it is checked
@@ -54,15 +59,19 @@ impl BodyChecker<'_> {
                 .map(|(reason, _)| reason),
             Type::Union(members) => members
                 .iter()
-                .find_map(|member| self.unsatisfied(member, protocol)),
+                .find_map(|member| self.unsatisfied(member, protocol, span)),
             // A type parameter stands for any type its bound takes.
             Type::Parameter(parameter) => match &parameter.bound {
-                Some(bound) => self.unsatisfied(bound, protocol),
+                Some(bound) => self.unsatisfied(bound, protocol, span),
                 None => Some(format!(
                     "a value of type {} may be of any type",
                     parameter.name
                 )),
             },
+            // A value of a built-in type satisfies a protocol whose members it has (GEN-17).
+            other if super::builtin_protocol::is_builtin_value(other) => {
+                self.builtin_unsatisfied(other, protocol, span)
+            }
             other => Some(format!(
                 "{} is not an instance of a class",
                 other.with_article()
@@ -86,17 +95,29 @@ impl Program {
         let wanted = &self.classes[protocol.0 as usize];
         let name = &self.classes[class.0 as usize].name;
         for (method, wanted_id) in &wanted.methods {
+            // A property, a static method and its setter are members of their own kinds.
+            if wanted.properties.contains(method)
+                || wanted.static_methods.contains(method)
+                || method.ends_with(".setter")
+            {
+                continue;
+            }
             let Some(found) = self
                 .method(class, method)
                 .filter(|_| !self.static_in_chain(class, method))
+                .filter(|_| self.property_owner(class, method).is_none())
             else {
                 return Some((format!("`{name}` has no method `{method}`"), true));
             };
             let signature = &self.signatures[found.0 as usize];
             let protocol_signature = &self.signatures[wanted_id.0 as usize];
-            if let Some(reason) = incompatible(signature, protocol_signature) {
+            let candidate = self.instance_type(class);
+            if let Some(reason) = incompatible(signature, protocol_signature, &candidate) {
                 return Some((format!("its method `{name}.{method}` {reason}"), true));
             }
+        }
+        if let Some(unmet) = self.other_members_unmet(class, protocol) {
+            return Some(unmet);
         }
         let info = &self.classes[class.0 as usize];
         for attribute in &wanted.attributes {
@@ -107,7 +128,16 @@ impl Program {
                     true,
                 ));
             };
-            match (self.attribute_ty(class, index), &attribute.ty) {
+            // `Self` on either side is the class checked (TYP-36).
+            let candidate = self.instance_type(class);
+            let found = self
+                .attribute_ty(class, index)
+                .map(|found| found.with_self(Some(&candidate)));
+            let wanted = attribute
+                .ty
+                .as_ref()
+                .map(|wanted| wanted.with_self(Some(&candidate)));
+            match (found, &wanted) {
                 (Some(found), Some(wanted)) if !found.matches(wanted) => {
                     return Some((
                         format!(
@@ -133,7 +163,7 @@ impl Program {
 
     /// Returns true when the nearest class from `class` up that defines `name` defines it as a
     /// static method.
-    fn static_in_chain(&self, class: ClassId, name: &str) -> bool {
+    pub(super) fn static_in_chain(&self, class: ClassId, name: &str) -> bool {
         std::iter::successors(Some(class), |each| self.classes[each.0 as usize].base)
             .map(|each| &self.classes[each.0 as usize])
             .find(|info| info.method(name).is_some())
@@ -141,12 +171,19 @@ impl Program {
     }
 }
 
-/// Returns why a method with `own` cannot take every call that a protocol's method with
-/// `wanted` takes, if it cannot: the same parameters after the instance, by name, each
-/// accepting the protocol's type and with a default where the protocol's has one, then only
-/// parameters with a default, and a result the protocol's accepts. A copy binds each call to
+/// Returns why a method of the class whose instances are `candidate`, with `own`, cannot take
+/// every call that a protocol's method with `wanted` takes, if it cannot: the same parameters
+/// after the instance, by name, each accepting the protocol's type and with a default where
+/// the protocol's has one, then only parameters with a default, and a result the protocol's
+/// accepts. `Self` on either side is the candidate class (TYP-36). A copy binds each call to
 /// the class's own method, so a default the protocol's method lacks fills its parameter.
-fn incompatible(own: &FunctionSignature, wanted: &FunctionSignature) -> Option<String> {
+pub(super) fn incompatible(
+    own: &FunctionSignature,
+    wanted: &FunctionSignature,
+    candidate: &Type,
+) -> Option<String> {
+    let own = &self_as(own, candidate);
+    let wanted = &self_as(wanted, candidate);
     if own.parameters.len() < wanted.parameters.len() {
         return Some(format!(
             "takes {} parameters, and the protocol's takes {}",
@@ -170,7 +207,13 @@ fn incompatible(own: &FunctionSignature, wanted: &FunctionSignature) -> Option<S
                 own.name, wanted.name
             ));
         }
-        if !wanted.ty.is_assignable_to(&own.ty) {
+        // A parameter that names a protocol takes any value its bound takes, each call
+        // making a copy for it (GEN-04).
+        let takes = match &own.ty {
+            Type::Parameter(parameter) => parameter.bound.as_ref().unwrap_or(&own.ty),
+            other => other,
+        };
+        if !wanted.ty.is_assignable_to(takes) {
             return Some(format!(
                 "takes {} for `{}`, which does not accept the protocol's {}",
                 own.ty, own.name, wanted.ty
@@ -190,4 +233,20 @@ fn incompatible(own: &FunctionSignature, wanted: &FunctionSignature) -> Option<S
         ));
     }
     None
+}
+
+/// Returns `signature` with `Self` read as `candidate`, the class a protocol is checked
+/// against.
+fn self_as(signature: &FunctionSignature, candidate: &Type) -> FunctionSignature {
+    FunctionSignature {
+        parameters: signature
+            .parameters
+            .iter()
+            .map(|parameter| crate::typed::SignatureParameter {
+                ty: parameter.ty.with_self(Some(candidate)),
+                ..parameter.clone()
+            })
+            .collect(),
+        returns: signature.returns.with_self(Some(candidate)),
+    }
 }

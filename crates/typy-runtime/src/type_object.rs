@@ -8,12 +8,13 @@ mod builtin;
 mod tests;
 
 #[cfg(test)]
-pub(crate) use builtin::{BOOL, FLOAT, NONE_TYPE};
+pub(crate) use builtin::{BOOL, BYTEARRAY, FLOAT, NONE_TYPE};
 pub(crate) use builtin::{
     BYTES, DICT, DICT_ITEMS, DICT_KEYS, DICT_VALUES, INT, LIST, SET, STR, TUPLE,
 };
 
 use crate::Raising;
+use crate::dict::DictObject;
 use crate::exception::ExceptionObject;
 use crate::header::{
     BIG_INT_TYPE_ID, BYTES_TYPE_ID, DICT_TYPE_ID, DICT_VIEW_TYPE_ID, EXCEPTION_TYPE_ID, IMMORTAL,
@@ -33,6 +34,10 @@ pub type Equal = unsafe extern "C" fn(*mut ObjectHeader, *mut ObjectHeader) -> b
 pub type Order = unsafe extern "C" fn(*mut ObjectHeader, *mut ObjectHeader, i64) -> bool;
 /// Returns `repr` of an object, or the exception that writing it raised.
 pub type Repr = unsafe extern "C" fn(*mut ObjectHeader) -> Raising<*mut StrObject>;
+/// Formats an object for a format specification through its class's `__format__`; returns
+/// the string, or the exception the method raised (CLS-50).
+pub type Format =
+    unsafe extern "C" fn(*mut ObjectHeader, *const StrObject) -> Raising<*mut StrObject>;
 /// Calls `__next__` of an instance and writes its item into the slot, with a reference of its
 /// own; returns the exception `__next__` raised, `StopIteration` at the end, or null
 /// (ADR-0065).
@@ -40,6 +45,13 @@ pub type NextEntry = unsafe extern "C" fn(*mut ObjectHeader, *mut u64) -> *mut E
 /// Calls `__iter__` of an instance and writes the iterator it returns into the slot, with a
 /// reference of its own; returns the exception `__iter__` raised, or null (ADR-0065).
 pub type IterEntry = unsafe extern "C" fn(*mut ObjectHeader, *mut u64) -> *mut ExceptionObject;
+/// Calls `__copy__` of an object's class; returns the copy, or the exception the method raised
+/// (LIB-33).
+pub type CopyEntry = unsafe extern "C" fn(*mut ObjectHeader) -> Raising<*mut ObjectHeader>;
+/// Calls `__deepcopy__` of an object's class with the memo, a `dict[int, Any]`; returns the
+/// copy, or the exception the method raised (LIB-33).
+pub type DeepCopyEntry =
+    unsafe extern "C" fn(*mut ObjectHeader, *mut DictObject) -> Raising<*mut ObjectHeader>;
 
 /// A type: itself an immortal object, whose type is `type`.
 #[repr(C)]
@@ -85,6 +97,18 @@ pub struct TypeObject {
     pub next_kind: u64,
     /// The layout of tuple items `next` writes, or null.
     pub next_tuple: *const TupleType,
+    /// The descriptor of the class's boxed constructor, which a call of an `Any` value
+    /// holding the class runs, or null (TYP-25, ADR-0128).
+    pub call: *const core::ffi::c_void,
+    /// Formats an instance of a class with `__format__`; absent for every other type, which
+    /// formats by its own rules or `object.__format__`'s (CLS-50).
+    pub format: Option<Format>,
+    /// Copies an object of a class with `__copy__`; absent for every other type, which
+    /// `copy.copy` copies by its layout (LIB-33, ADR-0152).
+    pub copy: Option<CopyEntry>,
+    /// Copies an object of a class with `__deepcopy__`; absent for every other type, which
+    /// `copy.deepcopy` copies by its layout (LIB-33, ADR-0152).
+    pub deep_copy: Option<DeepCopyEntry>,
 }
 
 // SAFETY: a type object is immortal and never written after it is built, so threads may share it.
@@ -115,6 +139,10 @@ impl TypeObject {
             iter: None,
             next_kind: 0,
             next_tuple: core::ptr::null(),
+            call: core::ptr::null(),
+            format: None,
+            copy: None,
+            deep_copy: None,
         }
     }
 
@@ -390,10 +418,17 @@ pub(crate) unsafe fn type_of(object: *const ObjectHeader) -> &'static TypeObject
             BYTES_TYPE_ID => &BYTES,
             crate::header::BYTEARRAY_TYPE_ID => &builtin::BYTEARRAY,
             BIG_INT_TYPE_ID | crate::header::BOXED_INT_TYPE_ID => &INT,
-            LIST_TYPE_ID => &LIST,
+            // An instance of a class derived from `list` or `dict` is of its class (CLS-48).
+            LIST_TYPE_ID => match (*object.cast::<crate::list::ListObject>()).class {
+                class if class.is_null() => &LIST,
+                class => &*class,
+            },
             TUPLE_TYPE_ID => &TUPLE,
             SET_TYPE_ID => &SET,
-            DICT_TYPE_ID => &DICT,
+            DICT_TYPE_ID => match (*object.cast::<crate::dict::DictObject>()).class {
+                class if class.is_null() => &DICT,
+                class => &*class,
+            },
             DICT_VIEW_TYPE_ID => match (*object.cast::<crate::dict::ViewObject>()).kind {
                 0 => &DICT_KEYS,
                 1 => &DICT_VALUES,
@@ -411,7 +446,10 @@ pub(crate) unsafe fn type_of(object: *const ObjectHeader) -> &'static TypeObject
             crate::header::NOT_IMPLEMENTED_TYPE_ID => &crate::not_implemented::NOT_IMPLEMENTED_TYPE,
             crate::header::SLICE_TYPE_ID => &crate::slice::object::SLICE,
             crate::header::TEXT_FILE_TYPE_ID => &crate::text_file::TEXT_FILE,
-            crate::header::CDATA_TYPE_ID => &crate::cdata::CDATA,
+            crate::header::CDATA_TYPE_ID => crate::cdata::type_of(object),
+            crate::header::LIBRARY_LOADER_TYPE_ID => crate::cdata::library_loader_type(),
+            crate::header::FOREIGN_LIBRARY_TYPE_ID => crate::cdata::library::library_type(),
+            crate::header::FOREIGN_FUNCTION_TYPE_ID => &crate::cdata::library::FOREIGN_FUNCTION,
             crate::header::FUNCTION_TYPE_ID => &crate::function::FUNCTION,
             crate::header::BUILTIN_FUNCTION_TYPE_ID | crate::header::BUILTIN_METHOD_TYPE_ID => {
                 &crate::function::BUILTIN_FUNCTION

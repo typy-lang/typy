@@ -91,8 +91,13 @@ fn system_v(size: u64, values: &[(u64, Option<CType>)]) -> Passing {
     }))
 }
 
-/// Returns how AAPCS64 passes a structure of `size` bytes holding `values`.
+/// Returns how AAPCS64 passes a structure of `size` bytes holding `values`. The members of a
+/// union, or bit fields, may share an offset; a floating member counts once at each offset.
 fn aapcs64(size: u64, values: &[(u64, Option<CType>)]) -> Passing {
+    let mut members = values.to_vec();
+    members.sort_by_key(|(offset, _)| *offset);
+    members.dedup();
+    let values = members.as_slice();
     if let Some((_, Some(first @ (CType::Float | CType::Double)))) = values.first() {
         let homogeneous =
             values.len() <= FLOAT_MEMBERS && values.iter().all(|(_, ty)| *ty == Some(*first));
@@ -145,14 +150,14 @@ fn values_of(
 ) {
     match &classes[index as usize].shape {
         CDataShape::Scalar(ty) => values.push((base, Some(*ty))),
-        CDataShape::Pointer(_) => values.push((base, None)),
+        CDataShape::Pointer(_) | CDataShape::Function => values.push((base, None)),
         CDataShape::Array(item, length) => {
             let size = classes[*item as usize].size;
             for position in 0..*length {
                 values_of(classes, *item, base + position * size, values);
             }
         }
-        CDataShape::Structure(fields) => {
+        CDataShape::Structure(fields, _) => {
             for field in fields {
                 values_of(classes, field.class, base + field.offset, values);
             }

@@ -4,7 +4,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use typy_codegen::TargetTriple;
 use typy_diagnostics::{Diagnostic, DiagnosticCode, Diagnostics};
 
-use crate::BuildMode;
+use crate::{BuildMode, Sanitizer};
 
 const MARKER: &[u8] = b"typy-runtime-version:";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -45,19 +45,69 @@ impl RuntimeArchive {
         triple: TargetTriple,
         mode: BuildMode,
     ) -> Utf8PathBuf {
-        let prefix = executable
-            .parent()
-            .and_then(Utf8Path::parent)
-            .unwrap_or_else(|| Utf8Path::new("."));
-        prefix
-            .join("lib")
-            .join(mode.runtime_directory())
-            .join(triple.as_str())
-            .join(FILE_NAME)
+        installed(executable, mode.runtime_directory(), triple)
+    }
+
+    /// Opens the archive of the runtime built with `sanitizer` for `triple`, which a build
+    /// that `--sanitize` names links, `<prefix>/lib/typy-asan/<triple>/` for AddressSanitizer
+    /// (CLI-35, ADR-0169); missing, or from another version, it is E0703.
+    pub fn sanitized(
+        executable: &Utf8Path,
+        triple: TargetTriple,
+        sanitizer: Sanitizer,
+    ) -> Result<Self, Diagnostics> {
+        Self::open(&installed(
+            executable,
+            sanitizer.runtime_directory(),
+            triple,
+        ))
     }
 
     /// Returns the archive at `path`, after checking that its version is the compiler's.
     pub fn open(path: &Utf8Path) -> Result<Self, Diagnostics> {
+        checked(path)?;
+        Ok(Self {
+            path: path.to_owned(),
+        })
+    }
+
+    /// Returns the runtime as LLVM bitcode, `libtypy_runtime.bc` beside the archive, for
+    /// `-C inline-runtime=yes` (CLI-31). Bitcode encodes its strings, so the archive's
+    /// version, which one build of the runtime writes beside it, stands for the bitcode's.
+    pub fn bitcode(&self) -> Result<Utf8PathBuf, Diagnostics> {
+        let path = self.path.with_extension("bc");
+        if !path.is_file() {
+            return Err(refused(format!(
+                "the runtime bitcode {path} is missing, which `-C inline-runtime=yes` links"
+            )));
+        }
+        Ok(path)
+    }
+
+    /// Returns the archive's path.
+    #[must_use]
+    pub fn path(&self) -> &Utf8Path {
+        &self.path
+    }
+}
+
+/// Checks that the runtime archive at `path` holds the compiler's version.
+/// Returns the archive in `<prefix>/lib/<directory>/<triple>/` for the compiler at
+/// `executable`, `<prefix>/bin/typy`.
+fn installed(executable: &Utf8Path, directory: &str, triple: TargetTriple) -> Utf8PathBuf {
+    let prefix = executable
+        .parent()
+        .and_then(Utf8Path::parent)
+        .unwrap_or_else(|| Utf8Path::new("."));
+    prefix
+        .join("lib")
+        .join(directory)
+        .join(triple.as_str())
+        .join(FILE_NAME)
+}
+
+fn checked(path: &Utf8Path) -> Result<(), Diagnostics> {
+    {
         let bytes = std::fs::read(path)
             .map_err(|error| refused(format!("cannot read the runtime archive {path}: {error}")))?;
         let Some(start) = bytes
@@ -77,15 +127,7 @@ impl RuntimeArchive {
                 "the runtime archive {path} is from TyPy {found}, not {VERSION}"
             )));
         }
-        Ok(Self {
-            path: path.to_owned(),
-        })
-    }
-
-    /// Returns the archive's path.
-    #[must_use]
-    pub fn path(&self) -> &Utf8Path {
-        &self.path
+        Ok(())
     }
 }
 

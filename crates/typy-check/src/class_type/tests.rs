@@ -12,6 +12,7 @@ fn chain() -> (InstanceClass, InstanceClass, InstanceClass) {
         operators: super::Operators::default(),
         generic: None,
         protocol: false,
+        builtin: None,
     };
     let disc = InstanceClass {
         id: ClassId(2),
@@ -23,6 +24,7 @@ fn chain() -> (InstanceClass, InstanceClass, InstanceClass) {
         operators: super::Operators::default(),
         generic: None,
         protocol: false,
+        builtin: None,
     };
     (shape, circle, disc)
 }
@@ -53,6 +55,7 @@ fn the_common_base_is_the_nearest_shared_class() {
         operators: super::Operators::default(),
         generic: None,
         protocol: false,
+        builtin: None,
     };
     assert_eq!(disc.common_base(&circle), Some(circle.clone()));
     assert_eq!(disc.common_base(&square), Some(shape));

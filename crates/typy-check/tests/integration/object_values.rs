@@ -89,6 +89,7 @@ fn typ_23_operations_an_object_does_not_define_are_refused_until_it_is_narrowed(
         ("for c in x:\n    print(c)", "E0411"),
         ("y: int = x", "E0402"),
         ("print(sorted([x, x]))", "E0407"),
+        ("items = [x, x]\nitems.sort()", "E0407"),
     ] {
         let found = messages(&format!("x: object = 3\n{statement}\n"));
         assert_eq!(found.len(), 1, "{statement}: {found:?}");
@@ -97,16 +98,10 @@ fn typ_23_operations_an_object_does_not_define_are_refused_until_it_is_narrowed(
 }
 
 #[test]
-fn typ_23_narrowing_an_object_to_a_collection_waits_for_any() {
-    let found =
-        messages("def f(x: object) -> None:\n    if isinstance(x, list):\n        print(x)\n");
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].0, "E0201");
-    assert_eq!(found[0].2, "TYP-25");
-    assert!(
-        found[0].1.contains("narrowing an `object` to `list`"),
-        "{found:?}"
-    );
+fn typ_25_narrowing_an_object_to_a_collection_holds_it_as_any() {
+    let source = "def f(x: object) -> None:\n    if isinstance(x, list):\n        \
+                  x.append(1)\n        print(len(x), x[0])\n";
+    assert_eq!(app(source), Vec::<String>::new());
 }
 
 #[test]
@@ -155,9 +150,32 @@ fn typ_23_type_is_narrows_an_object_to_each_kind_of_class() {
         "print(describe('a'), describe(1), describe(2.5))\n",
     );
     assert_eq!(app(source), Vec::<String>::new());
-    let found = messages(
-        "def f(value: object) -> None:\n    if type(value) is dict:\n        print(value)\n",
+    let collection =
+        "def f(value: object) -> None:\n    if type(value) is dict:\n        print(len(value))\n";
+    assert_eq!(app(collection), Vec::<String>::new());
+}
+
+#[test]
+fn lib_02_list_sort_takes_only_items_with_an_order_as_sorted_does() {
+    for source in [
+        "x: list[dict[int, int]] = [{1: 2}, {3: 4}]\nx.sort()\n",
+        "x: list[object] = [3, 'a']\nx.sort(reverse=True)\n",
+    ] {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(found[0].0, "E0407", "{source}");
+    }
+    let generic = "def ordered[T: (int, str)](items: list[T]) -> list[T]:\n    items.sort()\n    \
+                   return items\n\n\nprint(ordered([3, 1]), ordered(['b', 'a']))\n";
+    assert_eq!(messages(generic), Vec::new());
+}
+
+#[test]
+fn typ_23_an_attribute_assigned_to_an_object_is_refused_until_it_is_narrowed() {
+    let found = messages("def mark(value: object) -> None:\n    value.seen = True\n");
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0412"
+            && text == "an object has no attributes in TyPy"),
+        "{found:?}"
     );
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].2, "TYP-25");
 }

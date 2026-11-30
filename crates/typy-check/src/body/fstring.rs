@@ -62,10 +62,17 @@ impl BodyChecker<'_> {
                     let spec = field.spec.as_ref().map(|spec| self.fstring_parts(spec));
                     // A member of an `IntEnum` or a `StrEnum` formats as its value, by its
                     // value's `__format__` (CLS-44).
-                    let value = if conversion.is_none() && spec.is_some() {
+                    let mixed = self.enum_mixed(&value);
+                    let value = if conversion.is_none() && spec.is_some() && !mixed {
                         self.enum_value(value)
                     } else {
                         value
+                    };
+                    // A mixin member formats as the text `str()` gives it (CLS-47).
+                    let conversion = if mixed && conversion.is_none() && spec.is_some() {
+                        Some(Conversion::Str)
+                    } else {
+                        conversion
                     };
                     checked.push(FStringPart::Field(Box::new(FormattedValue {
                         value,

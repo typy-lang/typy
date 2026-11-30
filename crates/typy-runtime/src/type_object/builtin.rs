@@ -87,6 +87,7 @@ unsafe extern "C" fn bytes_repr(object: *mut ObjectHeader) -> Raising<*mut StrOb
     clippy::cast_ptr_alignment,
     reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
 )]
+#[unsafe(export_name = "typy_rt_list_slot_truth")]
 unsafe extern "C" fn list_is_true(object: *mut ObjectHeader) -> bool {
     // SAFETY: the type of the object says it is a list or a tuple.
     unsafe { (*object.cast::<ListObject>()).length != 0 }
@@ -110,6 +111,7 @@ unsafe extern "C" fn tuple_hash(object: *mut ObjectHeader) -> i64 {
     clippy::cast_ptr_alignment,
     reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
 )]
+#[unsafe(export_name = "typy_rt_list_slot_equal")]
 unsafe extern "C" fn list_equal(left: *mut ObjectHeader, right: *mut ObjectHeader) -> bool {
     // SAFETY: the types of the objects say they are lists, or tuples, of one item type.
     unsafe { crate::list::typy_rt_list_equal(left.cast(), right.cast()) }
@@ -119,6 +121,7 @@ unsafe extern "C" fn list_equal(left: *mut ObjectHeader, right: *mut ObjectHeade
     clippy::cast_ptr_alignment,
     reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
 )]
+#[unsafe(export_name = "typy_rt_list_slot_order")]
 unsafe extern "C" fn list_order(
     left: *mut ObjectHeader,
     right: *mut ObjectHeader,
@@ -132,6 +135,7 @@ unsafe extern "C" fn list_order(
     clippy::cast_ptr_alignment,
     reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
 )]
+#[unsafe(export_name = "typy_rt_list_slot_repr")]
 unsafe extern "C" fn list_repr(object: *mut ObjectHeader) -> Raising<*mut StrObject> {
     // SAFETY: the type of the object says it is a list or a tuple.
     unsafe { crate::list::typy_rt_list_repr(object.cast()) }
@@ -181,6 +185,7 @@ unsafe extern "C" fn set_repr(object: *mut ObjectHeader) -> Raising<*mut StrObje
     clippy::cast_ptr_alignment,
     reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
 )]
+#[unsafe(export_name = "typy_rt_dict_slot_truth")]
 unsafe extern "C" fn dict_is_true(object: *mut ObjectHeader) -> bool {
     // SAFETY: the type of the object says it is a dict.
     unsafe { (*object.cast::<DictObject>()).used != 0 }
@@ -190,6 +195,7 @@ unsafe extern "C" fn dict_is_true(object: *mut ObjectHeader) -> bool {
     clippy::cast_ptr_alignment,
     reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
 )]
+#[unsafe(export_name = "typy_rt_dict_slot_equal")]
 unsafe extern "C" fn dict_equal(left: *mut ObjectHeader, right: *mut ObjectHeader) -> bool {
     // SAFETY: the types of the objects say they are dicts of one key and one value type.
     unsafe { crate::dict::typy_rt_dict_equal(left.cast(), right.cast()) }
@@ -199,6 +205,7 @@ unsafe extern "C" fn dict_equal(left: *mut ObjectHeader, right: *mut ObjectHeade
     clippy::cast_ptr_alignment,
     reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
 )]
+#[unsafe(export_name = "typy_rt_dict_slot_repr")]
 unsafe extern "C" fn dict_repr(object: *mut ObjectHeader) -> Raising<*mut StrObject> {
     // SAFETY: the type of the object says it is a dict.
     unsafe { crate::dict::typy_rt_dict_repr(object.cast()) }

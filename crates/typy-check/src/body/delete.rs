@@ -41,11 +41,28 @@ impl BodyChecker<'_> {
         };
         match target {
             Expr::Name { id, .. } => {
-                self.diagnostics
-                    .push(refused(&format!("the variable `{id}`")));
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        DiagnosticCode::error(421),
+                        target.span(),
+                        format!("`del` of the variable `{id}` is planned for TyPy 1.0 (SMT-15)"),
+                    )
+                    .with_rule(RuleId::SMT_15),
+                );
                 return;
             }
             Expr::Subscript { value, index, .. } => {
+                // An `Any` container removes the item as its type does (TYP-25).
+                if self.peek_type(value) == Some(Type::Any) {
+                    let container = self.expression(value);
+                    checked.push(self.any_delete(container, index, target.span()));
+                    return;
+                }
+                // A `TypedDict` value removes a key its class does not require (TYP-32).
+                if let Some(Type::TypedDict(_)) = self.peek_type(value) {
+                    checked.extend(self.typed_dict_deletion(value, index, target.span()));
+                    return;
+                }
                 // An instance's class may define `__delitem__` (CLS-07).
                 if let Some(call) = self.item_deletion(value, index, target.span()) {
                     checked.push(call);

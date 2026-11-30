@@ -8,9 +8,10 @@ use typy_diagnostics::{
     TextOffset,
 };
 
-use crate::built_in_import::add_built_in_imports;
+use crate::built_in_import::{add_built_in_imports, add_warnings_import};
 use crate::loader::{
-    Import, Location, embedded, imports, initialisation_order, is_standard, locate, not_found,
+    Import, Location, STDLIB_DIRECTORY, build_dependent, embedded, imports, initialisation_order,
+    is_build_dependent, is_preloaded, is_standard, locate, not_found,
 };
 use crate::main_source::{CODE_PATH, MainSource};
 use crate::module::{Module, ModuleName};
@@ -64,6 +65,7 @@ impl Project {
             diagnostics: Diagnostics::new(),
             pending: Vec::new(),
             main_code: None,
+            shadowed: BTreeMap::new(),
         };
         let (main, location, spec_name) = match main {
             MainSource::File(path) => {
@@ -92,6 +94,9 @@ impl Project {
         }
         while let Some(name) = loader.pending.pop() {
             loader.follow_imports(&name);
+        }
+        for (name, (span, path, _)) in std::mem::take(&mut loader.shadowed) {
+            loader.diagnostics.push(build_dependent(span, &name, &path));
         }
         let (order, cycles) = initialisation_order(&loader.imports);
         for cycle in cycles {
@@ -198,6 +203,10 @@ struct Loader<'settings> {
     pending: Vec<ModuleName>,
     /// The main module's code when `-c` gives it, so no file is read for it (CLI-28).
     main_code: Option<&'settings str>,
+    /// Each build-dependent standard module a file of the program is named like, with the
+    /// import that reaches it, one of the program's where there is one, the file, and whether
+    /// the import is the program's (MOD-18).
+    shadowed: BTreeMap<String, (Span, camino::Utf8PathBuf, bool)>,
 }
 
 impl Loader<'_> {
@@ -246,6 +255,8 @@ impl Loader<'_> {
                     self.settings.python_floor,
                     id,
                 );
+                // A structure laid out with `_pack_` may warn as it is made (FFI-11).
+                add_warnings_import(&mut syntax.body, file.text(), id);
                 self.modules.insert(
                     name.clone(),
                     Module {
@@ -288,15 +299,67 @@ impl Loader<'_> {
         for error in errors {
             self.diagnostics.push(error);
         }
+        // Only a standard library module TyPy gives reads `_typy`, not a program's own
+        // module of the same name (ADR-0130).
+        let file = self.modules[name].file;
+        let private = self.files[file.0 as usize]
+            .path()
+            .starts_with(STDLIB_DIRECTORY);
         for import in &imports {
+            if import.module.as_str() == "_typy" && !private {
+                let message = "no module named `_typy`".to_owned();
+                self.diagnostics.push(not_found(import.span, message));
+                continue;
+            }
             if self.modules.contains_key(&import.module) || self.standard.contains(&import.module) {
                 continue;
             }
             // A module of the program comes first, as CPython's search finds the script's
             // directory first; then a standard library module TyPy gives in Python (LIB-27).
-            if let Some(location) =
-                locate(self.settings, &import.module).or_else(|| embedded(&import.module))
+            // CPython has a preloaded module before that search, and builds differ on a
+            // build-dependent one (MOD-18).
+            let program = if is_preloaded(&import.module) {
+                None
+            } else {
+                locate(self.settings, &import.module)
+            };
+            if let Some(found) = &program
+                && is_build_dependent(&import.module)
             {
+                let top = import.module.as_str().split('.').next().unwrap_or_default();
+                let kept = self
+                    .shadowed
+                    .get(top)
+                    .is_some_and(|(_, _, from_program)| *from_program || private);
+                if !kept {
+                    let entry = (import.span, found.path.clone(), !private);
+                    self.shadowed.insert(top.to_owned(), entry);
+                }
+                continue;
+            }
+            // A standard module a later Python adds is missing below that floor, as CPython
+            // has no such module there (LEX-12).
+            if program.is_none()
+                && let Some(minor) = typy_stdlib::added_in(import.module.as_str())
+                && self.settings.python_floor.minor() < minor
+            {
+                let message = format!(
+                    "no module named `{}` before Python 3.{minor}",
+                    import.module
+                );
+                let help = format!(
+                    "the program's Python floor is 3.{}; set `python-floor = \"3.{minor}\"` in \
+                     typy.toml to use it",
+                    self.settings.python_floor.minor()
+                );
+                self.diagnostics.push(
+                    Diagnostic::new(DiagnosticCode::error(206), import.span, message)
+                        .with_rule(RuleId::LEX_12)
+                        .with_help(help),
+                );
+                continue;
+            }
+            if let Some(location) = program.or_else(|| embedded(&import.module)) {
                 self.read(import.module.clone(), &location, Some(import.span));
             } else if is_standard(&import.module) {
                 // The checker says whether TyPy provides it (LIB-08).

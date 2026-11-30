@@ -49,6 +49,11 @@ impl Reporter {
         Self { format, coloured }
     }
 
+    /// Writes rendered diagnostics, of files `sources` reads, to standard error.
+    pub(crate) fn diagnostics(self, diagnostics: &[Diagnostic], sources: &dyn SourceLookup) {
+        self.write(diagnostics, sources);
+    }
+
     /// Writes rendered diagnostics to standard error.
     fn write(self, diagnostics: &[Diagnostic], sources: &dyn SourceLookup) {
         let render = if self.coloured {

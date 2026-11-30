@@ -47,6 +47,27 @@ pub(crate) unsafe fn report_ignored(repr: *mut StrObject, exception: *const Exce
     }
 }
 
+/// Writes an exception a callback raised, which C cannot take, as CPython 3.15 writes it:
+/// `Exception ignored while calling ctypes callback function ` and the function's `repr`,
+/// then the exception's traceback and last line (FFI-06).
+///
+/// # Safety
+///
+/// `repr` points to a live `str` and `exception` to a live exception.
+pub(crate) unsafe fn report_callback(repr: *mut StrObject, exception: *const ExceptionObject) {
+    flush_stdout();
+    if crate::io::standard_closed(crate::libc::STDERR) {
+        return;
+    }
+    write_stderr(b"Exception ignored while calling ctypes callback function ");
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        write_utf8(repr, Surrogates::Backslash, write_stderr);
+        write_stderr(b":\n");
+        report_one(exception, &mut |bytes| write_stderr(bytes));
+    }
+}
+
 /// The line between an exception and the one raised from it.
 const CAUSE: &[u8] = b"\nThe above exception was the direct cause of the following exception:\n\n";
 /// The line between an exception and one raised while it was handled.

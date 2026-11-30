@@ -9,6 +9,7 @@ use typy_source::syntax::{Expr, Identifier, Keyword};
 use super::BodyChecker;
 use super::builtin_module::is_builtin_module;
 use super::flow::Fact;
+use crate::exception::ExceptionClass;
 use crate::typed::{Argument, AssignTarget, ClassId, InitCall, SymbolId, TypedExpr, TypedExprKind};
 use crate::types::Type;
 
@@ -92,18 +93,135 @@ impl BodyChecker<'_> {
         self.through_union_base(object)
     }
 
+    /// Returns the checked object an attribute is read from, or the read itself of an
+    /// attribute of a module, or of an `Any` object, which is bound to the object's type
+    /// (TYP-25, ADR-0125).
+    fn attribute_object(
+        &mut self,
+        value: &Expr,
+        attribute: &Identifier,
+        span: Span,
+    ) -> Result<TypedExpr, TypedExpr> {
+        if let Some(read) = self.attribute_of_module(value, attribute, span) {
+            return Err(read);
+        }
+        if let Some(refused) = self.declaration_read(value, attribute, span) {
+            return Err(refused);
+        }
+        if let Some(refused) = self.name_not_given(value, attribute) {
+            return Err(self.error(refused, span));
+        }
+        let object = self.instance_object(value);
+        // A narrowed attribute read from a path a call reset raises CPython's error (TYP-38).
+        let object = Self::checked_for_attribute(object, &attribute.name);
+        if object.ty == Type::Any {
+            return Err(self.any_attribute(object, attribute, span));
+        }
+        Ok(object)
+    }
+
+    /// Returns the error for `module.name` of `typing`, `collections.abc`, `types`,
+    /// `dataclasses`, `abc` or `enum` where TyPy gives no such name, as `from module import
+    /// name` reports it, since such a module is read only through the names it gives.
+    pub(super) fn name_not_given(
+        &self,
+        value: &Expr,
+        attribute: &Identifier,
+    ) -> Option<Diagnostic> {
+        // `collections.abc.name` reads the module `collections.abc` through `collections`.
+        let (id, submodule) = match value {
+            Expr::Name { id, .. } => (id, None),
+            Expr::Attribute {
+                value: inner,
+                attribute: submodule,
+                ..
+            } => match inner.as_ref() {
+                Expr::Name { id, .. } => (id, Some(&submodule.name)),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        if self.locals.contains_key(id) {
+            return None;
+        }
+        let bound = self.program.annotation_modules.get(id)?;
+        let module = submodule.map_or_else(|| bound.clone(), |name| format!("{bound}.{name}"));
+        if !crate::check::ANNOTATION_MODULES.contains(&module.as_str())
+            || crate::check::annotation_name(&module, &attribute.name).is_some()
+        {
+            return None;
+        }
+        Some(super::import::not_given(&module, attribute))
+    }
+
+    /// Returns `object.name` read through a dispatcher: of a protocol value, the member of the
+    /// object's class (ADR-0041), and of some copy of a generic class, the member of the copy
+    /// it is of (GEN-14); gives back the object for any other value.
+    fn dispatched_read(
+        &mut self,
+        object: TypedExpr,
+        attribute: &Identifier,
+        span: Span,
+    ) -> Result<TypedExpr, TypedExpr> {
+        if let Some(root) = super::copy_view::view_root(&object.ty) {
+            return Ok(self.view_read(object, root, attribute, span));
+        }
+        match object.ty.class_id() {
+            Some(class) if self.program.is_protocol(class) => {
+                Ok(self.protocol_attribute(object, class, attribute, span))
+            }
+            _ => Err(object),
+        }
+    }
+
+    /// Returns the target of `object.name = value` through a dispatcher, as `dispatched_read`
+    /// reads one; gives back the object for any other value.
+    fn dispatched_target(
+        &mut self,
+        object: TypedExpr,
+        attribute: &Identifier,
+        ty: &Type,
+        span: Span,
+    ) -> Result<Option<AssignTarget>, TypedExpr> {
+        if let Some(root) = super::copy_view::view_root(&object.ty) {
+            return Ok(self.view_target(object, root, attribute, ty, span));
+        }
+        match object.ty.class_id() {
+            Some(class) if self.program.is_protocol(class) => {
+                Ok(self.protocol_attribute_target((object, class), attribute, ty, span))
+            }
+            _ => Err(object),
+        }
+    }
+
+    /// Returns the error for an attribute of a module read other than through a name that
+    /// binds it, such as through a class variable, which MOD-19 plans.
+    pub(super) fn held_module(span: Span) -> Diagnostic {
+        Diagnostic::new(
+            DiagnosticCode::error(201),
+            span,
+            "the attributes of a module held other than by a name are planned for TyPy 1.0 \
+             (MOD-19)",
+        )
+        .with_rule(RuleId::MOD_19)
+    }
+
     /// Returns an instance with its class, after reporting a value that is not an instance.
     fn as_instance(&mut self, object: TypedExpr) -> Option<(TypedExpr, ClassId)> {
         match &object.ty {
             _ if let Some(class) = object.ty.class_id() => Some((object, class)),
             Type::Error => None,
+            Type::Module(_) => {
+                self.diagnostics.push(Self::held_module(object.span));
+                None
+            }
             other => {
                 let message = format!("{} has no attributes in TyPy", other.with_article());
                 let mut diagnostic =
                     Diagnostic::new(DiagnosticCode::error(412), object.span, message)
                         .with_rule(RuleId::LIB_03);
-                if *other == Type::Object {
-                    diagnostic = diagnostic.with_help(super::operator::OBJECT_HELP);
+                if let Some(help) = super::operator::open_help(other) {
+                    diagnostic = diagnostic.with_help(help);
                 }
                 self.diagnostics.push(diagnostic);
                 None
@@ -161,16 +279,20 @@ impl BodyChecker<'_> {
         attribute: &Identifier,
         span: Span,
     ) -> TypedExpr {
-        if let Some(read) = self.attribute_of_module(value, attribute, span) {
-            return read;
-        }
-        let object = self.instance_object(value);
+        let object = match self.attribute_object(value, attribute, span) {
+            Ok(object) => object,
+            Err(read) => return read,
+        };
         if let Some(refused) = self.refused_member(&object, attribute) {
             return refused;
         }
-        if let Type::CData(class) = object.ty.clone() {
-            return self.cdata_attribute((object, class), attribute, span);
+        if let Some(added) = self.added_member_of(&object.ty, &attribute.name, attribute.span) {
+            return self.error(added, span);
         }
+        let object = match self.ctypes_attribute(object, attribute, span) {
+            Ok(read) => return read,
+            Err(object) => object,
+        };
         if let Type::TypeObject(Some(of)) = &object.ty
             && let Some(class) = Self::program_class(of)
             && let Some(read) = self.class_value_read(class, attribute, span)
@@ -183,7 +305,12 @@ impl BodyChecker<'_> {
         {
             return self.class_method_value(object, class, attribute, span);
         }
-        if let Type::TypeObject(_) = object.ty {
+        // A `ctypes` class is a type object too, whose `__name__` its type object holds
+        // (FFI-10).
+        if let Type::TypeObject(_)
+        | Type::CDataClass(_)
+        | Type::CtypesFunction(crate::ctypes::CtypesFunction::Library) = object.ty
+        {
             return self.type_object_attribute(object, attribute, span);
         }
         if matches!(object.ty, Type::TypeAlias(_)) {
@@ -192,7 +319,7 @@ impl BodyChecker<'_> {
         if object.ty == Type::VersionInfo {
             return self.version_info_attribute(object, attribute, span);
         }
-        if object.ty == Type::Slice {
+        if matches!(object.ty, Type::Slice | Type::Range) {
             return self.slice_attribute(object, attribute, span);
         }
         if object.ty.is_file() {
@@ -207,13 +334,13 @@ impl BodyChecker<'_> {
         {
             return self.bound_builtin_method(object, attribute, span);
         }
+        let object = match self.dispatched_read(object, attribute, span) {
+            Ok(read) => return read,
+            Err(object) => object,
+        };
         let Some((object, class)) = self.as_instance(object) else {
             return Self::invalid_call(span);
         };
-        // A protocol value reads the attribute of the object's class (ADR-0041).
-        if self.program.is_protocol(class) {
-            return self.protocol_attribute(object, class, attribute, span);
-        }
         if let Some(getter) = self.property_getter(class, &attribute.name) {
             return self.property_read(object, getter, span);
         }
@@ -256,14 +383,30 @@ impl BodyChecker<'_> {
         let Some(ty) = self.program.attribute_ty(class, index) else {
             return self.type_not_known_yet(class, attribute, span);
         };
-        Self::typed(
+        self.attribute_read(object, (index, ty), &attribute.name, span)
+    }
+
+    /// Returns the read of the attribute at `index`, declared `ty`, of `object`: as its
+    /// narrowed type where a test or an assignment narrowed it (TYP-38), and as the class it
+    /// is read through where it is declared `Self` (TYP-36).
+    fn attribute_read(
+        &mut self,
+        object: TypedExpr,
+        (index, ty): (usize, Type),
+        name: &str,
+        span: Span,
+    ) -> TypedExpr {
+        let receiver = object.ty.clone();
+        let read = Self::typed(
             TypedExprKind::Attribute {
                 object: Box::new(object),
                 index,
             },
-            ty,
+            ty.clone(),
             span,
-        )
+        );
+        let read = self.narrowed_attribute(read, name);
+        Self::read_through(read, &ty, &receiver)
     }
 
     /// Returns E0310 for an attribute whose type the `__init__` that assigns it gives, which
@@ -295,15 +438,22 @@ impl BodyChecker<'_> {
     /// Returns the type an attribute target already has, which a value without a type of its
     /// own, such as `[]`, takes.
     pub(super) fn attribute_type(&self, value: &Expr, attribute: &Identifier) -> Option<Type> {
-        let Expr::Name { id, .. } = value else {
-            return None;
-        };
+        // The object may itself be an attribute, as in `tree.left.right = node`.
         let class = match self.initialized_instance(value) {
             Some((initializing, _)) => initializing.class,
-            None => self.types.get(self.locals.get(id)?)?.class_id()?,
+            None => self.peek_type(value)?.without_none().class_id()?,
         };
         let index = self.program.classes[class.0 as usize].attribute(&attribute.name)?;
-        self.program.attribute_ty(class, index)
+        let ty = self.program.attribute_ty(class, index)?;
+        // An attribute declared with `Self` takes, written through other than `self`, values
+        // of the class it is written through (TYP-36, ADR-0158).
+        if ty.has_self()
+            && !self.names_self(value)
+            && let Some(receiver) = self.peek_type(value)
+        {
+            return Some(ty.with_self(Some(&receiver.without_none())));
+        }
+        Some(ty)
     }
 
     /// Returns the class that declares the attribute at `index` of `class`, with the attribute's
@@ -331,10 +481,23 @@ impl BodyChecker<'_> {
         declared: Option<Type>,
         span: Span,
     ) -> Option<AssignTarget> {
+        if self.declaration_target(value, attribute) {
+            return None;
+        }
         let object = self.instance_object(value);
+        // Assigning through a narrowed path a call reset raises CPython's error (TYP-38).
+        let object = Self::checked_for_attribute(object, &attribute.name);
         if let Type::CData(class) = object.ty.clone() {
             return self.cdata_attribute_target((object, class), attribute, ty, span);
         }
+        // A structure class's variable is written through the class (FFI-11).
+        if let Type::CDataClass(crate::ctypes::CData::Structure(structure)) = object.ty.clone() {
+            return self.structure_class_target(&structure, attribute, ty, span);
+        }
+        let object = match self.dispatched_target(object, attribute, ty, span) {
+            Ok(target) => return target,
+            Err(object) => object,
+        };
         self.instance_attribute_target((object, value), attribute, ty, declared, span)
     }
 
@@ -350,9 +513,7 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Option<AssignTarget> {
         let (object, class) = self.as_instance(object)?;
-        if self.refuse_through_protocol(class, attribute)
-            || self.class_variable_through_instance(class, attribute, span)
-        {
+        if self.class_variable_through_instance(class, attribute, span) {
             return None;
         }
         if let Some(getter) = self.property_getter(class, &attribute.name) {
@@ -430,6 +591,7 @@ impl BodyChecker<'_> {
                 return None;
             }
         };
+        let attribute_type = self.written_type(attribute_type, value, &object.ty);
         if !ty.is_assignable_to(&attribute_type) {
             self.diagnostics.push(
                 Diagnostic::new(
@@ -445,6 +607,7 @@ impl BodyChecker<'_> {
                 .with_rule(RuleId::TYP_03),
             );
         }
+        self.attribute_assigned(&object, (class, index));
         Some(AssignTarget::Attribute {
             object: Box::new(object),
             index,
@@ -521,6 +684,10 @@ impl BodyChecker<'_> {
         if let Some(made) = self.frozendict_made(class, arguments, keywords, span) {
             return made;
         }
+        // A `TypedDict` class makes a dict of the keys it names (TYP-32).
+        if let Some(made) = self.typed_dict_made(class, arguments, keywords, span) {
+            return made;
+        }
         self.instance_made(class, arguments, keywords, span)
     }
 
@@ -549,60 +716,41 @@ impl BodyChecker<'_> {
         let ty = self.program.instance_type(class);
         if let Type::Exception(exception) = &ty {
             let exception = exception.clone();
-            return match init {
-                Some(function)
-                    if super::call_expression::unpacking(arguments, keywords).is_some() =>
-                {
-                    self.exception_init_unpacked(
-                        exception,
-                        function,
-                        &name,
-                        (arguments, keywords),
-                        span,
-                    )
-                }
-                Some(function) => {
-                    match self.bind_arguments(function, 1, &name, arguments, keywords, span) {
-                        Ok(bound) => {
-                            // `BaseException.__new__` keeps the arguments given by position
-                            // as `args`, before `__init__` runs; `OSError.__new__` keeps none
-                            // (ADR-0034).
-                            let kept = if exception.builtin().is_os_error() {
-                                0
-                            } else {
-                                arguments.len()
-                            };
-                            let given: Vec<Type> = bound[..kept]
-                                .iter()
-                                .map(|argument| argument.value.ty.clone())
-                                .collect();
-                            self.program.record_creation(&exception, &given);
-                            Self::typed(
-                                TypedExprKind::NewException {
-                                    class: exception,
-                                    arguments: Vec::new(),
-                                    init: Some(Box::new(InitCall {
-                                        function,
-                                        arguments: bound,
-                                        positional: arguments.len(),
-                                    })),
-                                },
-                                ty,
-                                span,
-                            )
-                        }
-                        Err(error) => error,
-                    }
-                }
-                None => self.exception_with_arguments(exception, arguments, keywords, span),
-            };
+            return self.exception_made(exception, init, &name, (arguments, keywords), span);
         }
-        let arguments = match init {
+        let (init, arguments) = match init {
+            // A call of `__init__` with overloads takes the arguments the first that fits
+            // takes (TYP-35).
+            Some(init)
+                if let Some(overloaded) =
+                    self.overloaded_call(init, 1, &name, (arguments, keywords), span) =>
+            {
+                match overloaded {
+                    Ok((runs, bound, _)) => (Some(runs), bound),
+                    Err(error) => return error,
+                }
+            }
+            // `Self` in the parameters of `__init__` is the class made (TYP-36).
+            Some(init)
+                if let Some(bound) =
+                    self.init_arguments((init, &ty), &name, (arguments, keywords), span) =>
+            {
+                match bound {
+                    Ok(arguments) => (Some(init), arguments),
+                    Err(error) => return error,
+                }
+            }
             Some(init) => match self.bind_arguments(init, 1, &name, arguments, keywords, span) {
-                Ok(arguments) => arguments,
+                Ok(arguments) => (Some(init), arguments),
                 Err(error) => return error,
             },
-            None if arguments.is_empty() && keywords.is_empty() => Vec::new(),
+            None if arguments.is_empty() && keywords.is_empty() => (None, Vec::new()),
+            // A class derived from `dict` or `list` without `__init__` takes what the
+            // built-in's constructor takes (CLS-48).
+            None if let Some(built_in) = super::built_in_class::built_in_of(&ty) => {
+                let contents = self.built_in_contents(&built_in, (arguments, keywords), span);
+                (None, vec![contents])
+            }
             None => {
                 for argument in arguments {
                     self.expression(argument);
@@ -629,6 +777,58 @@ impl BodyChecker<'_> {
         )
     }
 
+    /// Checks `Class(arguments)` for an exception class: the arguments of its `__init__`, or
+    /// positional arguments of any type without one, as its built-in base takes.
+    fn exception_made(
+        &mut self,
+        exception: ExceptionClass,
+        init: Option<crate::typed::FunctionId>,
+        name: &str,
+        (arguments, keywords): (&[Expr], &[Keyword]),
+        span: Span,
+    ) -> TypedExpr {
+        let ty = Type::Exception(exception.clone());
+        match init {
+            Some(function) if super::call_expression::unpacking(arguments, keywords).is_some() => {
+                self.exception_init_unpacked(exception, function, name, (arguments, keywords), span)
+            }
+            Some(function) => {
+                match self.bind_arguments(function, 1, name, arguments, keywords, span) {
+                    Ok(bound) => {
+                        // `BaseException.__new__` keeps the arguments given by position
+                        // as `args`, before `__init__` runs; `OSError.__new__` keeps none
+                        // (ADR-0034).
+                        let kept = if exception.builtin().is_os_error() {
+                            0
+                        } else {
+                            arguments.len()
+                        };
+                        let given: Vec<Type> = bound[..kept]
+                            .iter()
+                            .map(|argument| argument.value.ty.clone())
+                            .collect();
+                        self.program.record_creation(&exception, &given);
+                        Self::typed(
+                            TypedExprKind::NewException {
+                                class: exception,
+                                arguments: Vec::new(),
+                                init: Some(Box::new(InitCall {
+                                    function,
+                                    arguments: bound,
+                                    positional: arguments.len(),
+                                })),
+                            },
+                            ty,
+                            span,
+                        )
+                    }
+                    Err(error) => error,
+                }
+            }
+            None => self.exception_with_arguments(exception, arguments, keywords, span),
+        }
+    }
+
     /// Checks `receiver.name(arguments)` on an instance: a call of the method with the
     /// instance as its first argument.
     pub(super) fn instance_method_call(
@@ -640,12 +840,20 @@ impl BodyChecker<'_> {
         keywords: &[Keyword],
         span: Span,
     ) -> TypedExpr {
+        // A value of some copy of a generic class calls through the copies (GEN-14).
+        if let Some(root) = super::copy_view::view_root(&receiver.ty) {
+            return self.view_call(receiver, root, name, (arguments, keywords), span);
+        }
         let found = self.program.method(class, &name.name);
-        if found.is_none() && self.refuse_class_method_through_instance(class, name) {
-            for argument in arguments {
-                self.expression(argument);
-            }
-            return Self::invalid_call(span);
+        if found.is_none()
+            && let Some(call) = self.class_method_through_instance(
+                receiver.clone(),
+                (class, name),
+                (arguments, keywords),
+                span,
+            )
+        {
+            return call;
         }
         if let Some(getter) = found.and(self.property_getter(class, &name.name)) {
             return self.property_call(
@@ -656,7 +864,11 @@ impl BodyChecker<'_> {
                 span,
             );
         }
-        if let Some(method) = found.filter(|_| self.is_static_method(class, &name.name)) {
+        // A protocol's static method is reached through its dispatcher, which takes the value
+        // (GEN-17).
+        if let Some(method) = found.filter(|_| {
+            self.is_static_method(class, &name.name) && !self.program.is_protocol(class)
+        }) {
             return self.static_call_through_instance(
                 receiver,
                 (method, class, name),
@@ -698,14 +910,14 @@ impl BodyChecker<'_> {
             parameter: 0,
             value: Self::converted(receiver, owner.as_ref()),
         }];
-        let (target, signature) = match self.method_target(
-            (class, &name.name),
-            method,
-            1,
-            &qualified,
-            (arguments, keywords),
-            span,
-        ) {
+        // A generic method with overloads runs as the copy its overload gives (TYP-35).
+        let found = if self.program.overloads_of(method).is_some() {
+            Ok((method, self.program.signatures[method.0 as usize].clone()))
+        } else {
+            let given = (arguments, keywords);
+            self.method_target((class, &name.name), method, 1, &qualified, given, span)
+        };
+        let (target, signature) = match found {
             Ok(found) => found,
             Err(error) => return error,
         };
@@ -724,7 +936,7 @@ impl BodyChecker<'_> {
             Ok(arguments) => bound.extend(arguments),
             Err(error) => return error,
         }
-        Self::typed(
+        let call = Self::typed(
             TypedExprKind::Call {
                 function: target,
                 arguments: bound,
@@ -732,9 +944,11 @@ impl BodyChecker<'_> {
                 // its class defines the method again, which lowering finds (GEN-09).
                 dispatch: true,
             },
-            signature.returns,
+            signature.returns.clone(),
             span,
-        )
+        );
+        // A method's guard narrows its first argument after the instance (TYP-37).
+        self.guarded_call(call, (&qualified, 1), &signature.returns)
     }
 
     /// Checks `receiver.name(arguments)` of a static method through an instance.

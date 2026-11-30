@@ -27,12 +27,38 @@ impl Program {
             .collect();
         for (name, copy) in wanted {
             let bridge = self.class_method_bridge(class, &name, copy);
+            // A call through an instance takes the class method's overloads, each with the
+            // bridge's instance in place of the class (TYP-35).
+            if let Some(mut overloads) = self.overloads_of(copy).cloned() {
+                let instance = self.signatures[bridge.0 as usize].parameters[0].clone();
+                for overload in &mut overloads {
+                    if let Some(first) = overload.parameters.first_mut() {
+                        *first = instance.clone();
+                    }
+                }
+                self.overloads.insert(bridge, overloads);
+            }
+            // The bridge of a class method held otherwise than the base's is reached through
+            // the base's bridge by an adapter, as an override held otherwise is (CLS-52).
+            let info = &self.classes[class.0 as usize];
+            if info.adapted_class_methods.contains(&name)
+                && let Some(base_bridge) = info.base.and_then(|base| self.method(base, &name))
+            {
+                self.classes[class.0 as usize]
+                    .adapted
+                    .push((name.clone(), base_bridge, bridge));
+            }
             self.classes[class.0 as usize].methods.push((name, bridge));
         }
     }
 
     /// Returns the bridge of the copy `copy` of the class method `name` of `class`.
-    fn class_method_bridge(&mut self, class: ClassId, name: &str, copy: FunctionId) -> FunctionId {
+    pub(super) fn class_method_bridge(
+        &mut self,
+        class: ClassId,
+        name: &str,
+        copy: FunctionId,
+    ) -> FunctionId {
         let id = self.next_function();
         let info = &self.classes[class.0 as usize];
         let (class_name, span) = (info.name.clone(), info.span);

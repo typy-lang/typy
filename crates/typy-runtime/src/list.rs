@@ -4,31 +4,44 @@
 
 mod aggregate;
 mod delete;
+pub(crate) use delete::{
+    typy_rt_list_assign_slice, typy_rt_list_delete, typy_rt_list_delete_slice,
+};
 mod item;
+mod item_object;
 mod listsort;
 mod methods;
 mod operations;
-#[cfg(test)]
 pub(crate) use methods::typy_rt_list_insert_moved;
 pub(crate) use operations::typy_rt_list_append_moved;
 #[cfg(test)]
-pub(crate) use operations::{typy_rt_list_set, typy_rt_list_set_moved};
+pub(crate) use operations::typy_rt_list_set_moved;
+pub(crate) use operations::{typy_rt_list_get, typy_rt_list_set};
 #[cfg(test)]
 mod mixed_tests;
 #[cfg(test)]
 mod optional_tests;
 mod order;
 #[cfg(test)]
+mod order_tests;
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]
-pub(crate) use aggregate::{typy_rt_list_any, typy_rt_list_extreme, typy_rt_list_sort};
-pub(crate) use item::{ItemKind, ItemType, objects_equal, values_equal};
+pub(crate) use aggregate::{typy_rt_list_any, typy_rt_list_extreme};
+pub(crate) use aggregate::{typy_rt_list_sort, typy_rt_list_sort_keyed};
+pub(crate) use item::{
+    ItemKind, ItemType, OPEN_ITEMS, is_whole, objects_equal, same_float, same_or_equal,
+    values_equal, values_order,
+};
 pub(crate) use methods::typy_rt_list_reverse;
+pub(crate) use methods::{
+    typy_rt_list_clear, typy_rt_list_copy, typy_rt_list_extend, typy_rt_list_pop,
+    typy_rt_list_slice,
+};
 #[cfg(test)]
 pub(crate) use methods::{
-    typy_rt_list_clear, typy_rt_list_count, typy_rt_list_extend, typy_rt_list_index,
-    typy_rt_list_insert, typy_rt_list_pop, typy_rt_list_remove,
+    typy_rt_list_count, typy_rt_list_index, typy_rt_list_insert, typy_rt_list_remove,
 };
 pub(crate) use operations::join_reprs;
 #[cfg(test)]
@@ -37,7 +50,6 @@ pub(crate) use operations::{
     typy_rt_list_append, typy_rt_list_equal, typy_rt_list_new, typy_rt_list_repr,
 };
 pub(crate) use order::typy_rt_list_compare;
-#[cfg(test)]
 pub(crate) use order::{typy_rt_list_concat, typy_rt_list_repeat};
 
 use crate::allocator::{allocate, array_size, free, reallocate};
@@ -60,6 +72,9 @@ pub struct ListObject {
     pub items: *mut u64,
     /// The descriptor of tuple items, or null.
     pub tuple: *const crate::tuple::TupleType,
+    /// For an instance of a class derived from `list`, its class, whose attributes follow;
+    /// null for a list or a tuple (CLS-48, ADR-0143).
+    pub class: *const crate::type_object::TypeObject,
 }
 
 impl ListObject {
@@ -94,9 +109,26 @@ impl ListObject {
     ///
     /// `index` is below the length.
     pub(crate) unsafe fn item(&self, index: usize) -> u64 {
+        // A tuple, an optional tuple and a union are held in place and read by their address;
+        // every other item is its word. The kind is tested by its code alone, as the hottest
+        // reads of a list, such as `join` and `for`, take it for every item.
         // SAFETY: the caller keeps the index below the length.
-        unsafe { self.item_type().load(self.slot(index)) }
+        unsafe {
+            let slot = self.slot(index);
+            if in_place(self.kind) {
+                slot.expose_provenance() as u64
+            } else {
+                *slot
+            }
+        }
     }
+}
+
+/// Returns whether items of the kind with code `kind` are held in place, as tuples are.
+const fn in_place(kind: u32) -> bool {
+    kind == ItemKind::Tuple as u32
+        || kind == ItemKind::OptionalTuple as u32
+        || kind == ItemKind::Union as u32
 }
 
 /// An empty list that is never freed: the first value the compiler gives a list variable, so
@@ -125,6 +157,7 @@ pub static typy_rt_placeholder_list: Placeholder = Placeholder(ListObject {
     words: 1,
     items: core::ptr::null_mut(),
     tuple: core::ptr::null(),
+    class: core::ptr::null(),
 });
 
 /// Returns a new empty list of items of `item_type` with room for `capacity` items.
@@ -147,10 +180,11 @@ pub(crate) fn new_list(item_type: impl Into<ItemType>, capacity: usize) -> *mut 
             header: ObjectHeader::new(LIST_TYPE_ID),
             length: 0,
             capacity,
-            kind: item_type.kind() as u32,
+            kind: item_type.code(),
             words: u32::try_from(words).unwrap_or(u32::MAX),
             items,
             tuple: item_type.descriptor(),
+            class: core::ptr::null(),
         });
     }
     object
@@ -266,6 +300,13 @@ pub(crate) unsafe fn take_out(list: *mut ListObject, position: usize) -> u64 {
 pub(crate) unsafe fn destroy(list: *mut ListObject) {
     // SAFETY: the list is live, and its first `length` items are initialised.
     unsafe {
+        // An instance of a class derived from `list` holds its attributes after the list
+        // (CLS-48).
+        crate::derived::release_attributes(
+            list.cast(),
+            core::mem::size_of::<ListObject>(),
+            (*list).class,
+        );
         let item_type = (*list).item_type();
         // The last item goes first, as CPython frees a list's items, so generators the list
         // drops close in CPython's order (FUN-11).

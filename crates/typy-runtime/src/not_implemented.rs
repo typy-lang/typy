@@ -115,6 +115,29 @@ pub unsafe extern "C" fn typy_rt_cast_failed(
     message.raise(ExceptionKind::TypeError)
 }
 
+/// Returns the `TypeError` of an `Any` value converted to a declared type it does not have:
+/// `Any holds str, not int`, named by the value's class and the type as TyPy writes it
+/// (TYP-25, ADR-0125).
+///
+/// # Safety
+///
+/// `target` points to a live `str`, and `found` to a live type object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn typy_rt_any_failed(
+    target: *const StrObject,
+    found: *const TypeObject,
+) -> *mut ExceptionObject {
+    let mut message = MessageBuffer::new();
+    message.push_str("Any holds ");
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        message.push_str((*found).name());
+        message.push_str(", not ");
+        message.push_text(target);
+    }
+    message.raise(ExceptionKind::TypeError)
+}
+
 /// Returns the `TypeError` an ordering raises when every method it calls gave way:
 /// `'<' not supported between instances of 'A' and 'B'`.
 ///
@@ -127,16 +150,31 @@ pub unsafe extern "C" fn typy_rt_ordering_unsupported(
     left: *const TypeObject,
     right: *const TypeObject,
 ) -> *mut ExceptionObject {
-    let mut message = MessageBuffer::new();
-    message.push_str("'");
     // SAFETY: the caller's guarantee.
     unsafe {
-        message.push_text(symbol);
-        message.push_str("' not supported between instances of '");
-        message.push_str((*left).name());
-        message.push_str("' and '");
-        message.push_str((*right).name());
+        let symbol = crate::string::ascii_bytes(symbol).unwrap_or_default();
+        unordered(
+            core::str::from_utf8(symbol).unwrap_or_default(),
+            &*left,
+            &*right,
+        )
     }
+}
+
+/// Returns the `TypeError` of an ordering `symbol` of objects of the types `left` and `right`
+/// that neither defines.
+pub(crate) fn unordered(
+    symbol: &str,
+    left: &TypeObject,
+    right: &TypeObject,
+) -> *mut ExceptionObject {
+    let mut message = MessageBuffer::new();
+    message.push_str("'");
+    message.push_str(symbol);
+    message.push_str("' not supported between instances of '");
+    message.push_str(left.name());
+    message.push_str("' and '");
+    message.push_str(right.name());
     message.push_str("'");
     message.raise(ExceptionKind::TypeError)
 }

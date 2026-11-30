@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Runs the whole quality gate in the containers before every push, with the conformance
+# passes the gate of each commit leaves out.
+set -euo pipefail
+exec make --no-print-directory check-full

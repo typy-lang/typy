@@ -274,7 +274,8 @@ fn an_argument_open_cannot_take_is_e0404() {
         ),
         (
             "e = \"ascii\"\nf = open(\"a\", encoding=e)\n",
-            "`encoding` of `open` is a string literal, so TyPy can check it when compiling",
+            "`encoding` of `open` is a string literal, so TyPy can check it when compiling; one \
+             held in a variable is planned for TyPy 1.0 (LIB-52)",
         ),
         (
             "f = open(\"a\", errors=\"namereplace\")\n",

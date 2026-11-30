@@ -120,7 +120,19 @@ struct Walker {
 
 impl Walker {
     pub(super) fn report(&mut self, span: Span, feature: Feature) {
-        let diagnostic = match feature {
+        let diagnostic = Self::diagnostic(span, feature);
+        self.diagnostics.push(diagnostic);
+    }
+
+    /// Reports `feature` at `span`, with `help` that says what to write instead.
+    pub(super) fn report_with_help(&mut self, span: Span, feature: Feature, help: &str) {
+        let diagnostic = Self::diagnostic(span, feature).with_help(help);
+        self.diagnostics.push(diagnostic);
+    }
+
+    /// Returns the diagnostic of a feature TyPy refuses at `span`.
+    fn diagnostic(span: Span, feature: Feature) -> Diagnostic {
+        match feature {
             Feature::Planned {
                 what,
                 release,
@@ -131,20 +143,13 @@ impl Walker {
                 format!("{what} are planned for TyPy {release} ({rule})"),
             )
             .with_rule(rule),
-            Feature::AfterOne { what } => Diagnostic::new(
-                DiagnosticCode::error(201),
-                span,
-                format!("{what} are planned for a release after TyPy 1.0"),
-            )
-            .with_rule(RuleId::STD_04),
             Feature::Excluded { what } => Diagnostic::new(
                 DiagnosticCode::error(202),
                 span,
                 format!("{what} cannot be compiled by TyPy with CPython's meaning"),
             )
             .with_rule(RuleId::STD_04),
-        };
-        self.diagnostics.push(diagnostic);
+        }
     }
 
     /// Reports what CPython's compiler rejects as a `SyntaxError` but the parser accepts (STD-01).

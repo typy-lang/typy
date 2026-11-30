@@ -46,9 +46,13 @@ impl BodyChecker<'_> {
             }
             names.push(name.name.clone());
         }
+        // A source of `Any` pairs makes a dict of `Any` keys and values, which takes the
+        // keywords' `str` keys too (TYP-25).
+        let open = source.as_ref().is_some_and(|(_, ty)| ty.is_open_dict());
         let known = match (&source, expected) {
             (Some((_, Type::Dict(key, value))), _) => {
-                if **key != Type::Str {
+                // A dict of `Any` keys takes the keywords' `str` keys.
+                if !matches!(**key, Type::Str | Type::Any) {
                     return self.error(
                         Diagnostic::new(
                             DiagnosticCode::error(404),
@@ -76,6 +80,10 @@ impl BodyChecker<'_> {
             .or_else(|| super::list::joined_type(&values))
             .unwrap_or(Type::Error);
         let values = super::list::converted_all(values, &value_type);
+        let key_type = match &source {
+            Some((_, Type::Dict(key, _))) if open || **key == Type::Any => Type::Any,
+            _ => Type::Str,
+        };
         for value in &values {
             if !value.ty.is_assignable_to(&value_type) {
                 self.diagnostics.push(
@@ -96,7 +104,7 @@ impl BodyChecker<'_> {
                 source: source.map(|(source, _)| Box::new(source)),
                 entries: names.into_iter().zip(values).collect(),
             },
-            Type::Dict(Box::new(Type::Str), Box::new(value_type)),
+            Type::Dict(Box::new(key_type), Box::new(value_type)),
             span,
         )
     }

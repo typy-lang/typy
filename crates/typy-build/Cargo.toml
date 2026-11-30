@@ -14,6 +14,9 @@ workspace = true
 
 [dependencies]
 camino.workspace = true
+# Not called: it asks for the features the tests' `proptest` turns on, so a build of the
+# compiler and a build of the tests share one copy of `tempfile` and of every crate above it.
+getrandom.workspace = true
 tempfile.workspace = true
 typy-codegen.workspace = true
 typy-diagnostics.workspace = true

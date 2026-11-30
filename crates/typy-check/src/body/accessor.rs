@@ -46,6 +46,9 @@ impl BodyChecker<'_> {
         (arguments, keywords): (&[Expr], &[Keyword]),
         span: Span,
     ) -> Result<(FunctionId, crate::typed::FunctionSignature), TypedExpr> {
+        if let Some(added) = self.added_arguments(function, skip, (arguments, keywords), span) {
+            return Err(added);
+        }
         // A static method of a generic class that names its type parameters is generic over
         // them, so a call through the generic class takes them from its arguments.
         let through_generic_class = self
@@ -400,19 +403,55 @@ impl BodyChecker<'_> {
             Ok(found) => found,
             Err(error) => return error,
         };
+        // A static method with overloads takes the arguments the first that fits takes
+        // (TYP-35).
+        if let Some(overloaded) =
+            self.overloaded_call(target, 0, &qualified, (arguments, keywords), span)
+        {
+            return match overloaded {
+                Ok((runs, bound, result)) => {
+                    let returns = self.program.signatures[runs.0 as usize].returns.clone();
+                    let call = Self::typed(
+                        TypedExprKind::Call {
+                            function: runs,
+                            arguments: bound,
+                            dispatch: false,
+                        },
+                        returns,
+                        span,
+                    );
+                    Self::overload_result(call, &result)
+                }
+                Err(error) => error,
+            };
+        }
+        // `Self` in a static method is the class it is called through (TYP-36).
+        let receiver = self.program.instance_type(class);
+        if let Some(call) = self.call_reading_self(
+            (target, &signature),
+            (&receiver, Vec::new()),
+            false,
+            &qualified,
+            (arguments, keywords),
+            span,
+        ) {
+            return call;
+        }
         let bound = match self.bind_to(&signature, 0, &qualified, arguments, keywords, span) {
             Ok(bound) => bound,
             Err(error) => return error,
         };
-        Self::typed(
+        let call = Self::typed(
             TypedExprKind::Call {
                 function: target,
                 arguments: bound,
                 dispatch: false,
             },
-            signature.returns,
+            signature.returns.clone(),
             span,
-        )
+        );
+        // A static method's guard narrows its first argument (TYP-37).
+        self.guarded_call(call, (&qualified, 0), &signature.returns)
     }
 
     /// Reads the property `name` of an instance: a call of its getter, which runs the getter
@@ -428,7 +467,8 @@ impl BodyChecker<'_> {
             .first()
             .map(|parameter| parameter.ty.clone());
         let returns = self.program.signatures[getter.0 as usize].returns.clone();
-        Self::typed(
+        let receiver = object.ty.clone();
+        let read = Self::typed(
             TypedExprKind::Call {
                 function: getter,
                 arguments: vec![Argument {
@@ -438,9 +478,11 @@ impl BodyChecker<'_> {
                 }],
                 dispatch: true,
             },
-            returns,
+            returns.clone(),
             span,
-        )
+        );
+        // A property whose result is `Self` gives the class it is read through (TYP-36).
+        Self::read_through(read, &returns, &receiver)
     }
 
     /// Checks `instance.name = value` for a property: a call of its setter. A property without
@@ -662,30 +704,43 @@ impl BodyChecker<'_> {
                 Ok(found) => found,
                 Err(error) => return Some(error),
             };
-        let bound = match self.bind_to(&signature, 1, &qualified, arguments, keywords, span) {
-            Ok(bound) => bound,
-            Err(error) => return Some(error),
-        };
+        // A class method with overloads takes the arguments the first that fits takes
+        // (TYP-35).
+        let (runs, bound, result) =
+            match self.overloaded_call(target, 1, &qualified, (arguments, keywords), span) {
+                Some(Ok(found)) => (found.0, found.1, Some(found.2)),
+                Some(Err(error)) => return Some(error),
+                None => match self.bind_to(&signature, 1, &qualified, arguments, keywords, span) {
+                    Ok(bound) => (target, bound, None),
+                    Err(error) => return Some(error),
+                },
+            };
         let mut all = vec![Argument {
             passed: crate::typed::Passed::Position,
             parameter: 0,
             value: class_object,
         }];
         all.extend(bound);
-        Some(Self::typed(
+        let call = Self::typed(
             TypedExprKind::Call {
-                function: target,
+                function: runs,
                 arguments: all,
                 dispatch: false,
             },
-            signature.returns,
+            self.program.signatures[runs.0 as usize].returns.clone(),
             span,
-        ))
+        );
+        if let Some(result) = result {
+            return Some(Self::overload_result(call, &result));
+        }
+        // A class method's guard narrows its first argument after the class (TYP-37).
+        let returns = self.program.signatures[runs.0 as usize].returns.clone();
+        Some(self.guarded_call(call, (&name.name, 1), &returns))
     }
 
     /// Returns the type arguments of the copy of a generic class `class`, when `function` is
     /// generic over that class's type parameters first; none otherwise.
-    fn copy_arguments_of(&self, class: ClassId, function: FunctionId) -> Vec<Type> {
+    pub(super) fn copy_arguments_of(&self, class: ClassId, function: FunctionId) -> Vec<Type> {
         let copies = self.program.class_copies.borrow();
         let Some(copy) = copies.copy(class) else {
             return Vec::new();
@@ -756,39 +811,22 @@ impl BodyChecker<'_> {
         name: &Identifier,
     ) -> bool {
         let info = &self.program.classes[class.0 as usize];
-        let Some(copy) = info
+        if info
             .class_methods
             .iter()
-            .find(|(each, _)| *each == name.name)
-            .map(|(_, copy)| *copy)
-        else {
+            .all(|(each, _)| *each != name.name)
+        {
             return false;
-        };
+        }
         let class_name = info.name.clone();
-        let of_generic_class = self.program.is_opaque_class(class)
-            || self.program.class_copies.borrow().copy(class).is_some();
-        let (message, rule) = if of_generic_class || self.program.generic(copy).is_none() {
-            (
-                format!(
-                    "calling the class method `{}` of a generic class through an instance is \
-                     planned for TyPy 0.14 (CLS-30)",
-                    name.name
-                ),
-                RuleId::CLS_30,
-            )
-        } else {
-            (
-                format!(
-                    "calling the class method `{}`, which has type parameters, through an \
-                     instance is planned for TyPy 0.13 (GEN-16)",
-                    name.name
-                ),
-                RuleId::GEN_16,
-            )
-        };
+        let message = format!(
+            "calling the class method `{}` of a generic class through an instance is planned \
+             for TyPy 0.14 (CLS-30)",
+            name.name
+        );
         self.diagnostics.push(
             Diagnostic::new(DiagnosticCode::error(201), name.span, message)
-                .with_rule(rule)
+                .with_rule(RuleId::CLS_30)
                 .with_help(format!(
                     "call it through its class, `{class_name}.{}(...)`",
                     name.name

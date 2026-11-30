@@ -17,21 +17,21 @@ fn declared_foreign_functions_are_accepted() {
 fn a_declaration_ctypes_reads_otherwise_is_refused() {
     let refused = [
         (
-            "import ctypes\n\n\nclass Point(ctypes.Structure):\n    _pack_ = 1\n    \
+            "import ctypes\n\n\nclass Point(ctypes.Structure):\n    _pack_ = -1\n    \
             _fields_ = [(\"x\", ctypes.c_int)]\n",
-            "E0201",
-            "a `Structure` subclass with methods or class attributes other than one \
-            `_fields_` is planned for TyPy 0.13 (FFI-11)",
+            "E0430",
+            "_pack_ must be a non-negative integer",
         ),
         (
             "import ctypes\n\n\nclass Point(ctypes.Structure):\n    _fields_ = [(\"x\",)]\n",
             "E0430",
-            "each item of `_fields_` is a `(name, type)` pair",
+            "each item of `_fields_` is a `(name, type)` pair or a `(name, type, bits)` triple",
         ),
         (
             "import ctypes\n\nlibc = ctypes.pydll.LoadLibrary(None)\n",
-            "E0201",
-            "`ctypes.pydll` is planned for TyPy 0.13 (FFI-10)",
+            "E0202",
+            "`ctypes.pydll` reaches CPython's C API, which a TyPy program does not have \
+             (FFI-16)",
         ),
     ];
     for (source, code, message) in refused {

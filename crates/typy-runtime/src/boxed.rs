@@ -169,7 +169,7 @@ enum Number {
     clippy::cast_ptr_alignment,
     reason = "every object comes from malloc, a frame block or a static, aligned for every type, and starts with its header"
 )]
-unsafe fn int_word(object: *mut ObjectHeader) -> Option<i64> {
+pub(crate) unsafe fn int_word(object: *mut ObjectHeader) -> Option<i64> {
     // SAFETY: the caller's guarantee; the type ID says how the object is laid out.
     unsafe {
         match (*object).type_id {
@@ -211,6 +211,21 @@ pub(crate) unsafe fn holds_number(object: *mut ObjectHeader) -> bool {
     )
 }
 
+/// Returns whether two objects are both `float` objects of the same bits, one value stored
+/// twice, which a container takes for the same object (ADR-0171).
+///
+/// # Safety
+///
+/// Each points to a live object with a valid header.
+pub(crate) unsafe fn same_float_objects(left: *mut ObjectHeader, right: *mut ObjectHeader) -> bool {
+    // SAFETY: the caller's guarantee; each is read as a `float` only once its type says so.
+    unsafe {
+        (*left).type_id == BOXED_FLOAT_TYPE_ID
+            && (*right).type_id == BOXED_FLOAT_TYPE_ID
+            && typy_rt_unbox_float(left).to_bits() == typy_rt_unbox_float(right).to_bits()
+    }
+}
+
 /// Returns whether two objects hold equal numbers, as `==` compares an `int`, a `float` and a
 /// `bool` in CPython: exactly, so a large `int` equals a `float` only when its value is that
 /// `float`'s.
@@ -222,7 +237,22 @@ pub(crate) unsafe extern "C" fn numbers_equal(
     left: *mut ObjectHeader,
     right: *mut ObjectHeader,
 ) -> bool {
-    let equal = inline(0).unwrap_or(1);
+    // SAFETY: the caller's guarantee.
+    unsafe { numbers_compared(left, right, inline(0).unwrap_or(1)) }
+}
+
+/// Returns whether two objects hold numbers that stand in the comparison whose code is the
+/// tagged `int` `comparison`, compared exactly as CPython compares an `int`, a `float` and a
+/// `bool`; false when either holds no number.
+///
+/// # Safety
+///
+/// Each points to a live object.
+pub(crate) unsafe fn numbers_compared(
+    left: *mut ObjectHeader,
+    right: *mut ObjectHeader,
+    comparison: i64,
+) -> bool {
     // SAFETY: the caller's guarantee.
     let (Some(left), Some(right)) = (unsafe { number(left) }, unsafe { number(right) }) else {
         return false;
@@ -230,15 +260,28 @@ pub(crate) unsafe extern "C" fn numbers_equal(
     match (left, right) {
         // SAFETY: the words come from live objects.
         (Number::Int(left), Number::Int(right)) => unsafe {
-            crate::int::typy_rt_int_compare(left, right, equal)
+            crate::int::typy_rt_int_compare(left, right, comparison)
         },
         // SAFETY: the word comes from a live object.
-        (Number::Int(word), Number::Float(value)) | (Number::Float(value), Number::Int(word)) => unsafe {
-            crate::float::convert::typy_rt_compare_int_float(word, value, equal)
+        (Number::Int(word), Number::Float(value)) => unsafe {
+            crate::float::convert::typy_rt_compare_int_float(word, value, comparison)
         },
-        // Two `float`s are equal when their values are, as in CPython.
-        #[allow(clippy::float_cmp, reason = "CPython compares floats exactly")]
-        (Number::Float(left), Number::Float(right)) => left == right,
+        // SAFETY: the word comes from a live object.
+        (Number::Float(value), Number::Int(word)) => unsafe {
+            crate::float::convert::typy_rt_compare_int_float(
+                word,
+                value,
+                crate::compare::reflected(comparison),
+            )
+        },
+        // SAFETY: two `float` items are their bits.
+        (Number::Float(left), Number::Float(right)) => unsafe {
+            crate::list::ItemType::from(crate::list::ItemKind::Float).order(
+                left.to_bits(),
+                right.to_bits(),
+                comparison,
+            )
+        },
     }
 }
 

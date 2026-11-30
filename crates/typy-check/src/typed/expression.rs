@@ -296,8 +296,8 @@ pub enum TypedExprKind {
     /// A value of `sys`: `argv`, `stdout` or `stderr` (LIB-04).
     SysValue(crate::sys::SysValue),
     /// The C library a `ctypes.CDLL` or `ctypes.cdll.LoadLibrary` call declares, by its index
-    /// in `TypedProgram::foreign_libraries`; the build links it, and it holds no value when
-    /// the program runs (FFI-01).
+    /// in `TypedProgram::foreign_libraries`: the build links it, and its value is one immortal
+    /// object (FFI-01, FFI-09).
     ForeignLibrary(u32),
     /// A call of a C function, by its index in `TypedProgram::foreign_functions`, with its
     /// arguments in order (FFI-02, FFI-03).
@@ -340,6 +340,9 @@ pub enum TypedExprKind {
     },
     /// `input(prompt)`: a line of standard input (LIB-04).
     Input(Option<Box<TypedExpr>>),
+    /// A `bytes` of the one byte an `int` is, which a search of `bytes` or a bytearray takes
+    /// for the `int`, raising `ValueError` for one outside 0 to 255 (LIB-39).
+    ByteOf(Box<TypedExpr>),
     /// `open(path, mode)` in a text mode: `mode` as written, which the file's `repr` shows,
     /// and how it opens the file (LIB-04, ADR-0019).
     Open {
@@ -352,6 +355,11 @@ pub enum TypedExprKind {
     /// them; a keyword not given is `None` (LIB-05).
     MathCall {
         function: crate::math::MathFunction,
+        arguments: Vec<TypedExpr>,
+    },
+    /// A call of a function of `_typy`, its arguments by position (LIB-30).
+    SystemCall {
+        function: crate::system::SystemFunction,
         arguments: Vec<TypedExpr>,
     },
     /// `format % values` with a literal format: the right operand, evaluated once, and the
@@ -427,6 +435,13 @@ pub enum TypedExprKind {
     Upcast(Box<TypedExpr>),
     /// The value of a `T | None` that a test showed is not `None` (TYP-13).
     Unwrap(Box<TypedExpr>),
+    /// The value of an attribute path a test or an assignment narrowed to `T`, tested when it
+    /// is read: a call may have set it to `None`, which raises `raised`, the exception CPython
+    /// raises for the read's use (TYP-38, ADR-0124).
+    NoneChecked {
+        value: Box<TypedExpr>,
+        raised: Box<TypedExpr>,
+    },
     /// An instance, or an exception, held as an instance of a class derived from its static
     /// class, which an `isinstance` test showed it is: the same object (TYP-07).
     Downcast(Box<TypedExpr>),
@@ -515,9 +530,9 @@ pub enum TypedExprKind {
     /// `NotImplemented`, the runtime's one object of its type (CLS-21).
     NotImplemented,
     /// `start`, `stop` or `step` of a slice, by its position 0, 1 or 2: an `int` or `None`
-    /// (CLS-23).
+    /// (CLS-23); or of a range, an `int` (LIB-40).
     SliceBound {
-        /// The slice.
+        /// The slice or the range.
         slice: Box<TypedExpr>,
         /// The position of the bound.
         part: u8,
@@ -526,6 +541,46 @@ pub enum TypedExprKind {
     /// variables that is bound, from the class read through up to the class whose body gives
     /// it (CLS-25, ADR-0037).
     ClassVariable(Vec<SymbolId>),
+    /// An iterator over an `Any` value, which gives each item as an object, boxed as the
+    /// value's iterator holds it (TYP-25, ADR-0126).
+    AnyIterator(Box<TypedExpr>),
+    /// An `Any` value converted to a container of declared item types, the expression's type:
+    /// the same object when it holds its items as declared, else a new container of them
+    /// (TYP-25, ADR-0127). `shape` describes the type to the runtime, and `classes` is a list
+    /// of the type objects it names, in order.
+    AnyToContainer {
+        value: Box<TypedExpr>,
+        shape: String,
+        classes: Box<TypedExpr>,
+    },
+    /// The arguments of a call of an `Any` value bound to the parameters of `function`, as
+    /// CPython binds them: a list of one object for each parameter, which the boxed entry of
+    /// `function` converts to the parameters' types (ADR-0128). `defaults` is a list of the
+    /// values of the parameters that have one, in order.
+    AnyBind {
+        function: super::function::FunctionId,
+        arguments: Box<TypedExpr>,
+        keywords: Box<TypedExpr>,
+        defaults: Box<TypedExpr>,
+    },
+    /// `operation` on a built-in collection an `Any` value holds, its operands each an object,
+    /// which the runtime performs by the collection's item kind (TYP-25, ADR-0126).
+    AnyCollection {
+        operation: CollectionOperation,
+        operands: Vec<TypedExpr>,
+    },
+    /// `target = value` as an expression that gives `None`: an arm of an assignment through
+    /// an `Any` value, which the value's type picks (TYP-25, ADR-0125).
+    Stored {
+        target: Box<super::statement::AssignTarget>,
+        value: Box<TypedExpr>,
+    },
+    /// The exception CPython raises for `operation` on `operands`, of which no type defines
+    /// it, made from the operands' types when the program runs (TYP-25, ADR-0125).
+    AnyFailure {
+        operation: Box<AnyOperation>,
+        operands: Vec<TypedExpr>,
+    },
     /// `first`, evaluated for its effects and dropped, then `then`, which gives the value: a
     /// static method called through an instance that is not a variable (CLS-25).
     Sequence {
@@ -575,6 +630,17 @@ pub enum SpreadPart {
     Item(TypedExpr),
     /// `*source`: each value of the source, as a `for` loop reads it.
     Each(Box<super::statement::LoopSource>),
+    /// `*source` whose values, of type `from`, are held as the items, of type `to`, are held
+    /// otherwise: each is widened to `to` as it is added, as a `str` is to `str | Place`
+    /// (EXP-17).
+    Widened {
+        /// The values `*` unpacks.
+        source: Box<super::statement::LoopSource>,
+        /// The type of each value.
+        from: Type,
+        /// The type of each item, which holds the value's.
+        to: Type,
+    },
 }
 
 /// One part of a dict display with `**`.
@@ -770,6 +836,10 @@ pub struct GuardCall {
     pub exact: bool,
     /// The function as a message names it, such as `the TypeIs[int] function is_int`.
     pub shown: String,
+    /// Where the call is true, the store of the variable's container converted to the
+    /// guard's type, as an `Any` value converts (ADR-0127), before the test reads it: the same
+    /// object when it holds its items as declared, a new one otherwise (TYP-37, ADR-0159).
+    pub converts: Option<TypedExpr>,
 }
 
 /// `isinstance(value, classes)`, with what the checker could decide when the program is
@@ -812,6 +882,9 @@ pub struct CastCheck {
     pub test: IsInstanceTest,
     /// The cast's type, written as messages write types.
     pub target: String,
+    /// True when the value is an `Any` converted to a declared type, whose message names
+    /// `Any` rather than a cast (TYP-25, ADR-0125).
+    pub from_any: bool,
 }
 
 /// What a call with a `key` does with the items of its list (FUN-05).
@@ -833,9 +906,88 @@ pub enum KeyedOperation {
 pub struct EachMember {
     /// The read of the variable, whose object decides which member it is.
     pub value: TypedExpr,
-    /// Each member's test with the operation checked for it; the last runs when no test
-    /// before it holds.
+    /// Each member's test with the operation checked for it; without `otherwise`, the last
+    /// runs when no test before it holds.
     pub arms: Vec<(MemberTest, TypedExpr)>,
+    /// What runs when no arm's test holds, for an `Any` value, whose type may be any; every
+    /// arm is then tested (TYP-25, ADR-0125).
+    pub otherwise: Option<Box<TypedExpr>>,
+}
+
+/// An operation on a built-in collection an `Any` value holds, which the runtime performs by
+/// the item kind the collection records, raising CPython's error for any other object (TYP-25,
+/// ADR-0126).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CollectionOperation {
+    /// `container[key]`, an object.
+    GetItem,
+    /// `container[key] = value`.
+    SetItem,
+    /// `len(container)`, an `int`.
+    Length,
+    /// `value in container`, a `bool`; its operands are the container, then the value.
+    Contains,
+    /// Raises CPython's `AttributeError` unless the container has the method its name, the
+    /// first operand, names; the second operand is the container.
+    MethodFound,
+    /// `container.name(*arguments, **keywords)`, an object; its operands are the name, the
+    /// container, a list of the arguments and a dict of the keywords.
+    Method,
+    /// `left < right`, or another ordering, of two objects, a `bool`; its operands are the
+    /// two objects and the comparison's code, numbered as TyIR's `Comparison::code`.
+    Order,
+    /// A bound of a slice read from an object, an `int | None`.
+    SliceBound,
+    /// `left symbol right`, an object; its operands are the two objects and the operator's
+    /// symbol, such as `+=` for an augmented one.
+    Binary,
+    /// `container[lower:upper:step]`, an object; its operands are the container and the three
+    /// bounds, each `None` when it is missing.
+    Slice,
+    /// `sum(iterable, start)`, an object; its operands are the iterable and the start.
+    Sum,
+    /// `dict(iterable)`, a dict of open keys and values; its operand is the iterable.
+    Dict,
+    /// `reversed(sequence)`, an iterator as an object, which a program goes over through an
+    /// iterator that boxes its items.
+    Reversed,
+    /// The iterator `next` steps for an `Any` value, an `Iterator[Any]` that shares its
+    /// position; its operand is the value.
+    AsIterator,
+    /// `callee(*arguments, **keywords)` of an `Any` value, an object; its operands are the
+    /// callee, a list of the positional arguments and a dict of the keyword arguments
+    /// (ADR-0128).
+    Call,
+    /// `del container[key]`; its operands are the container and the key, a slice object for
+    /// a slice.
+    DeleteItem,
+    /// The dict of a display with the entries of a mapping added, as `{**mapping}` adds them;
+    /// its operands are the dict, of open keys and values, and the mapping.
+    Merge,
+    /// `isinstance(value, classes)`, a `bool` as an object; its operands are the value and
+    /// the classes.
+    IsInstance,
+    /// `issubclass(class, classes)`, a `bool` as an object; its operands are the class and
+    /// the classes.
+    IsSubclass,
+    /// `list.sort(key=..., reverse=...)`, `None`; its operands are the list, `reverse` as an
+    /// object, which the runtime reads by its truth, and the list of the items' keys, in the
+    /// items' order.
+    SortKeyed,
+}
+
+/// An operation on `Any` values whose failure CPython reports with the types of the values
+/// it was given (TYP-25, ADR-0125).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnyOperation {
+    /// Reading the attribute, or calling the method, of this name.
+    Attribute(String),
+    /// Assigning the attribute of this name.
+    Store(String),
+    /// A unary operator, by its symbol, such as `-`.
+    Unary(&'static str),
+    /// A builtin, by its name, such as `abs`, given a value of a type it does not take.
+    Builtin(&'static str),
 }
 
 /// How the runtime finds that the object a union holds is of one member (TYP-14).
@@ -845,9 +997,20 @@ pub enum MemberTest {
     Class(crate::types::TypeObjectOf),
     /// The object's class is this class itself, as `type(x) is C` tests (TYP-23).
     Exact(crate::types::TypeObjectOf),
+    /// The object is this class itself, a class held as `object` or `Any` (CLS-39).
+    Identical(crate::types::TypeObjectOf),
     /// The object's header says it is of this kind of the runtime's own objects, which have
     /// no type object to test against.
     Kind(RuntimeKind),
+    /// The object is the container `shape` describes, holding its items as declared, so it is
+    /// read as that type as the same object (TYP-37, ADR-0159); `classes` is the list of the
+    /// type objects the shape names.
+    Container {
+        /// The shape the runtime reads, as an `Any` value's conversion writes it (ADR-0127).
+        shape: String,
+        /// A list display of the type objects the shape names.
+        classes: Box<TypedExpr>,
+    },
 }
 
 /// A kind of the runtime's own objects, told apart by the type ID in their header.
@@ -912,6 +1075,7 @@ impl TypedExpr {
             | TypedExprKind::TupleOf(operand)
             | TypedExprKind::Raise(operand)
             | TypedExprKind::Hash(operand)
+            | TypedExprKind::ByteOf(operand)
             | TypedExprKind::TupleItem { tuple: operand, .. }
             | TypedExprKind::TupleSlice { tuple: operand, .. }
             | TypedExprKind::SliceBound { slice: operand, .. } => {
@@ -966,7 +1130,9 @@ impl TypedExpr {
                 .iter()
                 .flat_map(|part| match part {
                     SpreadPart::Item(item) => vec![item],
-                    SpreadPart::Each(source) => source.expressions(),
+                    SpreadPart::Each(source) | SpreadPart::Widened { source, .. } => {
+                        source.expressions()
+                    }
                 })
                 .collect(),
             TypedExprKind::DictSpread(parts) => parts
@@ -1006,6 +1172,19 @@ impl TypedExpr {
             }
             TypedExprKind::EachMember(each) => std::iter::once(&each.value)
                 .chain(each.arms.iter().map(|(_, body)| body))
+                .chain(each.otherwise.as_deref())
+                .collect(),
+            TypedExprKind::AnyFailure { operands, .. }
+            | TypedExprKind::AnyCollection { operands, .. } => operands.iter().collect(),
+            TypedExprKind::AnyToContainer { value, classes, .. } => vec![value, classes],
+            TypedExprKind::AnyBind {
+                arguments,
+                keywords,
+                defaults,
+                ..
+            } => vec![arguments, keywords, defaults],
+            TypedExprKind::Stored { target, value } => std::iter::once(value.as_ref())
+                .chain(target.object())
                 .collect(),
             TypedExprKind::OperatorCall(call) => vec![&call.left, &call.right],
             TypedExprKind::IterContains {
@@ -1018,6 +1197,7 @@ impl TypedExpr {
                 .chain(std::iter::once(test.as_ref()))
                 .collect(),
             TypedExprKind::Wrap(inner)
+            | TypedExprKind::AnyIterator(inner)
             | TypedExprKind::CheckedLength(inner)
             | TypedExprKind::Upcast(inner)
             | TypedExprKind::Downcast(inner)
@@ -1031,7 +1211,8 @@ impl TypedExpr {
             | TypedExprKind::Named { value: inner, .. } => vec![inner],
             TypedExprKind::PercentFormat { values, .. }
             | TypedExprKind::MathOfList { values, .. } => vec![values],
-            TypedExprKind::MathCall { arguments, .. } => arguments.iter().collect(),
+            TypedExprKind::MathCall { arguments, .. }
+            | TypedExprKind::SystemCall { arguments, .. } => arguments.iter().collect(),
             TypedExprKind::Open { path, options, .. } => [
                 Some(path),
                 options.mode.as_ref(),
@@ -1103,6 +1284,7 @@ impl TypedExpr {
                 left, comparators, ..
             } => std::iter::once(left.as_ref()).chain(comparators).collect(),
             TypedExprKind::IfExp { test, body, orelse } => vec![test, body, orelse],
+            TypedExprKind::NoneChecked { value, raised } => vec![value, raised],
             TypedExprKind::Call { arguments, .. } | TypedExprKind::New { arguments, .. } => {
                 arguments.iter().map(|argument| &argument.value).collect()
             }

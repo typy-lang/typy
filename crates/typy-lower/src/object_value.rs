@@ -190,6 +190,31 @@ impl FunctionLowerer<'_> {
     ) -> Lowered {
         let member_ty = self.lowered_type(member);
         let held = self.unboxed(value, member, member_ty, span);
+        // An optional holds `None` as a value of its own, and any other member as its base
+        // holds it, wrapped (ADR-0011).
+        if let (TyirType::Optional(_), Type::Optional(inner)) = (ty, target) {
+            if *member == Type::NoneType {
+                self.release(held, span);
+                return Self::borrowed(self.none_of(ty, span), ty);
+            }
+            // The member becomes the union the optional holds, tagged or held as an object
+            // pointer, such as `str | bytes` of `str | bytes | None`.
+            let base = self.base_type(ty);
+            let held = if held.ty == base {
+                held
+            } else {
+                self.union_converted(held, member, inner, base, true, span)
+            };
+            let wrapped = self.builder.push_value(
+                Operation::Wrap {
+                    value: held.value,
+                    ty,
+                },
+                ty,
+                span,
+            );
+            return self.transfer(held, wrapped, ty);
+        }
         self.union_converted(held, member, target, ty, true, span)
     }
 

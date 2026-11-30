@@ -101,3 +101,107 @@ fn lib_20_a_collection_that_reads_its_items_takes_a_derived_class() {
         assert_eq!(found[0].1, message);
     }
 }
+
+#[test]
+fn reversible_takes_sequences_and_dicts_but_not_sets() {
+    let source = "from collections.abc import Reversible\n\
+                  print(isinstance([1], Reversible), isinstance({1}, Reversible))\n";
+    assert_eq!(messages(source), Vec::new());
+}
+
+#[test]
+fn lib_20_a_collection_of_tuples_of_any_length_takes_its_built_in_collections() {
+    let source = "from collections.abc import Collection, Set\n\n\n\
+                  def size(items: Collection[tuple[int, int, int]]) -> int:\n    \
+                  return len(items)\n\n\n\
+                  def count(items: Set[tuple[int]]) -> int:\n    return len(items)\n\n\n\
+                  print(size([(1, 2, 3)]), size({(4, 5, 6)}), count({(1,)}))\n";
+    assert_eq!(messages(source), Vec::new());
+}
+
+#[test]
+fn lib_20_a_mapping_or_an_items_view_of_other_keys_is_refused() {
+    let cases = [
+        (
+            "from collections.abc import Mapping\n\n\n\
+             def size(table: Mapping[int, int]) -> int:\n    return len(table)\n\n\n\
+             table: dict[str, int] = {'a': 1}\nprint(size(table))\n",
+            "argument `table` must be a Mapping[int, int], and this is a dict[str, int]",
+        ),
+        (
+            "from collections.abc import ItemsView\n\n\n\
+             def size(view: ItemsView[int, int]) -> int:\n    return len(view)\n\n\n\
+             table: dict[str, int] = {'a': 1}\nprint(size(table.items()))\n",
+            "argument `view` must be a ItemsView[int, int], and this is a dict_items[str, int]",
+        ),
+    ];
+    for (source, message) in cases {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}\n{found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            ("E0404", message)
+        );
+    }
+}
+
+#[test]
+fn lib_20_a_collection_of_a_name_that_is_no_type_reports_only_the_name() {
+    let found = messages(
+        "from collections.abc import Sequence\n\n\ndef total(items: Sequence[Thing]) -> int:\n    \
+         return 0\n",
+    );
+    let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
+    assert_eq!(codes, ["E0205"], "{found:?}");
+    assert!(found[0].1.starts_with("`Thing` names no type"), "{found:?}");
+}
+
+#[test]
+fn a_name_a_module_does_not_have_is_no_type() {
+    let found = messages(
+        "import collections.abc\n\n\n\
+         def total(items: collections.abc.Optional[int]) -> int:\n    return 0\n",
+    );
+    assert_eq!(
+        found,
+        [(
+            "E0205".to_owned(),
+            "this annotation does not name a type".to_owned(),
+            "STD-04".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn isinstance_of_an_object_and_collection_or_container_is_tested_when_the_program_runs() {
+    let source = "\
+from collections.abc import Collection, Container
+
+
+def sized(value: object) -> bool:
+    return isinstance(value, Collection)
+
+
+def holds(value: object) -> bool:
+    return isinstance(value, Container)
+
+
+print(sized([1]), sized(1), holds({1}), holds(2.0))
+";
+    assert_eq!(messages(source), Vec::new());
+}
+
+#[test]
+fn isinstance_of_a_set_and_iterator_is_decided_false() {
+    let source = "\
+from collections.abc import Iterator
+
+
+def check(values: set[int]) -> bool:
+    return isinstance(values, Iterator)
+
+
+print(check({1}))
+";
+    assert_eq!(messages(source), Vec::new());
+}

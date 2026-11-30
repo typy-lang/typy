@@ -12,8 +12,6 @@ pub(super) enum Feature {
         release: &'static str,
         rule: RuleId,
     },
-    /// Listed in section 6.2 of the specification, planned for after 1.0.
-    AfterOne { what: &'static str },
     /// Not compiled with CPython's meaning (section 6.1 of the specification).
     Excluded { what: &'static str },
 }
@@ -34,15 +32,9 @@ pub(super) fn feature(kind: NodeKind) -> Feature {
             what: "assignment expressions to anything but a name",
         },
         NodeKind::AsyncFunctionDef | NodeKind::AsyncFor | NodeKind::AsyncWith | NodeKind::Await => {
-            Feature::AfterOne {
-                what: "`async` and `await`",
-            }
+            planned("`async` and `await`", "1.1", RuleId::FUN_21)
         }
-        NodeKind::TryStar => Feature::AfterOne {
-            what: "`except*` clauses",
-        },
-        // A template is an immutable object fixed when the expression runs (OI-38).
-        NodeKind::TemplateStr => planned("template strings", "0.13", RuleId::LEX_12),
+        NodeKind::TryStar => planned("`except*` clauses", "1.0", RuleId::EXC_21),
         NodeKind::IpyEscapeCommand => Feature::Excluded {
             what: "IPython escape commands",
         },

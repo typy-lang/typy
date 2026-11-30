@@ -48,6 +48,7 @@ pub fn parse_with_warnings(
     let converter = Converter {
         file: file.id(),
         text: file.text(),
+        templates: Cell::new(false),
         depth: Cell::new(0),
         too_deep: Cell::new(None),
     };
@@ -80,6 +81,9 @@ pub fn parse_with_warnings(
     let future = converter.future_imports(&module.body)?;
     let mut body = converter.statements(&module.body[..future.start]);
     body.extend(converter.statements(&module.body[future.end..]));
+    if converter.templates.get() {
+        crate::built_in_import::add_template_import(&mut body, file.id());
+    }
     if let Some(range) = converter.too_deep.get() {
         let message = format!(
             "the program nests more than {MAX_DEPTH} levels deep, past what CPython compiles"
@@ -112,6 +116,9 @@ fn sentence(message: &str) -> String {
 struct Converter<'text> {
     file: FileId,
     text: &'text str,
+    /// Whether the module holds a template string, which needs the hidden import of
+    /// `string.templatelib` (LEX-12).
+    templates: Cell<bool>,
     /// How many expressions and statements enclose the one being converted.
     depth: Cell<usize>,
     /// Where the nesting first went past `MAX_DEPTH`.

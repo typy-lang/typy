@@ -32,6 +32,21 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
         }
     }
 
+    /// Returns the immortal object of the library at `index`, emitted the first time it is
+    /// used (FFI-09).
+    fn library_object(&mut self, index: u32) -> inkwell::values::PointerValue<'ctx> {
+        let name = self
+            .shared
+            .tyir
+            .foreign_libraries
+            .get(index as usize)
+            .cloned()
+            .flatten();
+        self.shared
+            .statics
+            .library_object(self.shared.module, index, name.as_deref())
+    }
+
     pub(super) fn constant(
         &mut self,
         constant: &Constant,
@@ -61,6 +76,12 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
             Constant::TypeObject(typy_tyir::TypeObjectRef::Class(index)) => {
                 Some(crate::class::type_object(self.shared, *index)?.into())
             }
+            Constant::CDataType(index) => {
+                Some(crate::cdata::cdata_class(self.shared, *index)?.into())
+            }
+            Constant::CtypesValue(value) => {
+                Some(crate::function_object::ctypes_value(self.shared, *value).into())
+            }
             Constant::Function(_)
             | Constant::MethodDescriptor(_)
             | Constant::TupleDescriptor(_)
@@ -68,6 +89,13 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
             Constant::TypeAlias(_) | Constant::TypingValue(_) => {
                 Some(self.typing_object(constant).into())
             }
+            Constant::Library(index) => Some(self.library_object(*index).into()),
+            // An address the runtime takes as a word, as a class's is.
+            Constant::Callback(index) => Some(
+                crate::callback::callback_address(self.shared, *index)?
+                    .const_to_int(context.i64_type())
+                    .into(),
+            ),
             Constant::Module(index) => {
                 let object = &self.shared.tyir.modules[*index as usize];
                 Some(

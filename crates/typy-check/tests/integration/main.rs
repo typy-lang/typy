@@ -2,6 +2,12 @@
 //! crate links its tests once.
 
 mod abstract_classes;
+mod any_calls;
+mod any_comparisons;
+mod any_iterables;
+mod any_values;
+mod attribute_narrowing;
+mod built_in_bases;
 mod call_arguments;
 mod call_unpacking;
 mod callable_adapters;
@@ -39,6 +45,7 @@ mod modules;
 mod named_tuples;
 mod nested_functions;
 mod nonlocal_statement;
+mod number_methods;
 mod object_values;
 mod open;
 mod operands;
@@ -53,9 +60,11 @@ mod self_type;
 mod sys;
 mod type_aliases;
 mod type_objects;
+mod typed_dicts;
 mod typing_names;
 mod typing_values;
 mod unions;
 mod unpacking;
 mod unreachable_code;
 mod variadic;
+mod variadic_parameters;

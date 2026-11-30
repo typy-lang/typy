@@ -21,16 +21,17 @@ mod verify;
 
 pub use block::{BasicBlock, BlockId};
 pub use builder::FunctionBuilder;
-pub use constant::{Constant, StringId};
+pub use constant::{Constant, CtypesValue, StringId};
 pub use escape::place_instances;
 pub use function::{FunctionId, GeneratorFrame, StandsFor, TyirFunction};
 pub use instruction::Instruction;
 pub use library::{
-    CDataShape, CType, TyirCDataClass, TyirExport, TyirField, TyirForeignFunction, TyirLibrary,
+    CDataShape, CType, TyirCDataClass, TyirCallback, TyirExport, TyirField, TyirForeignFunction,
+    TyirLibrary,
 };
 pub use module::{
-    GlobalId, TyirAllocator, TyirClass, TyirGlobal, TyirModule, TyirModuleObject, TyirTypeAlias,
-    TyirTypingValue,
+    ContainerBase, GlobalId, TyirAllocator, TyirClass, TyirGlobal, TyirModule, TyirModuleObject,
+    TyirTypeAlias, TyirTypingValue,
 };
 pub use operation::{
     BoolOperator, Comparison, FloatOperator, IntOperator, IntUnaryOperator, Operation, ScalarKind,

@@ -162,11 +162,16 @@ impl Dump<'_> {
                 crate::typed::CDataPlace::Value => format!("value of {}", object.ty),
                 crate::typed::CDataPlace::Item(_) => format!("item of {}", object.ty),
                 crate::typed::CDataPlace::Field(field) => format!("field {field} of {}", object.ty),
+                crate::typed::CDataPlace::Text { raw } => {
+                    format!("{} of {}", if *raw { "raw" } else { "value" }, object.ty)
+                }
+                crate::typed::CDataPlace::Contents => format!("contents of {}", object.ty),
             },
             AssignTarget::Lazy { target, .. } => format!("lazy {}", self.target(target)),
             AssignTarget::Converted { value, target, .. } => {
                 format!("{} as {}", self.target(target), value.ty)
             }
+            AssignTarget::Dispatched { .. } => "attribute of Any".to_owned(),
         }
     }
 
@@ -558,6 +563,7 @@ impl Dump<'_> {
             TypedExprKind::AsIterable(_) => "AsIterable".to_owned(),
             TypedExprKind::AsIterator(_) => "AsIterator".to_owned(),
             TypedExprKind::MathCall { function, .. } => format!("MathCall {}", function.name()),
+            TypedExprKind::SystemCall { function, .. } => format!("SystemCall {}", function.name()),
             TypedExprKind::SysValue(value) => format!("SysValue {value:?}"),
             TypedExprKind::ForeignLibrary(index) => {
                 let name = self.program.foreign_libraries[*index as usize]
@@ -593,6 +599,7 @@ impl Dump<'_> {
             }
             TypedExprKind::PercentDynamic { .. } => "PercentDynamic".to_owned(),
             TypedExprKind::Input(_) => "Input".to_owned(),
+            TypedExprKind::ByteOf(_) => "ByteOf".to_owned(),
             TypedExprKind::Open { mode, access, .. } => format!("Open {mode:?} {access:?}"),
             TypedExprKind::PercentFormat { parts, .. } => {
                 let fields = parts
@@ -667,6 +674,15 @@ impl Dump<'_> {
             TypedExprKind::CheckedLength(_) => "CheckedLength".to_owned(),
             TypedExprKind::OperatorCall(_) => "OperatorCall".to_owned(),
             TypedExprKind::Unwrap(_) => "Unwrap".to_owned(),
+            TypedExprKind::NoneChecked { .. } => "NoneChecked".to_owned(),
+            TypedExprKind::AnyFailure { operation, .. } => format!("AnyFailure {operation:?}"),
+            TypedExprKind::AnyIterator(_) => "AnyIterator".to_owned(),
+            TypedExprKind::AnyToContainer { shape, .. } => format!("AnyToContainer {shape}"),
+            TypedExprKind::AnyBind { function, .. } => format!("AnyBind fn{}", function.0),
+            TypedExprKind::AnyCollection { operation, .. } => {
+                format!("AnyCollection {operation:?}")
+            }
+            TypedExprKind::Stored { target, .. } => format!("Stored {}", self.target(target)),
             TypedExprKind::Comprehension { .. } => "Comprehension".to_owned(),
             TypedExprKind::DictOf(_) => "DictOf".to_owned(),
             TypedExprKind::DictWith { entries, .. } => {

@@ -7,10 +7,14 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use crate::typed::ClassId;
+use crate::types::Type;
 
 thread_local! {
     /// Each pair of a class and a protocol it satisfies, while a scope is open.
     static FITS: RefCell<BTreeSet<(ClassId, ClassId)>> = const { RefCell::new(BTreeSet::new()) };
+    /// Each pair of a built-in type and a protocol its values satisfy, while a scope is open
+    /// (GEN-17).
+    static BUILTINS: RefCell<Vec<(Type, ClassId)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The table of fits of one check, cleared when the scope ends.
@@ -22,6 +26,8 @@ pub(crate) struct FitsScope {
     iterations: std::collections::BTreeMap<ClassId, crate::iterator_fits::Iteration>,
     /// The table of the classes' bases it replaced, put back too (CLS-18).
     bases: std::collections::BTreeMap<ClassId, Vec<ClassId>>,
+    /// The table of built-in types' fits it replaced, put back too (GEN-17).
+    builtins: Vec<(Type, ClassId)>,
 }
 
 impl FitsScope {
@@ -32,10 +38,12 @@ impl FitsScope {
         let before = FITS.with(|cell| cell.replace(table));
         let iterations = crate::iterator_fits::take();
         let bases = crate::class_bases::take();
+        let builtins = BUILTINS.with(RefCell::take);
         Self {
             before,
             iterations,
             bases,
+            builtins,
         }
     }
 }
@@ -54,6 +62,7 @@ impl ProgramScope {
         let scope = FitsScope::new(program.fits.protocols.iter().copied());
         crate::iterator_fits::reset(&program.fits.iterations);
         crate::class_bases::reset(&program.fits.bases);
+        reset_builtins(&program.fits.builtins);
         Self { _scope: scope }
     }
 }
@@ -64,6 +73,8 @@ impl Drop for FitsScope {
         FITS.with(|cell| cell.replace(before));
         crate::iterator_fits::reset(&self.iterations);
         crate::class_bases::reset(&self.bases);
+        let builtins = std::mem::take(&mut self.builtins);
+        BUILTINS.with(|cell| cell.replace(builtins));
     }
 }
 
@@ -77,6 +88,34 @@ pub(crate) fn note(class: ClassId, protocol: ClassId) {
     FITS.with(|cell| {
         cell.borrow_mut().insert((class, protocol));
     });
+}
+
+/// Takes back a note that `class` satisfies `protocol`, made while the pair was checked, so a
+/// protocol named in its own methods' signatures is satisfied as it is assumed (GEN-17).
+pub(crate) fn forget(class: ClassId, protocol: ClassId) {
+    FITS.with(|cell| {
+        cell.borrow_mut().remove(&(class, protocol));
+    });
+}
+
+/// Returns true when the values of the built-in type `ty` satisfy `protocol` in the open
+/// scope (GEN-17).
+pub(crate) fn builtin_fits(ty: &Type, protocol: ClassId) -> bool {
+    BUILTINS.with(|cell| {
+        cell.borrow()
+            .iter()
+            .any(|(each, fitted)| *fitted == protocol && each == ty)
+    })
+}
+
+/// Notes in the open scope that the values of the built-in type `ty` satisfy `protocol`.
+pub(crate) fn note_builtin(ty: &Type, protocol: ClassId) {
+    BUILTINS.with(|cell| cell.borrow_mut().push((ty.clone(), protocol)));
+}
+
+/// Makes the open scope's table of built-in types' fits hold `fits` alone.
+pub(crate) fn reset_builtins(fits: &[(Type, ClassId)]) {
+    BUILTINS.with(|cell| cell.borrow_mut().clone_from(&fits.to_vec()));
 }
 
 /// Makes the open scope's table hold `fits` alone: a check that starts again, or a first look

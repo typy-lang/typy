@@ -1,7 +1,8 @@
 """Base16, Base32, Base64 (RFC 3548), Base85 and Ascii85 data encodings"""
 
 # The results and messages are CPython 3.15's (ADR-0029), with the parameters Python 3.12
-# has; the parameters and functions later versions add are planned for 0.13 (LIB-32).
+# has and `z85encode` and `z85decode` of Python 3.13, which a program reads from that floor
+# (LIB-32); the parameters Python 3.15 adds are planned for 1.0 (LIB-51).
 # CPython 3.15 also writes a FutureWarning when URL-safe data, or data decoded with
 # `altchars`, holds `+` or `/`; this module decodes the same bytes and writes no warning.
 
@@ -22,6 +23,8 @@ __all__ = [
     "b85decode",
     "a85encode",
     "a85decode",
+    "z85encode",
+    "z85decode",
     "standard_b64encode",
     "standard_b64decode",
     "urlsafe_b64encode",
@@ -351,6 +354,22 @@ def b85encode(b: bytes, pad: bool = False) -> bytes:
 
 def b85decode(b: str | bytes) -> bytes:
     """Decode the base85-encoded bytes-like object or ASCII string b"""
+    return _85decode(b, _B85_VALUES)
+
+
+def z85encode(s: bytes) -> bytes:
+    """Encode bytes-like object b in z85 format and return a bytes object."""
+    return _85encode(s, _Z85_ALPHABET, False, False, False)
+
+
+def z85decode(s: str | bytes) -> bytes:
+    """Decode the z85-encoded bytes-like object or ASCII string b"""
+    return _85decode(s, _Z85_VALUES)
+
+
+def _85decode(b: str | bytes, values: list[int]) -> bytes:
+    """Returns the bytes the base85 digits of `b` give, each digit's value read from
+    `values`, as CPython 3.15 decodes Base85 and Z85."""
     data = _bytes_from_decode_data(b)
     decoded = bytearray()
     leftchar = 0
@@ -359,7 +378,7 @@ def b85decode(b: str | bytes) -> bytes:
     while remaining > 0 or group_pos != 0:
         digit = 84
         if remaining > 0:
-            digit = _B85_VALUES[data[len(data) - remaining]]
+            digit = values[data[len(data) - remaining]]
             if digit >= 85:
                 raise binascii.Error("bad Base85 character at position %d" % (len(data) - remaining))
         if group_pos == 4 and leftchar * 85 + digit > 0xFFFFFFFF:
@@ -375,14 +394,16 @@ def b85decode(b: str | bytes) -> bytes:
     return bytes(decoded)
 
 
-def _base85_values() -> list[int]:
+def _base85_values(alphabet: bytes) -> list[int]:
     values = [85] * 256
-    for index, character in enumerate(_B85_ALPHABET):
+    for index, character in enumerate(alphabet):
         values[character] = index
     return values
 
 
-_B85_VALUES = _base85_values()
+_Z85_ALPHABET = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#"
+_B85_VALUES = _base85_values(_B85_ALPHABET)
+_Z85_VALUES = _base85_values(_Z85_ALPHABET)
 
 
 _MAXLINESIZE = 76

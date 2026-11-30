@@ -28,12 +28,15 @@ impl BodyChecker<'_> {
             ModuleFunction::SetRecursionLimit => {
                 self.recursion_limit(true, arguments, keywords, span)
             }
-            ModuleFunction::LoadLibrary => self.misplaced_library(arguments, span),
+            ModuleFunction::LoadLibrary(_) => self.misplaced_library(arguments, span),
             ModuleFunction::CtypesType(ty) => {
                 self.cdata_new(&crate::ctypes::CData::Scalar(ty), arguments, keywords, span)
             }
             ModuleFunction::Ctypes(function) => {
                 self.ctypes_call(function, arguments, keywords, span)
+            }
+            ModuleFunction::System(function) => {
+                self.system_call(function, arguments, keywords, span)
             }
         }
     }

@@ -194,7 +194,8 @@ fn lib_28_numeric_builtins_take_what_cpython_takes() {
             "n = 3\nprint(pow(2, n))\n",
             "E0302",
             "the exponent of `int ** int` must be a non-negative integer literal, because CPython \
-             returns a float for a negative exponent",
+             returns a float for a negative exponent; any exponent, typed `int | float`, is \
+             planned for TyPy 0.14 (EXP-27)",
         ),
     ];
     for (source, code, message) in refused {
@@ -206,4 +207,14 @@ fn lib_28_numeric_builtins_take_what_cpython_takes() {
             "{source}\n{found:?}"
         );
     }
+}
+
+#[test]
+fn float_takes_its_value_only_by_position() {
+    let found = messages("print(float(x=\"1.5\"))\n");
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0404"
+            && text == "float() takes no keyword arguments: CPython raises `TypeError`"),
+        "{found:?}"
+    );
 }

@@ -42,8 +42,20 @@ impl BodyChecker<'_> {
         let values: Vec<TypedExpr> = arguments
             .iter()
             .map(|argument| {
-                // A member of an `IntEnum` is its value here (CLS-44).
                 let value = self.expression(argument);
+                // A member of a mixin formats as the text `str()` gives it (CLS-47).
+                if builtin == Builtin::Format && self.enum_mixed(&value) {
+                    let span = value.span;
+                    return Self::typed(
+                        TypedExprKind::Builtin {
+                            builtin: Builtin::Str,
+                            arguments: vec![value],
+                        },
+                        Type::Str,
+                        span,
+                    );
+                }
+                // A member of an `IntEnum` is its value here (CLS-44).
                 self.enum_value(value)
             })
             .collect();
@@ -52,6 +64,28 @@ impl BodyChecker<'_> {
         }
         if values.iter().any(|value| value.ty.has_error()) {
             return Self::invalid_call(span);
+        }
+        // An `Any` argument of `bin`, `hex` and `oct` is read through `__index__`, `format` of
+        // an `Any` value formats it by its type when the program runs, and `divmod` runs as the
+        // type its `Any` argument holds (TYP-25).
+        let values: Vec<TypedExpr> = if super::any_builtin::takes_index(builtin) {
+            values
+                .into_iter()
+                .map(|value| {
+                    if value.ty == Type::Any {
+                        self.any_index(value, builtin.name())
+                    } else {
+                        value
+                    }
+                })
+                .collect()
+        } else {
+            values
+        };
+        let formats_any =
+            builtin == Builtin::Format && values.first().is_some_and(|value| value.ty == Type::Any);
+        if !formats_any && values.iter().any(|value| value.ty == Type::Any) {
+            return self.any_builtin(builtin, values, keywords, span);
         }
         match builtin {
             Builtin::Divmod => self.divmod(values, span),
@@ -64,6 +98,21 @@ impl BodyChecker<'_> {
     /// integers and of `float`s otherwise.
     fn divmod(&mut self, values: Vec<TypedExpr>, span: Span) -> TypedExpr {
         let values: Vec<TypedExpr> = values.into_iter().map(Self::int_of_bool).collect();
+        // `divmod` of an instance calls `__divmod__` of the first operand's class or
+        // `__rdivmod__` of the second's, as an operator calls its methods (CLS-50).
+        if values
+            .iter()
+            .any(|value| matches!(value.ty, Type::Instance(_)))
+            && let Some(call) = self.operator_method_call(
+                ("__divmod__", "__rdivmod__"),
+                &values[0],
+                &values[1],
+                crate::typed::OperatorKind::Arithmetic("divmod()"),
+                span,
+            )
+        {
+            return call;
+        }
         let item = match (&values[0].ty, &values[1].ty) {
             (Type::Int, Type::Int) => Type::Int,
             (Type::Int | Type::Float, Type::Int | Type::Float) => Type::Float,
@@ -105,8 +154,11 @@ impl BodyChecker<'_> {
     /// `format(value, spec)`: the value formatted as an f-string's field `{value:spec}`
     /// formats it.
     fn format(&mut self, values: Vec<TypedExpr>, span: Span) -> TypedExpr {
-        if let Some(spec) = values.get(1) {
-            self.expect(spec, Type::Str, "the format specification of `format`");
+        let mut values = values;
+        if values.len() > 1 {
+            let spec = values.remove(1);
+            let spec = self.expected(spec, &Type::Str, "the format specification of `format`");
+            values.insert(1, spec);
         }
         Self::typed(
             TypedExprKind::Builtin {
@@ -198,13 +250,17 @@ impl BodyChecker<'_> {
         if values.iter().any(|value| value.ty.has_error()) {
             return Self::invalid_call(span);
         }
-        for (value, what) in values.iter().zip(["base", "exponent", "modulus"]) {
-            self.expect(
-                value,
-                Type::Int,
-                &format!("the {what} of a `pow` with a modulus"),
-            );
-        }
+        let values: Vec<TypedExpr> = values
+            .into_iter()
+            .zip(["base", "exponent", "modulus"])
+            .map(|(value, what)| {
+                self.expected(
+                    value,
+                    &Type::Int,
+                    &format!("the {what} of a `pow` with a modulus"),
+                )
+            })
+            .collect();
         Self::typed(
             TypedExprKind::Builtin {
                 builtin: Builtin::Pow,

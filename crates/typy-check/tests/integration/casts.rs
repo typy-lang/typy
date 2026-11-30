@@ -128,3 +128,36 @@ fn typ_24_a_cast_of_each_shape_is_checked_or_reported() {
         );
     }
 }
+
+#[test]
+fn typ_24_a_keyword_beside_the_type_and_the_value_is_refused() {
+    let found = messages("from typing import cast\n\nprint(cast(int, 1, typ=int))\n");
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0404"
+            && text == "`cast` takes its type and its value by position"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn typ_24_a_cast_to_a_union_that_shares_a_member_with_the_value_s_is_tested() {
+    let source = concat!(
+        "from typing import cast\n",
+        "def pick(value: int | str) -> int | bytes:\n",
+        "    return cast(int | bytes, value)\n",
+        "print(pick(1))\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_24_a_method_named_cast_of_an_instance_is_the_method() {
+    let source = concat!(
+        "class Gauge:\n",
+        "    def cast(self, value: int) -> int:\n",
+        "        return value + 1\n",
+        "gauge = Gauge()\n",
+        "print(gauge.cast(1))\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}

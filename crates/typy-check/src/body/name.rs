@@ -21,11 +21,66 @@ const MODULE_DUNDERS: &[&str] = &[
 ];
 
 impl BodyChecker<'_> {
+    /// Returns the class a structure class statement binds to the hidden name `id`
+    /// (ADR-0049), or E0201 for `*args: P.args` or `**kwargs: P.kwargs` read as a value,
+    /// which is planned (GEN-20); passing them on whole reads neither name.
+    fn structure_or_specification_part(&mut self, id: &str, span: Span) -> Option<TypedExpr> {
+        if let Some(class) = self.program.foreign.structure_named(id) {
+            return Some(Self::cdata_class(class, span));
+        }
+        if let Some(library) = self.program.foreign.library_read(id) {
+            return Some(Self::typed(
+                TypedExprKind::ForeignLibrary(library),
+                Type::ForeignLibrary(Some(library)),
+                span,
+            ));
+        }
+        if !self.names_specification_part(id) {
+            return None;
+        }
+        Some(
+            self.error(
+                Diagnostic::new(
+                    DiagnosticCode::error(201),
+                    span,
+                    format!(
+                        "`{id}` of `*args: P.args, **kwargs: P.kwargs` read as a value is \
+                         planned for TyPy 1.0 (GEN-20)"
+                    ),
+                )
+                .with_rule(RuleId::GEN_20)
+                .with_help("pass the arguments on whole, as `function(*args, **kwargs)`"),
+                span,
+            ),
+        )
+    }
+
+    /// Returns true when `id` names `*args: P.args` or `**kwargs: P.kwargs`: a parameter of
+    /// the opaque `P` while a generic body is checked, or one a copy spells out as the
+    /// parameters `P` stands for (GEN-06).
+    pub(super) fn names_specification_part(&self, id: &str) -> bool {
+        if let Some(crate::callable_signature::Spread::Signature { args, kwargs, .. }) =
+            self.spread.as_ref()
+            && (id == args || id == kwargs)
+        {
+            return true;
+        }
+        // The hidden parameters of a function the compiler writes have names no program
+        // writes, such as `<value0>`, and pass `P` on themselves.
+        let Some(symbol) = self.locals.get(id).filter(|_| !id.starts_with('<')) else {
+            return false;
+        };
+        self.program.symbols[symbol.0 as usize].kind == SymbolKind::Parameter
+            && self.types.get(symbol).is_some_and(|ty| {
+                matches!(ty, Type::Parameter(parameter)
+                    if parameter.kind == crate::generic::TypeParameterKind::Parameters)
+            })
+    }
+
     /// Resolves a name that is read as a value (LR 4.2.2).
     pub(super) fn name(&mut self, id: &str, span: Span) -> TypedExpr {
-        // A structure class statement binds its name to this hidden name (ADR-0049).
-        if let Some(class) = self.program.foreign.structure_named(id) {
-            return Self::cdata_class(class, span);
+        if let Some(read) = self.structure_or_specification_part(id, span) {
+            return read;
         }
         // A nested function reads its own name and its captures from its function object
         // (FUN-04); one that holds a nested function is refused as a value as the variable
@@ -49,21 +104,12 @@ impl BodyChecker<'_> {
             if self.global_names.contains(id) {
                 return self.module_variable(id, symbol, span);
             }
-            if let Some(assigned) = &self.assigned
-                && !assigned.contains(&Fact::Assigned(symbol))
-                && self.reported_unassigned.insert(symbol)
+            if self
+                .assigned
+                .as_ref()
+                .is_some_and(|assigned| !assigned.contains(&Fact::Assigned(symbol)))
             {
-                self.diagnostics.push(
-                    Diagnostic::new(
-                        DiagnosticCode::error(306),
-                        span,
-                        format!("`{id}` may be used before it is assigned"),
-                    )
-                    .with_rule(RuleId::TYP_12)
-                    .with_help(format!(
-                        "assign `{id}` on every path that reaches this line"
-                    )),
-                );
+                self.report_unassigned(id, span);
             }
             // The instance used other than through its attributes may reach a method that an
             // override in a subclass defines, so `super().__init__()` in a subclass must come
@@ -126,7 +172,7 @@ impl BodyChecker<'_> {
         if let Some(refused) = self.annotation_only(id, span) {
             return refused;
         }
-        if let Some(type_object) = self.type_object_named(id, span) {
+        if let Some(type_object) = self.noted_type_object(id, span) {
             return self.through_lazy(id, type_object);
         }
         if let Some(refused) = self.function_as_value(id, span) {
@@ -157,7 +203,11 @@ impl BodyChecker<'_> {
         {
             return Some(Self::cdata_class(crate::ctypes::CData::Scalar(*ty), span));
         }
-        if self.variadic_function(id, span).is_some() {
+        // Held as `Any` or `object`, a function with `*args` or `**kwargs` needs no `Callable`
+        // spelling (ADR-0128).
+        if self.value_context == super::ValueContext::Declared
+            && self.variadic_function(id, span).is_some()
+        {
             return Some(self.variadic_without_context(id, span));
         }
         if let Some(function) = self.program.function_ids.get(id).copied() {
@@ -179,11 +229,10 @@ impl BodyChecker<'_> {
         {
             return Some(self.loop_only(builtin, span));
         }
-        // Each other function a module gives, which `from` imports, is of `ctypes`.
-        if !self.program.module_functions.contains_key(id) {
-            return None;
-        }
-        Some(self.ctypes_value(id, span, span))
+        // Each other function a module gives, which `from` imports, is of `ctypes` (FFI-10),
+        // but for those of `_typy`, which only the standard library calls.
+        let function = self.program.module_functions.get(id).copied()?;
+        Some(self.ctypes_function_value(function, id, span))
     }
 
     /// Reads a module variable from a function: its value as it is now, which may be unbound
@@ -325,11 +374,22 @@ impl BodyChecker<'_> {
         if let Some(alias) = self.type_alias_value(id, span) {
             return Some(alias);
         }
-        let message = if let Some(module) = self.program.annotation_modules.get(id) {
-            format!(
-                "the module `{module}` is read through its names, such as `{id}.Optional`, \
-                 and is no value itself"
-            )
+        // A name of `ctypes` is a value as well as a class annotations name (FFI-10).
+        let module = self
+            .program
+            .annotation_modules
+            .get(id)
+            .filter(|module| module.as_str() != "ctypes" && !module.starts_with("ctypes."));
+        let message = if let Some(module) = module {
+            match super::import::first_given(module) {
+                Some(name) => format!(
+                    "the module `{module}` is read through its names, such as \
+                     `{module}.{name}`, and is no value itself"
+                ),
+                None => format!(
+                    "the module `{module}` is read through its names and is no value itself"
+                ),
+            }
         } else if self.program.annotation_names.contains_key(id) {
             format!("`{id}` is read only in annotations, `isinstance` and class patterns")
         } else {
@@ -339,6 +399,32 @@ impl BodyChecker<'_> {
             Diagnostic::new(DiagnosticCode::error(202), span, message).with_rule(RuleId::TYP_18),
             span,
         ))
+    }
+}
+
+impl BodyChecker<'_> {
+    /// Reports `id` read before it is assigned, at its first read the body's diagnostics
+    /// still hold: a look whose diagnostics are dropped, such as the one that solves a generic
+    /// call's types, leaves the read to be reported again (TYP-12).
+    fn report_unassigned(&mut self, id: &str, span: Span) {
+        let message = format!("`{id}` may be used before it is assigned");
+        let reported = self
+            .diagnostics
+            .iter()
+            .skip(self.own_diagnostics)
+            .any(|reported| {
+                reported.code() == DiagnosticCode::error(306) && reported.message() == message
+            });
+        if reported {
+            return;
+        }
+        self.diagnostics.push(
+            Diagnostic::new(DiagnosticCode::error(306), span, message)
+                .with_rule(RuleId::TYP_12)
+                .with_help(format!(
+                    "assign `{id}` on every path that reaches this line"
+                )),
+        );
     }
 }
 

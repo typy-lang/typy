@@ -44,8 +44,7 @@ impl BodyChecker<'_> {
             .filter(|value| super::expression::literal_position(value) != Some(-1))
             .map(|value| {
                 let checked = self.expression(value);
-                self.expect(&checked, Type::Int, "`buffering` of `open`");
-                Box::new(checked)
+                Box::new(self.expected(checked, &Type::Int, "`buffering` of `open`"))
             });
         let encoding = given[3].filter(|value| !is_none(value));
         let codec = match encoding {
@@ -73,8 +72,7 @@ impl BodyChecker<'_> {
             })
             .map(|value| {
                 let checked = self.expression(value);
-                self.expect(&checked, Type::Bool, "`closefd` of `open`");
-                Box::new(checked)
+                Box::new(self.expected(checked, &Type::Bool, "`closefd` of `open`"))
             });
         let newline = match given[5].filter(|value| !is_none(value)) {
             Some(value) => Some(Box::new(self.open_newline(value)?)),
@@ -125,11 +123,10 @@ impl BodyChecker<'_> {
             ));
         }
         let checked = self.expression(value);
-        self.expect(
-            &checked,
-            Type::Optional(Box::new(Type::Str)),
+        Ok(self.expected(
+            checked,
+            &Type::Optional(Box::new(Type::Str)),
             "`newline` of `open`",
-        );
-        Ok(checked)
+        ))
     }
 }

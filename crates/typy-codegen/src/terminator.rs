@@ -1,7 +1,7 @@
 //! Emits block terminators, including `invoke` with its traceback entry (ADR-0004).
 
 use inkwell::basic_block::BasicBlock;
-use inkwell::values::{BasicValue, BasicValueEnum, CallSiteValue, ValueKind};
+use inkwell::values::{BasicValue, BasicValueEnum, CallSiteValue, PointerValue, ValueKind};
 use typy_tyir::{Callee, RuntimeFunction, Terminator, TyirType, ValueId};
 
 use crate::error::CodegenError;
@@ -123,6 +123,29 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
             phi.add_incoming(&[(&result, after_call)]);
         }
         self.builder.position_at_end(traceback);
+        // A function only the compiler writes, such as the dispatcher of calls of `Any`
+        // values, has no frame of its own, as CPython has none for what it does in C
+        // (ADR-0129).
+        if !self.is_hidden() {
+            self.add_frame(exception, span)?;
+        }
+        self.builder
+            .build_unconditional_branch(self.blocks[error.0 as usize])?;
+        if let Some(parameter) = self.function.block(error).parameters.first()
+            && let Some(phi) = self.phis.get(parameter)
+        {
+            phi.add_incoming(&[(&exception, traceback)]);
+        }
+        Ok(())
+    }
+
+    /// Adds the frame of this function at `span` to the traceback of `exception`.
+    fn add_frame(
+        &mut self,
+        exception: PointerValue<'ctx>,
+        span: typy_diagnostics::Span,
+    ) -> Result<(), CodegenError> {
+        let context = self.shared.context;
         let position = self.shared.lookup.position(span.file(), span.start());
         let file = self.shared.lookup.path(span.file()).to_owned();
         let function_name = self
@@ -144,14 +167,23 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
             ],
             "",
         )?;
-        self.builder
-            .build_unconditional_branch(self.blocks[error.0 as usize])?;
-        if let Some(parameter) = self.function.block(error).parameters.first()
-            && let Some(phi) = self.phis.get(parameter)
-        {
-            phi.add_incoming(&[(&exception, traceback)]);
-        }
         Ok(())
+    }
+
+    /// Returns true for a function only the compiler writes: one whose name no program can
+    /// write, other than the names CPython gives its own frames, or one that stands for a
+    /// built-in.
+    fn is_hidden(&self) -> bool {
+        let name = self.function.name.as_str();
+        let own = matches!(
+            name,
+            "<module>" | "<lambda>" | "<genexpr>" | "<listcomp>" | "<setcomp>" | "<dictcomp>"
+        );
+        (name.starts_with('<') && !own)
+            || !matches!(
+                self.function.stands_for,
+                typy_tyir::StandsFor::Itself | typy_tyir::StandsFor::Adapter(_)
+            )
     }
 
     /// Emits the call of `callee` with `arguments`, and returns it with the type of its result:

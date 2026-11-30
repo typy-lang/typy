@@ -278,6 +278,7 @@ fn assign_target(target: &AssignTarget, callees: &mut BTreeSet<FunctionId>) {
             expression(value, callees);
             assign_target(target, callees);
         }
+        AssignTarget::Dispatched { dispatch, .. } => expression(dispatch, callees),
         AssignTarget::CData { object, place } => {
             expression(object, callees);
             if let typy_check::CDataPlace::Item(index) = place {
@@ -350,6 +351,9 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
         TypedExprKind::IsInstance(test) => {
             if let Some(guard) = &test.guard {
                 expression(&guard.call, callees);
+                if let Some(converts) = &guard.converts {
+                    expression(converts, callees);
+                }
             }
             expression(&test.value, callees);
             for class in &test.held {
@@ -367,6 +371,33 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             for (_, body) in &each.arms {
                 expression(body, callees);
             }
+            if let Some(otherwise) = &each.otherwise {
+                expression(otherwise, callees);
+            }
+        }
+        TypedExprKind::AnyFailure { operands, .. }
+        | TypedExprKind::AnyCollection { operands, .. } => {
+            for operand in operands {
+                expression(operand, callees);
+            }
+        }
+        TypedExprKind::AnyToContainer { value, classes, .. } => {
+            expression(value, callees);
+            expression(classes, callees);
+        }
+        TypedExprKind::AnyBind {
+            arguments,
+            keywords,
+            defaults,
+            ..
+        } => {
+            expression(arguments, callees);
+            expression(keywords, callees);
+            expression(defaults, callees);
+        }
+        TypedExprKind::Stored { target, value } => {
+            expression(value, callees);
+            assign_target(target, callees);
         }
         TypedExprKind::OperatorCall(call) => {
             callees.extend(call.forward);
@@ -376,7 +407,12 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             expression(&call.left, callees);
             expression(&call.right, callees);
         }
+        TypedExprKind::NoneChecked { value, raised } => {
+            expression(value, callees);
+            expression(raised, callees);
+        }
         TypedExprKind::Wrap(operand)
+        | TypedExprKind::AnyIterator(operand)
         | TypedExprKind::CheckedLength(operand)
         | TypedExprKind::Upcast(operand)
         | TypedExprKind::Downcast(operand)
@@ -429,7 +465,10 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             for part in parts {
                 match part {
                     typy_check::SpreadPart::Item(item) => expression(item, callees),
-                    typy_check::SpreadPart::Each(source) => loop_source(source, callees),
+                    typy_check::SpreadPart::Each(source)
+                    | typy_check::SpreadPart::Widened { source, .. } => {
+                        loop_source(source, callees);
+                    }
                 }
             }
         }
@@ -670,6 +709,7 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
                 expression(other, callees);
             }
         }
+        TypedExprKind::ByteOf(value) => expression(value, callees),
         TypedExprKind::SysExit(value)
         | TypedExprKind::Input(value)
         | TypedExprKind::RecursionLimit(value) => {
@@ -678,6 +718,7 @@ fn expression(expression_value: &TypedExpr, callees: &mut BTreeSet<FunctionId>) 
             }
         }
         TypedExprKind::MathCall { arguments, .. }
+        | TypedExprKind::SystemCall { arguments, .. }
         | TypedExprKind::ForeignCall { arguments, .. } => {
             for argument in arguments {
                 expression(argument, callees);

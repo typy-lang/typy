@@ -1,7 +1,8 @@
 """Conversion between binary data and ASCII"""
 
 # The results and messages are CPython 3.15's (ADR-0029), with the parameters Python 3.12
-# has. `a2b_uu`, `b2a_uu`, `a2b_qp`, `b2a_qp` and `crc_hqx` are planned for 0.13 (LIB-31).
+# has; the uuencode and quoted-printable codecs and `crc_hqx` follow CPython's
+# `Modules/binascii.c` step by step (LIB-31).
 
 
 class Error(ValueError):
@@ -211,3 +212,224 @@ def crc32(data: bytes, crc: int = 0, /) -> int:
     for byte in data:
         value = _CRC_TABLE[(value ^ byte) & 255] ^ (value >> 8)
     return ~value & 0xFFFFFFFF
+
+
+def a2b_uu(data: str | bytes, /) -> bytes:
+    """Decode a line of uuencoded data."""
+    ascii_data = _ascii(data)
+    if len(ascii_data) == 0:
+        raise Error("Missing length byte")
+    bin_len = (ascii_data[0] - 32) & 0o77
+    decoded = bytearray()
+    leftchar = 0
+    leftbits = 0
+    position = 1
+    remaining = len(ascii_data) - 1
+    while bin_len > 0:
+        character = ascii_data[position] if remaining > 0 else 0
+        # A line end, or the end of the data, reads as spaces some encoders leave out.
+        if character == 10 or character == 13 or remaining <= 0:
+            character = 0
+        else:
+            # `` ` `` stands for zero as well as a space does.
+            if character < 32 or character > 96:
+                raise Error("Illegal char")
+            character = (character - 32) & 0o77
+        leftchar = (leftchar << 6) | character
+        leftbits += 6
+        if leftbits >= 8:
+            leftbits -= 8
+            decoded.append((leftchar >> leftbits) & 0xFF)
+            leftchar &= (1 << leftbits) - 1
+            bin_len -= 1
+        remaining -= 1
+        position += 1
+    while remaining > 0:
+        if ascii_data[position] not in (32, 96, 10, 13):
+            raise Error("Trailing garbage")
+        position += 1
+        remaining -= 1
+    return bytes(decoded)
+
+
+def b2a_uu(data: bytes, /, *, backtick: bool = False) -> bytes:
+    """Uuencode line of data."""
+    bin_len = len(data)
+    if bin_len > 45:
+        raise Error("At most 45 bytes at once")
+    encoded = bytearray()
+    encoded.append(96 if backtick and bin_len == 0 else 32 + bin_len)
+    leftchar = 0
+    leftbits = 0
+    position = 0
+    while bin_len > 0 or leftbits != 0:
+        # The last group is padded with zero bits; the accumulator wraps as C's does.
+        byte = data[position] if bin_len > 0 else 0
+        leftchar = ((leftchar << 8) | byte) & 0xFFFFFFFF
+        leftbits += 8
+        while leftbits >= 6:
+            group = (leftchar >> (leftbits - 6)) & 0x3F
+            leftbits -= 6
+            encoded.append(96 if backtick and group == 0 else group + 32)
+        bin_len -= 1
+        position += 1
+    encoded.append(10)
+    return bytes(encoded)
+
+
+def a2b_qp(data: str | bytes, header: bool = False) -> bytes:
+    """Decode a string of qp-encoded data."""
+    ascii_data = _ascii(data)
+    length = len(ascii_data)
+    decoded = bytearray()
+    position = 0
+    while position < length:
+        character = ascii_data[position]
+        if character == 61:
+            position += 1
+            if position >= length:
+                break
+            following = ascii_data[position]
+            if following == 10 or following == 13:
+                # A soft line break ends at the next line feed.
+                if following != 10:
+                    while position < length and ascii_data[position] != 10:
+                        position += 1
+                if position < length:
+                    position += 1
+            elif following == 61:
+                decoded.append(61)
+                position += 1
+            elif (
+                position + 1 < length
+                and _hex_value(following) < 16
+                and _hex_value(ascii_data[position + 1]) < 16
+            ):
+                decoded.append(_hex_value(following) << 4 | _hex_value(ascii_data[position + 1]))
+                position += 2
+            else:
+                decoded.append(61)
+        elif header and character == 95:
+            decoded.append(32)
+            position += 1
+        else:
+            decoded.append(character)
+            position += 1
+    return bytes(decoded)
+
+
+_MAXLINESIZE = 76
+_UPPER_HEX = b"0123456789ABCDEF"
+
+
+def _quoted(encoded: bytearray, byte: int) -> None:
+    """Appends the two upper-case hexadecimal digits of `byte`."""
+    encoded.append(_UPPER_HEX[byte >> 4])
+    encoded.append(_UPPER_HEX[byte & 15])
+
+
+def _soft_break(encoded: bytearray, crlf: bool) -> None:
+    """Appends a soft line break, `=` and the line end the data uses."""
+    encoded.append(61)
+    if crlf:
+        encoded.append(13)
+    encoded.append(10)
+
+
+def _qp_quotes(data: bytes, position: int, line_length: int, flags: tuple[bool, bool, bool]) -> bool:
+    """Returns whether the byte at `position` is written as `=XX`, as CPython's `b2a_qp`
+    decides it."""
+    quotetabs, istext, header = flags
+    byte = data[position]
+    last = position + 1 == len(data)
+    following = -1 if last else data[position + 1]
+    return (
+        byte > 126
+        or byte == 61
+        or (header and byte == 95)
+        or (byte == 46 and line_length == 0 and (last or following in (10, 13, 0)))
+        or (not istext and (byte == 13 or byte == 10))
+        or ((byte == 9 or byte == 32) and last)
+        or (byte < 33 and byte != 13 and byte != 10 and (quotetabs or (byte != 9 and byte != 32)))
+    )
+
+
+def b2a_qp(
+    data: bytes, quotetabs: bool = False, istext: bool = True, header: bool = False
+) -> bytes:
+    """Encode a string using quoted-printable encoding.
+
+    On encoding, when istext is set, newlines are not encoded, and white
+    space at end of lines is.  When istext is not set, \\r and \\n (CR/LF)
+    are both encoded.  When quotetabs is set, space and tabs are encoded.
+    """
+    length = len(data)
+    # The line ends written are those of the first line: `\r\n` when it ends so.
+    first_end = data.find(b"\n")
+    crlf = first_end > 0 and data[first_end - 1] == 13
+    encoded = bytearray()
+    line_length = 0
+    position = 0
+    while position < length:
+        byte = data[position]
+        if _qp_quotes(data, position, line_length, (quotetabs, istext, header)):
+            if line_length + 3 >= _MAXLINESIZE:
+                _soft_break(encoded, crlf)
+                line_length = 0
+            encoded.append(61)
+            _quoted(encoded, byte)
+            position += 1
+            line_length += 3
+        elif istext and (
+            byte == 10 or (position + 1 < length and byte == 13 and data[position + 1] == 10)
+        ):
+            line_length = 0
+            # White space at the end of a line is written quoted.
+            if len(encoded) > 0 and encoded[-1] in (32, 9):
+                space = encoded[-1]
+                encoded[-1] = 61
+                _quoted(encoded, space)
+            if crlf:
+                encoded.append(13)
+            encoded.append(10)
+            position += 2 if byte == 13 else 1
+        else:
+            if (
+                position + 1 != length
+                and data[position + 1] != 10
+                and line_length + 1 >= _MAXLINESIZE
+            ):
+                _soft_break(encoded, crlf)
+                line_length = 0
+            line_length += 1
+            encoded.append(95 if header and byte == 32 else byte)
+            position += 1
+    return bytes(encoded)
+
+
+def _crc_hqx_table() -> list[int]:
+    """Returns the table of CRC-CCITT, of the polynomial 0x1021, by the byte."""
+    table: list[int] = []
+    for index in range(256):
+        crc = index << 8
+        for _ in range(8):
+            crc = (crc << 1) ^ 0x1021 if crc & 0x8000 else crc << 1
+        table.append(crc & 0xFFFF)
+    return table
+
+
+_CRC_HQX_TABLE = _crc_hqx_table()
+
+
+def crc_hqx(data: bytes, crc: int, /) -> int:
+    """Compute CRC-CCITT incrementally."""
+    # CPython 3.15 takes any `int` and keeps its low bits, warning for one that fits in no
+    # 32-bit integer, signed or unsigned.
+    if crc < -0x80000000 or crc > 0xFFFFFFFF:
+        import warnings
+
+        warnings.warn("integer value out of range", DeprecationWarning, stacklevel=2)
+    crc &= 0xFFFF
+    for byte in data:
+        crc = ((crc << 8) & 0xFF00) ^ _CRC_HQX_TABLE[(crc >> 8) ^ byte]
+    return crc

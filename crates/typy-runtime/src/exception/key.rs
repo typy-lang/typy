@@ -72,7 +72,7 @@ unsafe fn give_argument(exception: *mut ExceptionObject, item_type: ItemType, it
         item_type.retain(item);
         let field = block.add(data).cast::<Field>();
         field.write(Field {
-            kind: item_type.kind() as u32,
+            kind: item_type.code(),
             offset: 0,
             tuple: item_type.descriptor(),
         });

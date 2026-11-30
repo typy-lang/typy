@@ -15,12 +15,20 @@ those types costs (GEN-01 to GEN-03, ADR-0023, ADR-0028).
 | `def name[T](self, ...)`: a method with type parameters, also a static method | GEN-01 |
 | `class Name(Protocol):`, satisfied by any class with its members | GEN-04 |
 | `class Name[T]:`, a generic class, and `Name[int]` in annotations and calls | GEN-01 |
+| `x: Name[int] = Name()`, a call that makes the copy declared | GEN-19 |
 | `class Name[T](Base):`, a generic class with a base of the program | GEN-08 |
 | `class Sub(Name[int]):` and `class Sub[T](Name[T]):`, a class derived from a copy | GEN-08 |
+| `isinstance(x, Name)` and `case Name(...)` with a generic class | GEN-14 |
+| `class Name[T](Exception):`, a generic exception class | GEN-12 |
 | A protocol as the type of a variable, an attribute, a result or an item | GEN-10 |
+| Properties, static and class methods, class variables and defaults of a protocol | GEN-17 |
+| `class Name(Proto):`, a class derived from a protocol | GEN-17 |
+| A value of a built-in type that has a protocol's members, held as the protocol | GEN-17 |
 | `[T: Bound]`, a bound, and `[T: (A, B)]`, constraints | GEN-02 |
 | One compiled copy for each set of type arguments, with no type at run time | GEN-03 |
 | A generic function or class of another module, by name or through the module | GEN-07 |
+| `[*Ts]`, a type variable tuple, and `[**P]`, a parameter specification | GEN-06 |
+| `[T = int]`, a default of a type parameter, from the Python floor 3.13 | GEN-06 |
 
 ## Generic functions
 
@@ -75,6 +83,24 @@ def first_over[T](items: list[T], limit: T) -> int:
 
 
 print(first_over([1, 5, 9], 4), first_over([(1, "a"), (2, "b")], (1, "z")))
+```
+
+A `lambda`, or a built-in function such as `len`, given for a `Callable`
+whose result is a type parameter is read after the other arguments,
+with the parameter types they give, and its result gives the rest
+(ADR-0139):
+
+<!-- typy-expect: accepted -->
+```python
+from collections.abc import Callable
+
+
+def mapped[T, R](items: list[T], change: Callable[[T], R]) -> list[R]:
+    return [change(item) for item in items]
+
+
+sizes = mapped(["a", "bb"], len)
+print(sum(sizes), mapped([1, 2], lambda number: str(number * 2)))
 ```
 
 A parameter that no argument gives, such as the `T` of
@@ -186,6 +212,32 @@ print(chain.values(), first(words))
 print(type(chain) is Node, isinstance(words, Node))
 ```
 
+Where a copy of the class is declared, a call makes that copy, as mypy
+and pyright read it, so the arguments need not give every type
+parameter. A call whose argument the declared copy does not take is
+E0404 at the argument (GEN-19, ADR-0144):
+
+<!-- typy-expect: accepted -->
+```python
+from collections.abc import Callable
+
+
+class Table[K, V]:
+    def __init__(self, make: Callable[[], V]) -> None:
+        self.make = make
+        self.rows: dict[K, V] = {}
+
+    def row(self, key: K) -> V:
+        if key not in self.rows:
+            self.rows[key] = self.make()
+        return self.rows[key]
+
+
+groups: Table[str, list[int]] = Table(list)
+groups.row("a").append(1)
+print(groups.rows)
+```
+
 Each copy, such as `Node[int]`, is a class of its own, which holds an
 `int` in place, and it answers as the generic class: `type(chain)` is
 `Node`, `isinstance(words, Node)` holds and `__name__` is `"Node"`, as in
@@ -193,9 +245,14 @@ CPython. A generic dataclass gets its methods for each copy.
 A class variable or a default the class body gives belongs to the
 generic class, so every copy shares it, as every instance shares it in
 CPython: `Counter.made += 1` in `Counter[int]` and in `Counter[str]`
-counts in one variable. Its annotation may not name a type parameter,
-since one value cannot have each copy's type; declare such an attribute
-without a value and assign it in `__init__`.
+counts in one variable. A default whose annotation names a type
+parameter, such as `last: T | None = None`, is shared too, and each
+instance holds it as the type of its own copy until it assigns the
+attribute (GEN-11, ADR-0132). Since every copy shares it, it is a
+constant of the declared type; a list or another object there, which
+CPython would share among the instances of every type, is E0408, and so
+is a `ClassVar` that names a type parameter, as PEP 526 has it. Declare
+such an attribute without a value and assign it in `__init__`.
 A static method that names none of the class's type parameters is the
 same for every copy and is compiled once. Another static or class
 method called through the class takes the types from its arguments,
@@ -203,6 +260,46 @@ method called through the class takes the types from its arguments,
 when neither gives them, the call is E0404.
 `isinstance(x, Node[int])` is refused, as CPython raises `TypeError` for
 it.
+
+When `__init__` has overloads, a call takes the first that takes its
+arguments, and the class's types come from that overload's parameters,
+solved with the overload's own type parameters, so a `lambda` typed by
+the class's parameter reads the argument that gives it (TYP-35). An
+overload whose `self` names a copy of the class makes that copy, as
+typeshed types `itertools.product` and `count()` (ADR-0141):
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any, overload
+
+
+class Pairs[T]:
+    @overload
+    def __init__[A](self: "Pairs[tuple[A]]", first: list[A], /) -> None:
+        ...
+    @overload
+    def __init__[A, B](
+        self: "Pairs[tuple[A, B]]", first: list[A], second: list[B], /
+    ) -> None: ...
+    def __init__(self, *lists: Any) -> None:
+        self.count = len(lists)
+
+
+class Counter[N]:
+    @overload
+    def __init__(self: "Counter[int]") -> None: ...
+    @overload
+    def __init__(self, start: N) -> None: ...
+    def __init__(self, start: Any = 0) -> None:
+        self.start = start
+
+
+two: Pairs[tuple[int, str]] = Pairs([1], ["x"])
+print(two.count, Counter().start + 1, Counter("a").start.upper())
+```
+
+Only an overload of `__init__` names a copy of its class with `self`; in
+another method, `self` is the class, or it is E0404.
 
 ## Generic classes with a base
 
@@ -292,9 +389,88 @@ print(isinstance(IntBox(1), Box), type(Pair(1, 2)) is Pair)
 An override takes the copy's types: `def get(self) -> str` in `IntBox`
 is E0404, since `Box[int].get` returns an `int`. The bare name of a
 generic class as a base, `class Sub(Box)`, is E0408, as in annotations.
-A class derived from a copy of a generic class that has class methods,
-and a dataclass derived from a copy of a generic dataclass, are planned
-for 0.13 (GEN-15).
+A class derived from a copy inherits the generic class's class methods,
+the type parameters standing for the copy's arguments and `cls` for the
+class the method is called through, so `IntBox.make(4)` makes an
+`IntBox`, as in CPython (GEN-15). A dataclass derived from a copy of a
+generic dataclass, such as `class Named(Pair[str, int])`, takes its
+fields with the copy's arguments in their types, and its generated
+methods compare what the copy's compare:
+
+<!-- typy-expect: accepted -->
+```python
+from dataclasses import dataclass
+
+
+@dataclass
+class Pair[K, V]:
+    key: K
+    value: V
+
+
+@dataclass
+class Named(Pair[str, int]):
+    note: str = "none"
+
+
+print(Named("a", 1), Named("a", 1) == Named("a", 1))
+```
+
+## Testing for a generic class
+
+`isinstance(x, Box)` and a class pattern `case Box(...):` with a generic
+class narrow `x` to some copy of `Box`, written `Box[Any]` (GEN-14,
+ADR-0135). A member not typed by a type parameter keeps its type, and one
+typed by one is an `Any` value, whose operations are bound when the
+program runs:
+
+<!-- typy-expect: accepted -->
+```python
+class Box[T]:
+    def __init__(self, item: T, count: int) -> None:
+        self.item = item
+        self.count = count
+
+
+def describe(value: object) -> str:
+    if isinstance(value, Box):
+        return f"{value.item} x{value.count + 1}"
+    return "other"
+
+
+print(describe(Box("a", 1)), describe(Box(2.5, 2)), describe(3))
+```
+
+A method with type parameters of its own, and a static method, are
+refused through such a value, since the copy a call needs depends on the
+copy the value is of.
+
+## Generic exception classes
+
+A generic class may derive from an exception class. Each copy is an
+exception class, and `except Failure as error:` binds some copy of
+`Failure`, as `isinstance` does (GEN-12, ADR-0136):
+
+<!-- typy-expect: accepted -->
+```python
+class Failure[T](Exception):
+    def __init__(self, detail: T, code: int) -> None:
+        super().__init__("failed")
+        self.detail = detail
+        self.code = code
+
+
+for value in [1, 2]:
+    try:
+        if value == 1:
+            raise Failure("text", 3)
+        raise Failure(2.5, 4)
+    except Failure as error:
+        print(error.detail, error.code + 1, error.args)
+```
+
+A copy is raised by the arguments of its `__init__`, which give its type
+parameters, or named with its type arguments, `Failure[int](7, 1)`.
 
 ## Generic methods
 
@@ -344,9 +520,34 @@ run(Visitor())
 run(Doubler())
 ```
 
-A generic method that overrides a method without type parameters, or
-one with another number of them, or one in a generic class, is planned
-for 0.13 (GEN-16).
+A generic method may also override a method without type parameters,
+and a method may override a generic one with another number of type
+parameters, or none, in a generic class or not (GEN-16). For each copy
+of the base's method a call through the base needs, the override takes
+the types the copy's signature gives its own type parameters, or their
+defaults, and must fit the copy as any override fits its base (CLS-04).
+
+<!-- typy-expect: accepted -->
+```python
+class Base:
+    def pick[T](self, item: T) -> T:
+        return item
+
+
+class Plain(Base):
+    def pick(self, item: int) -> int:
+        return item + 1
+
+
+def use(base: Base) -> int:
+    return base.pick(3)
+
+
+print(use(Base()), use(Plain()))
+```
+
+A call `base.pick("a")` would be E0404 at `Plain.pick`, which takes an
+`int` where CPython would pass it the `str`.
 
 A method of a generic class may take type parameters of its own. A call
 takes the class's from the instance's copy and solves the method's own
@@ -358,8 +559,18 @@ type argument of `Box` (GEN-09).
 A class method may take type parameters of its own, and so may one
 whose parameter names a protocol: `Registry.make("r", 1.5)` runs the
 copy for a `float`, and a class derived from `Registry` gets copies of
-its own, as for any class method (GEN-09). It is called through its
-class; through an instance it is planned for 0.13 (GEN-16).
+its own, as for any class method (GEN-09). It may be called through an
+instance too: the call runs the copy of the object's own class, which
+`cls` is (GEN-16).
+
+A special method may take type parameters. An operator, a subscript and
+`in` call the copy for the types of the values they pass, so
+`R(1) + "a"` and `R(2) + 3` run two copies of `__add__[U]`. A property,
+and a special method no operator passes a value to, such as `__len__`
+or `__str__`, is called with nothing that gives its type parameters, so
+each takes its default, which Python 3.13 and later accept: a property
+`def empty[T = int](self) -> list[T]` gives a `list[int]`. One without
+a default is E0404 (GEN-16).
 
 ## Generics of other modules
 
@@ -425,12 +636,125 @@ parameters by name with types that accept the protocol's, a default
 where the protocol's method has one, and then only parameters with
 defaults, and returning a type the protocol's accepts; and each
 attribute with the same type. A call with a class that falls short is
-E0404, and the message names the member. A protocol's methods are never
-run, so their bodies are usually `...`.
+E0404, and the message names the member. A protocol's methods are
+usually written with the body `...`.
+
+A variable keeps the type the function's body gives it in every class the
+function is compiled for. A method read as a value through a protocol
+parameter, as in `measure = shape.area`, takes the protocol's parameters,
+so `measure(2)` calls a class's `area` that also takes a parameter with a
+default, as CPython does. The same holds for a type parameter bounded by
+a class whose subclass overrides the method.
+
+A protocol may also have properties, satisfied by an attribute or a
+property of the class, with a setter when the protocol's property has
+one; static methods, class methods and class variables, satisfied by
+members of the same kind; and attributes with defaults. It may name
+itself in its methods' signatures, as in `def joined(self, other:
+"Node") -> "Node"` (GEN-17).
+
+A value of a built-in type satisfies a protocol whose members it has,
+as type checkers read typeshed: `"abc"` satisfies a protocol with
+`def upper(self) -> str`, and `[1, 2]` one with `def __len__(self) ->
+int`, a special method being checked through its operator or built-in
+function (GEN-17):
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Protocol
+
+
+class HasLen(Protocol):
+    def __len__(self) -> int: ...
+
+
+def size(item: HasLen) -> int:
+    return len(item)
+
+
+print(size("abc"), size([1, 2]), size({"a": 1}))
+```
+
+A built-in value does not satisfy a protocol with attributes, static
+methods, class methods or class variables, and `x: HasLen = 5` is
+E0402, whose help names the member.
+
+## Classes derived from a protocol
+
+A class may name a protocol as its base. It inherits the protocol's
+methods that have bodies of their own and its defaults, and defines each
+member whose body is `...`, `pass`, a docstring or `raise
+NotImplementedError`, as PEP 544 type checkers read it (GEN-17,
+ADR-0134):
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Protocol
+
+
+class Greeter(Protocol):
+    name: str
+
+    def greeting(self) -> str:
+        return "hello " + self.name
+
+    def label(self) -> str: ...
+
+
+class Plain(Greeter):
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def label(self) -> str:
+        return self.greeting().upper()
+
+
+print(Plain("ann").label())
+```
+
+Making an instance of a derived class that leaves out a member whose
+body is `...` is E0404, as type checkers refuse it, though CPython
+makes the instance and the member returns `None`.
 
 A protocol has no instances: calling it is E0401, and so is
 `isinstance` with a protocol, which raises `TypeError` in CPython
 (GEN-05).
+
+## Generic protocols
+
+A protocol may take type parameters, as `class Getter[T](Protocol):`,
+and a class satisfies a copy of it, such as `Getter[int]`, when its
+members fit the protocol's with the type arguments in place (GEN-13). A
+call solves a generic protocol's type arguments from the members of the
+class it is given:
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Protocol
+
+
+class Getter[T](Protocol):
+    def get(self) -> T: ...
+
+
+class Box:
+    def __init__(self, value: int) -> None:
+        self.value = value
+
+    def get(self) -> int:
+        return self.value
+
+
+def fetch[T](source: Getter[T]) -> T:
+    return source.get()
+
+
+held: Getter[int] = Box(2)
+print(fetch(Box(3)) + 1, held.get())
+```
+
+A class that lacks a member of the protocol gives none of its type
+arguments, so such a call is E0404.
 
 ## Protocol values
 
@@ -488,21 +812,100 @@ meets reach the object's class. A value of a class that lacks a member
 of the protocol, or has it with another type, is refused where it would
 be held, and the message names the member.
 
+An attribute or a property with a setter is assigned through a protocol
+value, also by an augmented assignment, and a static method, a class
+method or a class variable is reached through it, each of the object's
+class. A protocol value may hold a built-in value too, beside instances
+of classes; its members are then reached through the value's type, as
+those of an `Any` value are (GEN-17, ADR-0134).
+
+## Type variable tuples
+
+`*Ts` stands for any number of types (GEN-06, ADR-0131): those of the
+arguments `*args: *Ts` takes, the items of a tuple around other items,
+as in `tuple[int, *Ts]`, and the parameters of a `Callable`. Each set of
+types makes one copy, in which `args` is a tuple of exactly those types:
+
+<!-- typy-expect: accepted -->
+```python
+from collections.abc import Callable
+
+
+def apply[*Ts, R](function: Callable[[*Ts], R], *args: *Ts) -> R:
+    return function(*args)
+
+
+def rest[T, *Ts](values: tuple[T, *Ts]) -> tuple[*Ts]:
+    return values[1:]
+
+
+def describe(number: int, text: str) -> str:
+    return f"{number}:{text}"
+
+
+print(apply(describe, 3, "x"), rest((1, "b", 2.5)))
+```
+
+A class over `*Ts` is named with the types, as `Record[int, str]`, with
+`Record[()]` for none, or with `*Ts` of the function around it, as
+`Record[int, *Ts]`. `Ts` written alone, where one type is meant, is
+E0408.
+
+## Parameter specifications
+
+`**P` stands for the parameters of a function, with their names, how a
+call passes each and their defaults (GEN-06, ADR-0131). A function that
+passes on `*args: P.args, **kwargs: P.kwargs`, and a decorator that
+returns `Callable[P, R]`, keep the signature of the function they are
+given, so a call still names its keywords and leaves out its defaults.
+`Concatenate[A, P]` puts parameters before those of `P`:
+
+<!-- typy-expect: accepted -->
+```python
+from collections.abc import Callable
+
+
+def logged[**P, R](function: Callable[P, R]) -> Callable[P, R]:
+    def inner(*args: P.args, **kwargs: P.kwargs) -> R:
+        print("calling")
+        return function(*args, **kwargs)
+
+    return inner
+
+
+@logged
+def greet(name: str, punctuation: str = "!") -> str:
+    return f"hello {name}{punctuation}"
+
+
+print(greet("ada"), greet(name="bob", punctuation="?"))
+```
+
+Each signature makes one copy, which takes the parameters of `P` as its
+own. A generic body reads `args` and `kwargs` only to pass them on
+together, as PEP 612 allows. Read as values, such as `len(args)`, they
+are E0201, planned for 1.0 (GEN-20): a copy takes each argument as a
+parameter of its own and does not keep how the caller passed it, which
+CPython's tuple and dict show. A function that takes `*args` or `**kwargs`
+given for `P` is planned for 1.0 (EXP-21), and so is `P` written alone,
+which is E0408.
+
+## Defaults of type parameters
+
+From the Python floor 3.13, a type parameter may have a default, as PEP
+696 writes it (GEN-06): in `def first[T = int](values: list[T] | None =
+None) -> T | None`, the call `first()` gives `T` the type `int`. A
+default may name a type parameter before it, as in `[A, B = A]`. A
+generic class whose type parameters all have defaults may be named
+without type arguments, so after `class Box[T = str]:` the annotation
+`box: Box` means `Box[str]`. Below the floor 3.13 the syntax is E0103, as
+CPython's parser reports it.
+
 ## Refused and planned
 
-`TypeVar` and `Generic` from `typing` are E0202: a type parameter list
-replaces them (GEN-01). A generic type alias, `type Pair[T] = tuple[T,
-T]`, is described with the other [type aliases](types.md#type-aliases).
-Type parameters of a special method or a property, of a method that
-overrides or is overridden by one with other type parameters, and a
-class method with type parameters called through an instance, are
-planned for 0.13 (GEN-16). A class that names a protocol as its base,
-properties, static methods, class methods, class variables and defaults
-of a protocol, a protocol in the signature of its own methods,
-assigning an attribute through a protocol value, and a value of a
-built-in type held as a protocol are planned for 0.13 (GEN-17). A class
-variable or a default whose
-annotation names a type parameter of its class (GEN-11), a generic
-exception class (GEN-12), a generic protocol (GEN-13), class methods and
-dataclass fields inherited through a copy (GEN-15), and `*Ts`, `**P` and
-defaults of type parameters (GEN-06) are planned for 0.13.
+`TypeVar` and `Generic` from `typing` are E0201, planned for 0.14
+(GEN-21); until then, a type parameter list replaces them (GEN-01). A
+generic type alias, `type Pair[T] = tuple[T, T]`, is described with the
+other [type aliases](types.md#type-aliases).
+A type parameter of a property, or of a special method no operator
+passes a value to, without a default is E0404 (GEN-16).

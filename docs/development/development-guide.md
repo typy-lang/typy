@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy development guide |
-| Version | 0.32 |
+| Version | 0.36 |
 | Status | Draft |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-30 |
 
 ## 1. Purpose
 
@@ -36,11 +36,11 @@ make dev
 make check
 ```
 
-`make hooks` points Git at `.githooks`, so every commit runs the quality
-gate. `make dev` builds the dev image the first time, which downloads Rust,
-TyPy's build of LLVM, the cargo tools and Node, and starts the `dev`
-service. `make check` runs
-the gate once to show the set-up works.
+`make hooks` points Git at `.githooks`, so every commit runs `make check`
+and every push `make check-full`. `make dev` builds the dev image the first
+time, which downloads Rust, TyPy's build of LLVM, the cargo tools and Node,
+and starts the `dev` service. `make check` runs the gate once to show the
+set-up works.
 
 To work in VS Code, open the folder and run "Dev Containers: Reopen in
 Container". VS Code attaches to the same `dev` service.
@@ -70,14 +70,15 @@ The `macos-15` job of CI does the same on every pull request.
 | `make dev` | Starts the `dev` service, building its image the first time |
 | `make shell` | Opens a shell in the `dev` service |
 | `make build` | Builds the compiler, `<target>/debug/typy`, after `make runtime` |
-| `make runtime` | Builds the runtime archives for `x86_64-unknown-linux-gnu` and `x86_64-unknown-linux-musl` with `scripts/build-runtime.sh`, one for speed and one for size (ADR-0100), and stages them in `<target>/lib/typy/<triple>/` and `<target>/lib/typy-small/<triple>/`, where a compiler in `<target>/debug` or `<target>/release` finds them; `make test` and `make coverage` run it first |
+| `make runtime` | Builds the runtime archives for `x86_64-unknown-linux-gnu` and `x86_64-unknown-linux-musl` with `scripts/build-runtime.sh`, one for speed and one for size (ADR-0100), each with its LLVM bitcode `libtypy_runtime.bc` from the same build for `-C inline-runtime=yes` (ADR-0167), and stages them in `<target>/lib/typy/<triple>/` and `<target>/lib/typy-small/<triple>/`, where a compiler in `<target>/debug` or `<target>/release` finds them; `make test` and `make coverage` run it first |
 | `make bless` | Rewrites the golden files in `tests/golden/` from the current compiler; review the diff before committing |
 | `make miri` | Runs the runtime's unit tests under Miri with the pinned nightly toolchain, in about 8 minutes |
 | `make fuzz` | Fuzzes the source, checking and lowering stages for `FUZZ_SECONDS` seconds, 60 by default; a crash leaves its input in `fuzz/artifacts/` |
 | `make runtime-size` | Links a hello world for each target and fails when the runtime it links is over the size budgets of NFR-02 |
 | `make mutants` | Mutation-tests the Rust lines changed since `MUTANTS_BASE`, by default the work not yet committed, new files included, each mutant against its own crate's tests; a slice takes minutes. It is run on demand, for a change whose tests deserve a closer look, and each survivor is then caught by a new test, removed as dead code, or listed in `.cargo/mutants.toml` with the reason it cannot change a result. It runs in a container limited to 6 GB of memory with no swap, 4 CPUs and no network, made from an image of the dev container that is removed afterwards; the survivors are in `.tmp/mutants/diff/mutants.out/missed.txt` |
 | `make mutants-package MUTANTS_PACKAGE=typy-check` | Mutation-tests every mutant of one crate, which takes hours for a large one; for a review of a crate's tests, not for each change |
-| `make bench-compare` | Builds the release compiler and runs `tests/bench/compare.py`: each workload of `tests/bench/programs/` built by TyPy and by every peer of `make bench-peers`, its output checked against CPython 3.15's, then timed three times pinned to two cores with its peak memory; `tests/bench/report.py` writes the tables of the [benchmark report](../testing/benchmark-report.md). It takes about two hours, or about 45 minutes with `BENCH_LANES=3`, and is run on demand, on a quiet machine; `BENCH_WORKLOADS="nbody dicts"` runs a subset. `BENCH_LANES=3` runs three jobs at once, each pinned to a physical core of its own other than core 0, for a quicker check whose times run higher and vary more, as the lanes share the caches and a busy chip lowers its clock; the report names the cores and the jobs at once |
+| `make bench-compare` | Builds the release compiler and runs `tests/bench/compare.py`: each workload of `tests/bench/programs/` built by TyPy and by every peer of `make bench-peers`, its output checked against CPython 3.15's, then timed three times pinned to two cores with its peak memory; `tests/bench/report.py` writes the tables of the [benchmark report](../testing/benchmark-report.md). It takes about two hours, or about 45 minutes with `BENCH_LANES=3`, and is run on demand, on a quiet machine; `BENCH_WORKLOADS="nbody dicts"` runs a subset. `BENCH_LANES=3` times the peers of each workload in rounds, three runs at once, each pinned to a physical core of its own other than core 0, every run taking the first core that frees and each round's order turned by one, so the cores stay busy for fast and slow peers alike; it is a quicker check, whose ratios against C differ from one job at a time by a median 8 percent on the development laptop, as the lanes share the caches (benchmark report section 4.7, NFR-28 planned for 1.0), and the report names the cores, the jobs at once and the mode |
+| `make bench-agreement` | Runs `tests/bench/agreement.py` over the last run of `make bench-compare` in each mode, `.tmp/bench/results-alone.json` and `results-rounds.json`, and fails when a ratio against C differs by more than 3 percent between them (NFR-28) |
 | `make corpus-select` | Fetches, the first time, the two corpora of the [corpus report](../testing/corpus-report.md) at their pinned commits into `/var/cache/typy/corpus`, about 19 MB, and chooses the corpus with the mypy of `make bench-peers`: the modules that import only the standard library, run something as a program, pass `mypy --strict` and run alike twice under CPython 3.15. It writes their names to `tests/corpus/modules.txt` and section 3.1 of the report. It is run when a pin changes |
 | `make corpus` | Builds the release compiler, then builds each module of `tests/corpus/modules.txt` and runs it against CPython 3.15, and writes the shares into section 3.2 of the corpus report; it fails, and writes nothing, when a share falls below the one the report holds (NFR-24). Run it before "Prepare X.Y.Z" |
 | `make corpus-check` | Builds and runs the corpus as `make corpus` does, and fails when a share falls below the one the report holds; the release workflow runs it |
@@ -86,17 +87,19 @@ The `macos-15` job of CI does the same on every pull request.
 | `make stdlib-names` | Writes `crates/typy-source/src/stdlib_names.rs`, the standard library module names of CPython 3.12 to 3.15, which the loader leaves to the checker (LIB-08); `make check` runs `make stdlib-names-check` |
 | `make typeshed` | Fetches, once, the standard library stubs of the typeshed revision `crates/typy-stdlib/typeshed-revision` pins, about 3 MB, into `/var/cache/typy/typeshed` |
 | `make stdlib-signatures` | Fails when a standard library module of `crates/typy-stdlib/lib` differs from typeshed's stub of it beyond the differences `crates/typy-stdlib/signature-differences.toml` lists with their reasons (ADR-0097); `make check` runs it |
-| `make check` | Runs the sweep below, then the whole quality gate, quickest checks first so a mistake stops it in seconds: formatting, the ASCII check, the Markdown lint, the traceability check, the signature check of the standard library modules, the site build, the checks of the tables taken from CPython and glibc, the diagrams, Clippy, the runtime size check, and last the tests with line and branch coverage |
+| `make check` | Runs the sweep below, then the gate of each commit, quickest checks first so a mistake stops it in seconds: formatting, the ASCII check, the Markdown lint, the traceability check, the signature check of the standard library modules, the site build, the checks of the tables taken from CPython and glibc, the diagrams, Clippy, the runtime size check, and last the tests with line and branch coverage, but the conformance suite's sanitizer, other-architecture and determinism runs; the pre-commit hook runs it |
+| `make check-full` | Runs the whole quality gate: `make check` with every test, the three conformance runs included; the pre-push hook and CI run it |
 | `make fmt` | Formats the Rust code |
 | `make lint` | Runs Clippy on every crate and test, with warnings as errors |
 | `make type` | Type checks every crate and test |
 | `make test` | Runs the unit tests with `cargo nextest` |
 | `make coverage` | Runs the tests with coverage on the stable toolchain and fails below 96 percent of lines |
-| `make coverage-branches` | Runs the tests with coverage on the pinned nightly toolchain and fails below 96 percent of lines or of branches (NFR-11); `make check` runs it |
+| `make coverage-branches` | Runs every test with coverage on the pinned nightly toolchain and fails below 96 percent of lines or of branches (NFR-11); `make check-full` runs it |
+| `make coverage-quick` | Runs `make coverage-branches` without the conformance suite's sanitizer, other-architecture and determinism runs; `make check` runs it |
 | `make test-int` | Runs the integration tests: the conformance suite and its sanitizer run, the golden files and the pipeline |
 | `make test-e2e` | Runs the end-to-end tests of the `typy` executable |
 | `make test-all` | Runs `make test` and `make miri` |
-| `make sweep` | Deletes the build outputs Cargo keeps but no build uses: in each `deps` directory of the build volume, every copy of a crate's library or a test program but the newest and those rebuilt in the last 12 hours, and incremental caches untouched for 12 hours. A test program that links LLVM is about 200 MB, and Cargo keeps a copy for every change of code, version or flags, so without the sweep the volume grows past 30 GB |
+| `make sweep` | Deletes the build outputs Cargo keeps but no build uses: in each `deps` directory of the build volume, every copy of a crate's library or a test program but the newest and those rebuilt in the last 12 hours, and incremental caches untouched for 12 hours. A test program that links LLVM is about 140 MB, and Cargo keeps a copy for every change of code, version or flags, so without the sweep the volume grows past 30 GB |
 | `make docs-lint` | Lints every Markdown file with markdownlint-cli2 |
 | `make docs` | Builds the documentation site into `site/` with `scripts/build-docs.sh`: Zensical in strict mode, which fails on a link to a page or an anchor that does not exist (DOC-05). The first run installs Zensical 0.1.1 and its dependencies from `scripts/docs-requirements.txt`, each checked against its sha256, into a CPython 3.14 environment at `/var/cache/typy/docs` in the dev container, about 20 MB to download, which a container built anew installs again. Open `site/index.html`, or serve the directory, to read the result |
 | `make ascii-check` | Fails on any non-ASCII byte in tracked text files, except rendered SVG |
@@ -116,11 +119,28 @@ AddressSanitizer; every other command uses the stable toolchain of
 `rust-toolchain.toml`. The fuzz targets in `fuzz/` are a Cargo workspace of
 their own, so the main workspace never needs nightly.
 
+Debug builds and the tests keep line tables as their debug information, so a
+panic or a backtrace names the file and the line. The variables a debugger
+shows would make up four fifths of each test program, so they are left out;
+`CARGO_PROFILE_DEV_DEBUG=true make test` builds with them.
+
+`make build` and `make test` share one copy of each crate. Cargo resolves the
+features of the packages a command selects, and a crate is compiled again for
+each different set: the tests' `proptest` turns on features of `getrandom`,
+which `typy-build` asks for as well, and build scripts keep the same debug
+information as the other builds, since Cargo would otherwise compile a crate
+a build script shares with the tests twice. To run one crate's tests, filter
+the workspace run, as in `cargo nextest run --workspace -E 'package(typy-check)'`;
+`-p typy-check` selects fewer features and compiles the crates below it again.
+
 `cargo llvm-cov` measures branch coverage only on a nightly toolchain, so `make
 coverage-branches` uses the pinned nightly in a target directory of its own;
 profiles from the stable build of `make coverage` would not match its build.
 Both leave out `typy-conformance`, which is test code; NFR-11 covers the
-compiler and the runtime. The runtime's branches are measured by its unit tests,
+compiler and the runtime. A passing `make coverage-branches` deletes its raw
+profiles, about 900 MB; a failing one keeps them, so `cargo llvm-cov report`
+with `CARGO_LLVM_COV_TARGET_DIR` set to its directory shows what the tests
+missed. The runtime's branches are measured by its unit tests,
 because the programs the other tests build link the runtime archive without
 instrumentation. `make bench` builds the compiler in release mode and times it
 on generated 10,000-line projects against the budgets of NFR-04, NFR-05 and
@@ -136,7 +156,7 @@ samples (DOC-04).
 | --- | --- |
 | `.devcontainer/` | The dev image, and the compose file with the `dev` and `diagrams` services |
 | `.github/` | The CI, release and code scanning workflows, Dependabot's settings and the pull request template |
-| `.githooks/` | The pre-commit hook, which runs `make check` |
+| `.githooks/` | The pre-commit hook, which runs `make check`, and the pre-push hook, which runs `make check-full` |
 | `docs/` | The user documentation, whose sections `docs/index.md` lists: `tutorial/`, `reference/`, `library/`, `using/`, `extending/` and `diagnostics/`; and the engineering documents, listed with their status in `docs/engineering.md` |
 | `docs/diagrams/` | PlantUML sources, the shared `style.puml`, and the rendered SVG of each |
 | `fuzz/` | The fuzz targets, a Cargo workspace of their own that builds with the pinned nightly |
@@ -224,16 +244,16 @@ installed on the host.
 ## 8. Continuous integration
 
 CI runs the same `make` targets as a working copy, in the same containers,
-so a change that passes `make check` locally passes CI. Every workflow holds
+so a change that passes `make check-full` locally passes CI. Every workflow holds
 read-only permissions; only the jobs that create a release may write to the
 repository, and only the job that deploys the documentation site may write
 to GitHub Pages.
 
 | Workflow | Job | Runs on | Does |
 | --- | --- | --- | --- |
-| `ci.yml` | Quality gate and package | Every pull request | `make check`, then `make dist`; for a pull request of documents alone, the light run below |
+| `ci.yml` | Quality gate and package | Every pull request | `make check-full`, then `make dist`; for a pull request of documents alone, the light run below |
 | `ci.yml` | Miri and fuzzing | On demand, before a release | `make miri`, then `FUZZ_SECONDS=1800 make fuzz`; the inputs that crashed are kept as an artifact |
-| `ci.yml` | AArch64 tests | Every pull request but one of documents alone, on an `ubuntu-24.04-arm` runner | `make test`: every unit, integration and conformance test natively, and the conformance suite built for x86-64 under `qemu-x86_64` (NFR-16), then `make dist`; built with line tables for debug information, since the runner has 14 GB of disk |
+| `ci.yml` | AArch64 tests | Every pull request but one of documents alone, on an `ubuntu-24.04-arm` runner | `make test`: every unit, integration and conformance test natively, and the conformance suite built for x86-64 under `qemu-x86_64` (NFR-16), then `make dist` |
 | `ci.yml` | macOS tests | Every pull request but one of documents alone, on a `macos-15` runner | `make EXEC= test` natively, with the LLVM `llvm.lock` pins from the local action `pinned-llvm` and the CPython oracles installed with uv (NFR-17, ADR-0055), then `make EXEC= dist`; the sanitizer run and the other architecture under qemu stay on Linux |
 | `ci.yml` | Dependency review | Every pull request | Fails on a new dependency with a known vulnerability |
 | `image-cache.yml` | Dev image | A push to `main` that changes `.devcontainer/`, `rust-toolchain.toml` or the dev image action, for x86-64 and arm64; on demand | Builds the dev image into GitHub's Actions cache, which the jobs below read |
@@ -327,8 +347,10 @@ each release's branch stays on origin and an issue can be traced to it.
 `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` or
 `aarch64-apple-darwin`: the `typy` executable in `bin/` and the runtime archives
 in `lib/typy/<triple>/` and `lib/typy-small/<triple>/` for each target the host
-builds for, which `scripts/host-targets.sh` lists, in the layout of an
-installation prefix, with the licences, the third-party notices, README and
+builds for, which `scripts/host-targets.sh` lists, each with its LLVM bitcode
+for `-C inline-runtime=yes` (ADR-0167), and on a Linux host its runtime built
+with AddressSanitizer in `lib/typy-asan/<triple>/` (ADR-0169), in the layout of
+an installation prefix, with the licences, the third-party notices, README and
 changelog. Its `licenses/` directory holds the licences of the crates `typy`
 links, which cargo-about lists with `about.toml` and `about.hbs`, of LLVM and of
 Rust's standard library; a crate under a licence `about.toml` does not accept

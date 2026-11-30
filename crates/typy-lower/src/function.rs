@@ -588,15 +588,26 @@ fn function_builder(
     builder.set_qualified_name(typy_check::python_name(&without_type_arguments(
         &function.qualified_name,
     )));
+    builder.set_span(function.span);
     builder.set_stands_for(match program.builtin_values.get(&function.id) {
         Some(typy_check::BuiltinValue::Function) => typy_tyir::StandsFor::BuiltinFunction,
         Some(typy_check::BuiltinValue::Method) => typy_tyir::StandsFor::BuiltinMethod,
         Some(typy_check::BuiltinValue::Type) => typy_tyir::StandsFor::BuiltinType,
+        Some(typy_check::BuiltinValue::ForeignFunction) => typy_tyir::StandsFor::ForeignFunction,
         Some(typy_check::BuiltinValue::Adapter(original)) => {
             typy_tyir::StandsFor::Adapter(FunctionId(original.0))
         }
         None => typy_tyir::StandsFor::Itself,
     });
+    // A call of an `Any` value holding the function runs its boxed entry, which captures the
+    // function object when the function is nested (ADR-0128).
+    if let Some(entry) = program.boxed.get(&function.id) {
+        let captures = program
+            .closures
+            .get(entry)
+            .map(|captures| captures_layout(captures, tuple_types));
+        builder.set_boxed(FunctionId(entry.0), captures);
+    }
     (builder, generator, closure)
 }
 

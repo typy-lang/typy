@@ -11,10 +11,13 @@ use crate::types::Type;
 impl BodyChecker<'_> {
     /// Returns the method `name` of the class of an instance of type `ty`, own or inherited.
     pub(super) fn instance_method(&self, ty: &Type, name: &str) -> Option<FunctionId> {
-        let Type::Instance(class) = ty else {
-            return None;
+        let class = match ty {
+            Type::Instance(class) => class.id,
+            // A type parameter that a protocol bounds has the protocol's methods (GEN-04).
+            Type::Parameter(parameter) => parameter.bound.as_ref()?.class_id()?,
+            _ => return None,
         };
-        self.program.method(class.id, name)
+        self.program.method(class, name)
     }
 
     /// Returns the call of `method` on `receiver` with `values`, each checked against its
@@ -27,6 +30,14 @@ impl BodyChecker<'_> {
         values: Vec<TypedExpr>,
         span: Span,
     ) -> TypedExpr {
+        // A method with type parameters is called through the copy the values give (GEN-16).
+        let operands: Vec<Type> = values.iter().map(|value| value.ty.clone()).collect();
+        let method = match receiver.ty.class_id() {
+            Some(class) if self.program.generic(method).is_some() => self
+                .special_target(class, method, &operands, span)
+                .map_or(method, |(copy, _)| copy),
+            _ => method,
+        };
         let signature = self.program.signatures[method.0 as usize].clone();
         let mut arguments = vec![Argument {
             passed: crate::typed::Passed::Position,
@@ -60,7 +71,7 @@ impl BodyChecker<'_> {
                 value: Self::converted(value, Some(&parameter.ty)),
             });
         }
-        Self::typed(
+        let call = Self::typed(
             TypedExprKind::Call {
                 function: method,
                 arguments,
@@ -68,7 +79,12 @@ impl BodyChecker<'_> {
             },
             signature.returns,
             span,
-        )
+        );
+        // A special method with overloads gives the result of the one the values fit (TYP-35).
+        match self.special_overload_result(method, &operands) {
+            Some(result) => Self::overload_result(call, &result),
+            None => call,
+        }
     }
 
     /// Returns `len(value)` through `__len__`, its result checked to be a length, as CPython
@@ -283,9 +299,13 @@ impl BodyChecker<'_> {
         else {
             return false;
         };
+        // An attribute read through a protocol value calls its getter dispatcher (GEN-17).
         arguments.first().is_some_and(|object| {
             object.value.ty.class_id().is_some_and(|class| {
-                self.property_getter(class, &attribute.name) == Some(*function)
+                let getter = self
+                    .property_getter(class, &attribute.name)
+                    .or_else(|| self.program.dispatcher(class, &attribute.name));
+                getter == Some(*function)
             })
         })
     }
@@ -301,8 +321,18 @@ impl BodyChecker<'_> {
         else {
             return false;
         };
+        // A `__getitem__` with type parameters is called through a copy (GEN-16).
         arguments.first().is_some_and(|container| {
-            self.instance_method(&container.value.ty, "__getitem__") == Some(*function)
+            self.instance_method(&container.value.ty, "__getitem__")
+                .is_some_and(|method| {
+                    method == *function
+                        || self
+                            .program
+                            .generics
+                            .copies
+                            .iter()
+                            .any(|copy| copy.generic == method && copy.copy == *function)
+                })
         })
     }
 
@@ -384,14 +414,18 @@ impl BodyChecker<'_> {
     /// checking it, so a statement can choose how to check it.
     pub(super) fn peek_type(&self, expression: &Expr) -> Option<Type> {
         match expression {
-            Expr::Name { id, .. } => {
-                let symbol = self.locals.get(id)?;
-                self.types.get(symbol).cloned()
-            }
+            Expr::Name { id, .. } => match self.locals.get(id) {
+                Some(symbol) => self.types.get(symbol).cloned(),
+                // A nested function reads a variable it captures as the function around it
+                // holds it.
+                None => self.closure.as_ref()?.captured_type(id),
+            },
             Expr::Attribute {
                 value, attribute, ..
             } => {
-                let owner = self.peek_type(value)?.class_id()?;
+                // An owner a test narrowed is declared optional (TYP-38); a read of one that
+                // is not narrowed is reported when it is checked.
+                let owner = self.peek_type(value)?.without_none().class_id()?;
                 let index = self.program.classes[owner.0 as usize].attribute(&attribute.name)?;
                 self.program.attribute_ty(owner, index)
             }

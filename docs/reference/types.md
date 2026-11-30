@@ -10,6 +10,7 @@ value.
 | --- | --- |
 | Annotations on every function parameter, except `self`, and on every return TYP-26 does not infer | TYP-01 |
 | A module function or an instance method without a return annotation returns what its `return` statements give | TYP-26 |
+| A nested function without a return annotation returns what its `return` statements give where its `def` runs | TYP-33 |
 | A variable without an annotation takes the type of its first assignment | TYP-02 |
 | Assigning a value of another type to a variable is refused | TYP-03 |
 | Inference stays inside one function | TYP-04 |
@@ -20,6 +21,7 @@ value.
 | A value whose type neither an annotation nor inference gives is refused | TYP-10 |
 | A variable read before it is assigned on every path is refused | TYP-12 |
 | `T \| None` narrows to `T` after `is not None`, a failed `is None` test or a truth test | TYP-13 |
+| An attribute such as `node.next` narrows as a variable does, and after the assignment of a value that is not `None`; `a or b` of an optional `a` has the type `a` holds; see [Narrowed attributes](#narrowed-attributes) | TYP-38 |
 | A variable narrows to a derived class after `isinstance` | TYP-07 |
 | A name, class variable or attribute declared `Final` is not assigned again | TYP-08 |
 | `type Name = annotation` at module level names an annotation | SMT-10 |
@@ -30,7 +32,9 @@ value.
 | `TracebackType` and `ModuleType` from `types` | CST-10, MOD-10 |
 | `Callable[[A, ...], R]` from `typing` or `collections.abc`, the type of a function value; see [Functions as values](functions.md#functions-as-values) | FUN-05, NFR-19 |
 | `object`: a value of any type, narrowed by `isinstance`, a class pattern or `type(x) is C` before an operation `object` does not define; see [Objects](#objects) | TYP-23 |
+| `typing.Any`: a value of any type, held as an `object` is, which passes to a declared type through a test; see [Any](#any) | TYP-25 |
 | `Literal` of `int`, `str`, `bytes` and `bool` constants and `None`, narrowed by `==`, `in` and `match`; see [Literal types](#literal-types) | TYP-28 |
+| A class derived from `typing.TypedDict`, whose values are dicts typed key by key; see [TypedDict classes](#typeddict-classes) | TYP-32 |
 
 ## Objects
 
@@ -39,7 +43,8 @@ type `object` holds a value of any type, as Java's `Object` does (TYP-23,
 ADR-0090). Without a test it does what every value does: `==`, `!=`,
 `is`, `str`, `repr`, an f-string, a truth test, `type()` and
 `isinstance`. An `int`, a `float` and a `bool` compare by their numbers,
-as in CPython, so `1 == 1.0 == True`.
+as in CPython, so `1 == 1.0 == True`, and a format specification in an
+f-string formats the value by its own type, as in `f"{value:03}"`.
 
 <!-- typy-expect: accepted -->
 ```python
@@ -65,9 +70,347 @@ Any other operation, such as `value + 1` or `value.upper()`, needs a test
 first and is E0401, E0407, E0411 or E0412 without one. `isinstance(x, int)`
 narrows to `int | bool`, since a `bool` is an `int` and stays a `bool`;
 `type(x) is int` narrows to `int` alone. A test of a collection, such as
-`isinstance(x, list)`, is E0201: its items would be of type `Any`, which
-is planned for 0.13 (TYP-25). Sorting a list of `object` items is E0407,
-as an `object` has no order.
+`isinstance(x, list)`, narrows to `Any`, since TyPy holds the items of a
+collection by their own type and only the operations of an `Any` value
+read them whatever they are; the value stays the same object (TYP-25).
+Sorting a list of `object` items is E0407, as an `object` has no order.
+
+## Any
+
+`typing.Any` holds a value of any type, as `object` does (TYP-25,
+ADR-0125). Any value passes where `Any` is declared, and an `Any` value
+does what every object does: `str`, `repr`, `print`, `==`, `is`, `hash`
+and a truth test. `isinstance` and `type(x) is C` narrow it as they
+narrow an `object`.
+
+An `Any` value also passes where another type is declared, as in typed
+Python. TyPy reads a value by the layout of its type, so the value is
+tested there as a cast is, and one of another type raises `TypeError`,
+such as `Any holds str, not int`, where CPython goes on with the value.
+The declared type is one a test of the value's class decides, as for a
+cast, or a container of such items (ADR-0127). Any other declared type
+converts through a function TyPy writes for it, which makes a new value:
+a container of union items or of fixed tuples, a fixed tuple, an
+optional of one, and a `Callable`, which calls the value it holds and
+converts the result (ADR-0129). A union with a container member, such as
+`list[int] | str`, is E0402. Where a type parameter is declared, as in
+`def first[T](rows: list[Any]) -> T`, the generic function's body takes
+the value, and each copy converts it to its own type (ADR-0142). `and`
+and `or` with an `Any` operand give an `Any` value, the operand that
+decides, as CPython gives it: `True and value` is `value`.
+
+A list, a set, a dict or a `tuple[T, ...]` held as `Any` passes where a
+container of the same kind is declared, such as `list[int]` or
+`dict[str, list[float]]`. One that typed code built with those item
+types is the same object, so a change through either name shows through
+the other. Any other one, such as data built where `Any` is expected, is
+copied into a new container of the declared types, each item converted
+as an `Any` value converts: a write through the old name no longer shows
+through the new one, and an item of another type raises `TypeError`. A
+container whose items are a union of several types or fixed tuples is
+always copied.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def total(values: dict[str, float]) -> float:
+    return sum(values.values(), 0.0)
+
+
+loose: Any = {"a": 1.5, "b": 2.5}
+rows: Any = [[1, 2], [3]]
+grid: list[list[int]] = rows
+print(total(loose), grid[0][1])
+```
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+class Node:
+    def __init__(self, data: Any) -> None:
+        self.data = data
+
+
+def describe(value: Any) -> str:
+    if isinstance(value, int):
+        return f"int {value + 1}"
+    return repr(value)
+
+
+items: list[Any] = [1, "a", None]
+head = Node(3)
+count: int = head.data
+print(describe(head.data), describe(items[1]), count + 1)
+```
+
+An attribute, a method, an operator and an ordering of an `Any` value
+bind to the value's type when the program runs, also in an augmented
+assignment such as `total += value`, and so does assigning an attribute
+of an `Any` value, through a property's setter too. Each is checked once
+for each type that defines it, and the value's type picks which runs, so
+it behaves as in typed code (ADR-0125). A type that does not define the operation
+raises CPython's error with its text, such as `AttributeError: 'int'
+object has no attribute 'upper'`. A type that defines it but does not
+take the other operands raises `TypeError` with the reason, where
+CPython would go on, and an operation no type takes these operands for
+is an error when the program is compiled.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def describe(value: Any) -> str:
+    try:
+        return value.upper()
+    except AttributeError as error:
+        return str(error)
+
+
+def total(values: list[Any]) -> int:
+    found = 0
+    for value in values:
+        found += value
+    return found
+
+
+print(describe("ada"), describe(3), total([1, 2, True]))
+```
+
+Assigning an attribute a type does not have raises CPython 3.15's
+`AttributeError`, such as `'int' object has no attribute 'x' and no
+__dict__ for setting new attributes`.
+
+An item, an item assignment, `len` and `in` of an `Any` value bind the
+same way: a class's operator method, such as `__getitem__`, or a
+built-in collection, read by the items it holds. A display built where
+`Any` is expected, such as `data: Any = [1, 2]`, holds `Any` items, and
+an assignment through `Any` puts any value into it. A collection whose
+items are `int`, `float` or `bool` takes only a value of that type, and
+one of object items of a declared type, such as a `list[str]`, takes none
+through `Any`, since TyPy reads each item by the layout its type gives:
+both raise `TypeError` where CPython goes on (ADR-0126). A key or a
+member that cannot be hashed, such as a list, raises CPython's
+`TypeError`, `cannot use 'list' as a dict key (unhashable type: 'list')`.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def first(data: Any) -> Any:
+    return data[0] if len(data) > 0 else None
+
+
+record: Any = {"name": "ada", 0: "zero"}
+record["year"] = 1815
+print(first([3, 4]), first("xy"), first(record), "name" in record)
+```
+
+A `for` loop, a comprehension, `yield from`, unpacking, and the builtins
+that take an iterable, such as `list`, `enumerate` and `zip`, go over an
+`Any` value as its type does: the items of a built-in collection, the
+keys of a dict, the values a generator yields, and the items of an
+instance whose class defines `__iter__` or `__next__`. Each item is
+`Any`. Any other value raises CPython's `TypeError`, such as `'int'
+object is not iterable`.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def keys(data: Any) -> list[Any]:
+    return [key for key in data]
+
+
+left, right = keys({"a": 1, "b": 2})
+print(left, right, keys(range(3)), keys(b"hi"))
+```
+
+Two lists, two dicts or two sets compare item by item, as CPython
+compares them, also when their items are of different types, so
+`[1, 2] == [1.0, 2.0]` and `{1: "a"} == {1.0: "a"}` are `True` through
+`Any` and through `object`.
+
+The methods of a list, a tuple, a dict and a set run on an `Any` value
+as on its type: each argument is written as the collection's item kind
+takes it, by the rule above, or looked for as `==` compares it, and a
+method the value's type does not have raises CPython's `AttributeError`
+before the arguments are evaluated.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def grow(data: Any) -> Any:
+    data.append(4)
+    return data.copy()
+
+
+table: Any = {"a": 1}
+table.update(b=2)
+print(grow([3]), table.get("b"), table.pop("a"), table)
+```
+
+An ordering of `Any` values, and `sort`, `sorted`, `min` and `max` of
+items that hold them, compare as the values' types do: numbers by their
+values, strings and lists item by item, and instances through `__lt__`.
+Values of types that do not order raise CPython's `TypeError`, such as
+`'<' not supported between instances of 'str' and 'int'`.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+scores: list[Any] = [3, 1.5, True]
+scores.sort()
+print(scores, max(scores), sorted(["b", "a"]))
+```
+
+`abs`, `int`, `float`, `round`, `divmod`, `chr`, `ord`, `hex`, `oct`,
+`bin`, `range` and `format` given an `Any` value run as the value's type
+takes them, a `bool` as the `int` it is, and any other type raises the
+`TypeError` CPython raises for the builtin, such as `'str' object cannot
+be interpreted as an integer`. Where a builtin or a method of a built-in
+type reads a typed argument, such as the modulus of `pow`, a bound of
+`slice`, `sep` of `split` or a key of a typed dict, an `Any` argument
+converts to that type, and `**` of two `int`s held as `Any` gives an
+`int`, or a `float` for a negative exponent, as CPython does.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+count: Any = 3
+print(abs(-count), hex(count), list(range(count)), round(2.5 + count))
+```
+
+An index or a slice bound that is an `Any` value is read as CPython
+reads it: an `int`, and a `bool` as 0 or 1, index a list, a tuple, a
+`str`, `bytes`, a bytearray and a range, `None` is a missing slice bound,
+and any other type raises the container's `TypeError`, such as `list
+indices must be integers or slices, not str`.
+
+`+` of two lists or two tuples, `*` of a sequence and an `int`, the
+operators of sets and `|` of dicts run on `Any` values as their types do.
+An augmented operator changes a list, a set or a dict in place, so
+`items += (1, 2)` extends the list that every name for it sees.
+
+A slice of an `Any` value is taken as its type takes it, and `set()`,
+`list()` and `dict()` where `Any` is expected hold items of any type, as
+a display there does.
+
+A list, a tuple, a set or a dict whose declared item types differ by
+`Any`, such as `list[Any]` and `list[int]`, compares and orders item by
+item as CPython compares them, and a tuple looked for through an `Any`
+value among the tuples a typed collection holds is found by its items.
+
+`sum`, `dict` and `reversed` of an `Any` value, or of items of type
+`Any`, run on the objects as CPython runs them. `sum` adds `int` items
+as integers and `float` items with compensated rounding, joins lists
+and tuples, and raises CPython's `TypeError` for a `str`, `bytes` or
+bytearray start. It rounds an `int` item of a `float` sum as CPython
+3.14 and later do; CPython 3.12 adds it without compensation. `dict`
+takes pairs as `dict.update` does and holds `Any` keys and values, and
+`reversed` reads a sequence, a dict or a view of one from its last
+item. `min` and `max` of several values, one of them `Any`, compare
+them all as objects and give one of them as an `Any` value.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+prices: Any = [0.1, 0.2, 0.3]
+pairs: Any = [("a", 1), ("b", 2)]
+print(sum(prices), max(prices[0], 0.15), dict(pairs))
+for price in reversed(prices):
+    print(price)
+```
+
+`sort` with a `key` through an `Any` value computes each item's key,
+then sorts the list by the keys, as CPython does; the key may take its
+parameter as any type, which each item converts to as an `Any` argument
+does. A `key` held as `Any` orders `sorted`, `min`, `max` and
+`list.sort` the same way, and a method of a collection held as `Any`
+takes arguments unpacked with `*` and `**`.
+
+`del` of an item or a slice of an `Any` value, assigning a slice of one,
+`**` of an `Any` mapping in a dict display, and `%` formatting of `Any`
+values run as the value's type does, with CPython's errors.
+`isinstance` and `issubclass` read classes held as `Any`, or a tuple of
+them, when the program runs, without narrowing the value.
+
+`Any` pairs update a dict of declared types, converted to its types as
+above, and `dict` of `Any` pairs with keyword arguments holds keys of any
+type. `next` of an `Any` value steps the iterator, generator or file it
+holds, or an instance of a class with `__next__`, and raises CPython's
+`TypeError` for any other value.
+
+An `Any` value is called as CPython calls the function, nested function
+or `lambda` it holds: the call binds the arguments, also those `*` and
+`**` unpack, with CPython's `TypeError` for a call that does not fit,
+and each argument converts to its parameter's type as an `Any` value
+converts, so one of another type raises `TypeError` (ADR-0128). A
+function with `*args`, `**kwargs` or a keyword-only parameter may be
+held as `Any`, and a `lambda` held there takes `Any` parameters.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+def greet(name: str, *, loud: bool = False) -> str:
+    return name.upper() if loud else name
+
+
+handlers: dict[str, Any] = {"greet": greet, "twice": lambda x: x * 2}
+print(handlers["greet"]("ada", loud=True), handlers["twice"](21))
+```
+
+A class held as `Any` makes an instance as CPython makes one: its
+`__init__` binds the arguments as a call does, and a class without one
+takes none. An exception class without `__init__` takes any positional
+arguments, an enum finds its member by value, and a dataclass calls a
+field's factory only for a field the call leaves out. A protocol and an
+abstract class raise CPython's `TypeError`. A generic class held as
+`Any` raises `TypeError` too, since TyPy makes a copy of it for each set
+of types and a call through `Any` names none; call it by name. A method
+bound to an instance, and a class method, take their instance or class
+first. A function with a parameter of a type an `Any` value does not
+convert to, such as `list[int] | str`, raises `TypeError` when it is
+called through `Any`.
+
+A built-in function, a built-in type, a built-in exception class and a
+method of a built-in type may be held as `Any`, and run a call as
+CPython runs it, with the built-in's keywords; a call that does not fit
+raises `TypeError`, whose words may differ from CPython's (ADR-0129).
+`sum` of `Any` values adds an instance through its class's `__add__` or
+`__radd__`.
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any
+
+
+class Money:
+    def __init__(self, cents: int) -> None:
+        self.cents = cents
+
+    def __radd__(self, other: int) -> int:
+        return other + self.cents
+
+
+convert: dict[str, Any] = {"int": int, "size": len, "upper": str.upper}
+coins: list[Any] = [Money(5), Money(7)]
+print(convert["int"]("12"), convert["size"]("abc"), convert["upper"]("a"))
+print(sum(coins))
+```
 
 ## Literal types
 
@@ -128,11 +471,122 @@ types of two base types, such as `Literal['r', 1]`, is narrowed by
 `list[Literal['r']]`, is tested for each item a display writes; a `list`
 declared otherwise passes for it, since its items are held alike.
 
+## Narrowed attributes
+
+A test narrows an attribute path, a variable followed by attributes such
+as `node.next` or `self.tail.right`, as it narrows a variable: after
+`is not None`, a failed `is None` test or a truth test, in `if`, `while`,
+`assert`, a conditional expression, `and` and `or`, and after a branch
+that leaves (TYP-38, ADR-0124). Assigning a path a value that is not
+`None` narrows it as well, so a tree is built through the attributes it
+has just assigned.
+
+<!-- typy-expect: accepted -->
+```python
+class Node:
+    def __init__(self, value: int) -> None:
+        self.value = value
+        self.left: Node | None = None
+        self.right: Node | None = None
+
+
+def leftmost(node: Node) -> int:
+    while node.left is not None:
+        node = node.left
+    return node.value
+
+
+root = Node(2)
+root.left = Node(1)
+root.left.right = Node(3)
+print(leftmost(root), root.left.right.value)
+```
+
+An assignment to the path, to a path it is read through, or to its
+variable ends the narrowing. Inside a loop whose body assigns an
+attribute of the same name, or the variable, a test made before the loop
+does not narrow the path, since the body runs again after the
+assignment. A call does not end the narrowing, as mypy keeps it.
+
+A call may still set the attribute back to `None`, so each read of a
+narrowed path tests the value. An attribute or a method of `None` then
+raises `AttributeError`, and a loop over it `TypeError`, with CPython's
+messages. Any other use, such as passing the value on, raises
+`TypeError: the attribute 'left' is None` where CPython goes on with
+`None`, since TyPy reads the value by the layout of its type.
+
+`a or b` gives `b` when `a` is `None`, so when `a` is optional and `b` is
+never `None`, the result has the type `a` holds, as mypy types it. An
+empty display after the optional takes that type.
+
+<!-- typy-expect: accepted -->
+```python
+class Settings:
+    def __init__(self) -> None:
+        self.ports: list[int] | None = None
+        self.name: str | None = None
+
+
+settings = Settings()
+ports = settings.ports or []
+print(len(ports), (settings.name or "default").upper())
+```
+
+## TypedDict classes
+
+A class derived from `typing.TypedDict` names the keys of a dict and the
+type of each key's value (TYP-32, ADR-0157). A value of it is a plain
+dict, as in CPython: `type(value)` is `dict`, and it prints, compares and
+iterates as a dict does. A key named by a `str` literal reads and takes a
+value of its own type:
+
+<!-- typy-expect: accepted -->
+```python
+from typing import NotRequired, TypedDict
+
+
+class Movie(TypedDict):
+    name: str
+    year: int
+    rating: NotRequired[float]
+
+
+heat = Movie(name="Heat", year=1995)
+alien: Movie = {"name": "Alien", "year": 1979, "rating": 8.5}
+heat["rating"] = 8.3
+print(heat["year"] + 1, alien.get("rating", 0.0), heat)
+```
+
+A value is made by calling the class with each key by keyword, or by a
+dict display where the class is declared; each required key must be
+given, no other key, and each value of its key's type. `total=False`
+makes the keys of a class not required, and `Required[T]` and
+`NotRequired[T]` set one key. From the Python floor 3.13, `ReadOnly[T]`
+keeps a key from being assigned or deleted. A class derived from a
+`TypedDict` class has its base's keys too, and a value of it is one of
+its base's.
+
+`get`, `pop` and `setdefault` of a key are typed by the key; `pop` and
+`del` take only a key the class does not require. `clear` and `popitem`
+are refused, as they would remove the keys the class requires. Every
+other method, `len`, `in` and a loop act on the dict, its values typed
+`Any`. Where a mapping or `object` is declared, a value is the dict it
+is.
+
+A key that is not a `str` literal, a key the class does not name, and
+`isinstance` with a `TypedDict` class, which CPython refuses with
+`TypeError`, are errors. The class's body holds only the annotations of
+its keys. The functional form `TypedDict("Movie", {...})`, a generic
+`TypedDict` class and `**` in a call of a class are planned for 1.0
+(TYP-41).
+
 ## Type guards
 
-A module function whose result is `TypeGuard[T]` or `TypeIs[T]` returns a
+A function whose result is `TypeGuard[T]` or `TypeIs[T]` returns a
 `bool`, and a test of a call of it narrows its first argument, when that
-is a variable, to `T` where the call is true (TYP-31, ADR-0114). For
+is a variable, to `T` where the call is true (TYP-31, ADR-0114). A
+method's guard narrows its first argument after `self` or `cls`, and a
+static method's its first argument (TYP-37). For
 `TypeIs` the variable narrows to the rest of its type where the call is
 false; a false `TypeGuard` call shows nothing.
 
@@ -165,8 +619,47 @@ differs from the test, raise `TypeError` that names the function, where
 CPython goes on with the value. `T` is a type a test of the value's class
 tells apart: a number, `str`, `bytes`, `None`, a range, a slice, an
 instance of a class that is neither generic nor a protocol, or a union of
-these. A guard of another type, such as `list[int]`, and a method whose
-result is a guard are planned for 0.13 (TYP-37).
+these.
+
+`T` may also be a list, a set, a dict or a `tuple[T, ...]` of those types
+(TYP-37, ADR-0159). An `object` or `Any` argument is then tested by its
+items, and where the call is true the variable takes the container as
+`T` holds it: the same object when it was built with those item types,
+and a new container of its items otherwise, such as one built through
+`Any`:
+
+<!-- typy-expect: accepted -->
+```python
+from typing import Any, TypeGuard
+
+
+def all_numbers(value: object) -> TypeGuard[list[int]]:
+    return isinstance(value, list) and all(
+        isinstance(item, int) for item in value
+    )
+
+
+def names(value: Any) -> TypeGuard[dict[str, str]]:
+    return isinstance(value, dict)
+
+
+held: object = [1, 2]
+if all_numbers(held):
+    held.append(3)
+    print(sum(held))
+data: Any = {"a": "x"}
+if names(data):
+    data["b"] = "y"
+print(data)
+```
+
+The guard's parameter must be able to hold a `T` as the same object:
+`object`, `Any`, or a union with `T` among its members. A parameter such
+as `list[object]` for a `TypeGuard[list[str]]` is E0202, as TyPy holds
+the two lists' items differently and CPython narrows the same list;
+declare the parameter `object`, or build a new list from the items that
+pass the test. A guard of a protocol or of a copy of a generic class is
+E0202, since no test of a value tells whether it is one.
 
 ## Casts
 
@@ -360,16 +853,9 @@ as a value is E0202, and so is the module `typing` itself. An annotation
 for typing values, calling one, and reading one through `type()`,
 `__origin__` or `__args__` are planned for 1.0 (TYP-22).
 
-These forms are planned, and each is E0201 until its release:
-
-| Form | Release | Requirement |
-| --- | --- | --- |
-| `typing.Any`, bound when the program runs | 0.13 | TYP-25 |
-| `TypedDict`, `Required`, `NotRequired` and `ReadOnly` | 0.13 | TYP-32 |
-
-A function defined at module level, and an instance method, returns what
-its `return` statements give when it has no return annotation (TYP-26).
-A nested function needs the annotation until 0.13 (TYP-33).
+A function defined at module level, an instance method and a nested
+function return what their `return` statements give when they have no
+return annotation (TYP-26, TYP-33).
 
 A variable of a function assigned an empty `[]`, `{}`, `set()`, `list()`
 or `dict()` without an annotation takes its types from the first statement
@@ -526,16 +1012,21 @@ def total(values: list[int] | set[int]) -> int:
 print(describe("abc"), describe(b"xy"), total([1, 2]), total({3}))
 ```
 
-The results join into one type: `value.upper()` above is a
-`str | bytes`, and `value[0]` a `str | int`. A union computed in place,
-such as `value * 2`, is used member by member once it is assigned to a
-variable. Lists, sets and dicts of a union compare, hash and write each
-item as the member it holds, so `1` and `1.0` are one key, as in CPython.
-One value assigned to several targets, as in `a = items[0] = 1`, or
-unpacked into targets, is held by each target as its own type, a union
-or an optional among them (TYP-16). A truth test
-whose member classes test themselves with `__len__`, or differently from
-their base, is planned for 0.5 (CLS-24).
+A chain of comparisons, such as `0 < value <= limit`, is checked as its
+comparisons joined by `and`, as CPython runs it, each one member by member,
+when every operand between two comparisons is a name or a constant.
+
+The results join into one type: `value.upper()` above is a `str | bytes`,
+and `value[0]` a `str | int`. A union computed in place, such as
+`value * 2`, is used member by member once it is assigned to a variable. A
+variable a nested function or a `lambda` captures is used member by member there
+too, as `len(data)` of a `Sequence` parameter is. Lists, sets and dicts of
+a union compare, hash and write each item as the member it holds, so `1`
+and `1.0` are one key, as in CPython. One value assigned to several
+targets, as in `a = items[0] = 1`, or unpacked into targets, is held by
+each target as its own type, a union or an optional among them (TYP-16). A
+truth test whose member classes test themselves with `__len__`, or
+differently from their base, is planned for 0.5 (CLS-24).
 
 ## Names that keep their value
 
@@ -611,7 +1102,7 @@ print(best([3, 9]), first([]))
 ```
 
 An alias that names itself, such as `type Tree = list[Tree]`, is E0201;
-a recursive type is planned for after 1.0. An alias defined twice, E0414,
+a recursive type is planned for 1.0 (SMT-14). An alias defined twice, E0414,
 and one whose name the module also gives a class, a function or a
 variable, E0202, are refused, since an annotation would read one meaning
 of the name.

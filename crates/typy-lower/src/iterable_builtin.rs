@@ -1,7 +1,7 @@
 //! Lowers the builtins of one iterable, `sorted`, `sum`, `any`, `all`, `min` and `max`, over a
 //! list (LIB-02), and `list.sort` (LIB-03).
 
-use typy_check::{Builtin, Type, TypedExpr};
+use typy_check::{Builtin, Type, TypedExpr, TypedExprKind};
 use typy_diagnostics::Span;
 use typy_tyir::{
     Comparison, Constant, Operation, RuntimeFunction, ScalarKind, Terminator, TyirType, ValueId,
@@ -21,6 +21,14 @@ impl FunctionLowerer<'_> {
         result: TyirType,
         span: Span,
     ) -> Lowered {
+        // Over a source that is not already a list, `any` and `all` read one item at a time
+        // and stop at the first that decides, as CPython's do, so a generator runs no further
+        // and an endless one ends (LIB-02).
+        if let (Builtin::Any | Builtin::All, TypedExprKind::ListOf(source)) =
+            (builtin, &iterable.kind)
+        {
+            return self.any_or_all(source, builtin == Builtin::All, span);
+        }
         let list = self.operand_before(iterable, &option.into_iter().collect::<Vec<_>>(), span);
         let option = option.map(|option| self.expression(option));
         let lowered = match builtin {

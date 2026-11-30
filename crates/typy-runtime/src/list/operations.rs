@@ -203,7 +203,14 @@ pub unsafe extern "C" fn typy_rt_list_equal(
         if (*left).length != (*right).length {
             return false;
         }
-        let item_type = (*left).item_type();
+        let (item_type, other) = ((*left).item_type(), (*right).item_type());
+        // Lists of two item types, as an `object` or an `Any` value compares them, compare
+        // item by item as each holds its items (TYP-25).
+        if item_type != other {
+            return (0..(*left).length).all(|index| {
+                super::values_equal(item_type, (*left).item(index), other, (*right).item(index))
+            });
+        }
         (0..(*left).length).all(|index| item_type.equal((*left).item(index), (*right).item(index)))
     }
 }

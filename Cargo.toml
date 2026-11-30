@@ -3,6 +3,7 @@ resolver = "3"
 # The fuzz targets need nightly; they are a workspace of their own (NFR-09).
 exclude = ["fuzz"]
 members = [
+    "crates/typy-bind",
     "crates/typy-build",
     "crates/typy-check",
     "crates/typy-cli",
@@ -18,7 +19,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -29,11 +30,13 @@ publish = false
 [workspace.dependencies]
 camino = "1"
 clap = { version = "4.5", features = ["derive"] }
+getrandom = { version = "0.4", features = ["std", "sys_rng"] }
 proptest = "1"
 sha2 = "0.11"
 tempfile = "3"
 # Only its parser: TyPy reads `typy.toml` and never writes it (CLI-07).
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
+typy-bind = { path = "crates/typy-bind" }
 typy-diagnostics = { path = "crates/typy-diagnostics" }
 typy-source = { path = "crates/typy-source" }
 typy-stdlib = { path = "crates/typy-stdlib" }
@@ -47,6 +50,9 @@ typy-lower = { path = "crates/typy-lower" }
 # LLVM's interpreter, and the LLVM it builds has no libffi (ADR-0054), so
 # inkwell does not link libffi.
 inkwell = { version = "=0.11.0", default-features = false, features = ["llvm23-1", "target-x86", "target-aarch64", "no-libffi-linking"] }
+# The version inkwell's `llvm23-1` uses. Code generation makes one call through it that
+# inkwell 0.11 has no sound form of on LLVM 23 (ADR-0168).
+llvm-sys = { version = "=231.0.2", default-features = false }
 # The parser has no stability promise, so it is pinned to one exact version
 # and upgraded on purpose (C-02, ADR-0005).
 ruff_python_ast = "=0.0.20"
@@ -63,6 +69,20 @@ pedantic = { level = "warn", priority = -1 }
 # Every public item has a one-line docstring; error sections would repeat the
 # Result type, which already names the error.
 missing_errors_doc = "allow"
+
+# Debug builds and the tests keep line tables, so a panic or a backtrace names the
+# file and the line. The variables a debugger shows would make up four fifths of each
+# test program, so they are left out; `CARGO_PROFILE_DEV_DEBUG=true make test` builds
+# with them.
+[profile.dev]
+debug = "line-tables-only"
+
+# Build scripts keep line tables too. Cargo leaves out their debug information only
+# when a crate they use is not also a dependency of the tests, so otherwise a build of
+# the compiler and a build of the tests would compile such a crate, and every crate
+# above it, once each.
+[profile.dev.build-override]
+debug = "line-tables-only"
 
 # The runtime archive is linked into every TyPy program; it aborts on panic and
 # is optimised for size (ADR-0006, NFR-02).

@@ -91,6 +91,8 @@ pub struct TyirModule {
     pub foreign_libraries: Vec<Option<String>>,
     /// The C functions the program calls, indexed by `Operation::CallForeign` (FFI-02).
     pub foreign_functions: Vec<crate::library::TyirForeignFunction>,
+    /// The callbacks the program makes, indexed by `Constant::Callback` (FFI-06).
+    pub callbacks: Vec<crate::library::TyirCallback>,
     /// The `ctypes` classes the program uses, indexed by `Constant::CDataClass` and
     /// `CType::Pointer` (FFI-03).
     pub cdata_classes: Vec<crate::library::TyirCDataClass>,
@@ -162,9 +164,44 @@ pub struct TyirClass {
     /// Whether the class is a named tuple derived from `NamedTuple`, whose type object names
     /// the runtime's `tuple` as its base (CLS-27, ADR-0088).
     pub tuple_base: bool,
+    /// The built-in a class derived from `dict` or `list` makes its instances as: a dict or a
+    /// list object, the class after it, then the attributes (CLS-48, ADR-0143).
+    pub container_base: Option<ContainerBase>,
+    /// `__format__`, which the type object's `format` slot calls, when the class has one
+    /// (CLS-50).
+    pub format: Option<FunctionId>,
+    /// `__copy__`, which the type object's `copy` slot calls, when the class has one
+    /// (LIB-33, ADR-0152).
+    pub copy: Option<FunctionId>,
+    /// `__deepcopy__`, which the type object's `deep_copy` slot calls with the memo, when the
+    /// class has one (LIB-33, ADR-0152).
+    pub deep_copy: Option<FunctionId>,
     /// For a copy of a generic class, the generic class by its index, which its type object
     /// names as its base and as the class `type()` gives (ADR-0028).
     pub public: Option<u32>,
+    /// The class's boxed constructor, which a call of an `Any` value holding the class runs,
+    /// when the program has one (TYP-25, ADR-0128).
+    pub constructor: Option<FunctionId>,
+}
+
+/// A built-in container a class derives from (CLS-48, ADR-0143).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ContainerBase {
+    /// `dict`.
+    Dict,
+    /// `list`.
+    List,
+}
+
+impl ContainerBase {
+    /// Returns the type of the built-in's objects.
+    #[must_use]
+    pub const fn ty(self) -> crate::types::TyirType {
+        match self {
+            Self::Dict => crate::types::TyirType::Object(crate::types::TypeId::DICT),
+            Self::List => crate::types::TyirType::Object(crate::types::TypeId::LIST),
+        }
+    }
 }
 
 impl TyirModule {

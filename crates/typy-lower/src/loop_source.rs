@@ -28,8 +28,8 @@ enum Kind {
     Bytearray,
     /// A set, read slot by slot in its table's order.
     Set,
-    /// A `ctypes` array, whose items are of the class at this index of the module's classes
-    /// (FFI-03).
+    /// A `ctypes` array, whose items are of the class `CDataClasses::remember` gave this
+    /// index (FFI-03).
     CData(u32),
 }
 
@@ -291,6 +291,49 @@ impl FunctionLowerer<'_> {
         Self::borrowed(result, TyirType::Bool)
     }
 
+    /// Returns `any(source)`, or `all(source)` when `all` is true: each item is read and tested
+    /// in turn, and the first true item, or false one for `all`, decides without reading the
+    /// rest; what the iterator holds, such as a generator, is released on either way out.
+    pub(crate) fn any_or_all(&mut self, source: &LoopSource, all: bool, span: Span) -> Lowered {
+        let iterator = self.start_iterator(source, span);
+        let header = self.builder.create_block();
+        let (decided, exhausted, join) = (
+            self.builder.create_block(),
+            self.builder.create_block(),
+            self.builder.create_block(),
+        );
+        let result = self.builder.add_block_parameter(join, TyirType::Bool);
+        self.jump_to(header);
+        self.builder.switch_to(header);
+        let held = self.open_iterator(&iterator);
+        let item = self.next_value(&iterator, exhausted, span);
+        let holds = self.truth(item, span);
+        self.release(item, span);
+        let (then, otherwise) = if all {
+            (header, decided)
+        } else {
+            (decided, header)
+        };
+        self.builder.terminate(Terminator::Branch {
+            condition: holds,
+            then,
+            otherwise,
+        });
+        self.cleanups.pop();
+        // `any` decides true at a true item and false at the end; `all` the other way round.
+        for (block, answer) in [(decided, !all), (exhausted, all)] {
+            self.builder.switch_to(block);
+            let answer = self.constant(Constant::Bool(answer), span);
+            self.builder.terminate(Terminator::Jump {
+                target: join,
+                arguments: vec![answer],
+            });
+        }
+        self.builder.switch_to(join);
+        self.release_hidden(&held, span);
+        Self::borrowed(result, TyirType::Bool)
+    }
+
     /// Reads `source` as a `for` loop reads it and calls `visit` with each value, which is
     /// released after the call.
     pub(crate) fn each_value(
@@ -461,7 +504,7 @@ impl FunctionLowerer<'_> {
                 stop,
                 step,
                 reversed,
-            } => self.start_range([start, stop, step], *reversed, span),
+            } => self.start_range([start, stop, step].map(AsRef::as_ref), *reversed, span),
             LoopSource::Reversed(sequence) if sequence.ty == typy_check::Type::Range => {
                 self.start_range_value(sequence, true, span)
             }
@@ -527,7 +570,7 @@ impl FunctionLowerer<'_> {
         let (kind, item) = match (&sequence.ty, sequence.ty.sequence_item()) {
             (typy_check::Type::CData(_), _) => {
                 let item = crate::cdata::item_class(&sequence.ty);
-                let index = self.cdata_classes.intern(item);
+                let index = self.cdata_classes.remember(item);
                 (Kind::CData(index), self.lowered_type(&item.result_type()))
             }
             (_, Some(item)) => (Kind::List, self.lowered_type(item)),
@@ -1045,7 +1088,7 @@ impl FunctionLowerer<'_> {
             ),
             Kind::List => self.list_item(value, index, item, span),
             Kind::CData(class) => {
-                let item = self.cdata_classes.class(class).clone();
+                let item = self.cdata_classes.remembered(class).clone();
                 self.cdata_item_value(value.value, index.value, &item, span)
             }
             Kind::Set => unreachable!("a set is read by its own iterator"),

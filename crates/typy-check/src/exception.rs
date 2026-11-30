@@ -52,11 +52,26 @@ pub enum BuiltinException {
     PermissionError,
     ProcessLookupError,
     TimeoutError,
+    Warning,
+    UserWarning,
+    DeprecationWarning,
+    PendingDeprecationWarning,
+    SyntaxWarning,
+    RuntimeWarning,
+    FutureWarning,
+    ImportWarning,
+    UnicodeWarning,
+    BytesWarning,
+    ResourceWarning,
+    EncodingWarning,
+    /// `ctypes.ArgumentError`, an argument a C function's declared type does not take, which
+    /// only `ctypes` names (FFI-03, FFI-10).
+    ArgumentError,
 }
 
 impl BuiltinException {
     /// Every built-in exception class.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 53] = [
         Self::BaseException,
         Self::SystemExit,
         Self::GeneratorExit,
@@ -97,6 +112,19 @@ impl BuiltinException {
         Self::PermissionError,
         Self::ProcessLookupError,
         Self::TimeoutError,
+        Self::Warning,
+        Self::UserWarning,
+        Self::DeprecationWarning,
+        Self::PendingDeprecationWarning,
+        Self::SyntaxWarning,
+        Self::RuntimeWarning,
+        Self::FutureWarning,
+        Self::ImportWarning,
+        Self::UnicodeWarning,
+        Self::BytesWarning,
+        Self::ResourceWarning,
+        Self::EncodingWarning,
+        Self::ArgumentError,
     ];
 
     /// Returns the class a built-in name names, such as `ValueError`; `IOError` and
@@ -106,7 +134,10 @@ impl BuiltinException {
         if matches!(name, "IOError" | "EnvironmentError") {
             return Some(Self::OSError);
         }
-        Self::ALL.into_iter().find(|class| class.name() == name)
+        // `ArgumentError` is a name of `ctypes`, not a built-in one.
+        Self::ALL
+            .into_iter()
+            .find(|class| class.name() == name && *class != Self::ArgumentError)
     }
 
     /// Returns the class's name, which is also the runtime's symbol suffix.
@@ -114,6 +145,7 @@ impl BuiltinException {
     pub const fn name(self) -> &'static str {
         match self {
             Self::BaseException => "BaseException",
+            Self::ArgumentError => "ArgumentError",
             Self::SystemExit => "SystemExit",
             Self::GeneratorExit => "GeneratorExit",
             Self::EOFError => "EOFError",
@@ -153,6 +185,18 @@ impl BuiltinException {
             Self::PermissionError => "PermissionError",
             Self::ProcessLookupError => "ProcessLookupError",
             Self::TimeoutError => "TimeoutError",
+            Self::Warning => "Warning",
+            Self::UserWarning => "UserWarning",
+            Self::DeprecationWarning => "DeprecationWarning",
+            Self::PendingDeprecationWarning => "PendingDeprecationWarning",
+            Self::SyntaxWarning => "SyntaxWarning",
+            Self::RuntimeWarning => "RuntimeWarning",
+            Self::FutureWarning => "FutureWarning",
+            Self::ImportWarning => "ImportWarning",
+            Self::UnicodeWarning => "UnicodeWarning",
+            Self::BytesWarning => "BytesWarning",
+            Self::ResourceWarning => "ResourceWarning",
+            Self::EncodingWarning => "EncodingWarning",
         }
     }
 
@@ -173,7 +217,9 @@ impl BuiltinException {
             | Self::StopIteration
             | Self::TypeError
             | Self::ValueError
-            | Self::OSError => Self::Exception,
+            | Self::OSError
+            | Self::Warning
+            | Self::ArgumentError => Self::Exception,
             Self::IndexError | Self::KeyError => Self::LookupError,
             Self::OverflowError | Self::ZeroDivisionError => Self::ArithmeticError,
             Self::NotImplementedError | Self::RecursionError => Self::RuntimeError,
@@ -194,6 +240,17 @@ impl BuiltinException {
             | Self::PermissionError
             | Self::ProcessLookupError
             | Self::TimeoutError => Self::OSError,
+            Self::UserWarning
+            | Self::DeprecationWarning
+            | Self::PendingDeprecationWarning
+            | Self::SyntaxWarning
+            | Self::RuntimeWarning
+            | Self::FutureWarning
+            | Self::ImportWarning
+            | Self::UnicodeWarning
+            | Self::BytesWarning
+            | Self::ResourceWarning
+            | Self::EncodingWarning => Self::Warning,
         })
     }
 
@@ -241,6 +298,9 @@ pub struct ProgramException {
     pub ancestors: Vec<(ClassId, String)>,
     /// The built-in class its chain of bases reaches.
     pub builtin: BuiltinException,
+    /// For a copy of a generic exception class, the generic class and the copy's type
+    /// arguments, `Any` for each in a view of every copy (GEN-12).
+    pub generic: Option<(ClassId, Vec<crate::types::Type>)>,
 }
 
 impl ExceptionClass {
@@ -257,6 +317,24 @@ impl ExceptionClass {
             name,
             ancestors,
             builtin,
+            generic: None,
+        }))
+    }
+
+    /// Returns the class `class` of the program as a copy of the generic exception class
+    /// `root` for `arguments`, named `name` (GEN-12).
+    #[must_use]
+    pub(crate) fn copy_of(
+        class: &ProgramException,
+        (id, name): (ClassId, String),
+        (root, arguments): (ClassId, Vec<crate::types::Type>),
+    ) -> Self {
+        Self::Class(Arc::new(ProgramException {
+            id,
+            name,
+            ancestors: class.ancestors.clone(),
+            builtin: class.builtin,
+            generic: Some((root, arguments)),
         }))
     }
 

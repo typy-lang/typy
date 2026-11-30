@@ -45,7 +45,19 @@ pub enum Type {
     Union(Vec<Type>),
     /// A type parameter of a generic function, as its body is checked: an opaque type that
     /// offers what its bound offers, and which no copy of the body holds (GEN-01, ADR-0023).
+    /// A `*Ts` stands for the items it is among, as in `tuple[int, *Ts]`, and a `**P` for the
+    /// parameters of a `Callable[P, R]` or of `*args: P.args, **kwargs: P.kwargs` (GEN-06).
     Parameter(Arc<crate::generic::TypeParameter>),
+    /// The parameters a `**P` stands for in a copy: its type argument (GEN-06, ADR-0131).
+    Parameters(Vec<crate::callable_signature::CallableParameter>),
+    /// A function value whose parameters keep their names, kinds and defaults, as a
+    /// `Callable[P, R]` does for the parameters `P` stands for (GEN-06, ADR-0131).
+    SignedCallable {
+        /// The parameters, in order, boxed so a `Type` stays as small as a `Callable`.
+        parameters: Box<[crate::callable_signature::CallableParameter]>,
+        /// The result type.
+        returns: Box<Type>,
+    },
     /// An instance of a class of the program, or of a class derived from it (CLS-01, CLS-04).
     Instance(Arc<InstanceClass>),
     /// An exception of a class (ADR-0013).
@@ -105,16 +117,22 @@ pub enum Type {
     /// The module object of the module of this qualified name, whose attributes are known
     /// when the program is checked (MOD-10, ADR-0015).
     Module(String),
-    /// A C library a `ctypes` declaration loads, by its index in the program's libraries; a
-    /// program calls its declared functions and uses it no other way (FFI-01, ADR-0047).
-    ForeignLibrary(u32),
+    /// A C library a `ctypes` declaration loads, by its index in the program's libraries, or
+    /// any library for `None`, which `ctypes.CDLL` names: an immortal object, through which a
+    /// program calls the functions its declarations declare (FFI-01, FFI-09, ADR-0164).
+    ForeignLibrary(Option<u32>),
     /// A `ctypes` object: a scalar, a pointer or an array over a C buffer (FFI-03,
     /// ADR-0048).
     CData(crate::ctypes::CData),
-    /// A `ctypes` class as a value, such as `ctypes.c_int` or `ctypes.c_int * 3`, which a
-    /// program calls, multiplies or names in a declaration; it holds nothing when the program
-    /// runs, since its type says which class it is (FFI-03).
+    /// A `ctypes` class as a value, such as `ctypes.c_int` or `ctypes.c_int * 3`, held as its
+    /// type object, whose objects' type it is (FFI-03, FFI-10).
     CDataClass(crate::ctypes::CData),
+    /// A function of `ctypes`, or `ctypes.CDLL` or `ctypes.cdll`, as a value: an immortal
+    /// object, and a call through the value is checked as the function's own (FFI-10).
+    CtypesFunction(crate::ctypes::CtypesFunction),
+    /// What `ctypes.byref(object)` gives as a value, CPython's `CArgObject`: the address of an
+    /// object of this class, which a C function takes as a pointer (FFI-10).
+    CtypesReference(Box<crate::ctypes::CData>),
     /// A type object, of the type it stands for, or of any type when that is known only
     /// when the program runs, as for `type(x)` of an optional `x` (CLS-12).
     TypeObject(Option<Box<TypeObjectOf>>),
@@ -132,10 +150,17 @@ pub enum Type {
     /// first argument where it is tested; an expression's type is `bool` in its place
     /// (TYP-31, ADR-0114).
     Guard(Box<crate::guard_type::GuardType>),
+    /// A value of a class derived from `typing.TypedDict`: a dict whose keys the class names,
+    /// each with its own type, held as a `dict[str, Any]` (TYP-32, ADR-0157).
+    TypedDict(Arc<crate::typed_dict_type::TypedDictClass>),
     /// `object`: a value of any type, held as an object whose header says what it is, a value
     /// held by value boxed, and narrowed before any operation `object` does not define
     /// (TYP-23, ADR-0090).
     Object,
+    /// `typing.Any`: a value of any type, held as an `object` is, which converts to a
+    /// declared type through a check and whose other operations bind to the value's type
+    /// when the program runs (TYP-25, ADR-0125).
+    Any,
     /// A typing value, such as `list[int]` or `int | None` read as a value, which every
     /// oracle from the Python floor `3.N` writes alike, `N` being the number held (TYP-18,
     /// ADR-0087).
@@ -253,7 +278,8 @@ impl TypeObjectOf {
             Type::List(_) => Self::List,
             Type::Tuple(_) | Type::TupleOf(_) => Self::Tuple,
             Type::Set(_) => Self::Set,
-            Type::Dict(..) => Self::Dict,
+            // A `TypedDict` value is a dict (TYP-32).
+            Type::Dict(..) | Type::TypedDict(_) => Self::Dict,
             Type::DictView(view, ..) => Self::View(*view),
             // A copy of a generic class answers as the generic class (ADR-0028).
             Type::Instance(class) => match &class.generic {
@@ -271,6 +297,8 @@ impl TypeObjectOf {
             // A `Callable` holds a function or a bound method, which differ in their class.
             Type::Exception(_)
             | Type::Callable { .. }
+            | Type::SignedCallable { .. }
+            | Type::Parameters(_)
             | Type::Iterator(_)
             | Type::Generator { .. }
             | Type::Iterable(_)
@@ -283,12 +311,15 @@ impl TypeObjectOf {
             | Type::ForeignLibrary(_)
             | Type::CData(_)
             | Type::CDataClass(_)
+            | Type::CtypesFunction(_)
+            | Type::CtypesReference(_)
             | Type::TypeAlias(_)
             | Type::VersionInfo
             | Type::NotImplemented
             | Type::Optional(_)
             | Type::Union(_)
             | Type::Object
+            | Type::Any
             | Type::Typing(_)
             | Type::Parameter(_)
             | Type::Error => {
@@ -451,8 +482,18 @@ impl Type {
     pub fn optional(inner: Self) -> Self {
         match inner {
             // `object` holds `None` already.
-            Self::NoneType | Self::Optional(_) | Self::Error | Self::Object => inner,
+            Self::NoneType | Self::Optional(_) | Self::Error | Self::Object | Self::Any => inner,
             other => Self::Optional(Box::new(other)),
+        }
+    }
+
+    /// Returns the type a value of this type has when it is not `None`: `T` for `T | None`,
+    /// and any other type as it is.
+    #[must_use]
+    pub fn without_none(&self) -> Self {
+        match self {
+            Self::Optional(inner) => (**inner).clone(),
+            other => other.clone(),
         }
     }
 
@@ -462,11 +503,60 @@ impl Type {
         matches!(self, Self::Int | Self::Float | Self::Bool)
     }
 
-    /// Returns true when a value of the type exists when the program runs, which an `object`
-    /// can hold: not a C library or a `ctypes` class, which are known only when it compiles.
+    /// Returns true for `object` and `Any`, the open types, whose values are held as objects
+    /// whose header says what they are (TYP-23, TYP-25).
     #[must_use]
-    pub const fn has_value(&self) -> bool {
-        !matches!(self, Self::ForeignLibrary(_) | Self::CDataClass(_))
+    pub const fn is_open(&self) -> bool {
+        matches!(self, Self::Object | Self::Any)
+    }
+
+    /// Returns true for a declared type that reads only the items of a value it holds, by
+    /// iterating over it, counting them or testing one: an iterable, a collection, a container
+    /// or a reversible (CLS-49).
+    #[must_use]
+    pub fn reads_only_items(&self) -> bool {
+        match self {
+            Self::Iterable(_) => true,
+            Self::Abstract(declared) => matches!(
+                declared.collection,
+                crate::abstract_type::AbstractCollection::Collection
+                    | crate::abstract_type::AbstractCollection::Container
+                    | crate::abstract_type::AbstractCollection::Reversible
+            ),
+            _ => false,
+        }
+    }
+
+    /// Returns true for `dict[Any, Any]`, the dict `Any` pairs are taken into (TYP-25).
+    #[must_use]
+    pub fn is_open_dict(&self) -> bool {
+        matches!(self, Self::Dict(key, value) if **key == Self::Any && **value == Self::Any)
+    }
+
+    /// Returns true when a value held as `Any` converts to this type through a test of the
+    /// value's class, as a cast is tested (ADR-0091): a type each of whose members a class
+    /// decides, also with `None`.
+    #[must_use]
+    pub fn is_decided_by_class(&self) -> bool {
+        let members = match self {
+            Self::Optional(inner) => inner.members(),
+            other => other.members(),
+        };
+        members.iter().all(|member| {
+            matches!(
+                member,
+                Self::Int
+                    | Self::Float
+                    | Self::Bool
+                    | Self::Str
+                    | Self::Bytes
+                    | Self::Range
+                    | Self::Slice
+                    | Self::NoneType
+                    | Self::Instance(_)
+                    | Self::Exception(_)
+            )
+        })
     }
 
     /// The floor a typing value's type names when every oracle from the program's floor writes
@@ -481,16 +571,26 @@ impl Type {
         match (self, target) {
             // A typing value an oracle from the program's floor writes otherwise is no
             // `object`, which a program may write anywhere (TYP-18).
-            (Self::Typing(floor) | Self::TypeAlias(floor), Self::Object) => {
+            (Self::Typing(floor) | Self::TypeAlias(floor), Self::Object | Self::Any) => {
                 *floor == Self::TYPING_ALIKE
             }
-            // An `object` holds any value that exists when the program runs (TYP-23).
-            (_, Self::Object) => self.has_value(),
-            (Self::Error, _)
-            | (_, Self::Error)
+            // An `object`, and an `Any`, holds any value (TYP-23, TYP-25), and `ctypes.CDLL`
+            // any library (FFI-09).
+            (_, Self::Object | Self::Any | Self::Error)
+            | (Self::Error, _)
             | (Self::NoneType, Self::Optional(_))
             | (Self::Module(_), Self::AnyModule)
+            | (Self::ForeignLibrary(_), Self::ForeignLibrary(None))
             | (Self::TypeObject(_), Self::TypeObject(None)) => true,
+            // An `Any` value converts to a type a test of its class decides, through the test
+            // (TYP-25, ADR-0125).
+            (Self::Any, _) => target.is_decided_by_class(),
+            // A `TypedDict` value is one of its class or of a class it derives from, and a
+            // dict of `Any` values where a mapping is declared (TYP-32).
+            (Self::TypedDict(own), Self::TypedDict(other)) => own.derives_from(other),
+            (Self::TypedDict(_), Self::Abstract(_)) => {
+                Self::typed_dict_held().is_assignable_to(target)
+            }
             // A declared abstract collection takes each built-in collection it holds, and
             // one that only reads its items a collection of a derived class's instances
             // (LIB-20, ADR-0086).
@@ -525,11 +625,60 @@ impl Type {
             // instance (CLS-04).
             (Self::Exception(class), Self::Exception(base)) => class.derives_from(base),
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
-            // A bounded type parameter is held where its bound is (GEN-02).
-            (Self::Parameter(parameter), _) if *self != *target => parameter
-                .bound
-                .as_ref()
-                .is_some_and(|bound| bound.is_assignable_to(target)),
+            // A tuple is never changed, so a class is held where `type` is, as the same
+            // object, item by item (CLS-12).
+            (Self::Tuple(items), Self::Tuple(others))
+                if items.len() == others.len()
+                    && items.iter().zip(others).all(|(item, other)| {
+                        item.matches(other)
+                            || matches!(
+                                (item, other),
+                                (Self::TypeObject(_), Self::TypeObject(None))
+                            )
+                    }) =>
+            {
+                true
+            }
+            // A tuple is never changed, so one of instances of a class is held where one of
+            // a base's instances is, as the same objects (CLS-04).
+            (Self::TupleOf(own), Self::TupleOf(base))
+                if matches!((own.as_ref(), base.as_ref()),
+                    (Self::Instance(class), Self::Instance(of)) if class.derives_from(of)) =>
+            {
+                true
+            }
+            // An instance of a class derived from `dict` or `list` is held where the built-in
+            // is, but one of a class that defines a method of it again only where its items
+            // alone are read (CLS-48, CLS-49).
+            (Self::Instance(class), _)
+                if class.builtin.as_deref().is_some_and(|built_in| {
+                    built_in.is_assignable_to(target)
+                        && (class.held_built_in().is_some() || target.reads_only_items())
+                }) =>
+            {
+                true
+            }
+            // A value of a built-in type is held as a protocol it satisfies (GEN-17).
+            (_, Self::Instance(base))
+                if base.protocol && crate::protocol_fits::builtin_fits(self, base.id) =>
+            {
+                true
+            }
+            // A bounded type parameter is held where its bound is (GEN-02), and any type
+            // parameter where an optional or a union of it is.
+            (Self::Parameter(parameter), _) if *self != *target => {
+                parameter
+                    .bound
+                    .as_ref()
+                    .is_some_and(|bound| bound.is_assignable_to(target))
+                    || match target {
+                        Self::Optional(inner) => self.is_assignable_to(inner),
+                        Self::Union(members) => {
+                            members.iter().any(|member| self.is_assignable_to(member))
+                        }
+                        _ => false,
+                    }
+            }
             // A union is held where each of its members is, and a member where its union is
             // (TYP-14).
             (Self::Union(members), _) => {
@@ -540,7 +689,10 @@ impl Type {
             }
             (Self::Optional(_), _) => self.matches(target) || self.is_upcast_to(target),
             (_, Self::Optional(inner)) => self.is_assignable_to(inner),
-            (Self::Callable { .. }, Self::Callable { .. }) => self.fits_callable(target),
+            (
+                Self::Callable { .. } | Self::SignedCallable { .. },
+                Self::Callable { .. } | Self::SignedCallable { .. },
+            ) => self.fits_callable(target),
             // A generator is an iterator of what it yields, held as the same object.
             (Self::Generator { yields, .. }, Self::Iterator(item)) => yields.matches(item),
             // So is an instance of an iterator class, whose item passes as it is (TYP-20).
@@ -558,11 +710,32 @@ impl Type {
     #[must_use]
     pub fn is_upcast_to(&self, target: &Self) -> bool {
         match (self, target) {
-            // Any other value becomes an `object`, boxed when it is held by value (TYP-23).
-            (_, Self::Object) => {
-                !matches!(self, Self::Object | Self::Error) && self.is_assignable_to(target)
+            // Any other value becomes an `object` or an `Any`, boxed when it is held by value
+            // (TYP-23, TYP-25).
+            (_, Self::Object | Self::Any) => {
+                !matches!(self, Self::Object | Self::Any | Self::Error)
+                    && self.is_assignable_to(target)
             }
             (Self::Instance(class), Self::Instance(base)) => class.derives_from(base),
+            // A library is held where any library is, as the same object (FFI-09).
+            (Self::ForeignLibrary(Some(_)), Self::ForeignLibrary(None)) => true,
+            // An object of a structure class is held where its base is, as the same object
+            // (FFI-11).
+            // A structure class is held where its base class is too (FFI-11).
+            (
+                Self::CData(crate::ctypes::CData::Structure(class)),
+                Self::CData(crate::ctypes::CData::Structure(base)),
+            )
+            | (
+                Self::CDataClass(crate::ctypes::CData::Structure(class)),
+                Self::CDataClass(crate::ctypes::CData::Structure(base)),
+            ) => class != base && class.derives_from(base),
+            // A value of a built-in type becomes a protocol it satisfies as an object (GEN-17).
+            (_, Self::Instance(base))
+                if base.protocol && crate::protocol_fits::builtin_fits(self, base.id) =>
+            {
+                true
+            }
             (Self::Optional(inner), Self::Optional(base)) => inner.is_upcast_to(base),
             // A function value is held where a `Callable` it fits is, as the same object.
             (Self::Callable { .. }, Self::Callable { .. }) => {
@@ -652,6 +825,38 @@ impl Type {
         }
     }
 
+    /// Returns true when the type is `Any`, or a collection or a tuple that holds it, whose
+    /// items the runtime compares by the kinds they are held as when the program runs, so it
+    /// compares with a collection of other item types (TYP-25).
+    #[must_use]
+    pub fn holds_any(&self) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Tuple(items) => items.iter().any(Self::holds_any),
+            Self::List(item) | Self::TupleOf(item) | Self::Set(item) => item.holds_any(),
+            Self::Dict(key, value) => key.holds_any() || value.holds_any(),
+            _ => false,
+        }
+    }
+
+    /// Returns true when two item types differ but the runtime compares their collections item
+    /// by item, as one of them holds `Any` (TYP-25).
+    fn compared_when_run(left: &Self, right: &Self) -> bool {
+        (left.holds_any() || right.holds_any()) && left.can_test_equality(right)
+    }
+
+    /// Returns true when the type is `Any`, or a list or a tuple that holds it, whose order
+    /// the runtime decides when the program runs (TYP-25).
+    #[must_use]
+    pub fn orders_when_run(&self) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Tuple(items) => items.iter().any(Self::orders_when_run),
+            Self::List(item) | Self::TupleOf(item) => item.orders_when_run(),
+            _ => false,
+        }
+    }
+
     /// Returns true when the type is `Error`, or holds it, so a check of it would repeat an error.
     #[must_use]
     pub fn has_error(&self) -> bool {
@@ -707,21 +912,30 @@ impl Type {
     #[must_use]
     pub fn can_test_equality(&self, other: &Self) -> bool {
         match (self, other) {
-            // An `object` compares with any value, as the value's own type compares (TYP-23).
-            (Self::Object, other) | (other, Self::Object) => other.has_value(),
-            // Two type objects are equal when they are one object (CLS-12), and so are two
-            // functions, so any two function values compare (FUN-05).
-            (Self::Error, _)
-            | (_, Self::Error)
+            // An `object`, and an `Any`, compares with any value, as the value's own type
+            // compares (TYP-23, TYP-25). Two type objects are equal when they are one object
+            // (CLS-12), and so are two functions, so any two function values compare (FUN-05),
+            // and two libraries (FFI-09).
+            (Self::Object | Self::Any | Self::Error, _)
+            | (_, Self::Object | Self::Any | Self::Error)
             | (Self::TypeObject(_), Self::TypeObject(_))
             | (Self::Typing(_), Self::Typing(_))
+            | (Self::ForeignLibrary(_), Self::ForeignLibrary(_))
             | (Self::Callable { .. }, Self::Callable { .. }) => true,
             // The runtime compares items by the list's own item kind, so two lists compare when
-            // their items have one type.
+            // their items have one type, or when one holds `Any`, item by item as each holds
+            // its items (TYP-25).
             (Self::List(left), Self::List(right))
             | (Self::TupleOf(left), Self::TupleOf(right))
-            | (Self::Set(left), Self::Set(right)) => left == right,
-            (Self::Dict(..), Self::Dict(..)) => self == other,
+            | (Self::Set(left), Self::Set(right)) => {
+                left == right || Self::compared_when_run(left, right)
+            }
+            (Self::Dict(left_key, left_value), Self::Dict(right_key, right_value)) => {
+                self == other
+                    || (self.holds_any() || other.holds_any())
+                        && left_key.can_test_equality(right_key)
+                        && left_value.can_test_equality(right_value)
+            }
             (left, right) if left.is_bytes_like() && right.is_bytes_like() => true,
             // An instance is equal only to itself, so a class compares with its bases and its
             // subclasses, whose instances it may be (CLS-04).
@@ -782,13 +996,17 @@ impl Type {
     #[must_use]
     pub fn can_order(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Error, _) | (_, Self::Error) => true,
+            // An `Any` value orders as the value it holds, which the runtime compares as
+            // CPython does, raising `TypeError` for types that do not order (TYP-25).
+            (Self::Error | Self::Any, _) | (_, Self::Error | Self::Any) => true,
             (left, right) if left.is_bytes_like() && right.is_bytes_like() => true,
             // Two lists or tuples of any length order item by item, so their items must order.
             (Self::TupleOf(left), Self::TupleOf(right)) | (Self::List(left), Self::List(right)) => {
-                left == right && left.can_order(right)
+                (left == right || left.holds_any() || right.holds_any()) && left.can_order(right)
             }
-            (Self::Set(left), Self::Set(right)) => left == right,
+            (Self::Set(left), Self::Set(right)) => {
+                left == right || Self::compared_when_run(left, right)
+            }
             // Instances order through `__lt__`, or a reflected `__gt__` (CLS-07).
             (Self::Instance(left), Self::Instance(right)) => {
                 (left.derives_from(right) || right.derives_from(left))
@@ -880,6 +1098,7 @@ impl Type {
         // instance of a derived class, since a tuple's items are only read.
         let fits = |each: &Self| match (each, item) {
             (Self::TypeObject(Some(own)), Self::TypeObject(Some(base))) => own.derives_from(base),
+            (Self::TypeObject(_), Self::TypeObject(None)) => true,
             (Self::Instance(_), Self::Instance(_)) => each.is_upcast_to(item),
             _ => each.matches(item),
         };
@@ -1027,6 +1246,7 @@ impl Type {
                 format!("an {class}")
             }
             Self::Iterator(_) | Self::Iterable(_) | Self::Object => format!("an {self}"),
+            Self::Any => "an `Any` value".to_owned(),
             Self::Parameter(parameter) => format!("a value of type {}", parameter.name),
             // A union of literal types is written as one `Literal[...]` (TYP-28).
             Self::Union(members) if matches!(members.first(), Some(Self::Literal(_))) => {
@@ -1061,7 +1281,9 @@ impl fmt::Display for Type {
             }
             Self::SelfType(_) => formatter.write_str("Self"),
             Self::Guard(guard) => write!(formatter, "{guard}"),
+            Self::TypedDict(class) => formatter.write_str(&class.name),
             Self::Object => formatter.write_str("object"),
+            Self::Any => formatter.write_str("Any"),
             Self::Int => formatter.write_str("int"),
             Self::Float => formatter.write_str("float"),
             Self::Bool => formatter.write_str("bool"),
@@ -1133,10 +1355,15 @@ impl fmt::Display for Type {
                     parameters.join(", ")
                 )
             }
+            Self::SignedCallable { .. } | Self::Parameters(_) => {
+                crate::callable_signature::write(self, formatter)
+            }
             Self::Module(name) => write!(formatter, "module `{name}`"),
             Self::ForeignLibrary(_) => formatter.write_str("CDLL"),
             Self::CData(data) => formatter.write_str(&data.class_name()),
             Self::CDataClass(data) => write!(formatter, "type[{}]", data.class_name()),
+            Self::CtypesFunction(function) => write!(formatter, "ctypes.{}", function.name()),
+            Self::CtypesReference(_) => formatter.write_str("CArgObject"),
             Self::TypeObject(Some(of)) => write!(formatter, "type[{}]", of.name()),
             Self::TypeObject(None) => formatter.write_str("type"),
             Self::Error => formatter.write_str("<error>"),

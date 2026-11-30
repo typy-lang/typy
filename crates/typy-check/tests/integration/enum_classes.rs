@@ -96,40 +96,26 @@ fn what_cpython_refuses_when_the_class_statement_runs_is_reported() {
 #[test]
 fn forms_of_a_later_release_are_planned() {
     let cases = [
-        ("class C(Enum):\n    X = 1.5\n", "CLS-47"),
-        ("class C(Enum):\n    X: int = 1\n", "CLS-47"),
-        ("class C(Enum):\n    _x_ = 1\n", "CLS-47"),
-        ("class C(Enum):\n    name = 1\n", "CLS-47"),
+        ("class C(Enum):\n    X = 1.5\n", "CLS-64"),
+        ("class C(Enum):\n    name = 1\n", "CLS-64"),
         (
             "class C(Enum):\n    X = 1\n    def __init__(self, value: int) -> None:\n        pass\n",
-            "CLS-47",
+            "CLS-64",
         ),
         (
             "class C(Enum):\n    X = 1\n    def value(self) -> int:\n        return 1\n",
-            "CLS-47",
+            "CLS-64",
         ),
-        ("class C(str, Enum):\n    X = 'x'\n", "CLS-47"),
-        ("class C[T](Enum):\n    X = 1\n", "CLS-47"),
+        ("class C[T](Enum):\n    X = 1\n", "CLS-64"),
+        ("class C(bytes, Enum):\n    X = b'x'\n", "CLS-64"),
         (
-            "class B(Enum):\n    pass\nclass C(B):\n    X = 1\n",
-            "CLS-47",
+            "from enum import Flag\nclass B(Flag):\n    pass\nclass C(B):\n    X = 1\n",
+            "CLS-64",
         ),
-        ("from enum import unique\n", "CLS-47"),
-        (
-            "from enum import Flag\nclass C(Flag):\n    X = 3\n",
-            "CLS-47",
-        ),
-        (
-            "from enum import IntFlag\nclass C(IntFlag):\n    X = 0\n",
-            "CLS-47",
-        ),
+        ("from enum import member\n", "CLS-64"),
         (
             "from enum import Flag\nclass C(Flag):\n    X = 'x'\n",
-            "CLS-47",
-        ),
-        (
-            "from enum import IntEnum\nclass C(IntEnum):\n    X = 'x'\n",
-            "CLS-47",
+            "CLS-64",
         ),
     ];
     for (body, rule) in cases {
@@ -279,7 +265,7 @@ fn rare_forms_of_members_have_their_answers() {
         assert!(
             found
                 .iter()
-                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-47"),
+                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-64"),
             "{source}\n{found:?}"
         );
     }
@@ -299,9 +285,6 @@ fn members_of_every_written_form_are_read_or_planned() {
         "import enum\nclass C(enum.ReprEnum):\n    X = 1\n",
         "from enum import Enum\nclass C(Enum, boundary=1):\n    X = 1\n",
         "from enum import Enum\ndef keep[T](cls: T) -> T:\n    return cls\n@keep\nclass C(Enum):\n    X = 1\n",
-        "from enum import Enum\nclass C(Enum):\n    X, Y = 1, 2\n",
-        "from enum import Enum\nclass C(Enum):\n    X = Y = 1\n",
-        "from enum import Enum, auto\nclass C(Enum):\n    X = auto(1)\n",
         "from enum import Enum\nclass C(Enum):\n    X = int()\n",
     ];
     for source in planned {
@@ -309,10 +292,93 @@ fn members_of_every_written_form_are_read_or_planned() {
         assert!(
             found
                 .iter()
-                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-47"),
+                .any(|(code, _, rule)| code == "E0201" && rule == "CLS-64"),
             "{source}\n{found:?}"
         );
     }
     // A keyword other than `value` is refused as any other call of the class.
     assert_eq!(app(&format!("{COLOR}print(Color(val=1))\n")), ["E0404"]);
+}
+
+#[test]
+fn cls_47_members_of_several_targets_tuples_annotations_and_auto_values_are_read() {
+    let source = "from enum import Enum, IntEnum, auto\nclass C(Enum):\n    _ignore_ = 'T'\n    \
+                  _order_ = 'A B D E F'\n    T = 0\n    A: int = 1\n    B = G = 2\n    \
+                  D, E = 3, 4\n    F = auto(9)\nclass N(IntEnum):\n    X = ' 1_0 '\n\
+                  print(list(C), C.G is C.B, N.X + 1)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn cls_47_what_cpython_raises_for_an_enum_body_is_reported() {
+    let cases = [
+        ("class C(Enum):\n    _x_ = 1\n", "ValueError"),
+        (
+            "from enum import IntEnum\nclass C(IntEnum):\n    X = 'x'\n",
+            "ValueError",
+        ),
+        (
+            "class C(Enum):\n    _order_ = 'B A'\n    A = 1\n    B = 2\n",
+            "TypeError",
+        ),
+        ("class C(Enum):\n    A = B = 1\n    B = 2\n", "TypeError"),
+    ];
+    for (body, raised) in cases {
+        let source = format!("from enum import Enum\n{body}");
+        let found = messages(&source);
+        assert!(
+            found
+                .iter()
+                .any(|(code, text, _)| code == "E0404" && text.contains(raised)),
+            "{source}\n{found:?}"
+        );
+    }
+    assert_eq!(
+        app("from enum import Enum\nclass C(Enum):\n    _ignore_ = 1\n"),
+        ["E0201"]
+    );
+    assert_eq!(
+        app("from enum import Enum\nclass C(Enum):\n    A, B = range(2)\n"),
+        ["E0201"]
+    );
+}
+
+#[test]
+fn cls_47_a_flag_member_of_several_bits_or_of_zero_is_named_and_not_listed() {
+    let source = "from enum import Flag, IntFlag\nclass P(Flag):\n    R = 1\n    W = 2\n    \
+                  RW = 3\n    NONE = 0\nclass N(IntFlag):\n    ZERO = 0\n    ONE = 1\n\
+                  print(list(P), P.R | P.W is P.RW, P(0) is P.NONE, list(N), N.ZERO + 1)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn cls_47_mixins_unique_missing_and_derived_enum_classes_are_read() {
+    let source = "from enum import Enum, unique\nclass S(str, Enum):\n    A = 'a'\n\
+                  class N(int, Enum):\n    A = 1\n@unique\nclass U(Enum):\n    A = 1\n    B = 2\n\
+                  class M(Enum):\n    A = 1\n    @classmethod\n    \
+                  def _missing_(cls, value: object) -> 'M | None':\n        return cls.A\n\
+                  class Base(Enum):\n    def shown(self) -> str:\n        return self.name\n\
+                  class D(Base):\n    A = 'x'\n\
+                  print(S.A.upper(), N.A + 1, list(U), M(9), D.A.shown(), D.A.value.upper())\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn cls_47_unique_reports_cpython_s_duplicates() {
+    let found =
+        messages("from enum import Enum, unique\n@unique\nclass U(Enum):\n    A = 1\n    B = 1\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0]
+            .1
+            .contains("duplicate values found in <enum 'U'>: B -> A"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn cls_44_a_dunder_name_in_an_enum_body_is_no_member() {
+    let source = "from enum import Enum\nclass Color(Enum):\n    RED = 1\n    __doc__ = 'colors'\n\
+                  print(list(Color))\n";
+    assert_eq!(app(source), Vec::<String>::new());
 }

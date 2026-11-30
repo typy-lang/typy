@@ -127,10 +127,17 @@ fn typ_29_an_overload_its_implementation_does_not_take_is_e0432() {
              has no default in the implementation",
         ),
         (
-            "from typing import overload\n\n\n@overload\ndef f(a: int, /) -> int: ...\n\
-             @overload\ndef f(a: str) -> int: ...\ndef f(a: int | str) -> int:\n    return 1\n",
+            "from typing import overload\n\n\n@overload\ndef f(a: int) -> int: ...\n\
+             @overload\ndef f(a: str, /) -> int: ...\ndef f(a: int | str, /) -> int:\n    \
+             return 1\n",
             "overload 1 of `f` does not fit its implementation: it passes `a` otherwise than \
              the implementation does",
+        ),
+        (
+            "from typing import overload\n\n\n@overload\ndef f(a: int, b: int = ..., /) -> int: \
+             ...\ndef f(*values: int) -> int:\n    return 0\n",
+            "overload 1 of `f` does not fit its implementation: a call may leave out `b`, which \
+             has no default in the implementation",
         ),
         (
             "from typing import overload\n\n\n@overload\ndef f(a: int) -> list[int]: ...\n\
@@ -172,7 +179,7 @@ fn typ_29_overloads_without_an_implementation_are_e0432() {
 }
 
 #[test]
-fn typ_29_forms_a_later_release_gives_are_planned() {
+fn typ_35_overloads_of_each_form_are_accepted() {
     let cases = [
         "from typing import overload\n\n\nclass C:\n    @overload\n    @staticmethod\n    \
          def f(a: int) -> int: ...\n    @staticmethod\n    def f(a: int) -> int:\n        \
@@ -183,7 +190,7 @@ fn typ_29_forms_a_later_release_gives_are_planned() {
         "from typing import overload\n\n\ndef outer() -> None:\n    @overload\n    \
          def f(a: int) -> int: ...\n    def f(a: int) -> int:\n        return a\n",
         "from typing import overload\n\n\n@overload\ndef f[T](a: T) -> T: ...\n\
-         def f[T](a: T) -> T:\n    return a\n",
+         def f[T](a: T) -> T:\n    return a\n\n\nprint(f(1))\n",
         "from typing import overload\n\n\nclass Box[T]:\n    def __init__(self, item: T) -> None:\n        \
          self.item = item\n\n    @overload\n    def get(self, a: int) -> T: ...\n    \
          def get(self, a: int) -> T:\n        return self.item\n",
@@ -191,17 +198,223 @@ fn typ_29_forms_a_later_release_gives_are_planned() {
          def get(self, a: int) -> int: ...\n    def get(self, a: int) -> int:\n        \
          return a\n\n\nclass B(A):\n    def get(self, a: int) -> int:\n        return a\n",
         "from typing import overload\n\n\n@overload\ndef f(a: int) -> int: ...\n\
-         def f(a: int) -> int:\n    return a\n\n\nargs = (1,)\nprint(f(*args))\n",
+         def f(a: int) -> int:\n    return a\n\n\nargs = (1,)\nprint(f(*args), f(*args))\n",
+        "from typing import overload\n\n\ndef outer() -> int:\n    @overload\n    \
+         def f[T](a: list[T], b: None = None) -> T: ...\n    @overload\n    \
+         def f[T](a: list[T], b: int) -> T: ...\n    \
+         def f[T](a: list[T], b: int | None = None) -> T:\n        return a[0]\n    \
+         return f([1]) + f([2], 0)\n",
+    ];
+    for source in cases {
+        let found = messages(source);
+        assert!(found.is_empty(), "{source}\n{found:?}");
+    }
+}
+
+#[test]
+fn typ_35_each_overload_runs_a_copy_with_its_own_parameter_types() {
+    let source = concat!(
+        "from collections.abc import Callable, Sequence\n",
+        "from typing import overload\n",
+        "@overload\n",
+        "def big[T](a: Sequence[T], *, key: None = None) -> T: ...\n",
+        "@overload\n",
+        "def big[T, K](a: Sequence[T], *, key: Callable[[T], K]) -> T: ...\n",
+        "def big[T, K](a: Sequence[T], *, key: Callable[[T], K] | None = None) -> T:\n",
+        "    if key is None:\n",
+        "        return max(a)\n",
+        "    return max(a, key=key)\n",
+        "def bigger[T](a: list[T]) -> T:\n",
+        "    return big(a)\n",
+        "class Point:\n",
+        "    def __init__(self, x: int) -> None:\n",
+        "        self.x = x\n",
+        "print(big([1, 2]), big((3, 4), key=None), bigger([5]))\n",
+        "print(big([Point(1)], key=lambda point: point.x).x)\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_29_a_positional_only_overload_parameter_is_taken_by_its_place() {
+    let source = concat!(
+        "from typing import overload\n",
+        "@overload\n",
+        "def total(a: int, /) -> int: ...\n",
+        "@overload\n",
+        "def total(a: int, b: int, /, *, scale: int = 1) -> int: ...\n",
+        "@overload\n",
+        "def total(a: str, b: str, /) -> str: ...\n",
+        "def total(*values: int | str, scale: int = 1) -> int | str:\n",
+        "    if isinstance(values[0], str):\n",
+        "        return ''.join(str(value) for value in values)\n",
+        "    return sum(value for value in values if isinstance(value, int)) * scale\n",
+        "@overload\n",
+        "def pick(first: int, /) -> int: ...\n",
+        "@overload\n",
+        "def pick(first: str, /) -> str: ...\n",
+        "def pick(item: int | str) -> int | str:\n",
+        "    return item\n",
+        "given = (3, 4)\n",
+        "a: int = total(1) + total(2, 3, scale=2) + total(*given) + pick(5)\n",
+        "b: str = total('a', 'b') + pick('x')\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_35_an_init_overload_names_the_copy_its_calls_make() {
+    let source = concat!(
+        "from typing import Any, overload\n",
+        "class Pairs[T]:\n",
+        "    @overload\n",
+        "    def __init__[A](self: 'Pairs[tuple[A]]', first: list[A], /) -> None: ...\n",
+        "    @overload\n",
+        "    def __init__[A, B](\n",
+        "        self: 'Pairs[tuple[A, B]]', first: list[A], second: list[B], /\n",
+        "    ) -> None: ...\n",
+        "    def __init__(self, *lists: Any) -> None:\n",
+        "        self.count = len(lists)\n",
+        "class Grid[T]:\n",
+        "    @overload\n",
+        "    def __init__[A](self: 'Grid[A]', first: list[A], /) -> None: ...\n",
+        "    @overload\n",
+        "    def __init__(self: 'Grid[int]') -> None: ...\n",
+        "    @overload\n",
+        "    def __init__(self: 'Grid[T]', first: T, second: T, /) -> None: ...\n",
+        "    def __init__(self, *rows: Any) -> None:\n",
+        "        self.rows = len(rows)\n",
+        "one: Pairs[tuple[int]] = Pairs([1])\n",
+        "two: Pairs[tuple[int, str]] = Pairs([1], ['x'])\n",
+        "empty: Grid[int] = Grid()\n",
+        "words: Grid[str] = Grid(['a'])\n",
+        "floats: Grid[float] = Grid(1.5, 2.5)\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_29_a_call_of_a_class_is_checked_against_its_init_overloads() {
+    let cases = [
+        concat!(
+            "from typing import overload\n",
+            "class Plain:\n",
+            "    @overload\n",
+            "    def __init__(self, size: int) -> None: ...\n",
+            "    @overload\n",
+            "    def __init__(self, size: str) -> None: ...\n",
+            "    def __init__(self, size: int | str | float) -> None:\n",
+            "        self.size = size\n",
+            "Plain(2.5)\n",
+        ),
+        concat!(
+            "from typing import overload\n",
+            "class Box[T]:\n",
+            "    @overload\n",
+            "    def __init__(self, item: T) -> None: ...\n",
+            "    @overload\n",
+            "    def __init__(self, item: T, times: int) -> None: ...\n",
+            "    def __init__(self, item: T, times: int | str = 1) -> None:\n",
+            "        self.item = item\n",
+            "Box('a', 'x')\n",
+        ),
     ];
     for source in cases {
         let found = messages(source);
         assert!(
             found
                 .iter()
-                .any(|(code, _, rule)| code == "E0201" && rule == "TYP-35"),
+                .any(|(code, text, _)| code == "E0432" && text.starts_with("no overload of")),
             "{source}\n{found:?}"
         );
     }
+    // Only an overload of `__init__` names a copy of its class with `self`.
+    let found = messages(concat!(
+        "class Box[T]:\n",
+        "    def __init__(self, item: T) -> None:\n",
+        "        self.item = item\n",
+        "    def get(self: 'Box[int]') -> int:\n",
+        "        return 1\n",
+    ));
+    assert!(found.iter().any(|(code, ..)| code == "E0404"), "{found:?}");
+}
+
+#[test]
+fn typ_29_keyword_only_and_variadic_overload_parameters_fit() {
+    let source = concat!(
+        "from typing import Any, overload\n",
+        "@overload\n",
+        "def f(*, step: int) -> int: ...\n",
+        "@overload\n",
+        "def f(start: int, step: int) -> int: ...\n",
+        "def f(start: int = 0, step: int = 1) -> int:\n",
+        "    return start + step\n",
+        "@overload\n",
+        "def g(*values: int) -> int: ...\n",
+        "@overload\n",
+        "def g(*values: str) -> str: ...\n",
+        "def g(*values: Any) -> Any:\n",
+        "    return values[0]\n",
+        "a: int = f(step=2) + f(1, 2) + g(1, 2)\n",
+        "b: str = g('a')\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_35_a_constructor_overload_solves_the_class_with_its_own_parameters() {
+    let source = concat!(
+        "from collections.abc import Callable\n",
+        "from typing import Any, overload\n",
+        "class Keep[T]:\n",
+        "    @overload\n",
+        "    def __init__[R](self, predicate: Callable[[T], R], items: list[T]) -> None: ...\n",
+        "    def __init__(self, predicate: Any, items: list[T]) -> None:\n",
+        "        self.items = [item for item in items if predicate(item)]\n",
+        "kept: Keep[int] = Keep(lambda x: x > 1, [1, 2])\n",
+        "sized: Keep[str] = Keep(len, ['', 'a'])\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_35_a_nested_overload_its_implementation_does_not_take_is_refused() {
+    let source = concat!(
+        "from typing import overload\n",
+        "def outer() -> None:\n",
+        "    @overload\n",
+        "    def f(a: str) -> str: ...\n",
+        "    def f(a: int) -> int:\n",
+        "        return a\n",
+    );
+    let found = messages(source);
+    assert!(
+        found
+            .iter()
+            .any(|(code, text, _)| code == "E0432" && text.starts_with("overload 1 of `f`")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn typ_35_an_overload_with_another_decorator_is_refused() {
+    let source = concat!(
+        "from typing import overload\n",
+        "def logged(f: object) -> object:\n",
+        "    return f\n",
+        "@overload\n",
+        "@logged\n",
+        "def f(a: int) -> int: ...\n",
+        "def f(a: int) -> int:\n",
+        "    return a\n",
+    );
+    let found = messages(source);
+    assert!(
+        found
+            .iter()
+            .any(|(code, _, rule)| code == "E0404" && rule == "TYP-35"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -242,4 +455,82 @@ fn typ_29_a_call_skips_an_overload_that_does_not_fit() {
     );
     let codes: Vec<&str> = found.iter().map(|(code, ..)| code.as_str()).collect();
     assert_eq!(codes, ["E0432"], "{found:?}");
+}
+
+#[test]
+fn typ_25_an_any_value_more_than_one_overload_takes_runs_the_implementation() {
+    let head = "from typing import Any, overload\n\n\ndef held(x: Any) -> Any:\n    return x\n\n\n";
+    let accepted = [
+        // Two overloads take it: the implementation runs, and the call gives `Any`.
+        "@overload\ndef double(value: int) -> int: ...\n@overload\ndef double(value: str) -> str: ...\n\
+         def double(value: int | str) -> int | str:\n    if isinstance(value, int):\n        \
+         return value * 2\n    return value + value\n\n\nprint(double(held('a')).upper())\n",
+        // One takes it, as the other needs another argument: that overload's result.
+        "@overload\ndef pad(text: str) -> str: ...\n@overload\ndef pad(text: str, width: int) -> str: ...\n\
+         def pad(text: str, width: int = 2) -> str:\n    return text * width\n\n\n\
+         print(pad(held('a')).upper())\n",
+        // A container held as `Any` that two overloads take.
+        "@overload\ndef first(items: list[int]) -> int: ...\n@overload\ndef first(items: str) -> str: ...\n\
+         def first(items: list[int] | str) -> int | str:\n    return items[0]\n\n\n\
+         print(first(held([1, 2])))\n",
+        // A generic implementation runs as the first overload's copy.
+        "@overload\ndef same[T](value: T, tag: int) -> T: ...\n@overload\ndef same[T](value: T, tag: str) -> T: ...\n\
+         def same[T](value: T, tag: int | str) -> T:\n    return value\n\n\nprint(same(1, held(2)))\n",
+    ];
+    for source in accepted {
+        assert_eq!(
+            app(&format!("{head}{source}")),
+            Vec::<String>::new(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn typ_29_an_inferred_implementation_keeps_a_variable_a_nested_function_assigns() {
+    // The implementation's result is inferred first, by a look at its body that also checks
+    // it against each overload; the nested function assigns `calls` in each check.
+    let source = "from typing import overload\n\n\n@overload\ndef twice(value: int) -> int: ...\n\
+                  @overload\ndef twice(value: str) -> str: ...\n\
+                  def twice(value: int | str):\n    calls = 0\n\n    def count() -> None:\n        \
+                  nonlocal calls\n        calls += 1\n\n    count()\n    return value * 2\n\n\n\
+                  print(twice(2), twice('a'))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn typ_35_a_call_only_an_overload_the_generic_implementation_lacks_takes_is_e0432() {
+    let found = messages(
+        "from typing import overload\n\n\n@overload\ndef pick[T](value: T) -> T: ...\n\
+         @overload\ndef pick[T](value: T, other: T) -> T: ...\n\
+         def pick[T](value: T) -> T:\n    return value\n\n\nprint(pick(1, 2))\n",
+    );
+    let messages: Vec<&str> = found.iter().map(|(_, text, _)| text.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "overload 2 of `pick` does not fit its implementation: the implementation has no \
+             parameter `other` in that place",
+            "no overload of `pick` takes these arguments",
+        ]
+    );
+}
+
+#[test]
+fn typ_29_an_overload_result_a_test_cannot_tell_from_a_base_of_its_member_is_e0432() {
+    let source = "from typing import overload\n\n\nclass Base:\n    pass\n\n\n\
+                  class Derived(Base):\n    pass\n\n\n\
+                  @overload\ndef make(flag: int) -> Derived | list[int]: ...\n\
+                  @overload\ndef make(flag: str) -> list[int]: ...\n\
+                  def make(flag: int | str) -> Base | list[int]:\n    return [1]\n\n\n\
+                  print(make(1))\n";
+    let found = messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0432"
+            && text
+                == "overload 1 of `make` does not fit its implementation: no test tells its \
+                    result, Derived | list[int], from the implementation's others when the \
+                    program runs"),
+        "{found:?}"
+    );
 }

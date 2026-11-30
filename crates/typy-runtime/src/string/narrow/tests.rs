@@ -320,3 +320,24 @@ fn nfr_21_slices_of_bytes_give_what_slices_of_code_points_give() {
         }
     }
 }
+
+#[test]
+fn nfr_21_strings_of_one_length_held_at_two_widths_are_not_equal() {
+    let pairs = [
+        ("a", "\u{20ac}"),
+        ("\u{e9}", "\u{1f600}"),
+        ("ab", "a\u{20ac}"),
+    ];
+    for (narrow, wide) in pairs {
+        let (left, right) = (from_str(narrow), from_str(wide));
+        // SAFETY: both strings are live, and each is released.
+        unsafe {
+            assert!(
+                !crate::type_object::typy_rt_objects_equal(left.cast(), right.cast()),
+                "{narrow:?} {wide:?}"
+            );
+            crate::refcount::typy_rt_decrement(left.cast());
+            crate::refcount::typy_rt_decrement(right.cast());
+        }
+    }
+}

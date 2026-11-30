@@ -149,6 +149,13 @@ impl FunctionLowerer<'_> {
     pub(crate) fn assign_target(&mut self, target: &AssignTarget, value: Lowered, span: Span) {
         match target {
             AssignTarget::Name(symbol) => self.assign_name(*symbol, value, span),
+            // The value is kept in its hidden variable, which the arm the object's type picks
+            // stores (TYP-25).
+            AssignTarget::Dispatched { holder, dispatch } => {
+                self.assign_name(*holder, value, span);
+                let done = self.expression(dispatch);
+                self.release(done, span);
+            }
             // The value is kept in its hidden variable, whose converted read the target takes
             // (TYP-16).
             AssignTarget::Converted {
@@ -317,7 +324,7 @@ impl FunctionLowerer<'_> {
         {
             let a = self.borrowed_item(left, index, left_type, span);
             let b = self.borrowed_item(right, index, right_type, span);
-            let equal = self.compare(CompareOperator::Eq, a, b, span);
+            let equal = self.same_or_equal(a, b, span);
             let next = self.builder.create_block();
             let differ = self.builder.create_block();
             self.builder.terminate(Terminator::Branch {
@@ -396,7 +403,8 @@ impl FunctionLowerer<'_> {
                     || id == typy_tyir::TypeId::CDATA
                     || id == typy_tyir::TypeId::FUNCTION
                     || id == typy_tyir::TypeId::CELL
-                    || id == typy_tyir::TypeId::UNION =>
+                    || id == typy_tyir::TypeId::UNION
+                    || id == typy_tyir::TypeId::OPEN =>
             {
                 self.constant(Constant::NoInstance(id), span)
             }

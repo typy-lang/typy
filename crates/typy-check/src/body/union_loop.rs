@@ -76,7 +76,11 @@ impl BodyChecker<'_> {
             arms.push((crate::typed::MemberTest::Class(TypeObjectOf::Tuple), items));
         }
         Some(Self::typed(
-            TypedExprKind::EachMember(Box::new(EachMember { value, arms })),
+            TypedExprKind::EachMember(Box::new(EachMember {
+                value,
+                arms,
+                otherwise: None,
+            })),
             list,
             span,
         ))

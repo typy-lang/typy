@@ -12,6 +12,9 @@ use typy_tyir::{
 use crate::function::FunctionLowerer;
 use crate::ownership::Lowered;
 
+/// The runtime's code for items of an open type, `object` or `Any`, which it reads as objects.
+const OPEN_ITEMS: i64 = 12;
+
 /// Returns the runtime's code for the kind of item a list of `item` holds, the numbering of the
 /// runtime's `ItemKind`.
 fn item_kind(item: TyirType, tuples: &typy_tyir::TupleTypes) -> i64 {
@@ -23,6 +26,9 @@ fn item_kind(item: TyirType, tuples: &typy_tyir::TupleTypes) -> i64 {
         TyirType::Bool => 2,
         TyirType::Unit => 4,
         TyirType::Tuple(_) => 5,
+        // Items of an open type are objects too, under a code of their own, which tells a
+        // write through `Any` that any value fits (TYP-25, ADR-0126).
+        TyirType::OPEN => OPEN_ITEMS,
         TyirType::Object(_) | TyirType::Bits => 3,
         TyirType::Optional(base) => match base {
             OptionalBase::Int => 6,

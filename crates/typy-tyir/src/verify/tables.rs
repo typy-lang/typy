@@ -96,10 +96,14 @@ fn same_convention(module: &TyirModule, own: FunctionId, base: FunctionId) -> bo
             .all(|(own, base)| own == base || (is_address(*own) && is_address(*base)))
 }
 
-/// Returns true for an instance or an optional instance, held as an address or null.
+/// Returns true for an instance or an optional instance, held as an address or null, and for
+/// a union of objects, held as the address of the object it holds: a protocol's method takes
+/// its value as one, and a class derived from the protocol overrides it (GEN-17).
 fn is_address(ty: TyirType) -> bool {
-    matches!(
-        ty,
-        TyirType::Object(id) | TyirType::Optional(OptionalBase::Object(id)) if id.class_index().is_some()
-    )
+    ty == TyirType::UNION
+        || matches!(
+            ty,
+            TyirType::Object(id) | TyirType::Optional(OptionalBase::Object(id))
+                if id.class_index().is_some()
+        )
 }

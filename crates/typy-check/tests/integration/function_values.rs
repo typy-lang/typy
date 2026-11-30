@@ -521,7 +521,7 @@ fn fun_08_enumerate_zip_and_reversed_are_values_only_where_a_call_of_them_is() {
         assert!(
             found[0].1.ends_with(
                 "outside a `for` loop, a comprehension or an iterable argument is planned for \
-                 after TyPy 1.0"
+                 TyPy 1.0 (LIB-45)"
             ),
             "{statement}: {found:?}"
         );
@@ -851,10 +851,95 @@ fn fun_06_a_decorated_function_inside_a_block_of_a_function_binds_what_its_decor
         let source = format!("{definitions}def outer(flag: bool) -> None:\n{block}");
         assert_eq!(app(&source), Vec::<String>::new(), "{source}");
     }
-    // A function in a block of the module is refused for that, and its decorators are not.
+    // A function in a block of the module is refused as planned, and its decorators are not.
     let module = format!(
         "{definitions}if True:\n    @keep\n    def inner(value: int) -> int:\n        \
          return value\n"
     );
-    assert_eq!(app(&module), ["E0202"]);
+    assert_eq!(app(&module), ["E0201"]);
+}
+
+#[test]
+fn fun_16_a_built_in_exception_class_as_a_callable_is_planned() {
+    let found = messages(
+        "from collections.abc import Callable\nmake: Callable[[str], ValueError] = ValueError\n",
+    );
+    assert!(
+        found
+            .iter()
+            .any(|(code, _, rule)| code == "E0201" && rule == "FUN-16"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn issubclass_takes_no_keyword_arguments() {
+    let found = messages("print(issubclass(int, object, flag=True))\n");
+    assert!(
+        found
+            .iter()
+            .any(|(code, text, _)| code == "E0404"
+                && text == "issubclass() takes no keyword arguments"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn fun_19_a_function_with_star_args_read_through_its_module_without_a_callable_type_is_refused() {
+    let found = crate::common::codes(&[
+        (
+            "app.py",
+            "import helpers\n\nkeep = helpers.total\nprint(keep(1, 2))\n",
+        ),
+        (
+            "helpers.py",
+            "def total(*values: int) -> int:\n    return sum(values)\n",
+        ),
+    ]);
+    assert_eq!(found, vec!["E0203".to_owned()]);
+}
+
+#[test]
+fn fun_08_a_method_of_a_builtin_type_needs_a_callable_that_passes_its_receiver() {
+    let source = "from collections.abc import Callable\nshout: Callable[[], str] = str.upper\n";
+    let found = messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0404"
+            && text
+                == "`str.upper` takes a str as its first argument, and this `Callable` passes \
+                    no argument"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn fun_05_a_generic_function_where_a_callable_is_expected_has_no_one_value() {
+    let source = "from collections.abc import Callable\n\n\n\
+                  def first[T](value: T, other: T | None = None) -> T:\n    return value\n\n\n\
+                  def apply(function: Callable[[int], int]) -> int:\n    return function(1)\n\n\n\
+                  print(apply(first))\n";
+    let found = messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0202"
+            && text
+                == "the generic function `first` is a copy for each set of types, so it has no \
+                    one value"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn fun_08_a_method_of_a_generator_held_as_an_object_needs_a_callable_type() {
+    let source = "from collections.abc import Generator\n\n\n\
+                  def count() -> Generator[int, None, None]:\n    yield 1\n\n\n\
+                  def keep(value: object) -> None:\n    pass\n\n\n\
+                  numbers = count()\nkeep(numbers.close)\n";
+    let found = messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0203"
+            && text
+                == "`close` of a Generator[int, None, None] as a value needs the `Callable` \
+                    type its context expects"),
+        "{found:?}"
+    );
 }

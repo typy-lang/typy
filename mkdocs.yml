@@ -2,7 +2,7 @@
 # the Markdown under docs/ (DOC-05, ADR-0050). Every setting here is one that
 # Material for MkDocs 9.8 also reads, so either tool builds the site from
 # this file. scripts/build-docs.sh builds it in strict mode into site/.
-site_name: TyPy 0.12 documentation
+site_name: TyPy 0.13 documentation
 site_url: https://typy-lang.org/
 site_description: >-
   TyPy compiles a strict, typed subset of standard Python ahead of time to
@@ -85,6 +85,7 @@ nav:
   - Home: index.md
   - What's new:
       - whatsnew/index.md
+      - What's new in TyPy 0.13: whatsnew/0.13.md
       - What's new in TyPy 0.12: whatsnew/0.12.md
       - What's new in TyPy 0.11: whatsnew/0.11.md
       - What's new in TyPy 0.10: whatsnew/0.10.md
@@ -257,6 +258,56 @@ nav:
           - adr/0121-give-copy-from-the-compiler-in-0-13.md
           - adr/0122-give-hash-as-the-hash-a-dict-keeps-a-key-by.md
           - adr/0123-write-frozendict-as-a-class-every-module-of-the-floor-imports.md
+          - adr/0124-narrow-attributes-as-mypy-does-and-read-them-through-a-check.md
+          - adr/0125-bind-an-operation-on-any-by-a-test-of-the-value-s-type-at-each-site.md
+          - adr/0126-check-a-write-through-any-by-the-item-kind-a-collection-records.md
+          - adr/0127-keep-an-any-container-when-its-items-are-as-declared-else-copy-it.md
+          - adr/0128-call-an-any-value-through-a-boxed-entry-of-its-function.md
+          - adr/0129-write-hidden-python-functions-for-what-any-values-need.md
+          - adr/0130-reach-the-operating-system-through-a-private-builtin-module.md
+          - adr/0131-expand-variadic-and-signature-type-parameters-into-each-copy.md
+          - adr/0132-share-a-default-typed-by-a-type-parameter-as-one-object.md
+          - adr/0133-fit-generic-overrides-to-each-copy-and-copy-special-methods-per-call.md
+          - adr/0134-dispatch-every-protocol-member-and-built-in-values-through-any.md
+          - adr/0135-narrow-to-a-view-of-every-copy-of-a-generic-class.md
+          - adr/0136-make-each-copy-of-a-generic-exception-class-an-exception-class.md
+          - adr/0137-resolve-every-form-of-overload-at-the-call.md
+          - adr/0138-run-a-generic-implementation-as-a-copy-for-each-overload.md
+          - adr/0139-read-a-lambda-argument-after-the-arguments-that-type-it.md
+          - adr/0140-fit-a-positional-only-overload-parameter-by-its-place.md
+          - adr/0141-let-an-init-overload-name-the-copy-its-calls-make.md
+          - adr/0142-convert-an-any-value-to-a-type-parameter-in-each-copy.md
+          - adr/0143-make-an-instance-of-a-class-derived-from-dict-or-list-that-built-in.md
+          - adr/0144-make-the-copy-of-a-generic-class-that-its-declared-type-names.md
+          - adr/0145-hold-a-dict-or-list-class-that-redefines-its-base-only-as-itself.md
+          - adr/0146-call-a-classs-numeric-conversions-and-format-as-cpython-does.md
+          - adr/0147-assign-a-class-variable-declared-without-a-value-after-its-class.md
+          - adr/0148-let-an-override-take-more-parameters-with-defaults.md
+          - adr/0149-give-os-as-a-package-of-path-names-and-call-fspath.md
+          - adr/0150-give-pathlib-under-cpython-s-class-names.md
+          - adr/0151-run-re-as-cpython-s-engine-in-typed-python-over-text.md
+          - adr/0152-copy-values-by-their-runtime-layout.md
+          - adr/0153-plan-every-feature-of-standard-python-for-a-release.md
+          - adr/0154-read-a-program-module-with-a-standard-name-where-cpython-does.md
+          - adr/0155-give-the-variables-of-a-copy-the-types-of-its-generic-body.md
+          - adr/0156-pass-the-place-of-a-call-to-a-function-that-warns-for-its-caller.md
+          - adr/0157-hold-a-typeddict-value-as-a-dict-typed-by-its-keys.md
+          - adr/0158-read-self-inside-another-type-as-the-class-that-declares-it.md
+          - adr/0159-narrow-a-container-by-a-test-of-its-items-as-a-guard-declares-it.md
+          - adr/0160-make-a-template-string-a-call-of-string-templatelib-s-classes.md
+          - adr/0161-plan-after-1-0-only-what-changes-how-code-runs-or-objects-are-laid-out.md
+          - adr/0162-make-a-ctypes-class-known-only-when-the-program-runs-in-the-runtime.md
+          - adr/0163-compile-a-structure-class-s-members-as-module-functions-of-hidden-names.md
+          - adr/0164-make-a-loaded-library-an-immortal-object-and-a-c-function-a-hidden-function.md
+          - adr/0165-write-the-c-function-of-each-callback-when-the-program-is-built.md
+          - adr/0166-bind-a-c-header-with-the-c-preprocessor-and-a-reader-of-c-declarations.md
+          - adr/0167-link-the-runtime-s-bitcode-into-the-program-and-make-its-functions-internal.md
+          - adr/0168-write-python-lines-as-dwarf-declaring-variables-by-one-llvm-call.md
+          - adr/0169-build-with-the-runtime-that-addresssanitizer-instruments.md
+          - adr/0170-free-a-long-chain-on-a-stack-of-bounded-depth.md
+          - adr/0171-find-a-containers-item-by-its-identity-first-a-float-by-its-bits.md
+          - adr/0172-refer-to-the-classes-behind-a-fields-pointers-without-holding-them.md
+          - adr/0173-run-the-compiler-on-a-stack-of-1-gib.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md
@@ -264,5 +315,6 @@ nav:
       - Development guide: development/development-guide.md
   - About:
       - about/index.md
+      - Authors: about/authors.md
       - Copyright: about/copyright.md
       - Licence: about/licence.md

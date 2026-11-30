@@ -10,7 +10,7 @@ use super::generic_copy::GenericCopy;
 use super::nested_function::Pending;
 use super::{BodyChecker, Program};
 use crate::check::Definition;
-use crate::typed::FunctionId;
+use crate::typed::{FunctionId, FunctionSignature};
 use crate::types::Type;
 
 impl BodyChecker<'_> {
@@ -32,7 +32,7 @@ impl BodyChecker<'_> {
                 Self::check_nested_body(
                     program,
                     nested,
-                    (nested.function, &arguments),
+                    (nested.function, &arguments, None),
                     diagnostics,
                 );
             }
@@ -43,18 +43,20 @@ impl BodyChecker<'_> {
                 .closures
                 .insert(copy.copy, nested.closure.variables());
             let depth = std::mem::replace(&mut program.generics.depth, copy.depth);
-            Self::check_nested_body(program, nested, (copy.copy, &copy.arguments), diagnostics);
+            let given = (copy.copy, copy.arguments.as_slice(), copy.narrowed.as_ref());
+            Self::check_nested_body(program, nested, given, diagnostics);
             program.generics.depth = depth;
         }
     }
 
     /// Checks the body of `nested` as `function`, the generic itself or one of its copies,
-    /// with its type parameters standing for `arguments`. A copy's qualified name adds them,
-    /// which only the name its code is linked under shows.
+    /// with its type parameters standing for `arguments`, and for a copy made for an
+    /// overload's calls with its `narrowed` signature (ADR-0138). A copy's qualified name adds
+    /// them, which only the name its code is linked under shows.
     fn check_nested_body(
         program: &mut Program,
         nested: &Pending,
-        (function, arguments): (FunctionId, &[Type]),
+        (function, arguments, narrowed): (FunctionId, &[Type], Option<&FunctionSignature>),
         diagnostics: &mut Diagnostics,
     ) {
         let generic = nested.function;
@@ -81,8 +83,11 @@ impl BodyChecker<'_> {
             takes_instance: false,
             copy_of: copy.then_some(generic),
             home: None,
-            signature: program.instantiated(generic, arguments),
+            signature: narrowed
+                .cloned()
+                .unwrap_or_else(|| program.instantiated(generic, arguments)),
             type_parameters: Vec::new(),
+            type_arguments: Vec::new(),
             parameters: nested.definition.parameters.clone(),
             body: &nested.body,
             span: nested.definition.span,

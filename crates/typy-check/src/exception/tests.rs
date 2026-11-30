@@ -5,14 +5,16 @@ use super::{BuiltinException, ExceptionClass};
 #[test]
 fn every_class_is_found_by_its_name_and_reaches_base_exception() {
     for class in BuiltinException::ALL {
-        assert_eq!(BuiltinException::named(class.name()), Some(class));
+        // `ArgumentError` is a name of `ctypes`, which no built-in name finds.
+        let named = (class != BuiltinException::ArgumentError).then_some(class);
+        assert_eq!(BuiltinException::named(class.name()), named);
         assert!(
             ExceptionClass::Builtin(class)
                 .derives_from(&ExceptionClass::Builtin(BuiltinException::BaseException)),
             "{class:?}"
         );
     }
-    assert_eq!(BuiltinException::named("Warning"), None);
+    assert_eq!(BuiltinException::named("ExceptionGroup"), None);
 }
 
 #[test]

@@ -26,6 +26,10 @@ impl FunctionLowerer<'_> {
                 function,
                 arguments,
             } => self.math_call(*function, arguments, &expression.ty, span),
+            TypedExprKind::SystemCall {
+                function,
+                arguments,
+            } => self.system_call(*function, arguments, &expression.ty, span),
             TypedExprKind::PercentFormat { values, parts } => {
                 self.percent_format(values, parts, span)
             }
@@ -94,6 +98,41 @@ impl FunctionLowerer<'_> {
             }
             TypedExprKind::OperatorCall(call) => self.operator_call(call, &expression.ty, ty, span),
             TypedExprKind::Unwrap(inner) => self.unwrap(inner, ty, span),
+            TypedExprKind::NoneChecked { value, raised } => {
+                self.none_checked((value, raised), ty, span)
+            }
+            TypedExprKind::AnyFailure {
+                operation,
+                operands,
+            } => self.any_failure(operation, operands, ty, span),
+            TypedExprKind::AnyCollection {
+                operation,
+                operands,
+            } => self.any_collection(*operation, operands, ty, span),
+            TypedExprKind::AnyToContainer {
+                value,
+                shape,
+                classes,
+            } => self.any_to_container((value, shape, classes), &expression.ty, ty, span),
+            TypedExprKind::AnyBind {
+                function,
+                arguments,
+                keywords,
+                defaults,
+            } => self.any_bind(*function, (arguments, keywords, defaults), span),
+            TypedExprKind::AnyIterator(value) => {
+                let lowered = self.expression(value);
+                let iterator =
+                    self.call_runtime(RuntimeFunction::AnyIterator, vec![lowered.value], span);
+                self.release(lowered, span);
+                iterator
+            }
+            TypedExprKind::Stored { target, value } => {
+                let lowered = self.expression(value);
+                self.assign_target(target, lowered, span);
+                let none = self.constant(Constant::Unit, span);
+                Self::borrowed(none, ty)
+            }
             TypedExprKind::Dict { keys, values } => {
                 self.dict_display(keys, values, &expression.ty, span)
             }
@@ -110,9 +149,14 @@ impl FunctionLowerer<'_> {
                 generators,
             } => self.comprehension(element, value.as_deref(), generators, &expression.ty, span),
             TypedExprKind::DictItem { dict, key } => {
+                let missing = self.missing_classes(&dict.ty);
                 let dict = self.operand_before(dict, &[key], span);
                 let key = self.expression(key);
-                self.dict_item(dict, key, ty, span)
+                if missing.is_empty() {
+                    self.dict_item(dict, key, ty, span)
+                } else {
+                    self.dict_item_or_missing(dict, key, (ty, &missing), span)
+                }
             }
             TypedExprKind::SetOf(source) => {
                 let item = self.set_item_type(&expression.ty);
@@ -153,10 +197,14 @@ impl FunctionLowerer<'_> {
             TypedExprKind::Raise(exception) => self.raise_in_place(exception, ty, span),
             TypedExprKind::ClassVariable(holders) => self.class_variable(holders, ty, span),
             TypedExprKind::SliceBound { slice, part } => {
+                let function = if slice.ty == typy_check::Type::Range {
+                    RuntimeFunction::RangeBound
+                } else {
+                    RuntimeFunction::SliceBound
+                };
                 let slice = self.expression(slice);
                 let part = self.constant(Constant::Int(part.to_string()), span);
-                let bound =
-                    self.call_runtime(RuntimeFunction::SliceBound, vec![slice.value, part], span);
+                let bound = self.call_runtime(function, vec![slice.value, part], span);
                 self.release(slice, span);
                 bound
             }
@@ -378,10 +426,10 @@ impl FunctionLowerer<'_> {
             }
             TypedExprKind::Print(call) => self.print(call, span),
             TypedExprKind::SysValue(value) => self.sys_value(*value, span),
-            // A library is linked when the program is built and holds no value (FFI-01).
-            TypedExprKind::ForeignLibrary(_) => Self::borrowed(
-                self.constant(typy_tyir::Constant::Unit, span),
-                TyirType::Unit,
+            // A library is one immortal object (FFI-09).
+            TypedExprKind::ForeignLibrary(library) => Self::borrowed(
+                self.constant(typy_tyir::Constant::Library(*library), span),
+                TyirType::OPEN,
             ),
             TypedExprKind::ForeignCall {
                 function,
@@ -417,6 +465,13 @@ impl FunctionLowerer<'_> {
                 self.exception_arguments(exception, *raw, &expression.ty, ty, span)
             }
             TypedExprKind::Input(prompt) => self.input(prompt.as_deref(), span),
+            TypedExprKind::ByteOf(value) => {
+                let lowered = self.expression(value);
+                let made =
+                    self.call_runtime(RuntimeFunction::BytesOfByte, vec![lowered.value], span);
+                self.release(lowered, span);
+                made
+            }
             TypedExprKind::IterableBuiltin {
                 builtin,
                 iterable,
@@ -523,7 +578,7 @@ impl FunctionLowerer<'_> {
             }
             // The object's type tests it, as CPython's truth test does (TYP-14); a `ctypes`
             // object's class decides (FFI-03), and an iterable is any of its collections.
-            TyirType::UNION | TyirType::CDATA | TyirType::ITERABLE => {
+            TyirType::UNION | TyirType::OPEN | TyirType::CDATA | TyirType::ITERABLE => {
                 let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);
                 return self
                     .call_runtime(RuntimeFunction::ObjectIsTrue, vec![object], span)
@@ -579,6 +634,14 @@ impl FunctionLowerer<'_> {
     fn instance_truth(&mut self, lowered: Lowered, id: typy_tyir::TypeId, span: Span) -> ValueId {
         let class = typy_check::ClassId(id.class_index().unwrap_or(0));
         let instance = Self::borrowed(lowered.value, lowered.ty);
+        // An instance of a class derived from `dict` or `list` is true when it holds an item,
+        // as its type object's truth slot, the built-in's, tests (CLS-48).
+        if self.program.class(class).builtin.is_some() {
+            let object = self.bits(instance, span);
+            return self
+                .call_runtime(RuntimeFunction::ObjectIsTrue, vec![object], span)
+                .value;
+        }
         if let Some(method) = self.program.method(class, "__bool__") {
             return self
                 .call_method(method, vec![(0, instance)], TyirType::Bool, span)
@@ -615,7 +678,7 @@ impl FunctionLowerer<'_> {
     }
 
     /// Returns true when a class derived from `class`, other than it, defines `name`.
-    fn subclass_defines(&self, class: typy_check::ClassId, name: &str) -> bool {
+    pub(crate) fn subclass_defines(&self, class: typy_check::ClassId, name: &str) -> bool {
         self.program.classes.iter().any(|other| {
             other.id != class
                 && other.methods.iter().any(|(each, _)| each == name)
@@ -658,12 +721,23 @@ impl FunctionLowerer<'_> {
                 otherwise,
             });
             self.builder.switch_to(decided);
+            // An optional operand that held is not `None`, and an `or` whose result is not
+            // optional gives the value it holds (TYP-38).
+            let given = if matches!(lowered.ty, TyirType::Optional(_))
+                && !matches!(ty, TyirType::Optional(_))
+            {
+                let base = self.base_type(lowered.ty);
+                self.builder
+                    .push_value(Operation::Unwrap(owned), base, span)
+            } else {
+                owned
+            };
             self.builder.terminate(Terminator::Jump {
                 target: join,
-                arguments: vec![owned],
+                arguments: vec![given],
             });
             self.builder.switch_to(next);
-            if self.counted(ty) {
+            if self.counted(lowered.ty) {
                 self.builder.push(Operation::Decrement(owned), span);
             }
         }
@@ -737,6 +811,57 @@ impl FunctionLowerer<'_> {
     ) -> ValueId {
         let default = default.cloned().unwrap_or(TypedConstant::None);
         let constant = self.typed_constant(&default, span).value;
+        // A default of an `object` or `Any` parameter is an object of its own type, which the
+        // call owns and releases (TYP-23, TYP-25).
+        if parameter.ty.is_open() {
+            let member = default.ty();
+            let held = Self::borrowed(constant, self.lowered_type(&member));
+            let boxed = self.boxed(held, &member, span);
+            let ty = self.lowered_type(&parameter.ty);
+            if boxed.ty == ty {
+                return boxed.value;
+            }
+            let open = self.builder.push_value(
+                Operation::Upcast {
+                    value: boxed.value,
+                    ty,
+                },
+                ty,
+                span,
+            );
+            return self.transfer(boxed, open, ty).value;
+        }
+        // A default of a parameter of a union is held as the union holds the member it is.
+        // The member is an immortal constant, so the call borrows the union and no path
+        // releases it.
+        if matches!(parameter.ty, typy_check::Type::Union(_)) {
+            let member = default.ty();
+            let held = Self::borrowed(constant, self.lowered_type(&member));
+            let ty = self.lowered_type(&parameter.ty);
+            let union = self.union_converted(held, &member, &parameter.ty, ty, true, span);
+            return self.borrowed_result(union).value;
+        }
+        // A default other than `None` of an optional union, such as `True` for
+        // `tzinfo | None | bool`, is the union's member first, then the optional's value.
+        if let typy_check::Type::Optional(inner) = &parameter.ty
+            && matches!(inner.as_ref(), typy_check::Type::Union(_))
+            && default != TypedConstant::None
+        {
+            let member = default.ty();
+            let held = Self::borrowed(constant, self.lowered_type(&member));
+            let union_ty = self.lowered_type(inner);
+            let union = self.union_converted(held, &member, inner, union_ty, true, span);
+            let union = self.borrowed_result(union);
+            let ty = self.lowered_type(&parameter.ty);
+            return self.builder.push_value(
+                Operation::Wrap {
+                    value: union.value,
+                    ty,
+                },
+                ty,
+                span,
+            );
+        }
         match self.lowered_type(&parameter.ty) {
             // A default of an optional parameter is `None` or a value of its base.
             optional @ TyirType::Optional(_) if default == TypedConstant::None => {
@@ -751,6 +876,23 @@ impl FunctionLowerer<'_> {
                 span,
             ),
             _ => constant,
+        }
+    }
+
+    /// Returns the default `default` of `parameter` as `default_value` makes it, owned when it
+    /// is an object made for the call.
+    pub(crate) fn default_lowered(
+        &mut self,
+        parameter: &SignatureParameter,
+        default: Option<&TypedConstant>,
+        span: Span,
+    ) -> Lowered {
+        let value = self.default_value(parameter, default, span);
+        let ty = self.lowered_type(&parameter.ty);
+        Lowered {
+            value,
+            ty,
+            owned: self.temporaries.contains(&value),
         }
     }
 
@@ -801,8 +943,7 @@ impl FunctionLowerer<'_> {
         span: Span,
     ) -> Lowered {
         let Some(((class, default), rest)) = overrides.split_first() else {
-            let value = self.default_value(parameter, parameter.default.as_ref(), span);
-            return Self::borrowed(value, ty);
+            return self.default_lowered(parameter, parameter.default.as_ref(), span);
         };
         let object = self.bits(instance, span);
         let name = self.program.class(*class).name.clone();
@@ -814,10 +955,7 @@ impl FunctionLowerer<'_> {
             found,
             ty,
             span,
-            |this| {
-                let value = this.default_value(parameter, default.as_ref(), span);
-                Self::borrowed(value, ty)
-            },
+            |this| this.default_lowered(parameter, default.as_ref(), span),
             |this| this.default_of_class((parameter, rest), instance, ty, span),
         )
     }
@@ -849,6 +987,9 @@ impl FunctionLowerer<'_> {
         let parameters: Vec<SignatureParameter> =
             self.program.function(function).signature.parameters.clone();
         let mut ordered: Vec<ValueId> = Vec::with_capacity(parameters.len() + 1);
+        // A default made for the call, such as an `object` of its constant, is released after
+        // it.
+        let mut made: Vec<Lowered> = Vec::new();
         for (index, parameter) in parameters.iter().enumerate() {
             let value = if let Some((_, lowered)) =
                 arguments.iter().find(|(position, _)| *position == index)
@@ -876,6 +1017,16 @@ impl FunctionLowerer<'_> {
             } else {
                 self.default_value(parameter, parameter.default.as_ref(), span)
             };
+            if !arguments.iter().any(|(position, _)| *position == index)
+                && self.temporaries.contains(&value)
+            {
+                let ty = self.lowered_type(&parameter.ty);
+                made.push(Lowered {
+                    value,
+                    ty,
+                    owned: true,
+                });
+            }
             ordered.push(value);
         }
         if let Some(closure) = closure {
@@ -913,6 +1064,9 @@ impl FunctionLowerer<'_> {
             self.builder.push_value(operation, ty, span)
         };
         let result = self.produced(value, ty);
+        for lowered in made.into_iter().rev() {
+            self.release(lowered, span);
+        }
         for (_, lowered) in arguments.into_iter().rev() {
             self.release(lowered, span);
         }

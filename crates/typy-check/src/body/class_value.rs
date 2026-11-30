@@ -42,12 +42,17 @@ impl BodyChecker<'_> {
     }
 
     /// Returns true when `value`, a type object of `class` or of a class derived from it, may
-    /// hold a derived class: it is neither the class's name nor `cls` of a class method, and
-    /// a class of the program derives from `class` (CLS-39, ADR-0084).
+    /// hold a derived class: it is neither the class's name, `cls` of a class method nor an
+    /// `Any` value a dispatch found is `class` itself, and a class of the program derives from
+    /// `class` (CLS-39, ADR-0084).
     pub(super) fn may_hold_derived(&self, value: &TypedExpr, class: ClassId) -> bool {
+        let found = |symbol: SymbolId| self.exact_class == Some(symbol);
         let exact = match &value.kind {
             TypedExprKind::TypeObject(_) => true,
-            TypedExprKind::Local(symbol) => self.is_class_method_class(*symbol),
+            TypedExprKind::Local(symbol) => self.is_class_method_class(*symbol) || found(*symbol),
+            TypedExprKind::Downcast(inner) => {
+                matches!(inner.kind, TypedExprKind::Local(symbol) if found(symbol))
+            }
             _ => false,
         };
         !exact && self.program.has_derived_class(class)

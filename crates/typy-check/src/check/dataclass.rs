@@ -39,10 +39,17 @@ pub(crate) struct DataclassInfo {
     pub(crate) named_tuple: bool,
 }
 
+/// What a dataclass takes from its base: the base class, its fields, and the class its
+/// comparison methods take.
+type Inheritance<'base> = (Option<&'base Expr>, Option<Vec<Field>>, String);
+
 /// The dataclasses of the modules expanded so far: each one's fields, by module and class.
 #[derive(Debug, Default)]
 pub(crate) struct Dataclasses {
     fields: BTreeMap<(String, String), Vec<Field>>,
+    /// The names of the type parameters of each generic dataclass, which a class derived from
+    /// one of its copies replaces in the fields it takes (GEN-15).
+    parameters: BTreeMap<(String, String), Vec<String>>,
     /// The class each dataclass's comparison methods take: the first dataclass of its chain of
     /// bases, so a subclass's methods take what its base's take (ADR-0021).
     compared: BTreeMap<(String, String), String>,
@@ -60,8 +67,9 @@ pub(crate) struct Dataclasses {
     /// The fields of each named tuple and each class derived from one, by module and class
     /// (CLS-27).
     named_tuples: BTreeMap<(String, String), Vec<Field>>,
-    /// Whether each enum class has members, by module and class (CLS-44).
-    enums: BTreeMap<(String, String), bool>,
+    /// Whether each enum class has members, with its kind and whether it is a mixin, by
+    /// module and class (CLS-44, CLS-47).
+    enums: BTreeMap<(String, String), (bool, enum_class::Kind, bool)>,
     /// The statements of the module being expanded that follow the class just expanded, such
     /// as the variable of a flag's composites.
     following: Vec<Stmt>,
@@ -167,24 +175,13 @@ impl Dataclasses {
         let decorator = decorators.remove(position);
         let options = options(&decorator, diagnostics)?;
         let at = decorator.span();
-        if self.derives_from_copy(bases.first(), module_name, names) {
+        let Ok((base, inherited, compared)) =
+            self.inherited(bases.first(), &name.name, module_name, names)
+        else {
             diagnostics.push(fields_through_copy(&name.name, at));
             return None;
-        }
-        let inherited = bases
-            .first()
-            .and_then(|base| self.base_fields(base, module_name, names));
-        let compared = match (bases.first(), &inherited) {
-            (Some(base), Some(_)) => self.compared_class(base, module_name, names),
-            _ => name.name.clone(),
         };
-        // `options` refuses `order=True` without `eq=True`, so `eq` alone says whether the
-        // class gets comparison methods.
-        if !type_parameters.is_empty() && compared != name.name && options.eq {
-            diagnostics.push(generic_comparisons(&name.name, &compared, at));
-            return None;
-        }
-        if let Some(base) = bases.first()
+        if let Some(base) = base
             && inherited.is_some()
             && !self.frozen_as_base(base, module_name, names, (options, at), diagnostics)
         {
@@ -236,6 +233,13 @@ impl Dataclasses {
             match_args,
             named_tuple: false,
         };
+        self.parameters.insert(
+            (module_name.to_owned(), name.name.clone()),
+            type_parameters
+                .iter()
+                .map(|parameter| parameter.name.name.clone())
+                .collect(),
+        );
         self.fields
             .insert((module_name.to_owned(), name.name.clone()), fields);
         self.compared
@@ -426,10 +430,70 @@ impl Dataclasses {
         }
     }
 
-    /// Returns true when a base is a copy of a generic dataclass, such as `Pair[str, int]`.
-    fn derives_from_copy(&self, base: Option<&Expr>, module: &str, names: &Names) -> bool {
-        matches!(base, Some(Expr::Subscript { value, .. })
-            if self.base_fields(value, module, names).is_some())
+    /// Returns what a dataclass takes from its base `written`: the base class, its fields,
+    /// and the class its comparison methods take. A copy of a generic dataclass gives its
+    /// fields with the copy's arguments in place of the type parameters, and its comparison
+    /// methods take what the copy's take (GEN-15); an error for a copy its fields cannot name.
+    fn inherited<'base>(
+        &self,
+        written: Option<&'base Expr>,
+        class: &str,
+        module: &str,
+        names: &Names,
+    ) -> Result<Inheritance<'base>, ()> {
+        let through = self.through_copy(written, module, names).transpose()?;
+        let base = match written {
+            Some(Expr::Subscript { value, .. }) if through.is_some() => Some(value.as_ref()),
+            other => other,
+        };
+        let inherited = match &through {
+            Some((fields, _)) => Some(fields.clone()),
+            None => base.and_then(|base| self.base_fields(base, module, names)),
+        };
+        let compared = match (&through, base, &inherited) {
+            (Some((_, copy)), ..) => copy.clone(),
+            (None, Some(base), Some(_)) => self.compared_class(base, module, names),
+            _ => class.to_owned(),
+        };
+        Ok((base, inherited, compared))
+    }
+
+    /// Returns, for a base that is a copy of a generic dataclass, such as `Pair[str, int]`, the
+    /// generic dataclass's fields with the copy's arguments in place of its type parameters,
+    /// and the copy written as an annotation; an error for a copy whose arguments TyPy cannot
+    /// write again, and `None` for any other base (GEN-15).
+    fn through_copy(
+        &self,
+        base: Option<&Expr>,
+        module: &str,
+        names: &Names,
+    ) -> Option<Result<(Vec<Field>, String), ()>> {
+        let Some(Expr::Subscript { value, index, .. }) = base else {
+            return None;
+        };
+        let fields = self.base_fields(value, module, names)?;
+        let key = names.class_key(value, module)?;
+        let parameters = self.parameters.get(&key).cloned().unwrap_or_default();
+        let arguments: Vec<&Expr> = match index.as_ref() {
+            Expr::Tuple { elements, .. } => elements.iter().collect(),
+            single => vec![single],
+        };
+        let Some(written) = written(base.unwrap_or(value)) else {
+            return Some(Err(()));
+        };
+        let map: BTreeMap<&str, &Expr> = parameters
+            .iter()
+            .map(String::as_str)
+            .zip(arguments)
+            .collect();
+        let fields = fields
+            .into_iter()
+            .map(|field| Field {
+                annotation: replaced(&field.annotation, &map),
+                ..field
+            })
+            .collect();
+        Some(Ok((fields, written)))
     }
 
     /// Returns the fields of a base that is a dataclass of this module, or of another module
@@ -1079,32 +1143,90 @@ fn planned(span: Span, what: &str) -> Diagnostic {
     .with_rule(RuleId::CLS_28)
 }
 
-/// Returns the error for the comparison methods of a generic dataclass derived from the
-/// dataclass `compared`: they take its instances and read the fields after `isinstance`, which
-/// narrows to a copy of a generic class only with GEN-14.
-fn generic_comparisons(class: &str, compared: &str, at: Span) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        at,
-        format!(
-            "the comparison methods of `{class}`, a generic dataclass derived from the dataclass \
-             `{compared}`, are planned for TyPy 0.13 (GEN-14)"
-        ),
-    )
-    .with_rule(RuleId::GEN_14)
-    .with_help("pass `eq=False` to `@dataclass`, or derive from a class that is not a dataclass")
-}
-
-/// Returns the error for a dataclass derived from a copy of a generic dataclass, whose fields
-/// it would take with the copy's type arguments (GEN-15).
+/// Returns the error for a dataclass derived from a copy of a generic dataclass whose type
+/// arguments hold a value, such as a literal, which the fields it takes cannot name (GEN-15).
 fn fields_through_copy(class: &str, at: Span) -> Diagnostic {
     Diagnostic::new(
-        DiagnosticCode::error(201),
+        DiagnosticCode::error(408),
         at,
         format!(
-            "`{class}` is a dataclass derived from a copy of a generic dataclass, whose fields \
-             it takes from TyPy 0.13 (GEN-15)"
+            "`{class}` derives from a copy of a generic dataclass whose type arguments hold a \
+             value, such as a literal, which the fields it takes cannot name"
         ),
     )
     .with_rule(RuleId::GEN_15)
+    .with_help("name the copy's arguments as types, or give them a `type` alias")
+}
+
+/// Returns an annotation with each name `map` holds replaced by its expression.
+fn replaced(annotation: &Expr, map: &BTreeMap<&str, &Expr>) -> Expr {
+    let each = |expression: &Expr| replaced(expression, map);
+    match annotation {
+        Expr::Name { id, .. } => map
+            .get(id.as_str())
+            .map_or_else(|| annotation.clone(), |found| (*found).clone()),
+        Expr::Subscript { value, index, span } => Expr::Subscript {
+            value: Box::new(each(value)),
+            index: Box::new(each(index)),
+            span: *span,
+        },
+        Expr::Tuple { elements, span } => Expr::Tuple {
+            elements: elements.iter().map(each).collect(),
+            span: *span,
+        },
+        Expr::List { elements, span } => Expr::List {
+            elements: elements.iter().map(each).collect(),
+            span: *span,
+        },
+        Expr::BinOp {
+            left,
+            operator,
+            right,
+            span,
+        } => Expr::BinOp {
+            left: Box::new(each(left)),
+            operator: *operator,
+            right: Box::new(each(right)),
+            span: *span,
+        },
+        other => other.clone(),
+    }
+}
+
+/// Returns an annotation written as source, for the names, the attributes, the subscripts
+/// and the unions an annotation of a copy holds; `None` for any other.
+fn written(annotation: &Expr) -> Option<String> {
+    Some(match annotation {
+        Expr::Name { id, .. } => id.clone(),
+        Expr::Attribute {
+            value, attribute, ..
+        } => format!("{}.{}", written(value)?, attribute.name),
+        Expr::Subscript { value, index, .. } => {
+            format!("{}[{}]", written(value)?, written(index)?)
+        }
+        Expr::Tuple { elements, .. } => elements
+            .iter()
+            .map(written)
+            .collect::<Option<Vec<String>>>()?
+            .join(", "),
+        Expr::List { elements, .. } => format!(
+            "[{}]",
+            elements
+                .iter()
+                .map(written)
+                .collect::<Option<Vec<String>>>()?
+                .join(", ")
+        ),
+        Expr::BinOp {
+            left,
+            operator: typy_source::syntax::BinaryOperator::BitOr,
+            right,
+            ..
+        } => format!("{} | {}", written(left)?, written(right)?),
+        Expr::Constant {
+            value: Constant::None,
+            ..
+        } => "None".to_owned(),
+        _ => return None,
+    })
 }

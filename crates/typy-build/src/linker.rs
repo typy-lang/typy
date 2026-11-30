@@ -8,6 +8,7 @@ use typy_diagnostics::Diagnostics;
 
 use crate::artifact::{Artifact, ArtifactKind};
 use crate::runtime_archive::RuntimeArchive;
+use crate::sanitizer::Sanitizer;
 use crate::tool::{cannot_write, output_directory, utf8};
 use crate::toolchain::Toolchain;
 
@@ -22,6 +23,8 @@ pub struct Linker {
     pub(crate) libraries: Vec<String>,
     /// The directories the linker looks in first, as `-L` (FFI-04).
     pub(crate) library_paths: Vec<camino::Utf8PathBuf>,
+    /// The sanitizer whose library the link adds, or `None` (CLI-35).
+    pub(crate) sanitizer: Option<Sanitizer>,
 }
 
 impl Linker {
@@ -34,6 +37,7 @@ impl Linker {
             archive,
             libraries: Vec::new(),
             library_paths: Vec::new(),
+            sanitizer: None,
         }
     }
 
@@ -55,6 +59,14 @@ impl Linker {
     #[must_use]
     pub const fn with_strip_debug(mut self, strip: bool) -> Self {
         self.strip_debug = strip;
+        self
+    }
+
+    /// Returns the linker with `sanitizer`'s library linked in, as `cc -fsanitize=` links it,
+    /// for a runtime archive built with that sanitizer (CLI-35, ADR-0169).
+    #[must_use]
+    pub const fn with_sanitizer(mut self, sanitizer: Option<Sanitizer>) -> Self {
+        self.sanitizer = sanitizer;
         self
     }
 
@@ -103,10 +115,11 @@ impl Linker {
         // although nothing refers to it yet. The second `-lm` serves a static link, where the
         // order of archives matters the other way.
         let mut arguments: Vec<String> = self
-            .library_paths
-            .iter()
-            .map(|path| format!("-L{path}"))
+            .sanitizer
+            .map(|sanitizer| format!("-fsanitize={}", sanitizer.name()))
+            .into_iter()
             .collect();
+        arguments.extend(self.library_paths.iter().map(|path| format!("-L{path}")));
         arguments.extend([
             object.to_string(),
             "-Wl,--push-state,--no-as-needed".to_owned(),

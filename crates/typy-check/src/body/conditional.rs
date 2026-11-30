@@ -3,10 +3,9 @@
 //! so a `lambda` branch takes its types from it (EXP-14).
 
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
-use typy_source::syntax::Expr;
+use typy_source::syntax::{Constant, Expr};
 
 use super::BodyChecker;
-use super::flow::test_facts;
 use crate::typed::{TypedExpr, TypedExprKind};
 use crate::types::Type;
 
@@ -20,7 +19,7 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> TypedExpr {
         let test = self.truth_test(test);
-        let (holds, fails) = test_facts(&test);
+        let (holds, fails) = self.test_facts(&test);
         let outer = self.assigned.clone();
         self.add_facts(holds);
         let body = self.branch(body, expected);
@@ -31,6 +30,9 @@ impl BodyChecker<'_> {
         // A branch of `None` and one of `T` give `T | None`, as Python's typing joins
         // them (TYP-06).
         let joined = match (&body.ty, &orelse.ty) {
+            // An open type holds either branch, as `Any` expected here does (TYP-23, TYP-25).
+            _ if expected.is_some_and(Type::is_open) => expected.cloned(),
+            (open, _) | (_, open) if open.is_open() => Some(open.clone()),
             (Type::NoneType, other) | (other, Type::NoneType)
                 if !matches!(other, Type::NoneType) =>
             {
@@ -38,6 +40,10 @@ impl BodyChecker<'_> {
             }
             (Type::Optional(_), _) => Some(body.ty.clone()),
             (_, Type::Optional(_)) => Some(orelse.ty.clone()),
+            // Two libraries are any library, `ctypes.CDLL` (FFI-09).
+            (Type::ForeignLibrary(own), Type::ForeignLibrary(other)) if own != other => {
+                Some(Type::ForeignLibrary(None))
+            }
             _ => None,
         };
         let (body, orelse) = match &joined {
@@ -75,9 +81,18 @@ impl BodyChecker<'_> {
 
     /// Returns one branch, checked for the type `expected` when the context expects one.
     fn branch(&mut self, branch: &Expr, expected: Option<&Type>) -> TypedExpr {
+        // A `None` branch joins the other into an optional, so the type a place declares for
+        // what an optional holds is not its own (TYP-06).
+        let none = matches!(
+            branch,
+            Expr::Constant {
+                value: Constant::None,
+                ..
+            }
+        );
         match expected {
-            Some(expected) => self.expression_expecting(branch, Some(expected)),
-            None => self.expression(branch),
+            Some(expected) if !none => self.expression_expecting(branch, Some(expected)),
+            _ => self.expression(branch),
         }
     }
 }

@@ -8,7 +8,7 @@ fn pointer(target: CData) -> CData {
 }
 
 fn array(item: CData, length: u32) -> CData {
-    CData::Array(Box::new(item), length)
+    CData::Array(Box::new(item), Some(length))
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn each_function_of_ctypes_on_objects_is_named_as_ctypes_names_it() {
         let function = CtypesFunction::from_name(name).unwrap();
         assert_eq!(function.name(), name);
     }
-    assert_eq!(CtypesFunction::from_name("cast"), None);
+    assert_eq!(CtypesFunction::from_name("memmove"), None);
 }
 
 #[test]
@@ -135,12 +135,15 @@ fn each_ctypes_name_stands_for_its_c_type_on_64_bit_linux() {
             CType::UInt64,
         ),
         (&["c_char_p"], CType::CharPointer),
+        (&["c_char"], CType::Char),
+        (&["c_wchar"], CType::WideChar),
+        (&["c_wchar_p"], CType::WideCharPointer),
     ] {
         for name in names {
             assert_eq!(CType::from_name(name), Some(ty), "{name}");
         }
     }
-    for name in ["c_char", "c_wchar_p", "c_longdouble", "POINTER", "int"] {
+    for name in ["c_longdouble", "py_object", "POINTER", "int"] {
         assert_eq!(CType::from_name(name), None, "{name}");
     }
     for (name, ty) in [
@@ -166,11 +169,40 @@ fn each_c_type_names_the_arguments_it_takes() {
         (CType::Int16, "an `int`"),
         (CType::Float, "an `int` or a `float`"),
         (CType::Bool, "a value with a truth"),
-        (CType::CharPointer, "`bytes` or `None`"),
+        (
+            CType::CharPointer,
+            "`bytes` or `None`, or an array of or a pointer to `c_char`",
+        ),
         (CType::VoidPointer, "an `int`, `bytes` or `None`"),
+        (
+            CType::Char,
+            "`bytes` of one byte or an `int` in `range(256)`",
+        ),
+        (CType::WideChar, "a `str` of one character"),
+        (
+            CType::WideCharPointer,
+            "a `str`, an `int` address or `None`, or an array of or a pointer to `c_wchar`",
+        ),
     ] {
         assert_eq!(ty.argument_types(), text);
     }
+}
+
+#[test]
+fn ffi_10_a_string_parameter_takes_an_array_of_or_a_pointer_to_its_characters() {
+    let char_class = CData::Scalar(CType::Char);
+    let wide = CData::Scalar(CType::WideChar);
+    let text = CData::Scalar(CType::CharPointer);
+    let wide_text = CData::Scalar(CType::WideCharPointer);
+    let chars = Type::CData(CData::Array(Box::new(char_class.clone()), None));
+    let to_char = Type::CData(CData::Pointer(Box::new(char_class)));
+    let wides = Type::CData(CData::Array(Box::new(wide.clone()), Some(4)));
+    assert!(text.accepts(&chars, false) && text.accepts(&to_char, false));
+    assert!(!text.accepts(&wides, false) && !text.accepts(&chars, true));
+    assert!(wide_text.accepts(&wides, false));
+    assert!(!wide_text.accepts(&Type::CData(wide), false));
+    assert_eq!(CType::CharPointer.character(), Some(CType::Char));
+    assert_eq!(CType::Int32.character(), None);
 }
 
 #[test]
@@ -185,4 +217,34 @@ fn each_c_type_takes_the_values_ctypes_converts() {
     assert!(CType::VoidPointer.accepts(&Type::NoneType));
     assert_eq!(CType::CharPointer.result_type(), optional_bytes);
     assert_eq!(CType::UInt64.result_type(), Type::Int);
+}
+
+#[test]
+fn ffi_11_an_object_of_a_derived_structure_may_stand_where_its_base_is() {
+    let int = CData::Scalar(CType::Int32);
+    let base = std::sync::Arc::new(super::StructureClass::new(
+        0,
+        "Point",
+        "__main__",
+        vec![("x".to_owned(), int.clone())],
+    ));
+    let derived = std::sync::Arc::new(super::StructureClass::declared(
+        (1, "Point3", "__main__"),
+        false,
+        Some(std::sync::Arc::clone(&base)),
+        (super::LayoutOptions::default(), Vec::new()),
+    ));
+    let (base, derived) = (CData::Structure(base), CData::Structure(derived));
+    assert!(base.may_be(&derived) && !derived.may_be(&base));
+    let three = CData::Array(Box::new(int.clone()), Some(3));
+    let four = CData::Array(Box::new(int.clone()), Some(4));
+    let some = CData::Array(Box::new(int.clone()), None);
+    let doubles = CData::Array(Box::new(CData::Scalar(CType::Double)), None);
+    assert!(!three.may_be(&four) && three.may_be(&some) && some.may_be(&three));
+    assert!(!some.may_be(&doubles));
+    let to_base = CData::Pointer(Box::new(base.clone()));
+    assert!(to_base.accepts(&Type::CData(derived.clone()), true));
+    assert!(CData::Pointer(Box::new(int.clone())).accepts(&Type::CData(int.clone()), true));
+    assert!(!CData::Pointer(Box::new(int)).accepts(&Type::CData(derived.clone()), true));
+    assert!(base.accepts(&Type::CData(derived), false));
 }

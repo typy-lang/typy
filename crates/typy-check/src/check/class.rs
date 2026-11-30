@@ -18,6 +18,8 @@ use crate::exception::{BuiltinException, ExceptionClass};
 use crate::typed::{ClassId, FunctionId, FunctionSignature, SignatureParameter};
 use crate::types::{Type, TypeObjectOf};
 
+mod class_method_override;
+
 /// An attribute of a class: declared in the class body, or assigned in `__init__`, whose
 /// check gives it its type.
 #[derive(Clone, Debug)]
@@ -47,6 +49,9 @@ pub(crate) struct ClassInfo {
     /// The class variables the class body gives a value, each held as the module variable
     /// `Class.name` (CLS-11, ADR-0024).
     pub(crate) class_variables: Vec<String>,
+    /// The class variables a protocol declares without a value, each with its type, which a
+    /// class that satisfies the protocol holds (GEN-17).
+    pub(crate) class_variable_members: Vec<(String, Type)>,
     /// The copies of the class methods the class has, each by its name (ADR-0025).
     pub(crate) class_methods: Vec<(String, FunctionId)>,
     /// The copy each class method of the class is made from, by its name: the one of the
@@ -60,16 +65,27 @@ pub(crate) struct ClassInfo {
     /// The properties the class defines, each a getter among the methods, and its setter, when
     /// it has one, as the method `name.setter` (CLS-06).
     pub(crate) properties: Vec<String>,
-    /// The positions of the class's own attributes the class body gives a default, each held
-    /// as the module variable `Class.name`.
     /// Each method that overrides one held otherwise in a base, by its name, with the base
     /// method and itself, which a call through the base reaches through an adapter (CLS-04).
     pub(crate) adapted: Vec<(String, FunctionId, FunctionId)>,
+    /// The class methods the class defines again held otherwise than its base's, by name,
+    /// whose bridges a call through the base's bridge reaches through an adapter (CLS-52).
+    pub(crate) adapted_class_methods: Vec<String>,
     /// The adapter of each such method, by its name.
     pub(crate) adapters: Vec<(String, FunctionId)>,
+    /// Each generic method that overrides a method without type parameters, by its name,
+    /// with the types the base method's signature gives its type parameters; the copy for
+    /// them takes the base method's place in the method table (GEN-16).
+    pub(crate) solved_overrides: Vec<(String, Vec<Type>)>,
+    /// Each method that overrides a generic one and is fitted to each copy of it when the
+    /// copy is made, by its name: one held otherwise, one with other type parameters, and one
+    /// of or under a generic class (GEN-16).
+    pub(crate) per_copy_overrides: Vec<(String, Span)>,
     /// The bridge of each static method of the class's own, by its name: a method that takes
     /// the instance first, which the method table holds in the static method's place (CLS-06).
     pub(crate) static_bridges: Vec<(String, FunctionId)>,
+    /// The positions of the class's own attributes the class body gives a default, each held
+    /// as the module variable `Class.name`.
     pub(crate) defaults: Vec<usize>,
     /// Why the fields of the class's instances are assigned only by the `__init__` written
     /// for it, when they are: a frozen dataclass (CLS-05) or a named tuple (CLS-27).
@@ -95,6 +111,9 @@ pub(crate) struct ClassInfo {
     /// The class's own abstract methods that take the instance and whose bodies give no
     /// value, so no call runs them directly (CLS-45).
     pub(crate) empty_abstract: Vec<String>,
+    /// The keys of a class derived from `typing.TypedDict`, its bases' first, or `None` for
+    /// any other class (TYP-32).
+    pub(crate) typed_keys: Option<Vec<crate::TypedKey>>,
     pub(crate) span: Span,
 }
 
@@ -135,6 +154,8 @@ pub(super) struct ClassStatement<'tree> {
     pub(super) id: ClassId,
     pub(super) name: &'tree Identifier,
     pub(super) base: Option<&'tree Expr>,
+    /// The keyword arguments of the class, such as `total=False` of a `TypedDict` class.
+    pub(super) keywords: &'tree [typy_source::syntax::Keyword],
     pub(super) body: &'tree [Stmt],
     /// The type parameters of a generic class (GEN-01).
     pub(super) type_parameters: &'tree [typy_source::syntax::TypeParameter],
@@ -153,6 +174,7 @@ pub(super) fn collect_classes<'tree>(
         let Stmt::ClassDef {
             name,
             bases,
+            keywords,
             body,
             type_parameters,
             span,
@@ -169,6 +191,7 @@ pub(super) fn collect_classes<'tree>(
             id: ClassId(u32::try_from(first + classes.len()).unwrap_or(u32::MAX)),
             name,
             base: bases.first(),
+            keywords,
             body,
             type_parameters,
             span: *span,
@@ -204,6 +227,14 @@ pub(super) fn class_types(
         let protocol = class
             .base
             .is_some_and(|base| is_protocol(base, scope.names, scope.standard));
+        // A class derived from `typing.TypedDict` makes dicts (TYP-32).
+        if class
+            .base
+            .is_some_and(|base| super::typed_dict::is_typed_dict(base, scope.names, scope.standard))
+        {
+            found.insert(class.id, Type::typed_dict(class.id, name, Vec::new()));
+            continue;
+        }
         let ty = class
             .base
             .filter(|_| !protocol)
@@ -215,31 +246,24 @@ pub(super) fn class_types(
                     ..InstanceClass::root(class.id, name)
                 })
             });
-        if !class.type_parameters.is_empty() {
-            refuse_generic_kind(class, &ty, diagnostics);
+        // `total` is a keyword of a `TypedDict` class only; CPython raises `TypeError` for any
+        // other class's (TYP-32).
+        if let Some(keyword) = class.keywords.first()
+            && !matches!(ty, Type::TypedDict(_))
+        {
+            diagnostics.push(
+                Diagnostic::new(
+                    DiagnosticCode::error(404),
+                    keyword.span,
+                    "`total` is a keyword of a `TypedDict` class only: CPython raises `TypeError` \
+                     for any other class",
+                )
+                .with_rule(RuleId::TYP_32),
+            );
         }
         found.insert(class.id, ty);
     }
     found
-}
-
-/// Reports a generic class that is an exception class or a protocol, whose copies would need
-/// exception objects or protocol checks of their own (GEN-12, GEN-13).
-fn refuse_generic_kind(class: &ClassStatement<'_>, ty: &Type, diagnostics: &mut Diagnostics) {
-    let name = &class.name.name;
-    let (what, rule) = match ty {
-        Type::Exception(_) => ("a generic exception class", RuleId::GEN_12),
-        Type::Instance(instance) if instance.protocol => ("a generic protocol", RuleId::GEN_13),
-        _ => return,
-    };
-    diagnostics.push(
-        Diagnostic::new(
-            DiagnosticCode::error(201),
-            class.name.span,
-            format!("`{name}` is {what}, which is planned for TyPy 0.13 ({rule})"),
-        )
-        .with_rule(rule),
-    );
 }
 
 /// Returns the type of the instances of a class with a base other than `object`, or `None`
@@ -311,6 +335,12 @@ fn derived_type(
         return None;
     }
     match found.get(&base_id).or_else(|| scope.known.get(&base_id))? {
+        // A class derived from a `TypedDict` class is one too, with its keys (TYP-32).
+        Type::TypedDict(parent) => {
+            let mut ancestors = vec![parent.id];
+            ancestors.extend(parent.ancestors.iter().copied());
+            Some(Type::typed_dict(class.id, name, ancestors))
+        }
         Type::Exception(ExceptionClass::Class(parent)) => {
             let mut chain = vec![(base_id, parent.name.clone())];
             chain.extend(parent.ancestors.iter().cloned());
@@ -320,23 +350,6 @@ fn derived_type(
                 chain,
                 parent.builtin,
             )))
-        }
-        // A class satisfies a protocol by its members; naming the protocol as its base
-        // would also inherit the protocol's methods (GEN-17).
-        Type::Instance(parent) if parent.protocol => {
-            diagnostics.push(
-                Diagnostic::new(
-                    DiagnosticCode::error(201),
-                    span,
-                    format!(
-                        "a class derived from the protocol `{written}` is planned for TyPy 0.13 \
-                         (GEN-17)"
-                    ),
-                )
-                .with_rule(RuleId::GEN_17)
-                .with_help("leave the protocol out: a class with its members satisfies it"),
-            );
-            None
         }
         Type::Instance(parent) => {
             let mut ancestors = vec![(base_id, parent.name.clone())];
@@ -348,6 +361,7 @@ fn derived_type(
                 operators: Operators::of(method_names(class.body), parent.operators),
                 generic: None,
                 protocol: false,
+                builtin: parent.builtin.clone(),
             }))
         }
         _ => None,
@@ -360,6 +374,84 @@ pub(super) fn method_names(body: &[Stmt]) -> impl Iterator<Item = &str> {
         Stmt::FunctionDef { name, .. } => Some(name.name.as_str()),
         _ => None,
     })
+}
+
+/// Returns the operator methods of the class whose instances are `instance`.
+fn instance_operators(instance: &Type) -> Operators {
+    match instance {
+        Type::Instance(class) => class.operators,
+        _ => Operators::default(),
+    }
+}
+
+/// Returns the built-in `dict` or `list` a class whose instances are `instance` derives from.
+fn built_in_base(instance: &Type) -> Option<&Type> {
+    match instance {
+        Type::Instance(class) => class.builtin.as_deref(),
+        _ => None,
+    }
+}
+
+/// The methods that read or write the items of a `dict` or a `list`, which typed code runs as
+/// the built-in's wherever an instance of a class derived from it is held (ADR-0145).
+const ITEM_METHODS: [&str; 6] = [
+    "__getitem__",
+    "__setitem__",
+    "__iter__",
+    "__len__",
+    "__contains__",
+    "__bool__",
+];
+
+/// Returns E0201 for a method of a class derived from `built_in`, `dict` or `list`, that
+/// defines one of the methods that read or write its items again, or `__eq__` without
+/// `__ne__`, whose `!=` CPython compares as the built-in (CLS-49, ADR-0145).
+fn refused_override(
+    name: &Identifier,
+    built_in: &Type,
+    operators: Operators,
+) -> Option<Diagnostic> {
+    let container = if matches!(built_in, Type::Dict(..)) {
+        "dict"
+    } else {
+        "list"
+    };
+    let text = name.name.as_str();
+    if text == "__eq__" && !operators.differs() {
+        return Some(
+            Diagnostic::new(
+                DiagnosticCode::error(201),
+                name.span,
+                format!(
+                    "a class derived from `{container}` defining `__eq__` without `__ne__` is \
+                     planned for TyPy 1.0 (CLS-58)"
+                ),
+            )
+            .with_rule(RuleId::CLS_58)
+            .with_help(format!(
+                "define `__ne__` too; CPython's `!=` of such a class compares as the \
+                 `{container}` does, not through `__eq__`"
+            )),
+        );
+    }
+    if !ITEM_METHODS.contains(&text) {
+        return None;
+    }
+    Some(
+        Diagnostic::new(
+            DiagnosticCode::error(201),
+            name.span,
+            format!(
+                "a class derived from `{container}` defining `{text}` again is planned for \
+                 TyPy 1.0 (CLS-58)"
+            ),
+        )
+        .with_rule(RuleId::CLS_58)
+        .with_help(format!(
+            "typed code reads and writes the items of a `{container}` as the built-in does; \
+             give the method another name"
+        )),
+    )
 }
 
 /// Returns the error for a base other than `object`, an exception class or a class of the
@@ -378,7 +470,7 @@ pub(super) fn unsupported_base(span: Span) -> Diagnostic {
 /// `__iter__` and `__next__` (CST-08) and `__enter__` and `__exit__` (CST-05). Any other name that starts and ends with two
 /// underscores changes how Python treats the instances, and waits for the operator methods of
 /// 0.4 (CLS-07).
-const SPECIAL_METHODS: [&str; 63] = [
+const SPECIAL_METHODS: [&str; 75] = [
     "__init__",
     "__str__",
     "__repr__",
@@ -442,6 +534,22 @@ const SPECIAL_METHODS: [&str; 63] = [
     "__iand__",
     "__ior__",
     "__ixor__",
+    // The numeric conversions and rounding, which `float()`, `int()`, `round()`, `math` and
+    // `divmod()` call, and `__format__`, which formatting calls (CLS-50).
+    "__float__",
+    "__int__",
+    "__round__",
+    "__floor__",
+    "__ceil__",
+    "__trunc__",
+    "__divmod__",
+    "__rdivmod__",
+    "__format__",
+    // The path of an object, which `os.fspath`, `os.path` and `open` call (CLS-53).
+    "__fspath__",
+    // A class's own copies, which `copy.copy` and `copy.deepcopy` call (LIB-33).
+    "__copy__",
+    "__deepcopy__",
 ];
 
 /// The classes a module's class bodies may name: each by its name, the type of each one's
@@ -488,12 +596,13 @@ pub(super) fn collect_members<'tree>(
         let scope = class_scope(known, names, floor_defers, class.id, &in_scope);
         let first_method = methods.len();
         let instance = class_instance(known, class);
-        let classes = Classes {
-            earlier: known.earlier,
-            local: &infos,
-            copies: known.copies,
-        };
+        let classes = Classes::of(known, &infos);
         let mut info = new_info(class, &instance, classes);
+        if let Type::TypedDict(_) = &instance {
+            let read = (known, &scope, classes, names);
+            infos.push(typed_info(class, info, read, diagnostics));
+            continue;
+        }
         let owner = Owner {
             id: class.id,
             instance,
@@ -504,17 +613,18 @@ pub(super) fn collect_members<'tree>(
         for statement in class.body {
             match (statement, FunctionParts::of(statement)) {
                 (Stmt::AnnAssign { .. } | Stmt::Assign { .. } | Stmt::TypeAlias { .. }, _) => {
-                    class_body_name(statement, &mut info, &scope, names, diagnostics);
+                    let target = (&mut info, &owner.instance);
+                    class_body_name(statement, target, &scope, names, diagnostics);
                 }
                 (_, Some(parts)) => {
                     let name = &parts.name.name;
                     let kind = parts.method_kind();
-                    let registered = registered_name(&kind, name);
-                    if let Some(refused) = refused_method(&parts, &kind, &registered, &info)
-                        .or_else(|| super::protocol::refused_member(&owner.instance, &kind, &parts))
-                    {
+                    if let Some(refused) = refused_method(&parts, &info, &owner.instance) {
                         diagnostics.push(refused);
                         continue;
+                    }
+                    if is_protocol_class(&owner.instance) {
+                        note_protocol_member(&mut info, &parts);
                     }
                     if kind == MethodKind::Class {
                         own_class_methods.push(statement);
@@ -557,7 +667,8 @@ pub(super) fn collect_members<'tree>(
                         diagnostics,
                     );
                     check_special_method(&method, parts.name, diagnostics);
-                    overloads.extend(method_overloads(id, read, parts.name, diagnostics));
+                    let made = (id, kind == MethodKind::Static);
+                    overloads.extend(method_overloads(made, read, parts.name, diagnostics));
                     methods.push(method);
                 }
                 _ => {}
@@ -569,20 +680,27 @@ pub(super) fn collect_members<'tree>(
             first_function,
             first_method,
         );
-        let at = (known, &scope, &owner, class.name.span);
-        finish_class(&mut info, at, copies, made, diagnostics);
+        let at = (known, classes, &scope, class.name.span, stubs);
+        finish_class(&mut info, at, &mut overloads, copies, made, diagnostics);
         infos.push(info);
     }
     copies.end_module(known.ids, names);
     (infos, methods, overloads)
 }
 
-/// Adds the copies of a class's own class methods to `methods`, then reports names its
-/// members give twice, checks its values against a protocol it is, and finishes a generic
+/// Adds the copies of a class's own class methods to `methods` and checks those that
+/// override a base's, then reports names its members give twice, and finishes a generic
 /// class's methods.
 fn finish_class<'tree>(
     info: &mut ClassInfo,
-    (known, scope, owner, name): (&KnownClasses<'_>, &AnnotationScope<'_>, &Owner, Span),
+    (known, classes, scope, name, stubs): (
+        &KnownClasses<'_>,
+        Classes<'_>,
+        &AnnotationScope<'_>,
+        Span,
+        &super::overloads::Overloads,
+    ),
+    overloads: &mut super::overloads::Overloaded,
     copies: &mut ClassMethodCopies<'tree>,
     (own_class_methods, methods, first_function, first_method): (
         &[&'tree Stmt],
@@ -595,6 +713,7 @@ fn finish_class<'tree>(
     let mut collected = Collected {
         methods: &mut *methods,
         first_function,
+        overloads: (stubs, overloads),
     };
     copies.make(
         own_class_methods,
@@ -603,8 +722,20 @@ fn finish_class<'tree>(
         &mut collected,
         diagnostics,
     );
+    let signatures = Signatures {
+        earlier: known.signatures,
+        local: methods,
+        first_function,
+        generics: known.generics,
+    };
+    class_method_override::note_class_method_overrides(
+        info,
+        classes,
+        signatures,
+        own_class_methods,
+        diagnostics,
+    );
     report_name_conflicts(info, name, diagnostics);
-    super::protocol::check_values(&owner.instance, info, name, diagnostics);
     finish_generic_class(info, &mut methods[first_method..], known.copies);
 }
 
@@ -626,9 +757,18 @@ fn note_override(
     };
     match check_override(info, classes, signatures, (method, is_static), name) {
         Err(diagnostic) => diagnostics.push(*diagnostic),
-        // A call through the base reaches the override through an adapter.
-        Ok(Some(base)) => info.adapted.push((name.name.clone(), base, id)),
-        Ok(None) => {}
+        Ok(checked) => {
+            // A call through the base reaches the override through an adapter.
+            if let Some(base) = checked.adapted {
+                info.adapted.push((name.name.clone(), base, id));
+            }
+            if let Some(arguments) = checked.solved {
+                info.solved_overrides.push((name.name.clone(), arguments));
+            }
+            if checked.per_copy {
+                info.per_copy_overrides.push((name.name.clone(), name.span));
+            }
+        }
     }
 }
 
@@ -643,11 +783,11 @@ type MethodScope<'scope> = (
     &'scope str,
 );
 
-/// Returns the signatures of a method's overloads by its ID, or nothing after reporting
-/// overloads in a generic or a protocol class, which TyPy gives in 0.13 (TYP-29, TYP-35).
+/// Returns the signatures of a method's overloads by its ID; in a generic class they name
+/// its type parameters, which each copy replaces (TYP-29, TYP-35).
 fn method_overloads(
-    id: FunctionId,
-    (owner, scope, generic, overloads, class): MethodScope<'_>,
+    (id, is_static): (FunctionId, bool),
+    (owner, scope, _, overloads, class): MethodScope<'_>,
     name: &Identifier,
     diagnostics: &mut Diagnostics,
 ) -> Option<(FunctionId, Vec<FunctionSignature>)> {
@@ -655,28 +795,20 @@ fn method_overloads(
     if stubs.is_empty() {
         return None;
     }
-    if generic {
-        diagnostics.push(overload_in_generic_class(name));
-        return None;
-    }
-    let signatures = super::definition::overload_signatures(stubs, Some(owner), scope, diagnostics);
+    // A static method's overloads take no instance (TYP-35).
+    let owner = Owner {
+        id: owner.id,
+        instance: owner.instance.clone(),
+        takes_instance: !is_static,
+    };
+    let signatures =
+        super::definition::overload_signatures(stubs, Some(&owner), scope, diagnostics);
     Some((id, signatures))
 }
 
 /// Returns whether the instances of a class are a protocol's.
 fn is_protocol_class(instance: &Type) -> bool {
     super::protocol::is_protocol(instance)
-}
-
-/// Returns E0201 for the overloads of a method of a generic or a protocol class, which TyPy
-/// gives in 0.13 (TYP-35).
-fn overload_in_generic_class(name: &Identifier) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        name.span,
-        "`@overload` in a generic or a protocol class is planned for TyPy 0.13 (TYP-35)",
-    )
-    .with_rule(RuleId::TYP_35)
 }
 
 /// Returns the type of a class's instances, as the class types gave it.
@@ -699,6 +831,15 @@ struct Classes<'infos> {
 }
 
 impl<'infos> Classes<'infos> {
+    /// Returns the classes collected before the module's and `local`, its own so far.
+    fn of(known: &KnownClasses<'infos>, local: &'infos [ClassInfo]) -> Self {
+        Self {
+            earlier: known.earlier,
+            local,
+            copies: known.copies,
+        }
+    }
+
     /// Returns a class collected before, or for a copy of a generic class the generic class,
     /// whose members the copy has; a base is defined before the class, so it is one.
     fn get(self, class: ClassId) -> Option<&'infos ClassInfo> {
@@ -784,6 +925,7 @@ fn new_info(class: &ClassStatement<'_>, instance: &Type, classes: Classes<'_>) -
         inferred_methods: Vec::new(),
         init: None,
         class_variables: Vec::new(),
+        class_variable_members: Vec::new(),
         class_methods: Vec::new(),
         class_method_origins: Vec::new(),
         static_methods: Vec::new(),
@@ -791,7 +933,10 @@ fn new_info(class: &ClassStatement<'_>, instance: &Type, classes: Classes<'_>) -
         properties: Vec::new(),
         defaults: Vec::new(),
         adapted: Vec::new(),
+        adapted_class_methods: Vec::new(),
         adapters: Vec::new(),
+        solved_overrides: Vec::new(),
+        per_copy_overrides: Vec::new(),
         static_bridges: Vec::new(),
         frozen: None,
         generated_init: false,
@@ -801,8 +946,73 @@ fn new_info(class: &ClassStatement<'_>, instance: &Type, classes: Classes<'_>) -
         abstract_base: false,
         abstract_methods: Vec::new(),
         empty_abstract: Vec::new(),
+        typed_keys: None,
         span: class.span,
     }
+}
+
+/// Returns the information of a `TypedDict` class, which has keys, its base's and then its
+/// own, and no members (TYP-32).
+fn typed_info(
+    class: &ClassStatement<'_>,
+    mut info: ClassInfo,
+    (known, scope, classes, names): (
+        &KnownClasses<'_>,
+        &AnnotationScope<'_>,
+        Classes<'_>,
+        &crate::check::ImportedNames,
+    ),
+    diagnostics: &mut Diagnostics,
+) -> ClassInfo {
+    let base = typed_base_keys(class, known.ids, scope, classes);
+    info.typed_keys = Some(super::typed_dict::read_keys(
+        class,
+        base,
+        (scope, names),
+        diagnostics,
+    ));
+    info
+}
+
+/// Returns the keys of the `TypedDict` class a `TypedDict` class derives from, named alone or
+/// through its module, or none for `typing.TypedDict` itself (TYP-32).
+fn typed_base_keys(
+    class: &ClassStatement<'_>,
+    ids: &BTreeMap<String, ClassId>,
+    scope: &AnnotationScope<'_>,
+    classes: Classes<'_>,
+) -> Vec<crate::TypedKey> {
+    let base = match class.base {
+        Some(Expr::Name { id, .. }) => ids.get(id).copied(),
+        Some(Expr::Attribute {
+            value, attribute, ..
+        }) => match value.as_ref() {
+            Expr::Name { id, .. } => scope
+                .modules
+                .get(id)
+                .and_then(|module| module.get(&attribute.name))
+                .copied(),
+            _ => None,
+        },
+        _ => None,
+    };
+    base.and_then(|base| classes.get(base))
+        .and_then(|info| info.typed_keys.clone())
+        .unwrap_or_default()
+}
+
+/// Returns the type parameters an annotation in the body of the class whose instances are
+/// `instance` may name: the class's own, and `Self` in a class other than a protocol, the
+/// class an attribute is read through (TYP-36).
+fn body_parameters(in_scope: &BTreeMap<String, Type>, instance: &Type) -> BTreeMap<String, Type> {
+    let mut parameters = in_scope.clone();
+    if !super::protocol::is_protocol(instance) {
+        parameters.insert(
+            crate::self_type::SELF_PARAMETER.to_owned(),
+            Type::self_of(instance.clone()),
+        );
+    }
+    parameters
 }
 
 /// Returns the classes an annotation in a class body may name; the class's own name is bound
@@ -824,6 +1034,7 @@ fn class_scope<'known>(
         copies: known.copies,
         names: &names.names,
         standard: &names.standard,
+        structures: &names.structures,
         bound: if floor_defers { u32::MAX } else { class.0 },
     }
 }
@@ -875,7 +1086,18 @@ fn note_init(
 struct Collected<'methods, 'tree> {
     methods: &'methods mut Vec<Definition<'tree>>,
     first_function: usize,
+    /// The module's overloads, and the signatures read for the class methods that have them
+    /// (TYP-35).
+    overloads: (
+        &'methods super::overloads::Overloads,
+        &'methods mut super::overloads::Overloaded,
+    ),
 }
+
+/// A class method a class has: its `def`, the copy of the class that defines it, that class's
+/// module, and the types the parameters of a generic class it comes through stand for
+/// (GEN-15).
+type Inherited<'tree> = (&'tree Stmt, FunctionId, String, Vec<(String, Type)>);
 
 /// The class methods each class of the program has, its own and those it inherits, each with
 /// the copy of the class that defines it and that class's module; and the names each module
@@ -883,7 +1105,7 @@ struct Collected<'methods, 'tree> {
 /// (ADR-0025, ADR-0037).
 #[derive(Default)]
 pub(crate) struct ClassMethodCopies<'tree> {
-    by_class: BTreeMap<ClassId, Vec<(&'tree Stmt, FunctionId, String)>>,
+    by_class: BTreeMap<ClassId, Vec<Inherited<'tree>>>,
     names: BTreeMap<String, (BTreeMap<String, ClassId>, crate::check::ImportedNames)>,
     module: String,
 }
@@ -917,24 +1139,7 @@ impl<'tree> ClassMethodCopies<'tree> {
         collected: &mut Collected<'_, 'tree>,
         diagnostics: &mut Diagnostics,
     ) {
-        let name_of = |statement: &Stmt| match statement {
-            Stmt::FunctionDef { name, .. } => name.name.clone(),
-            _ => String::new(),
-        };
-        let own_names: Vec<String> = own.iter().map(|statement| name_of(statement)).collect();
-        let mut visible: Vec<(&'tree Stmt, Option<FunctionId>, String)> = own
-            .iter()
-            .map(|statement| (*statement, None, self.module.clone()))
-            .collect();
-        self.refuse_through_copy(info, known, diagnostics);
-        if let Some(inherited) = info.base.and_then(|base| self.by_class.get(&base)) {
-            visible.extend(
-                inherited
-                    .iter()
-                    .filter(|(statement, _, _)| !own_names.contains(&name_of(statement)))
-                    .map(|(statement, origin, module)| (*statement, Some(*origin), module.clone())),
-            );
-        }
+        let visible = self.visible(own, info.base, known);
         let class_object = match &info.exception {
             Some(exception) => TypeObjectOf::Exception(exception.clone()),
             None => TypeObjectOf::Instance(info.id, info.name.clone()),
@@ -946,11 +1151,19 @@ impl<'tree> ClassMethodCopies<'tree> {
         };
         let mut made = Vec::new();
         // Each statement is a `def`, since only methods are copied.
-        for (statement, parts, origin, module) in
+        for (statement, parts, origin, module, arguments) in
             visible
                 .into_iter()
-                .filter_map(|(statement, origin, module)| {
-                    Some((statement, FunctionParts::of(statement)?, origin, module))
+                .filter_map(|(statement, origin, module, arguments)| {
+                    // A class's own `def` has no copy it is made from.
+                    let origin = (origin != FunctionId(u32::MAX)).then_some(origin);
+                    Some((
+                        statement,
+                        FunctionParts::of(statement)?,
+                        origin,
+                        module,
+                        arguments,
+                    ))
                 })
         {
             let id = FunctionId(
@@ -976,6 +1189,7 @@ impl<'tree> ClassMethodCopies<'tree> {
                     imported_aliases: &names.aliases,
                     names: &names.names,
                     standard: &names.standard,
+                    structures: &names.structures,
                     bound: u32::MAX,
                     ..class_scope(known, names, true, info.id, scope.parameters)
                 },
@@ -984,7 +1198,6 @@ impl<'tree> ClassMethodCopies<'tree> {
             // A copy of a class method is its class's own, so `Self` is that class (TYP-30).
             let mut with_self = read_in.parameters.clone();
             if let Some(instance) = known.instances.get(&info.id)
-                && read_in.parameters.is_empty()
                 && !super::protocol::is_protocol(instance)
             {
                 with_self.insert(
@@ -992,61 +1205,108 @@ impl<'tree> ClassMethodCopies<'tree> {
                     instance.clone(),
                 );
             }
+            with_self.extend(arguments.iter().cloned());
             let read_in = AnnotationScope {
                 parameters: &with_self,
                 ..read_in
             };
             let mut method = class_method_definition(&parts, &owner, &read_in, sink);
+            // A class's own class method with overloads takes them; a copy in a derived class
+            // reads them through the class method it is made from (TYP-35).
+            let written = collected
+                .overloads
+                .0
+                .of_method(&info.name, &parts.name.name);
+            if origin.is_none() && !written.is_empty() {
+                let signatures =
+                    super::definition::overload_signatures(written, Some(&owner), &read_in, sink);
+                collected.overloads.1.push((id, signatures));
+            }
+            method.type_arguments.clone_from(&arguments);
             if !method.type_parameters.is_empty() {
                 info.generic_methods.push(parts.name.name.clone());
             }
             method.home = home;
             // A parameter that names a protocol makes the copy generic, as its own type
             // parameters do (GEN-09).
-            super::protocol::protocol_parameters(&mut method, false, sink);
+            super::protocol::protocol_parameters(&mut method, false);
             method.qualified_name = format!("{}.{}", info.name, parts.name.name);
             method.copy_of = origin;
             info.class_methods.push((parts.name.name.clone(), id));
             info.class_method_origins
                 .push((parts.name.name.clone(), origin.unwrap_or(id)));
-            made.push((statement, origin.unwrap_or(id), module));
+            made.push((statement, origin.unwrap_or(id), module, arguments));
             collected.methods.push(method);
         }
         self.by_class.insert(info.id, made);
     }
 }
 
-impl ClassMethodCopies<'_> {
-    /// Reports a class derived from a copy of a generic class with class methods: the copy
-    /// has no class methods of its own here, and the generic class's would need its type
-    /// arguments (GEN-15).
-    fn refuse_through_copy(
+impl<'tree> ClassMethodCopies<'tree> {
+    /// Returns the class methods a class has: its own `def`s, then each one its base has
+    /// that it does not define again; through a copy of a generic class, the generic class's,
+    /// its type parameters standing for the copy's arguments (GEN-15). A class's own `def`
+    /// takes `FunctionId(u32::MAX)` as the copy it is made from, since it is made from none.
+    fn visible(
         &self,
-        info: &ClassInfo,
+        own: &[&'tree Stmt],
+        base: Option<ClassId>,
         known: &KnownClasses<'_>,
-        diagnostics: &mut Diagnostics,
-    ) {
-        let through_copy = info
-            .base
-            .and_then(|base| Some(known.copies.borrow().copy(base)?.root));
-        let has_class_methods = through_copy
-            .and_then(|root| self.by_class.get(&root))
-            .is_some_and(|made| !made.is_empty());
-        if has_class_methods {
-            diagnostics.push(
-                Diagnostic::new(
-                    DiagnosticCode::error(201),
-                    info.span,
-                    format!(
-                        "`{}` derives from a copy of a generic class with class methods, which it \
-                         inherits from TyPy 0.13 (GEN-15)",
-                        info.name
-                    ),
+    ) -> Vec<Inherited<'tree>> {
+        let name_of = |statement: &Stmt| match statement {
+            Stmt::FunctionDef { name, .. } => name.name.clone(),
+            _ => String::new(),
+        };
+        let own_names: Vec<String> = own.iter().map(|statement| name_of(statement)).collect();
+        let mut visible: Vec<Inherited<'tree>> = own
+            .iter()
+            .map(|statement| {
+                (
+                    *statement,
+                    FunctionId(u32::MAX),
+                    self.module.clone(),
+                    Vec::new(),
                 )
-                .with_rule(RuleId::GEN_15),
+            })
+            .collect();
+        let (from, through) = through_copy(base, known);
+        if let Some(inherited) = from.and_then(|base| self.by_class.get(&base)) {
+            visible.extend(
+                inherited
+                    .iter()
+                    .filter(|(statement, ..)| !own_names.contains(&name_of(statement)))
+                    .map(|(statement, origin, module, arguments)| {
+                        let mut arguments = arguments.clone();
+                        arguments.extend(through.iter().cloned());
+                        (*statement, *origin, module.clone(), arguments)
+                    }),
             );
         }
+        visible
     }
+}
+
+/// Returns the class whose class methods a class with the base `base` inherits, and, when
+/// the base is a copy of a generic class, the generic class with the copy's arguments for its
+/// type parameters (GEN-15).
+fn through_copy(
+    base: Option<ClassId>,
+    known: &KnownClasses<'_>,
+) -> (Option<ClassId>, Vec<(String, Type)>) {
+    let Some(base) = base else {
+        return (None, Vec::new());
+    };
+    let copies = known.copies.borrow();
+    let Some(copy) = copies.copy(base) else {
+        return (Some(base), Vec::new());
+    };
+    let arguments = copies.roots[&copy.root]
+        .parameters
+        .iter()
+        .map(|parameter| parameter.name.clone())
+        .zip(copy.arguments.iter().cloned())
+        .collect();
+    (Some(copy.root), arguments)
 }
 
 /// Returns the definition of a class method for one class, read in `scope` with its own type
@@ -1072,62 +1332,6 @@ fn class_method_definition<'tree>(
     let mut method = definition(parts, (Some(owner), false), &method_scope, diagnostics);
     method.type_parameters = type_parameters;
     method
-}
-
-/// Reports a method whose result is `TypeGuard[T]` or `TypeIs[T]`, which TyPy gives in 0.13
-/// (TYP-37), and gives it a `bool` result.
-fn refuse_method_guard(
-    method: &mut Definition<'_>,
-    name: &Identifier,
-    diagnostics: &mut Diagnostics,
-) {
-    let Type::Guard(guard) = &method.signature.returns else {
-        return;
-    };
-    diagnostics.push(
-        Diagnostic::new(
-            DiagnosticCode::error(201),
-            name.span,
-            format!(
-                "a method whose result is `{}` is planned for TyPy 0.13 (TYP-37)",
-                guard.kind.name()
-            ),
-        )
-        .with_rule(RuleId::TYP_37),
-    );
-    method.signature.returns = Type::Bool;
-}
-
-/// Reports `Self` inside another type in a method's parameters or result, such as
-/// `list[Self]`, which TyPy gives in 0.13 (TYP-36), and gives that parameter or result the
-/// error type.
-fn refuse_nested_self(
-    method: &mut Definition<'_>,
-    name: &Identifier,
-    diagnostics: &mut Diagnostics,
-) {
-    let mut nested = false;
-    for parameter in &mut method.signature.parameters {
-        if parameter.ty.has_nested_self() {
-            parameter.ty = Type::Error;
-            nested = true;
-        }
-    }
-    if method.signature.returns.has_nested_self() {
-        method.signature.returns = Type::Error;
-        nested = true;
-    }
-    if nested {
-        diagnostics.push(
-            Diagnostic::new(
-                DiagnosticCode::error(201),
-                name.span,
-                "`Self` inside another type, such as `list[Self]`, is planned for TyPy 0.13 \
-                 (TYP-36)",
-            )
-            .with_rule(RuleId::TYP_36),
-        );
-    }
 }
 
 /// Widens the return type of a method that may return `NotImplemented`, as the scan of the
@@ -1157,6 +1361,16 @@ fn give_way(
         );
     }
     method.signature.returns = Type::union(vec![declared, Type::NotImplemented]);
+}
+
+/// Notes a protocol's member whose body is trivial as abstract: a class derived from the
+/// protocol defines it itself, as PEP 544 type checkers read it (GEN-17).
+fn note_protocol_member(info: &mut ClassInfo, parts: &FunctionParts<'_>) {
+    let name = &parts.name.name;
+    if super::is_trivial_body(parts.body) && !info.abstract_methods.contains(name) {
+        info.abstract_base = true;
+        info.abstract_methods.push(name.clone());
+    }
 }
 
 /// Returns the name a method is held under: its own, or `name.setter` for the setter of the
@@ -1215,12 +1429,10 @@ fn method_definition<'tree>(
         && !special
         && in_scope.is_empty()
         && !super::protocol::is_protocol(&owner.instance);
-    // `Self` in an instance method of a class that is neither generic nor a protocol is the
-    // class the method is called through (TYP-30).
-    if *kind == MethodKind::Instance
-        && in_scope.is_empty()
-        && !super::protocol::is_protocol(&owner.instance)
-    {
+    // `Self` in a method, a static method among them, is the class the method is called
+    // through (TYP-30, TYP-36), and in a protocol the class that satisfies it; a class
+    // method's copies are each their own class's.
+    if *kind != MethodKind::Class {
         in_scope.insert(
             crate::self_type::SELF_PARAMETER.to_owned(),
             Type::self_of(owner.instance.clone()),
@@ -1240,11 +1452,24 @@ fn method_definition<'tree>(
         info.inferred_methods.push((id, parts.name.span));
     }
     method.type_parameters = type_parameters;
-    refuse_nested_self(&mut method, parts.name, diagnostics);
-    refuse_method_guard(&mut method, parts.name, diagnostics);
     // A parameter that names a protocol makes the method generic; a special method or a
     // property has one body, so its parameter takes protocol values (ADR-0041).
-    super::protocol::protocol_parameters(&mut method, special || !plain, diagnostics);
+    super::protocol::protocol_parameters(&mut method, special || !plain);
+    // A property, and a special method no operator passes a value its type parameters name,
+    // is called with nothing that gives them, so each takes its default; one that takes such
+    // values needs a default for each type parameter they do not name (GEN-16).
+    if !method.type_parameters.is_empty() && (special || !plain) {
+        let given = given_by_operands(name, &method);
+        if given.is_empty() {
+            take_defaults(&mut method, parts.name, diagnostics);
+        } else if let Some(missing) = method
+            .type_parameters
+            .iter()
+            .find(|parameter| parameter.default.is_none() && !given.contains(parameter))
+        {
+            diagnostics.push(no_default(parts.name, &missing.name));
+        }
+    }
     if !method.type_parameters.is_empty() {
         info.generic_methods.push(registered.clone());
     }
@@ -1255,38 +1480,37 @@ fn method_definition<'tree>(
     method
 }
 
-/// Returns why a method cannot be defined, if it cannot: the class already defines it, it is
-/// a special method planned with the operator methods, or it has no `self`.
+/// Returns why a method of the class whose instances are `instance` cannot be defined, if it
+/// cannot: the class already defines it, it is a special method planned with the operator
+/// methods or one its built-in base runs, or it has no `self`.
 fn refused_method(
     parts: &FunctionParts<'_>,
-    kind: &MethodKind,
-    registered: &str,
     info: &ClassInfo,
+    instance: &Type,
 ) -> Option<Diagnostic> {
     let name = &parts.name.name;
+    let kind = &parts.method_kind();
+    let registered = registered_name(kind, name);
+    let built_in = built_in_base(instance);
     let refuse = |code: u16, message: String| {
         Some(
             Diagnostic::new(DiagnosticCode::error(code), parts.name.span, message)
                 .with_rule(RuleId::CLS_06),
         )
     };
-    if info.method(registered).is_some() {
+    if info.method(&registered).is_some() {
         return Some(defined_twice(parts.name));
     }
     let special = name.starts_with("__") && name.ends_with("__");
-    if special && !SPECIAL_METHODS.contains(&name.as_str()) {
-        return Some(planned_method(parts.name));
+    if let Some(built_in) = built_in
+        && let Some(refused) = refused_override(parts.name, built_in, instance_operators(instance))
+    {
+        return Some(refused);
     }
-    let generic = !parts.type_parameters.is_empty();
-    let plain = matches!(
-        kind,
-        MethodKind::Instance | MethodKind::Static | MethodKind::Class
-    );
-    if generic && (special || !plain) {
-        return Some(later_generic_method(
-            parts.name,
-            "type parameters of a special method or a property are",
-        ));
+    // A class derived from `dict` gives a missing key's value (CLS-48).
+    let missing = name == "__missing__" && matches!(built_in, Some(Type::Dict(..)));
+    if special && !missing && !SPECIAL_METHODS.contains(&name.as_str()) {
+        return Some(planned_method(parts.name));
     }
     if special && *kind != MethodKind::Instance {
         return refuse(
@@ -1414,16 +1638,23 @@ fn check_override(
     signatures: Signatures<'_, '_>,
     (method, static_own): (&Definition<'_>, bool),
     name: &Identifier,
-) -> Result<Option<FunctionId>, Box<Diagnostic>> {
-    if name.name == "__init__" {
-        return Ok(None);
+) -> Result<CheckedOverride, Box<Diagnostic>> {
+    let none = CheckedOverride {
+        adapted: None,
+        solved: None,
+        per_copy: false,
+    };
+    // A hidden method of an enum class, whose name has a space, is called on its own class
+    // only, never through a base (CLS-47).
+    if name.name == "__init__" || name.name.starts_with(' ') {
+        return Ok(none);
     }
     let Some((base_id, base_class, through)) = inherited_method(classes, info.base, &name.name)
     else {
-        return Ok(None);
+        return Ok(none);
     };
     let Some(base) = signatures.get(base_id) else {
-        return Ok(None);
+        return Ok(none);
     };
     // A generic method overrides one with as many type parameters, each copy of the one taking
     // the place of the other's copy for the same arguments; it is compared with its own
@@ -1436,38 +1667,27 @@ fn check_override(
         .filter(|parameter| !classes.is_class_parameter(parameter))
         .cloned()
         .collect();
-    let own_signature = if method.type_parameters.is_empty() && base_parameters.is_empty() {
+    let base = &seen_through(classes, base, &through);
+    let solved = solved_override(info, method, base, (name, base_class), &base_parameters)?;
+    let own_signature = if let Some(arguments) = &solved {
+        instantiated_signature(method, arguments)
+    } else if method.type_parameters.is_empty() && base_parameters.is_empty() {
         method.signature.clone()
     } else {
         let fits = method.type_parameters.len() == base_parameters.len()
             && through.is_empty()
             && !classes.is_generic(info.id);
+        // A method with other type parameters, or of or under a generic class, is fitted to
+        // each copy of the generic method when the copy is made (GEN-16).
         if !fits {
-            return Err(Box::new(later_generic_method(
-                name,
-                "a generic method that overrides or is overridden by one with other type \
-                 parameters, or in a generic class, is",
-            )));
+            return Ok(CheckedOverride {
+                adapted: None,
+                solved: None,
+                per_copy: !base_parameters.is_empty(),
+            });
         }
         as_parameters_of(&method.signature, &method.type_parameters, &base_parameters)
     };
-    // A method a copy of a generic class has takes the copy's type arguments, the copy nearest
-    // the method first (ADR-0040).
-    let mut base = base.clone();
-    for copy in through.iter().rev() {
-        base = FunctionSignature {
-            parameters: base
-                .parameters
-                .iter()
-                .map(|parameter| SignatureParameter {
-                    ty: classes.as_member_of(*copy, &parameter.ty),
-                    ..parameter.clone()
-                })
-                .collect(),
-            returns: classes.as_member_of(*copy, &base.returns),
-        };
-    }
-    let base = &base;
     // A static method is reached through an instance by its bridge, which takes the instance
     // first, so it is compared as a method that takes one (CLS-06).
     let static_base = nearest_is_static(classes, info.base, &name.name);
@@ -1499,12 +1719,13 @@ fn check_override(
         span: name.span,
     }
     .check()?;
-    // An adapter is one function, which cannot stand for each copy of a generic method.
+    // Each copy of a generic method held otherwise gets an adapter of its own (GEN-16).
     if fit == super::overriding::Fit::Adapted && !base_parameters.is_empty() {
-        return Err(Box::new(later_generic_method(
-            name,
-            "a generic method that overrides one with a parameter or result held otherwise is",
-        )));
+        return Ok(CheckedOverride {
+            adapted: None,
+            solved: None,
+            per_copy: true,
+        });
     }
     if fit == super::overriding::Fit::Adapted && (static_own || static_base) {
         return Err(Box::new(
@@ -1520,7 +1741,242 @@ fn check_override(
             .with_rule(RuleId::CLS_35),
         ));
     }
-    Ok((fit == super::overriding::Fit::Adapted).then_some(base_id))
+    Ok(CheckedOverride {
+        adapted: (fit == super::overriding::Fit::Adapted).then_some(base_id),
+        solved,
+        per_copy: false,
+    })
+}
+
+/// Returns the signature of a base method as the class reaches it through the copies of
+/// generic classes `through`, the copy nearest the method first (ADR-0040).
+fn seen_through(
+    classes: Classes<'_>,
+    base: &FunctionSignature,
+    through: &[ClassId],
+) -> FunctionSignature {
+    let mut base = base.clone();
+    for copy in through.iter().rev() {
+        base = FunctionSignature {
+            parameters: base
+                .parameters
+                .iter()
+                .map(|parameter| SignatureParameter {
+                    ty: classes.as_member_of(*copy, &parameter.ty),
+                    ..parameter.clone()
+                })
+                .collect(),
+            returns: classes.as_member_of(*copy, &base.returns),
+        };
+    }
+    base
+}
+
+/// Returns, for a generic method that overrides one without type parameters, the types the
+/// base method's signature gives its own, which a call through the base takes; `None` for
+/// any other method (GEN-16).
+fn solved_override(
+    info: &ClassInfo,
+    method: &Definition<'_>,
+    base: &FunctionSignature,
+    (name, base_class): (&Identifier, &str),
+    base_parameters: &[crate::generic::TypeParameter],
+) -> Result<Option<Vec<Type>>, Box<Diagnostic>> {
+    if method.type_parameters.is_empty() || !base_parameters.is_empty() {
+        return Ok(None);
+    }
+    solved_by_base(method, base).map(Some).map_err(|()| {
+        Box::new(
+            Diagnostic::new(
+                DiagnosticCode::error(404),
+                name.span,
+                format!(
+                    "`{}.{}` overrides `{base_class}.{}`, whose signature gives each of its \
+                     type parameters a type, and this one gives some none",
+                    info.name, name.name, name.name
+                ),
+            )
+            .with_rule(RuleId::GEN_16),
+        )
+    })
+}
+
+/// What checking a method against the one it overrides found: the base method a call through
+/// the base reaches the override by through an adapter, and for a generic method over one
+/// without type parameters, the types the base gives them (CLS-04, GEN-16).
+struct CheckedOverride {
+    adapted: Option<FunctionId>,
+    solved: Option<Vec<Type>>,
+    /// A method fitted to each copy of the generic one it overrides when the copy is made.
+    per_copy: bool,
+}
+
+/// Returns the types the signature of `base` gives the type parameters of `method`, which
+/// overrides it, or an error when it gives one none (GEN-16).
+fn solved_by_base(method: &Definition<'_>, base: &FunctionSignature) -> Result<Vec<Type>, ()> {
+    let owner = method
+        .type_parameters
+        .first()
+        .map_or(method.span, |first| first.owner);
+    let mut solved = vec![None; method.type_parameters.len()];
+    for (own, given) in method
+        .signature
+        .parameters
+        .iter()
+        .zip(&base.parameters)
+        .skip(1)
+    {
+        crate::generic::infer(&own.ty, &given.ty, owner, &mut solved);
+    }
+    crate::generic::infer(&method.signature.returns, &base.returns, owner, &mut solved);
+    solved.into_iter().collect::<Option<Vec<Type>>>().ok_or(())
+}
+
+/// The special methods an operator, a subscript or `in` calls with a value, whose type
+/// parameters that value may give (GEN-16).
+const OPERAND_METHODS: [&str; 46] = [
+    "__eq__",
+    "__ne__",
+    "__lt__",
+    "__le__",
+    "__gt__",
+    "__ge__",
+    "__add__",
+    "__radd__",
+    "__sub__",
+    "__rsub__",
+    "__mul__",
+    "__rmul__",
+    "__matmul__",
+    "__rmatmul__",
+    "__truediv__",
+    "__rtruediv__",
+    "__floordiv__",
+    "__rfloordiv__",
+    "__mod__",
+    "__rmod__",
+    "__pow__",
+    "__rpow__",
+    "__lshift__",
+    "__rlshift__",
+    "__rshift__",
+    "__rrshift__",
+    "__and__",
+    "__rand__",
+    "__or__",
+    "__ror__",
+    "__xor__",
+    "__rxor__",
+    "__iadd__",
+    "__isub__",
+    "__imul__",
+    "__imatmul__",
+    "__itruediv__",
+    "__ifloordiv__",
+    "__imod__",
+    "__ipow__",
+    "__ilshift__",
+    "__irshift__",
+    "__iand__",
+    "__ior__",
+    "__ixor__",
+    "__getitem__",
+];
+
+/// Returns the type parameters of the special method `name` that the types of the values an
+/// operator, a subscript or `in` passes it name, which each call gives; none for a method
+/// called with no value.
+fn given_by_operands(name: &str, method: &Definition<'_>) -> Vec<crate::generic::TypeParameter> {
+    let called_with_values = OPERAND_METHODS.contains(&name)
+        || matches!(name, "__setitem__" | "__delitem__" | "__contains__");
+    if !called_with_values {
+        return Vec::new();
+    }
+    let mut given = Vec::new();
+    for parameter in method.signature.parameters.iter().skip(1) {
+        parameter.ty.visit(&mut |each| {
+            if let Type::Parameter(named) = each
+                && method.type_parameters.contains(named)
+                && !given.contains(named.as_ref())
+            {
+                given.push(named.as_ref().clone());
+            }
+        });
+    }
+    given
+}
+
+/// Returns the report of a type parameter `missing` of the method `name` that no value a call
+/// passes gives and that has no default (GEN-16).
+fn no_default(name: &Identifier, missing: &str) -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticCode::error(404),
+        name.span,
+        format!(
+            "no value a call of `{}` passes gives its type parameter `{missing}`, so it takes \
+             its default, and it has none",
+            name.name
+        ),
+    )
+    .with_rule(RuleId::GEN_16)
+    .with_help(format!(
+        "give it a default, `def {}[{missing} = object]`, which Python 3.13 and later accept",
+        name.name
+    ))
+}
+
+/// Gives each type parameter of `method` its default, the method then having none; one
+/// without a default is reported and stands for an error (GEN-16).
+fn take_defaults(method: &mut Definition<'_>, name: &Identifier, diagnostics: &mut Diagnostics) {
+    let parameters = std::mem::take(&mut method.type_parameters);
+    let solved = crate::generic::with_defaults(&parameters, vec![None; parameters.len()]);
+    if let Some((missing, _)) = parameters
+        .iter()
+        .zip(&solved)
+        .find(|(_, solution)| solution.is_none())
+    {
+        diagnostics.push(no_default(name, &missing.name));
+    }
+    let arguments: Vec<Type> = solved
+        .into_iter()
+        .map(|solution| solution.unwrap_or(Type::Error))
+        .collect();
+    let owner = parameters.first().map_or(method.span, |first| first.owner);
+    method.signature = substituted_signature(&method.signature, owner, &arguments);
+    method.type_arguments.extend(
+        parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .zip(arguments),
+    );
+}
+
+/// Returns the signature of a generic method with its type parameters given `arguments`.
+fn instantiated_signature(method: &Definition<'_>, arguments: &[Type]) -> FunctionSignature {
+    let owner = method
+        .type_parameters
+        .first()
+        .map_or(method.span, |first| first.owner);
+    substituted_signature(&method.signature, owner, arguments)
+}
+
+/// Returns `signature` with each type parameter of `owner` given its argument.
+fn substituted_signature(
+    signature: &FunctionSignature,
+    owner: Span,
+    arguments: &[Type],
+) -> FunctionSignature {
+    FunctionSignature {
+        parameters: signature
+            .parameters
+            .iter()
+            .map(|parameter| SignatureParameter {
+                ty: parameter.ty.substituted(owner, arguments),
+                ..parameter.clone()
+            })
+            .collect(),
+        returns: signature.returns.substituted(owner, arguments),
+    }
 }
 
 /// Returns `signature` with each of the method's own type parameters, `own`, named as the
@@ -1555,16 +2011,6 @@ fn nearest_is_static(classes: Classes<'_>, base: Option<ClassId>, name: &str) ->
     })
     .find(|info| info.method(name).is_some())
     .is_some_and(|info| info.static_methods.iter().any(|each| each == name))
-}
-
-/// Reports a method with type parameters that TyPy 1.0 accepts (GEN-16).
-fn later_generic_method(name: &Identifier, what: &str) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::error(201),
-        name.span,
-        format!("{what} planned for TyPy 0.13 (GEN-16)"),
-    )
-    .with_rule(RuleId::GEN_16)
 }
 
 /// Returns the method `name` of `base` or of the nearest class it derives from that defines
@@ -1626,11 +2072,17 @@ fn report_name_conflicts(info: &ClassInfo, span: Span, diagnostics: &mut Diagnos
 /// or without a default, or a class variable (CLS-01, CLS-11, ADR-0024).
 fn class_body_name(
     statement: &Stmt,
-    info: &mut ClassInfo,
+    (info, instance): (&mut ClassInfo, &Type),
     scope: &AnnotationScope<'_>,
     names: &crate::check::ImportedNames,
     diagnostics: &mut Diagnostics,
 ) {
+    let protocol = is_protocol_class(instance);
+    let with_self = body_parameters(scope.parameters, instance);
+    let scope = &AnnotationScope {
+        parameters: &with_self,
+        ..*scope
+    };
     match statement {
         Stmt::AnnAssign {
             target: Expr::Name { id, span },
@@ -1638,20 +2090,47 @@ fn class_body_name(
             value,
             ..
         } => {
-            // A refused value leaves the attribute declared with its default, so its uses are
-            // still checked; the program is not compiled.
-            let refused = value.is_some()
-                && refuse_shared_parameter(id, annotation, info, scope, diagnostics);
             // A `Final` the class body gives a value is a class variable, as PEP 591 has it.
             let class_var =
                 super::annotation::class_var_type(annotation, &names.names, &names.standard)
                     .is_some()
                     || super::annotation::final_type(annotation, &names.names, &names.standard)
                         .is_some();
+            // A refused value leaves the attribute declared with its default, so its uses are
+            // still checked; the program is not compiled.
+            let refused = value.as_ref().is_some_and(|value| {
+                refuse_shared_parameter(
+                    (id, annotation, value),
+                    class_var,
+                    info,
+                    scope,
+                    diagnostics,
+                )
+            });
             if class_var && value.is_some() {
                 if !refused {
                     info.class_variables.push(id.clone());
                 }
+                return;
+            }
+            // `ClassVar[T]` without a value is a class variable the module assigns after the
+            // class statement, as CPython's `date.min = date(1, 1, 1)` is (CLS-51).
+            if !protocol
+                && value.is_none()
+                && let Some(super::annotation::ClassVarAnnotation::Typed(_)) =
+                    super::annotation::class_var_type(annotation, &names.names, &names.standard)
+            {
+                info.class_variables.push(id.clone());
+                return;
+            }
+            // A protocol's class variable without a value says what a class that satisfies
+            // the protocol holds (GEN-17).
+            if protocol
+                && let Some(super::annotation::ClassVarAnnotation::Typed(inner)) =
+                    super::annotation::class_var_type(annotation, &names.names, &names.standard)
+            {
+                let ty = annotation_type(inner, scope, diagnostics);
+                info.class_variable_members.push((id.clone(), ty));
                 return;
             }
             let ty = annotation_type(annotation, scope, diagnostics);
@@ -1675,11 +2154,13 @@ fn class_body_name(
 }
 
 /// Reports a value a generic class's body gives whose annotation names a type parameter of
-/// the class: the module variable that holds it is shared by every copy, so it cannot take
-/// each copy's type (GEN-11). Returns true when it reports one.
+/// the class and that no copy may share: a class variable, which PEP 526 gives no type
+/// parameter, or a default other than a constant of the declared type. One value is shared
+/// by every copy, as CPython shares it, held as an `object` that each copy's instances read
+/// as their own type (GEN-11, ADR-0132). Returns true when it reports one.
 fn refuse_shared_parameter(
-    id: &str,
-    annotation: &Expr,
+    (id, annotation, value): (&str, &Expr, &Expr),
+    class_var: bool,
     info: &ClassInfo,
     scope: &AnnotationScope<'_>,
     diagnostics: &mut Diagnostics,
@@ -1691,20 +2172,34 @@ fn refuse_shared_parameter(
     else {
         return false;
     };
-    diagnostics.push(
-        Diagnostic::new(
-            DiagnosticCode::error(201),
-            annotation.span(),
-            format!(
-                "a value of the generic class `{}` whose type names its type parameter \
-                 `{parameter}` is planned for TyPy 0.13 (GEN-11)",
-                info.name
-            ),
+    let message = if class_var {
+        format!(
+            "a class variable of `{}` names no type parameter of its class, as PEP 526 has it, \
+             and this one names `{parameter}`",
+            info.name
         )
-        .with_rule(RuleId::GEN_11)
-        .with_help(format!(
-            "declare `{id}` without a value and assign it in `__init__`"
-        )),
+    } else if let Some(constant) = super::definition::constant_of(value) {
+        let declared = annotation_type(annotation, scope, &mut Diagnostics::new());
+        if constant.ty().is_assignable_to(&declared) {
+            return false;
+        }
+        format!(
+            "`{id}` is declared as {declared}, and its default is {}",
+            constant.ty().with_article()
+        )
+    } else {
+        format!(
+            "the default of `{id}` in the generic class `{}` is shared by every copy, so it is a \
+             constant, such as `None`",
+            info.name
+        )
+    };
+    diagnostics.push(
+        Diagnostic::new(DiagnosticCode::error(408), value.span(), message)
+            .with_rule(RuleId::GEN_11)
+            .with_help(format!(
+                "declare `{id}` without a value and assign it in `__init__`"
+            )),
     );
     true
 }
@@ -1823,6 +2318,25 @@ fn check_special_method(method: &Definition<'_>, name: &Identifier, diagnostics:
                 .with_rule(RuleId::CLS_07),
             );
         }
+        "__float__" | "__int__" | "__floor__" | "__ceil__" | "__trunc__" | "__round__"
+        | "__format__" => check_number_method(method, name, diagnostics),
+        "__copy__" | "__deepcopy__" => check_copy_method(method, name, diagnostics),
+        "__fspath__"
+            if method.signature.parameters.len() != 1
+                || !matches!(
+                    method.signature.returns,
+                    Type::Str | Type::Bytes | Type::Parameter(_)
+                ) =>
+        {
+            diagnostics.push(
+                Diagnostic::new(
+                    DiagnosticCode::error(404),
+                    name.span,
+                    "`__fspath__` takes only `self` and returns a str or a bytes",
+                )
+                .with_rule(RuleId::CLS_53),
+            );
+        }
         "__hash__"
             if method.signature.parameters.len() != 1
                 || !method.signature.returns.matches(&Type::Int) =>
@@ -1850,6 +2364,91 @@ fn check_special_method(method: &Definition<'_>, name: &Identifier, diagnostics:
     }
 }
 
+/// Checks the signature of a numeric conversion, a rounding method or `__format__`: `__float__`
+/// returns a `float` and `__int__` an `int`, `__floor__`, `__ceil__` and `__trunc__` take only
+/// `self`, `__round__` takes `self` and the number of digits `round()` may pass, and
+/// `__format__` takes `self` and the specification and returns a `str` (CLS-50).
+fn check_number_method(method: &Definition<'_>, name: &Identifier, diagnostics: &mut Diagnostics) {
+    let signature = &method.signature;
+    let count = signature.parameters.len();
+    let (fits, written) = match name.name.as_str() {
+        "__float__" => (
+            count == 1 && signature.returns.matches(&Type::Float),
+            "takes only `self` and returns a float",
+        ),
+        "__int__" => (
+            count == 1 && signature.returns.matches(&Type::Int),
+            "takes only `self` and returns an int",
+        ),
+        "__round__" => (
+            (1..=2).contains(&count),
+            "takes `self` and the number of digits `round` may pass",
+        ),
+        "__format__" => (
+            count == 2
+                && signature.parameters[1].ty.matches(&Type::Str)
+                && signature.returns.matches(&Type::Str),
+            "takes `self` and a format specification, a str, and returns a str",
+        ),
+        _ => (count == 1, "takes only `self`"),
+    };
+    if !fits {
+        diagnostics.push(
+            Diagnostic::new(
+                DiagnosticCode::error(404),
+                name.span,
+                format!("`{}` {written}", name.name),
+            )
+            .with_rule(RuleId::CLS_50),
+        );
+    }
+}
+
+/// Checks the signature of `__copy__` and `__deepcopy__`: each returns the class or `Self`,
+/// since `copy.copy` and `copy.deepcopy` give a value of the type they were given, `__copy__`
+/// takes only `self`, and `__deepcopy__` takes `self` and the memo, a `dict[int, Any]`, which
+/// the runtime passes (LIB-33, ADR-0152).
+fn check_copy_method(method: &Definition<'_>, name: &Identifier, diagnostics: &mut Diagnostics) {
+    let signature = &method.signature;
+    let own = match &signature.returns {
+        Type::SelfType(_) => true,
+        Type::Instance(instance) => {
+            Some(instance.id) == method.class
+                || instance
+                    .generic
+                    .as_ref()
+                    .is_some_and(|(generic, _)| Some(*generic) == method.class)
+        }
+        _ => false,
+    };
+    // The memo holds its values as objects, as a `dict[int, object]` holds them too.
+    let memo = |ty: &Type| {
+        matches!(ty, Type::Dict(key, value)
+            if **key == Type::Int && matches!(**value, Type::Any | Type::Object))
+    };
+    let (fits, written) = if name.name == "__copy__" {
+        (
+            own && signature.parameters.len() == 1,
+            "takes only `self` and returns the class or `Self`",
+        )
+    } else {
+        (
+            own && signature.parameters.len() == 2 && memo(&signature.parameters[1].ty),
+            "takes `self` and the memo, a dict[int, Any], and returns the class or `Self`",
+        )
+    };
+    if !fits {
+        diagnostics.push(
+            Diagnostic::new(
+                DiagnosticCode::error(404),
+                name.span,
+                format!("`{}` {written}", name.name),
+            )
+            .with_rule(RuleId::LIB_33),
+        );
+    }
+}
+
 /// Returns true for the methods of the binary arithmetic and bitwise operators and their
 /// reflected forms, such as `__add__` and `__radd__` (CLS-07).
 pub(super) fn is_binary_method(name: &str) -> bool {
@@ -1869,9 +2468,9 @@ pub(super) fn is_binary_method(name: &str) -> bool {
 }
 
 /// The binary operators' method names without their underscores.
-const BINARY: [&str; 13] = [
+const BINARY: [&str; 14] = [
     "add", "sub", "mul", "matmul", "truediv", "floordiv", "mod", "pow", "lshift", "rshift", "and",
-    "or", "xor",
+    "or", "xor", "divmod",
 ];
 
 /// Checks a container method's signature: `__len__` returns an `int` and `__bool__` and
@@ -1923,9 +2522,7 @@ fn check_container_method(
 fn check_comparison(method: &Definition<'_>, name: &Identifier, diagnostics: &mut Diagnostics) {
     let signature = &method.signature;
     let fits = signature.parameters.len() == 2
-        && signature.parameters[0]
-            .ty
-            .is_assignable_to(&signature.parameters[1].ty)
+        && takes_value(&signature.parameters[1].ty, &signature.parameters[0].ty)
         && signature.returns.implemented().matches(&Type::Bool);
     if !fits {
         let class = signature
@@ -1949,6 +2546,23 @@ fn check_comparison(method: &Definition<'_>, name: &Identifier, diagnostics: &mu
                 )
             })),
         );
+    }
+}
+
+/// Returns true when a parameter of type `declared` takes a value of type `value`: a type
+/// parameter takes one its bound or a constraint takes, and any value when it has neither,
+/// since each call gives it the value's type (GEN-16).
+fn takes_value(declared: &Type, value: &Type) -> bool {
+    match declared {
+        Type::Parameter(parameter) if parameter.constraints.is_empty() => parameter
+            .bound
+            .as_ref()
+            .is_none_or(|bound| value.is_assignable_to(bound)),
+        Type::Parameter(parameter) => parameter
+            .constraints
+            .iter()
+            .any(|constraint| value.is_assignable_to(constraint)),
+        _ => value.is_assignable_to(declared),
     }
 }
 
@@ -1995,18 +2609,35 @@ fn check_exit(method: &Definition<'_>, name: &Identifier, diagnostics: &mut Diag
     }
 }
 
-/// Reports a special method a class may not define yet.
+/// Reports a special method a class may not define yet, naming the release that plans it
+/// (ADR-0161).
 fn planned_method(name: &Identifier) -> Diagnostic {
-    // The special methods TyPy does not take, such as `__call__`, come after 1.0.
+    let (release, rule) = match name.name.as_str() {
+        "__del__" => ("1.0", RuleId::CLS_56),
+        "__call__" | "__index__" | "__reversed__" | "__bytes__" | "__complex__"
+        | "__length_hint__" | "__init_subclass__" | "__set_name__" | "__class_getitem__" => {
+            ("1.0", RuleId::CLS_57)
+        }
+        "__get__" | "__set__" | "__delete__" => ("1.0", RuleId::CLS_60),
+        "__aenter__" | "__aexit__" | "__aiter__" | "__anext__" | "__await__" => {
+            ("1.1", RuleId::FUN_21)
+        }
+        "__getattr__" | "__getattribute__" | "__setattr__" | "__delattr__" => {
+            ("2.0", RuleId::CLS_61)
+        }
+        "__new__" | "__prepare__" | "__instancecheck__" | "__subclasscheck__"
+        | "__mro_entries__" => ("2.0", RuleId::CLS_63),
+        _ => ("1.0", RuleId::CLS_65),
+    };
     Diagnostic::new(
         DiagnosticCode::error(201),
         name.span,
         format!(
-            "the special method `{}` is planned for a release after TyPy 1.0 (CLS-07)",
+            "the special method `{}` is planned for TyPy {release} ({rule})",
             name.name
         ),
     )
-    .with_rule(RuleId::CLS_07)
+    .with_rule(rule)
 }
 
 /// Returns the attributes `__init__` assigns on its first parameter, in source order, at any
@@ -2093,6 +2724,66 @@ pub(crate) fn class_value_variable(class: &str, name: &str) -> String {
     format!("{class}.{name}")
 }
 
+/// Returns the class value of the alias `alias` a `type` statement of `class` defines: the
+/// module variable `Class.alias` that holds the alias object (TYP-18).
+fn alias_class_value(class: &str, alias: &Identifier, span: Span) -> ClassValue {
+    ClassValue {
+        name: alias.name.clone(),
+        assignment: Stmt::Assign {
+            targets: vec![Expr::Name {
+                id: class_value_variable(class, &alias.name),
+                span: alias.span,
+            }],
+            value: Expr::Name {
+                id: class_alias_variable(class, &alias.name),
+                span: alias.span,
+            },
+            span,
+        },
+    }
+}
+
+/// Returns the class value of `statement`, `name: ClassVar[T]` without a value in the body of
+/// `class`: the declaration of the module variable `Class.name` of type `T`, which the module
+/// assigns after the class statement (CLS-51). `None` for any other declaration.
+fn declared_class_value(
+    statement: &Stmt,
+    class: &str,
+    (names, standard): (
+        &BTreeMap<String, super::annotation::AnnotationName>,
+        &BTreeMap<String, String>,
+    ),
+) -> Option<ClassValue> {
+    let Stmt::AnnAssign {
+        target: Expr::Name { id, span },
+        annotation,
+        simple,
+        span: whole,
+        ..
+    } = statement
+    else {
+        return None;
+    };
+    let Some(super::annotation::ClassVarAnnotation::Typed(inner)) =
+        super::annotation::class_var_type(annotation, names, standard)
+    else {
+        return None;
+    };
+    Some(ClassValue {
+        name: id.clone(),
+        assignment: Stmt::AnnAssign {
+            target: Expr::Name {
+                id: class_value_variable(class, id),
+                span: *span,
+            },
+            annotation: inner.clone(),
+            value: None,
+            simple: *simple,
+            span: *whole,
+        },
+    })
+}
+
 /// Returns the hidden name a class value reads the alias its class's `type` statement
 /// defines by, such as `<type alias Holder.Inner>` (TYP-18).
 fn class_alias_variable(class: &str, name: &str) -> String {
@@ -2121,13 +2812,38 @@ pub(crate) fn class_values(
         .iter()
         .map(|parameter| parameter.name.name.as_str())
         .collect();
+    // The class variables the statements so far gave a value, by name, each with the hidden
+    // variable that holds it.
+    let mut earlier: BTreeMap<String, String> = BTreeMap::new();
     body.iter()
         .filter_map(|statement| match statement {
-            // A value whose type names a type parameter of the class is refused (GEN-11).
-            Stmt::AnnAssign { annotation, .. }
-                if super::generic_class::annotation_names(annotation, &parameters) =>
-            {
-                None
+            Stmt::AnnAssign { value: None, .. } => {
+                declared_class_value(statement, class, (names, standard))
+            }
+            // A default whose type names a type parameter of the class is one `object` every
+            // copy shares, which each copy reads as its own type (GEN-11, ADR-0132).
+            Stmt::AnnAssign {
+                target: Expr::Name { id, span },
+                annotation,
+                value: Some(value),
+                simple,
+                span: whole,
+            } if super::generic_class::annotation_names(annotation, &parameters) => {
+                // Any other value is refused where the class is read.
+                super::definition::constant_of(value)?;
+                Some(ClassValue {
+                    name: id.clone(),
+                    assignment: Stmt::AnnAssign {
+                        target: renamed(id, *span),
+                        annotation: Expr::Name {
+                            id: "object".to_owned(),
+                            span: annotation.span(),
+                        },
+                        value: Some(value.clone()),
+                        simple: *simple,
+                        span: *whole,
+                    },
+                })
             }
             Stmt::AnnAssign {
                 target: Expr::Name { id, span },
@@ -2153,9 +2869,13 @@ pub(crate) fn class_values(
                             value: value.clone(),
                             span: *whole,
                         },
+                        // The default of an attribute declared with `Self` is held as a
+                        // value of the class itself (TYP-36).
                         None => Stmt::AnnAssign {
                             target,
-                            annotation: annotation.clone(),
+                            annotation: super::annotation::self_as_class(
+                                annotation, class, names, standard,
+                            ),
                             value: Some(value.clone()),
                             simple: *simple,
                             span: *whole,
@@ -2169,17 +2889,7 @@ pub(crate) fn class_values(
             // A class's alias is a class value of its own, an alias object (TYP-18).
             Stmt::TypeAlias {
                 name: alias, span, ..
-            } => Some(ClassValue {
-                name: alias.name.clone(),
-                assignment: Stmt::Assign {
-                    targets: vec![renamed(&alias.name, alias.span)],
-                    value: Expr::Name {
-                        id: class_alias_variable(class, &alias.name),
-                        span: alias.span,
-                    },
-                    span: *span,
-                },
-            }),
+            } => Some(alias_class_value(class, alias, *span)),
             Stmt::Assign {
                 targets,
                 value,
@@ -2197,5 +2907,27 @@ pub(crate) fn class_values(
             },
             _ => None,
         })
+        .map(|mut value| {
+            read_earlier_values(&mut value, &mut earlier);
+            value
+        })
         .collect()
+}
+
+/// Rewrites the names of class variables given before it that the class value `value` reads,
+/// then records the variable it assigns for the statements after it (CLS-11).
+fn read_earlier_values(value: &mut ClassValue, earlier: &mut BTreeMap<String, String>) {
+    let (target, read) = match &mut value.assignment {
+        Stmt::Assign { targets, value, .. } => (targets.first(), Some(value)),
+        Stmt::AnnAssign { target, value, .. } => (Some(&*target), value.as_mut()),
+        _ => return,
+    };
+    let hidden = match target {
+        Some(Expr::Name { id, .. }) => id.clone(),
+        _ => return,
+    };
+    if let Some(read) = read {
+        super::class_names::read_class_names(read, earlier);
+    }
+    earlier.insert(value.name.clone(), hidden);
 }

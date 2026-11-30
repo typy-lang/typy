@@ -61,6 +61,10 @@ impl TypeId {
     pub const CELL: Self = Self(26);
     /// A generator object: its state, its current item and its frame (SMT-11, ADR-0063).
     pub const GENERATOR: Self = Self(27);
+    /// A value of an open type, `object` or `Any`: any object, whose header says what it is,
+    /// held as a union of objects is; a collection of such items has an item kind of its own,
+    /// which takes any value through `Any` (TYP-25, ADR-0126). No object has this ID.
+    pub const OPEN: Self = Self(38);
     /// The first ID of the program's classes; class `n` of the module is this plus `n`.
     const FIRST_CLASS: u32 = 1 << 16;
 
@@ -151,6 +155,8 @@ impl TyirType {
     pub const TEXT_FILE: Self = Self::Object(TypeId::TEXT_FILE);
     /// A union of objects (TYP-14).
     pub const UNION: Self = Self::Object(TypeId::UNION);
+    /// A value of an open type, `object` or `Any` (TYP-25).
+    pub const OPEN: Self = Self::Object(TypeId::OPEN);
     /// A type alias object (SMT-12).
     pub const TYPE_ALIAS: Self = Self::Object(TypeId::TYPE_ALIAS);
     /// `sys.version_info` (LIB-16).
@@ -190,6 +196,7 @@ impl fmt::Display for TyirType {
             Self::Object(TypeId::ITERABLE) => formatter.write_str("iterable"),
             Self::Object(TypeId::TEXT_FILE) => formatter.write_str("text_file"),
             Self::Object(TypeId::UNION) => formatter.write_str("union"),
+            Self::Object(TypeId::OPEN) => formatter.write_str("open"),
             Self::Object(TypeId::TYPE_ALIAS) => formatter.write_str("type_alias"),
             Self::Object(TypeId::VERSION_INFO) => formatter.write_str("version_info"),
             Self::Object(TypeId::NOT_IMPLEMENTED) => formatter.write_str("not_implemented"),

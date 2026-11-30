@@ -3,7 +3,7 @@
 //! reads its source from the last item to the first, as CPython's `list_reverseiterator`,
 //! `reversed`, `range_iterator` and dict reverse iterators do.
 
-use super::{IteratorKind, IteratorObject, made, range_item, text_item};
+use super::{IteratorKind, IteratorObject, made, text_item};
 use crate::dict::DictObject;
 use crate::exception::{ExceptionKind, raise};
 use crate::header::{
@@ -35,10 +35,19 @@ pub unsafe extern "C" fn typy_rt_iterator_reversed(
 ) -> *mut IteratorObject {
     // SAFETY: the caller's guarantee; the header says what the object is.
     unsafe {
+        // A range is gone over forwards as the range of its values from the last, as
+        // CPython's `range_reverse` does, so a range of any length reverses.
+        if (*source).type_id == RANGE_TYPE_ID {
+            let backwards = crate::range::reversed(source.cast());
+            let range_kind = inline(IteratorKind::Range as i64).unwrap_or(1);
+            let iterator =
+                super::typy_rt_iterator_new(backwards.cast(), range_kind, core::ptr::null());
+            crate::refcount::typy_rt_decrement(backwards.cast());
+            return iterator;
+        }
         let (object, kind, pair) = match (*source).type_id {
             STR_TYPE_ID => (source, IteratorKind::ReversedStr, core::ptr::null()),
             BYTES_TYPE_ID => (source, IteratorKind::ReversedBytes, core::ptr::null()),
-            RANGE_TYPE_ID => (source, IteratorKind::ReversedRange, core::ptr::null()),
             TUPLE_TYPE_ID => (source, IteratorKind::ReversedTuple, core::ptr::null()),
             DICT_TYPE_ID => (source, IteratorKind::ReversedDictKeys, core::ptr::null()),
             DICT_VIEW_TYPE_ID => {
@@ -58,7 +67,6 @@ pub unsafe extern "C" fn typy_rt_iterator_reversed(
             IteratorKind::ReversedStr | IteratorKind::ReversedBytes => {
                 (length(object.cast::<StrObject>()), 0)
             }
-            IteratorKind::ReversedRange => (crate::range::count(object.cast()), 0),
             IteratorKind::ReversedList | IteratorKind::ReversedTuple => {
                 ((*object.cast::<ListObject>()).length, 0)
             }
@@ -102,12 +110,6 @@ pub(super) unsafe fn step(
         match iterator.kind {
             IteratorKind::ReversedStr | IteratorKind::ReversedBytes => {
                 text_item(iterator, source.cast(), index);
-            }
-            IteratorKind::ReversedRange => {
-                let Some(value) = crate::range::item(source.cast(), index) else {
-                    return Ok(false);
-                };
-                range_item(iterator, value);
             }
             _ => {
                 let list = &*source.cast::<ListObject>();

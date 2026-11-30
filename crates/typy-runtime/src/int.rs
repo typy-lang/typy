@@ -1,6 +1,7 @@
 //! Integers without a size limit (DAT-01): inline words, and large integers on the heap.
 
 mod arithmetic;
+mod bits;
 mod bitwise;
 mod fixed;
 mod length;
@@ -9,7 +10,6 @@ pub(crate) mod natural;
 mod text;
 pub(crate) mod value;
 
-#[cfg(test)]
 pub(crate) use arithmetic::typy_rt_int_power;
 pub(crate) use arithmetic::{
     ZERO_DIVISION, typy_rt_int_add, typy_rt_int_compare, typy_rt_int_floor_divide,

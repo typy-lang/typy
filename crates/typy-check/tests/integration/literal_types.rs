@@ -185,3 +185,12 @@ fn a_variable_narrowed_to_its_base_type_compares_as_it() {
                   return x\n        return 0\n    return -1\n\n\nprint(f(1))\n";
     assert_eq!(app(source), Vec::<String>::new());
 }
+
+#[test]
+fn typ_28_a_special_method_may_return_a_literal_type_of_its_result() {
+    let source = "from typing import Literal\n\n\nclass Box:\n    \
+                  def __str__(self) -> Literal['box']:\n        return 'box'\n\n    \
+                  def __hash__(self) -> Literal[1]:\n        return 1\n\n\n\
+                  print(str(Box()), hash(Box()))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}

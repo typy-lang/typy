@@ -4,7 +4,7 @@
 
 use typy_check::TypedExpr;
 use typy_diagnostics::Span;
-use typy_tyir::{CType, Constant, Operation, OptionalBase, TyirType, TypeId};
+use typy_tyir::{CType, Constant, Operation, OptionalBase, RuntimeFunction, TyirType, TypeId};
 
 use crate::function::FunctionLowerer;
 use crate::ownership::Lowered;
@@ -29,6 +29,22 @@ impl FunctionLowerer<'_> {
             .map(|ty| foreign_type(ty, self.cdata_classes));
         let mut held = Vec::new();
         let mut values = Vec::new();
+        // A call through a function pointer calls the address the object holds, which raises
+        // `ValueError` when it is null (FFI-06).
+        let arguments = match (declared.indirect, arguments.split_first()) {
+            (true, Some((object, rest))) => {
+                let object = self.expression(object);
+                let address = self.call_runtime(
+                    RuntimeFunction::CtypesFunctionAddress,
+                    vec![object.value],
+                    span,
+                );
+                values.push(address.value);
+                held.push(object);
+                rest
+            }
+            _ => arguments,
+        };
         for (position, (argument, parameter)) in arguments.iter().zip(parameters).enumerate() {
             let lowered = self.expression(argument);
             let passed = self.foreign_argument(lowered, parameter, position + 1, span);
@@ -84,11 +100,49 @@ impl FunctionLowerer<'_> {
                 let truth = self.truth(lowered, span);
                 Self::borrowed(truth, TyirType::Bool)
             }
-            CType::CharPointer | CType::VoidPointer | CType::Pointer(_)
+            // A `c_char` argument takes one byte of `bytes` or an `int` in `range(256)`, and a
+            // `c_wchar` one character, each raising `ctypes.ArgumentError` otherwise (FFI-10).
+            CType::Char | CType::WideChar
+                if lowered.ty != TyirType::Int && lowered.ty != TyirType::Bool =>
+            {
+                let function = if parameter == CType::Char {
+                    typy_tyir::RuntimeFunction::CtypesCharArgument
+                } else {
+                    typy_tyir::RuntimeFunction::CtypesWideCharArgument
+                };
+                let position = self.constant(Constant::Int(position.to_string()), span);
+                self.call_runtime(function, vec![lowered.value, position], span)
+            }
+            CType::Char => {
+                let number = if lowered.ty == TyirType::Bool {
+                    self.int_of(lowered, span)
+                } else {
+                    Self::borrowed(lowered.value, lowered.ty)
+                };
+                let position = self.constant(Constant::Int(position.to_string()), span);
+                self.call_runtime(
+                    typy_tyir::RuntimeFunction::CtypesCharIntArgument,
+                    vec![number.value, position],
+                    span,
+                )
+            }
+            // A `c_wchar_p` passes a buffer of the code points of a `str`, which the call
+            // holds until it returns.
+            CType::WideCharPointer if lowered.ty == TyirType::STR => self.call_runtime(
+                typy_tyir::RuntimeFunction::CtypesWideText,
+                vec![lowered.value],
+                span,
+            ),
+            CType::CharPointer
+            | CType::VoidPointer
+            | CType::WideCharPointer
+            | CType::Pointer(_)
                 if lowered.ty == TyirType::Unit =>
             {
                 let base = match parameter {
-                    CType::CharPointer => OptionalBase::Object(TypeId::BYTES),
+                    CType::CharPointer | CType::WideCharPointer => {
+                        OptionalBase::Object(TypeId::BYTES)
+                    }
                     CType::Pointer(_) => OptionalBase::Object(TypeId::CDATA),
                     _ => OptionalBase::Int,
                 };
@@ -110,7 +164,9 @@ pub(crate) fn foreign_type(
 ) -> CType {
     match ty {
         typy_check::CData::Scalar(scalar) => c_type(*scalar),
-        pointer @ typy_check::CData::Pointer(_) => CType::Pointer(classes.intern(pointer)),
+        pointer @ (typy_check::CData::Pointer(_) | typy_check::CData::Function(_)) => {
+            CType::Pointer(classes.intern(pointer))
+        }
         structure @ typy_check::CData::Structure(_) => CType::Structure(classes.intern(structure)),
         typy_check::CData::Array(..) => {
             unreachable!("the checker refuses an array as a C function's parameter or result")
@@ -134,5 +190,8 @@ pub(crate) const fn c_type(ty: typy_check::CType) -> CType {
         typy_check::CType::Bool => CType::Bool,
         typy_check::CType::CharPointer => CType::CharPointer,
         typy_check::CType::VoidPointer => CType::VoidPointer,
+        typy_check::CType::Char => CType::Char,
+        typy_check::CType::WideChar => CType::WideChar,
+        typy_check::CType::WideCharPointer => CType::WideCharPointer,
     }
 }

@@ -43,7 +43,7 @@ too many, so an endless generator raises `ValueError` and does not hang.
 `IndexError` outside the list, `del xs[a:b:c]` what the slice selects, and
 `del d[k]` with `KeyError` for a missing key. A variable or an attribute
 cannot be deleted, E0421, since TyPy keeps each variable and attribute
-bound once assigned.
+bound once assigned; `del` of a variable is planned for 1.0 (SMT-15).
 
 <!-- typy-expect: accepted -->
 ```python

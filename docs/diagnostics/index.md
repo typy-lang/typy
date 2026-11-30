@@ -17,6 +17,7 @@ TyPy reports every problem it finds in one run, each as a diagnostic.
 | A warning where CPython warns while compiling: W0101, W0301 | DIA-08 |
 | A warning for a `match` that leaves members of its subject's type unmatched: W0401 | CST-07 |
 | A warning for a pattern its subject's type never matches, whose case never runs: W0402 | CST-06, TYP-34 |
+| A warning for each declaration of a C header `typy bind` leaves out of its module: W0701 | FFI-07 |
 | A code is never reused | DIA-06 |
 
 [Troubleshooting](troubleshooting.md) explains every code.
@@ -29,7 +30,8 @@ probably not what you meant. TyPy warns where CPython 3.12 to 3.15 give a
 assertion that is always true, W0301. It also warns, as type checkers do,
 about a `match` that leaves members of its subject's type unmatched,
 W0401 (ADR-0033), and about a pattern its subject's type never matches,
-W0402 (TYP-34). This program builds,
+W0402 (TYP-34). `typy bind` warns about each declaration of a C header it
+leaves out of its module, W0701 (FFI-07). This program builds,
 runs and prints `\d`, with a warning that shows `"\\d"` as the fix:
 
 <!-- typy-expect: accepted -->

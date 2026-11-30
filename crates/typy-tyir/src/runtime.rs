@@ -27,6 +27,20 @@ pub enum RuntimeFunction {
     FloatPower,
     FloatAbsolute,
     FloatToInt,
+    /// Part 0 or 1 of `float.as_integer_ratio()` (LIB-37).
+    FloatRatio,
+    /// `float.is_integer()` (LIB-37).
+    FloatIsInteger,
+    /// Whether two float items of a tuple are the same: equal, or of the same bits (ADR-0171).
+    FloatSame,
+    /// `int.bit_length()` (LIB-37).
+    IntBitLength,
+    /// `int.bit_count()` (LIB-37).
+    IntBitCount,
+    /// `int.to_bytes(length, byteorder, signed=...)` (LIB-37).
+    IntToBytes,
+    /// `int.from_bytes(data, byteorder, signed=...)` (LIB-37).
+    IntFromBytes,
     FloatToStr,
     FloatFromStr,
     StrConcat,
@@ -42,9 +56,13 @@ pub enum RuntimeFunction {
     CheckStack,
     RangeCheckStep,
     NameError,
+    /// Raises `AttributeError: type object 'C' has no attribute 'x'` for a class variable
+    /// read before the module assigns it, the class's name and the variable's (CLS-51).
+    ClassAttributeError,
     ModuleAttributeError,
     ModuleImportError,
     ListNew,
+    ListDerive,
     ListAppend,
     ListLength,
     ListGet,
@@ -109,6 +127,60 @@ pub enum RuntimeFunction {
     BytesContains,
     BytesContainsByte,
     BytesZeros,
+    /// A `bytes` of one byte, which a search of `bytes` takes for an `int` (LIB-39).
+    BytesOfByte,
+    /// The seconds of a clock of the system (LIB-30).
+    SystemClock,
+    /// The nanoseconds of a clock of the system (LIB-30).
+    SystemClockNs,
+    /// `time.sleep` (LIB-30).
+    SystemSleep,
+    /// The ten fields of a time, local or in UTC (LIB-30).
+    SystemBrokenDown,
+    /// The name of the local time zone at a time (LIB-30).
+    SystemZoneOf,
+    /// `time.mktime` of the nine fields of a time (LIB-30).
+    SystemMktime,
+    /// `time.strftime` of the fields, the zone and its offset of a time (LIB-30).
+    SystemStrftime,
+    /// `time.timezone`, `time.altzone` and `time.daylight` (LIB-30).
+    SystemZoneInfo,
+    /// `time.tzname` (LIB-30).
+    SystemZoneNames,
+    /// Random bytes of the system (LIB-30).
+    SystemUrandom,
+    /// The SHA-512 digest of bytes (LIB-30).
+    SystemSha512,
+    /// The status of a path, or its error number (LIB-35).
+    SystemStat,
+    /// The status of an open descriptor, or its error number (LIB-35).
+    SystemFstat,
+    /// The working directory (LIB-35).
+    SystemGetcwd,
+    /// The target of a symbolic link (LIB-35).
+    SystemReadlink,
+    /// The text of an error number (LIB-35).
+    SystemStrerror,
+    /// The value of an environment variable, if it is set (LIB-35).
+    SystemGetenv,
+    /// The home directory of a user, if there is one (LIB-35).
+    SystemHome,
+    /// The names of the entries of a directory (LIB-35).
+    SystemListdir,
+    /// Makes a directory, giving its error number (LIB-35).
+    SystemMkdir,
+    /// Removes an empty directory, giving its error number (LIB-35).
+    SystemRmdir,
+    /// Removes a file, giving its error number (LIB-35).
+    SystemUnlink,
+    /// Renames an entry, giving its error number (LIB-35).
+    SystemRename,
+    /// Sets a file's times or creates it, giving its error number (LIB-35).
+    SystemTouch,
+    /// A shallow copy of an object, `copy.copy` (LIB-33).
+    SystemCopy,
+    /// A deep copy of an object through a memo, `copy.deepcopy` (LIB-33).
+    SystemDeepcopy,
     BytesFromList,
     BytesRepr,
     BytearrayNew,
@@ -180,6 +252,7 @@ pub enum RuntimeFunction {
     SetReplace,
     SetRelation,
     DictNew,
+    DictDerive,
     DictSet,
     DictFind,
     DictContains,
@@ -340,15 +413,24 @@ pub enum RuntimeFunction {
     RangeNew,
     RangeLength,
     RangeBound,
+    /// `range.index(value)`, or `ValueError` (LIB-40).
+    RangeIndex,
+    /// `range.count(value)`, 1 or 0 (LIB-40).
+    RangeCount,
     RangeGet,
     RangeSlice,
     RangeContains,
+    /// Whether a `float` is a value of a range, as a whole number it holds (DAT-17).
+    RangeContainsFloat,
     RangeEqual,
     FormatInt,
     FormatBool,
     FormatFloat,
     FormatStr,
     FormatOther,
+    /// `format(object, spec)` of an object held as `object` or `Any`, by its own type's
+    /// rules (TYP-23, TYP-25).
+    FormatObject,
     PercentInt,
     PercentFloat,
     PercentStr,
@@ -364,6 +446,79 @@ pub enum RuntimeFunction {
     /// Raises the `TypeError` of a checked `cast`, named by the cast's type and the value's
     /// class (TYP-24).
     CastFailed,
+    /// Raises the `TypeError` of an `Any` value of another type than the one declared where
+    /// it is converted (TYP-25).
+    AnyFailed,
+    /// Raises the `AttributeError` of an attribute no type of an `Any` value has (TYP-25).
+    AnyAttributeError,
+    /// Raises the `AttributeError` of assigning an attribute no type of an `Any` value has
+    /// (TYP-25).
+    AnyStoreError,
+    /// Raises the `TypeError` of a unary operator the type of its `Any` operand does not
+    /// define (TYP-25).
+    AnyUnaryError,
+    /// `container[key]` of a built-in collection an `Any` value holds (TYP-25).
+    AnyGetItem,
+    /// `container[key] = value` of a built-in collection an `Any` value holds (TYP-25).
+    AnySetItem,
+    /// `len(object)` of a built-in collection an `Any` value holds (TYP-25).
+    AnyLength,
+    /// `value in container` of a built-in collection an `Any` value holds (TYP-25).
+    AnyContains,
+    /// An iterator over an `Any` value that gives each item as an object (TYP-25).
+    AnyIterator,
+    /// Raises the `AttributeError` of a method no built-in collection an `Any` value holds
+    /// has, before the call's arguments are evaluated (TYP-25).
+    AnyMethodFound,
+    /// A method of a built-in collection an `Any` value holds, given a list of objects and a
+    /// dict of keywords (TYP-25).
+    AnyMethod,
+    /// An ordering of two objects `Any` values hold, as CPython orders them (TYP-25).
+    AnyOrder,
+    /// Raises the `TypeError` of a builtin given an `Any` value of a type it does not take
+    /// (TYP-25).
+    AnyBuiltinError,
+    /// A bound of a slice an `Any` value gives, an `int | None` (TYP-25).
+    AnySliceBound,
+    /// A binary operator of two objects `Any` values hold, by its symbol, which performs it on
+    /// the built-in containers and raises CPython's `TypeError` for other operands (TYP-25).
+    AnyBinary,
+    /// A slice of a built-in sequence an `Any` value holds, its bounds objects (TYP-25).
+    AnySlice,
+    /// `sum(iterable, start)` of an `Any` iterable or start, which adds the items as objects
+    /// as CPython 3.14 adds them (TYP-25).
+    AnySum,
+    /// `dict(iterable)` of an `Any` iterable, a dict of open keys and values (TYP-25).
+    AnyDict,
+    /// `reversed(object)` of an `Any` value, an iterator as an object (TYP-25).
+    AnyReversed,
+    /// `list.sort(key=..., reverse=...)` of a list an `Any` value holds, given the keys the
+    /// program computed (TYP-25).
+    AnySortKeyed,
+    /// An `Any` value converted to a container of declared item types, which its shape text
+    /// describes, with the classes it names (TYP-25, ADR-0127).
+    AnyToContainer,
+    /// Whether an object is the container a shape text describes, holding its items as
+    /// declared, with the classes it names, as a guard narrows it (TYP-37, ADR-0159).
+    ContainerIs,
+    /// The iterator `next` steps for an `Any` value, which gives each item as an object
+    /// (TYP-25).
+    AnyAsIterator,
+    /// A call of an `Any` value with a list of positional arguments and a dict of keyword
+    /// arguments, through the boxed entry of the function it holds (TYP-25, ADR-0128).
+    AnyCall,
+    /// Binds a call's arguments to the parameters of the function a description names, as
+    /// CPython binds them, for its boxed entry (TYP-25, ADR-0128).
+    AnyBind,
+    /// `del container[key]` of an `Any` value (TYP-25).
+    AnyDeleteItem,
+    /// Adds the entries of an `Any` value to the dict a display makes, as `{**mapping}` does
+    /// (TYP-25).
+    AnyMerge,
+    /// `isinstance(value, classes)` of classes held as `Any`, an object (TYP-25).
+    AnyIsInstance,
+    /// `issubclass(class, classes)` of a class or classes held as `Any`, an object (TYP-25).
+    AnyIsSubclass,
     /// Raises the `TypeError` of a `TypeGuard` or `TypeIs` function whose result the value
     /// it tests does not bear out (TYP-31).
     GuardFailed,
@@ -538,10 +693,97 @@ pub enum RuntimeFunction {
     CdataSize,
     /// An object over a structure's field, of a class, at an offset.
     CdataField,
-    /// Copies an object's bytes into another of its class, which keeps the source alive.
-    CdataCopy,
-    /// Writes a pointer's address, or null for `None`, into a pointer field or item.
-    CdataSetPointer,
+    /// The `value` of a `c_char`: `bytes` of its byte (FFI-10).
+    CdataGetChar,
+    /// Sets a `c_char` to the byte of `bytes`; `TypeError` for another length.
+    CdataSetCharBytes,
+    /// Sets a `c_char` to a byte given as an `int`; `TypeError` outside `range(256)`.
+    CdataSetCharInt,
+    /// The `value` of a `c_wchar`: a `str` of its character.
+    CdataGetWideChar,
+    /// Sets a `c_wchar`; `TypeError` for a `str` of another length than one.
+    CdataSetWideChar,
+    /// The `value` of a `c_wchar_p`: a `str`, or `None` for null.
+    CdataGetWideText,
+    /// Sets a `c_wchar_p`, which keeps a buffer of the code points alive.
+    CdataSetWideText,
+    /// The `value` of an array of `c_char`: its bytes to the first zero one.
+    CdataCharsValue,
+    /// The `raw` of an array of `c_char`: all its bytes.
+    CdataCharsRaw,
+    /// Assigns the `value` of an array of `c_char`; `ValueError` when too long.
+    CdataSetCharsValue,
+    /// Assigns the `raw` of an array of `c_char`; `ValueError` when too long.
+    CdataSetCharsRaw,
+    /// The `value` of an array of `c_wchar`: its characters to the first zero one.
+    CdataWideCharsValue,
+    /// Assigns the `value` of an array of `c_wchar`; `ValueError` when too long.
+    CdataSetWideCharsValue,
+    /// The buffer of `wchar_t` a `c_wchar_p` argument passes, as `bytes`.
+    CtypesWideText,
+    /// The byte of `bytes` for a `c_char` argument; `ctypes.ArgumentError` for another length.
+    CtypesCharArgument,
+    /// An `int` for a `c_char` argument; `ctypes.ArgumentError` outside `range(256)`.
+    CtypesCharIntArgument,
+    /// The code point of a `str` for a `c_wchar` argument; `ctypes.ArgumentError` for another length.
+    CtypesWideCharArgument,
+    /// The class `T * length` of a length known only when the program runs, made at its first
+    /// use; `ValueError` for a negative length (FFI-10).
+    CdataArrayClass,
+    /// The class `POINTER(T)` of a class made while the program runs.
+    CdataPointerClass,
+    /// `ctypes.sizeof` of a class value.
+    CdataClassSize,
+    /// `T()` of a class value: a new object, every byte zero.
+    CdataNewOf,
+    /// `pointer(x)` of an object whose pointer class is made while the program runs.
+    CdataPointerTo,
+    /// Assigns `p.contents`, which keeps the new target alive.
+    CdataSetContents,
+    /// Copies an object's bytes into another, after checking they are of one shape; `TypeError`
+    /// otherwise.
+    CdataCopyChecked,
+    /// Writes a pointer into a pointer item or field, after checking they are of one shape;
+    /// `TypeError` otherwise.
+    CdataSetPointerChecked,
+    /// A slice of an array or a pointer: a list of its items' values.
+    CdataSlice,
+    /// A slice of an array or a pointer of `c_char`: `bytes`.
+    CdataSliceBytes,
+    /// A slice of an array or a pointer of `c_wchar`: a `str`.
+    CdataSliceStr,
+    /// `byref(x, offset)` as a value: a `CArgObject` that keeps `x` alive.
+    CtypesByref,
+    /// `cast(x, T)` of a `ctypes` object or `None`.
+    CtypesCast,
+    /// `cast(x, T)` of `bytes` or `None`.
+    CtypesCastBytes,
+    /// `cast(x, T)` of an `int` or `None`.
+    CtypesCastAddress,
+    /// `addressof(x)`: the address of the object's buffer.
+    CtypesAddressOf,
+    /// `create_string_buffer(init, size)` of `bytes`; `ValueError` when it does not fit.
+    CtypesStringBuffer,
+    /// `create_string_buffer(size)`: an array of `size` zero bytes.
+    CtypesStringBufferSized,
+    /// Assigns a structure's field that is an array of `c_char` from `bytes`; `ValueError`
+    /// when they do not fit.
+    CdataSetCharsField,
+    /// Assigns a structure's field that is an array of `c_wchar` from a `str`; `ValueError`
+    /// when it does not fit.
+    CdataSetWideCharsField,
+    /// The value of a bit field of a structure: bits of an integer, by their sign for a
+    /// signed type (FFI-11).
+    CdataGetBits,
+    /// Writes a bit field's bits, wrapped to their width.
+    CdataSetBits,
+    /// `library._name`: the name a library's declaration gives, or `None` (FFI-09).
+    CtypesLibraryName,
+    /// A function pointer object of a class that holds a callback's address (FFI-06).
+    CtypesCallback,
+    /// The address a function pointer object holds, which a call goes to; `ValueError` when
+    /// it is null.
+    CtypesFunctionAddress,
 }
 
 /// The parameter types, result type and raising behaviour of a runtime function.
@@ -600,7 +842,7 @@ const FLOAT_FLOAT: &[TyirType] = &[TyirType::Float, TyirType::Float];
 
 impl RuntimeFunction {
     /// Every runtime function.
-    pub const ALL: [Self; 433] = [
+    pub const ALL: [Self; 543] = [
         Self::IntFloorDivide,
         Self::IntModulo,
         Self::IntPower,
@@ -619,6 +861,13 @@ impl RuntimeFunction {
         Self::FloatPower,
         Self::FloatAbsolute,
         Self::FloatToInt,
+        Self::FloatRatio,
+        Self::FloatIsInteger,
+        Self::FloatSame,
+        Self::IntBitLength,
+        Self::IntBitCount,
+        Self::IntToBytes,
+        Self::IntFromBytes,
         Self::FloatToStr,
         Self::FloatFromStr,
         Self::StrConcat,
@@ -634,9 +883,11 @@ impl RuntimeFunction {
         Self::CheckStack,
         Self::RangeCheckStep,
         Self::NameError,
+        Self::ClassAttributeError,
         Self::ModuleAttributeError,
         Self::ModuleImportError,
         Self::ListNew,
+        Self::ListDerive,
         Self::ListAppend,
         Self::ListLength,
         Self::ListGet,
@@ -698,6 +949,33 @@ impl RuntimeFunction {
         Self::BytesContains,
         Self::BytesContainsByte,
         Self::BytesZeros,
+        Self::BytesOfByte,
+        Self::SystemClock,
+        Self::SystemClockNs,
+        Self::SystemSleep,
+        Self::SystemBrokenDown,
+        Self::SystemZoneOf,
+        Self::SystemMktime,
+        Self::SystemStrftime,
+        Self::SystemZoneInfo,
+        Self::SystemZoneNames,
+        Self::SystemUrandom,
+        Self::SystemSha512,
+        Self::SystemStat,
+        Self::SystemFstat,
+        Self::SystemGetcwd,
+        Self::SystemReadlink,
+        Self::SystemStrerror,
+        Self::SystemGetenv,
+        Self::SystemHome,
+        Self::SystemListdir,
+        Self::SystemMkdir,
+        Self::SystemRmdir,
+        Self::SystemUnlink,
+        Self::SystemRename,
+        Self::SystemTouch,
+        Self::SystemCopy,
+        Self::SystemDeepcopy,
         Self::BytesFromList,
         Self::BytesRepr,
         Self::BytearrayNew,
@@ -769,6 +1047,7 @@ impl RuntimeFunction {
         Self::SetReplace,
         Self::SetRelation,
         Self::DictNew,
+        Self::DictDerive,
         Self::DictSet,
         Self::DictFind,
         Self::DictContains,
@@ -874,15 +1153,19 @@ impl RuntimeFunction {
         Self::RangeNew,
         Self::RangeLength,
         Self::RangeBound,
+        Self::RangeIndex,
+        Self::RangeCount,
         Self::RangeGet,
         Self::RangeSlice,
         Self::RangeContains,
+        Self::RangeContainsFloat,
         Self::RangeEqual,
         Self::FormatInt,
         Self::FormatBool,
         Self::FormatFloat,
         Self::FormatStr,
         Self::FormatOther,
+        Self::FormatObject,
         Self::PercentInt,
         Self::PercentFloat,
         Self::PercentStr,
@@ -895,6 +1178,35 @@ impl RuntimeFunction {
         Self::NotImplemented,
         Self::OperandsUnsupported,
         Self::CastFailed,
+        Self::AnyFailed,
+        Self::AnyAttributeError,
+        Self::AnyStoreError,
+        Self::AnyUnaryError,
+        Self::AnyGetItem,
+        Self::AnySetItem,
+        Self::AnyLength,
+        Self::AnyContains,
+        Self::AnyIterator,
+        Self::AnyMethodFound,
+        Self::AnyMethod,
+        Self::AnyOrder,
+        Self::AnyBuiltinError,
+        Self::AnySliceBound,
+        Self::AnyBinary,
+        Self::AnySlice,
+        Self::AnySum,
+        Self::AnyDict,
+        Self::AnyReversed,
+        Self::AnySortKeyed,
+        Self::AnyToContainer,
+        Self::ContainerIs,
+        Self::AnyAsIterator,
+        Self::AnyCall,
+        Self::AnyBind,
+        Self::AnyDeleteItem,
+        Self::AnyMerge,
+        Self::AnyIsInstance,
+        Self::AnyIsSubclass,
         Self::GuardFailed,
         Self::OrderingUnsupported,
         Self::SlotRaised,
@@ -1032,8 +1344,48 @@ impl RuntimeFunction {
         Self::CdataLength,
         Self::CdataSize,
         Self::CdataField,
-        Self::CdataCopy,
-        Self::CdataSetPointer,
+        Self::CdataGetChar,
+        Self::CdataSetCharBytes,
+        Self::CdataSetCharInt,
+        Self::CdataGetWideChar,
+        Self::CdataSetWideChar,
+        Self::CdataGetWideText,
+        Self::CdataSetWideText,
+        Self::CdataCharsValue,
+        Self::CdataCharsRaw,
+        Self::CdataSetCharsValue,
+        Self::CdataSetCharsRaw,
+        Self::CdataWideCharsValue,
+        Self::CdataSetWideCharsValue,
+        Self::CtypesWideText,
+        Self::CtypesCharArgument,
+        Self::CtypesCharIntArgument,
+        Self::CtypesWideCharArgument,
+        Self::CdataArrayClass,
+        Self::CdataPointerClass,
+        Self::CdataClassSize,
+        Self::CdataNewOf,
+        Self::CdataPointerTo,
+        Self::CdataSetContents,
+        Self::CdataCopyChecked,
+        Self::CdataSetPointerChecked,
+        Self::CdataSlice,
+        Self::CdataSliceBytes,
+        Self::CdataSliceStr,
+        Self::CtypesByref,
+        Self::CtypesCast,
+        Self::CtypesCastBytes,
+        Self::CtypesCastAddress,
+        Self::CtypesAddressOf,
+        Self::CtypesStringBuffer,
+        Self::CtypesStringBufferSized,
+        Self::CdataSetCharsField,
+        Self::CdataSetWideCharsField,
+        Self::CdataGetBits,
+        Self::CdataSetBits,
+        Self::CtypesLibraryName,
+        Self::CtypesCallback,
+        Self::CtypesFunctionAddress,
     ];
 
     /// Returns true when the function may call a type object's `equal`, `order`, `hash` or
@@ -1087,12 +1439,17 @@ impl RuntimeFunction {
             Self::IntPowerModulo => signature(&[Int, Int, Int], Int, true),
             Self::IntTrueDivide => signature(INT_INT, Float, true),
             Self::IntToFloat => signature(&[Int], Float, true),
-            Self::IntAbsolute => signature(&[Int], Int, false),
+            Self::IntAbsolute | Self::IntBitLength | Self::IntBitCount => {
+                signature(&[Int], Int, false)
+            }
             // CPython refuses to convert an int of more than 4300 digits (sys.int_info), and
             // `chr` refuses a code point outside Unicode.
             Self::IntToStr | Self::Chr => signature(&[Int], STR, true),
-            Self::IntFromStr => signature(&[STR, Int], Int, true),
+            Self::IntFromStr | Self::SystemMkdir | Self::CtypesWideCharArgument => {
+                signature(&[STR, Int], Int, true)
+            }
             Self::CompareIntFloat => signature(&[Int, Float, Int], Bool, false),
+            Self::FloatSame => signature(FLOAT_FLOAT, Bool, false),
             Self::FloatDivide | Self::FloatFloorDivide | Self::FloatModulo | Self::FloatPower => {
                 signature(FLOAT_FLOAT, Float, true)
             }
@@ -1107,6 +1464,9 @@ impl RuntimeFunction {
             | Self::MathModfIntegral
             | Self::MathUlp => signature(&[Float], Float, false),
             Self::FloatToInt | Self::FloatRound => signature(&[Float], Int, true),
+            Self::FloatRatio => signature(&[Float, Int], Int, true),
+            Self::IntToBytes => signature(&[Int, Int, STR, Bool], BYTES, true),
+            Self::IntFromBytes => signature(&[BYTES, STR, Bool], Int, true),
             Self::FloatToStr => signature(&[Float], STR, false),
             Self::FloatFromStr => signature(&[STR], Float, true),
             Self::StrConcat => signature(&[STR, STR], STR, false),
@@ -1129,11 +1489,49 @@ impl RuntimeFunction {
             Self::CdataSetAddress => signature(&[CDATA, OPTIONAL_INT], Unit, false),
             Self::CdataPointer => signature(&[Bits, CDATA], CDATA, false),
             Self::CdataField => signature(&[CDATA, Bits, Int], CDATA, false),
-            Self::CdataCopy => signature(&[CDATA, CDATA], Unit, false),
-            Self::CdataSetPointer => signature(&[CDATA, OPTIONAL_CDATA], Unit, false),
             Self::CdataContents => signature(&[CDATA], CDATA, true),
             Self::CdataItem => signature(&[CDATA, Int], CDATA, true),
-            Self::Ord => signature(&[STR], Int, true),
+            Self::CdataGetChar | Self::CdataCharsValue | Self::CdataCharsRaw => {
+                signature(&[CDATA], BYTES, false)
+            }
+            Self::CdataSetCharBytes
+            | Self::CdataSetCharsValue
+            | Self::CdataSetCharsRaw
+            | Self::CdataSetCharsField => signature(&[CDATA, BYTES], Unit, true),
+            Self::CdataSetCharInt => signature(&[CDATA, Int], Unit, true),
+            Self::CdataGetWideChar | Self::CdataWideCharsValue => signature(&[CDATA], STR, false),
+            Self::CdataSetWideChar
+            | Self::CdataSetWideCharsValue
+            | Self::CdataSetWideCharsField => signature(&[CDATA, STR], Unit, true),
+            Self::CdataGetBits => signature(&[CDATA, Bits, Int, Int, Int], Int, false),
+            Self::CdataSetBits => signature(&[CDATA, Bits, Int, Int, Int, Int], Unit, false),
+            Self::CtypesLibraryName => signature(&[TyirType::OPEN], OPTIONAL_STR, false),
+            Self::CtypesCallback => signature(&[Bits, Bits], CDATA, false),
+            Self::CtypesFunctionAddress => signature(&[CDATA], Bits, true),
+            Self::CdataGetWideText => signature(&[CDATA], OPTIONAL_STR, false),
+            Self::CdataSetWideText => signature(&[CDATA, OPTIONAL_STR], Unit, false),
+            Self::CtypesWideText => signature(&[STR], BYTES, false),
+            Self::CtypesCharArgument | Self::BytesGet => signature(&[BYTES, Int], Int, true),
+            Self::CtypesCharIntArgument => signature(&[Int, Int], Int, true),
+            Self::CdataArrayClass => signature(&[TYPE, Int], TYPE, true),
+            Self::CdataPointerClass => signature(&[TYPE], TYPE, false),
+            Self::CdataClassSize => signature(&[TYPE], Int, false),
+            Self::CdataNewOf => signature(&[TYPE], CDATA, false),
+            Self::CdataPointerTo => signature(&[CDATA], CDATA, false),
+            Self::CdataSetContents => signature(&[CDATA, CDATA], Unit, false),
+            Self::CdataCopyChecked => signature(&[CDATA, CDATA], Unit, true),
+            Self::CdataSetPointerChecked => signature(&[CDATA, OPTIONAL_CDATA], Unit, true),
+            Self::CdataSlice => signature(&[CDATA, Int, Int, Int, Int], LIST, true),
+            Self::CdataSliceBytes => signature(&[CDATA, Int, Int, Int, Int], BYTES, true),
+            Self::CdataSliceStr => signature(&[CDATA, Int, Int, Int, Int], STR, true),
+            Self::CtypesByref => signature(&[CDATA, Int], CDATA, false),
+            Self::CtypesCast => signature(&[TYPE, OPTIONAL_CDATA], CDATA, false),
+            Self::CtypesCastBytes => signature(&[TYPE, OPTIONAL_BYTES], CDATA, false),
+            Self::CtypesCastAddress => signature(&[TYPE, OPTIONAL_INT], CDATA, false),
+            Self::CtypesAddressOf => signature(&[CDATA], Int, false),
+            Self::CtypesStringBuffer => signature(&[TYPE, BYTES, OPTIONAL_INT], CDATA, true),
+            Self::CtypesStringBufferSized => signature(&[TYPE, Int], CDATA, true),
+            Self::Ord | Self::SystemRmdir | Self::SystemUnlink => signature(&[STR], Int, true),
             Self::WriteStdout => signature(&[STR], Unit, false),
             Self::CheckStack | Self::SlotRaised => signature(&[], Unit, true),
             Self::SliceNew => signature(&[Int, Int, Int], TyirType::SLICE, false),
@@ -1157,7 +1555,9 @@ impl RuntimeFunction {
             Self::ModuleAttributeError | Self::ModuleImportError => {
                 signature(&[TyirType::MODULE, STR, Int], Unit, true)
             }
+            Self::ClassAttributeError => signature(&[STR, STR], Unit, true),
             Self::ListNew => signature(&[Int, Int, Bits], LIST, false),
+            Self::ListDerive => signature(&[LIST, TYPE], LIST, false),
             Self::ListAppend | Self::ListAppendMoved => signature(&[LIST, Bits], Unit, false),
             Self::ListLength | Self::MathGcdList | Self::MathLcmList => {
                 signature(&[LIST], Int, false)
@@ -1212,12 +1612,43 @@ impl RuntimeFunction {
             Self::BytesConcat => signature(&[BYTES, BYTES], BYTES, false),
             Self::BytesRepeat => signature(&[BYTES, Int], BYTES, true),
             Self::BytesSlice => signature(&[BYTES, Int, Int, Int, Int], BYTES, true),
-            Self::BytesGet => signature(&[BYTES, Int], Int, true),
             Self::BytesLength => signature(&[BYTES], Int, false),
             Self::BytesCompare => signature(&[BYTES, BYTES, Int], Bool, false),
             Self::BytesContains => signature(&[BYTES, BYTES], Bool, false),
             Self::BytesContainsByte => signature(&[BYTES, Int], Bool, true),
-            Self::BytesZeros => signature(&[Int], BYTES, true),
+            Self::BytesZeros | Self::BytesOfByte | Self::SystemUrandom => {
+                signature(&[Int], BYTES, true)
+            }
+            Self::SystemClock => signature(&[Int], Float, false),
+            Self::SystemClockNs => signature(&[Int], Int, false),
+            Self::SystemSleep => signature(&[Float], Unit, true),
+            Self::SystemBrokenDown => signature(&[Float, Bool], TyirType::LIST, true),
+            Self::SystemZoneOf => signature(&[Float, Bool], STR, true),
+            Self::SystemMktime => signature(&[TyirType::LIST], Float, true),
+            Self::SystemStrftime => signature(&[STR, TyirType::LIST, STR, Int], STR, true),
+            Self::SystemZoneInfo | Self::SystemZoneNames => signature(&[], TyirType::LIST, false),
+            Self::SystemSha512 => signature(&[BYTES], BYTES, false),
+            Self::SystemStat => signature(&[STR, Bool], LIST, true),
+            Self::SystemFstat => signature(&[Int, Bool], LIST, true),
+            Self::SystemGetcwd => signature(&[], BYTES, true),
+            Self::SystemReadlink => signature(&[STR], BYTES, true),
+            Self::SystemStrerror => signature(&[Int], STR, false),
+            Self::SystemGetenv | Self::SystemHome | Self::SystemListdir => {
+                signature(&[STR], LIST, true)
+            }
+            Self::SystemRename => signature(&[STR, STR], Int, true),
+            Self::SystemTouch => signature(&[STR, Int, Bool], Int, true),
+            Self::SystemCopy => signature(&[TyirType::OPEN], TyirType::OPEN, true),
+            Self::SystemDeepcopy => signature(
+                &[
+                    TyirType::OPEN,
+                    TyirType::Optional(crate::types::OptionalBase::Object(
+                        crate::types::TypeId::DICT,
+                    )),
+                ],
+                TyirType::OPEN,
+                true,
+            ),
             Self::BytesFromList => signature(&[LIST], BYTES, true),
             Self::BytesRepr | Self::BytesHex => signature(&[BYTES], STR, false),
             Self::BytearrayNew => signature(&[Int], BYTEARRAY, true),
@@ -1273,6 +1704,7 @@ impl RuntimeFunction {
             Self::SetReplace => signature(&[SET, SET], Unit, false),
             Self::SetRelation => signature(&[SET, Bits, Int], Bool, false),
             Self::DictNew => signature(&[Int, Bits, Int, Bits, Int], DICT, false),
+            Self::DictDerive => signature(&[DICT, TYPE], DICT, false),
             Self::DictSet | Self::DictSetMoved => signature(&[DICT, Bits, Bits], Unit, false),
             Self::DictFind => signature(&[DICT, Bits], Int, false),
             Self::DictContains => signature(&[DICT, Bits], Bool, false),
@@ -1382,20 +1814,22 @@ impl RuntimeFunction {
             Self::ListAssignSlice => signature(&[LIST, Int, Int, Int, Int, LIST], Unit, true),
             Self::RangeNew => signature(&[Int, Int, Int], TyirType::RANGE, true),
             Self::RangeLength => signature(&[TyirType::RANGE], Int, true),
-            Self::RangeBound => signature(&[TyirType::RANGE, Int], Int, false),
-            Self::RangeGet => signature(&[TyirType::RANGE, Int], Int, true),
+            Self::RangeBound | Self::RangeCount => signature(&[TyirType::RANGE, Int], Int, false),
+            Self::RangeIndex | Self::RangeGet => signature(&[TyirType::RANGE, Int], Int, true),
             Self::RangeSlice => signature(
                 &[TyirType::RANGE, Int, Int, Int, Int],
                 TyirType::RANGE,
                 true,
             ),
             Self::RangeContains => signature(&[TyirType::RANGE, Int], Bool, false),
+            Self::RangeContainsFloat => signature(&[TyirType::RANGE, Float], Bool, false),
             Self::RangeEqual => signature(&[TyirType::RANGE, TyirType::RANGE], Bool, false),
             Self::FormatInt | Self::FormatBool => signature(&[Int, STR], STR, true),
             Self::PercentChar => signature(&[Int, STR, STR], STR, true),
             Self::FormatFloat => signature(&[Float, STR], STR, true),
             Self::FormatStr | Self::PercentStr => signature(&[STR, STR], STR, true),
             Self::FormatOther | Self::PercentCharStr => signature(&[STR, STR, STR], STR, true),
+            Self::FormatObject => signature(&[TyirType::UNION, STR], STR, true),
             Self::PercentInt => signature(&[Int, STR, Int], STR, true),
             Self::SysArgv => signature(&[], LIST, false),
             Self::SysVersionInfo => signature(&[], TyirType::VERSION_INFO, false),
@@ -1403,7 +1837,69 @@ impl RuntimeFunction {
             Self::OperandsUnsupported | Self::OrderingUnsupported => {
                 signature(&[STR, TYPE, TYPE], Unit, true)
             }
-            Self::CastFailed => signature(&[STR, TYPE], Unit, true),
+            Self::AnyAttributeError => signature(&[TYPE, Bits, STR], Unit, true),
+            Self::AnyStoreError => signature(&[TYPE, STR], Unit, true),
+            Self::AnyBuiltinError => signature(&[STR, TYPE, TYPE], Unit, true),
+            Self::AnySliceBound => signature(&[TyirType::UNION], OPTIONAL_INT, true),
+            Self::AnySlice => signature(&[TyirType::UNION; 4], TyirType::UNION, true),
+            Self::AnySum => signature(&[TyirType::UNION; 3], TyirType::UNION, true),
+            Self::AnyDict => signature(&[TyirType::UNION], DICT, true),
+            Self::AnyReversed => signature(&[TyirType::UNION], TyirType::UNION, true),
+            Self::AnyToContainer => signature(
+                &[TyirType::UNION, STR, TyirType::LIST],
+                TyirType::UNION,
+                true,
+            ),
+            Self::ContainerIs => signature(&[Bits, STR, TyirType::LIST], Bool, false),
+            Self::AnySortKeyed => signature(
+                &[TyirType::UNION, TyirType::UNION, TyirType::LIST],
+                TyirType::UNION,
+                true,
+            ),
+            Self::AnyBinary => signature(
+                &[TyirType::UNION, TyirType::UNION, STR],
+                TyirType::UNION,
+                true,
+            ),
+            Self::AnyGetItem | Self::AnyMerge | Self::AnyIsInstance | Self::AnyIsSubclass => {
+                signature(&[TyirType::UNION, TyirType::UNION], TyirType::UNION, true)
+            }
+            Self::AnySetItem => signature(
+                &[TyirType::UNION, TyirType::UNION, TyirType::UNION],
+                TyirType::Bool,
+                true,
+            ),
+            Self::AnyLength => signature(&[TyirType::UNION], Int, true),
+            Self::AnyCall => signature(
+                &[TyirType::UNION, TyirType::LIST, TyirType::DICT],
+                TyirType::UNION,
+                true,
+            ),
+            Self::AnyBind => signature(
+                &[STR, TyirType::LIST, TyirType::DICT, TyirType::LIST],
+                TyirType::LIST,
+                true,
+            ),
+            Self::AnyIterator | Self::AnyAsIterator => {
+                signature(&[TyirType::UNION], TyirType::ITERATOR, true)
+            }
+            Self::AnyMethodFound => signature(&[STR, TyirType::UNION], Unit, true),
+            Self::AnyOrder => signature(
+                &[TyirType::UNION, TyirType::UNION, Int],
+                TyirType::Bool,
+                true,
+            ),
+            Self::AnyMethod => signature(
+                &[STR, TyirType::UNION, TyirType::LIST, TyirType::DICT],
+                TyirType::UNION,
+                true,
+            ),
+            Self::AnyContains | Self::AnyDeleteItem => {
+                signature(&[TyirType::UNION, TyirType::UNION], TyirType::Bool, true)
+            }
+            Self::CastFailed | Self::AnyFailed | Self::AnyUnaryError => {
+                signature(&[STR, TYPE], Unit, true)
+            }
             Self::GuardFailed => signature(&[STR, TYPE, TyirType::Bool], Unit, true),
             Self::SysStdout | Self::SysStderr | Self::SysStdin => {
                 signature(&[], TyirType::TEXT_FILE, false)
@@ -1473,7 +1969,8 @@ impl RuntimeFunction {
             | Self::MathIsnan
             | Self::MathIsnormal
             | Self::MathIssubnormal
-            | Self::MathSignbit => signature(&[Float], Bool, false),
+            | Self::MathSignbit
+            | Self::FloatIsInteger => signature(&[Float], Bool, false),
             Self::MathAtan2
             | Self::MathCopysign
             | Self::MathFmod
@@ -1546,6 +2043,13 @@ impl RuntimeFunction {
             Self::FloatPower => "float_power",
             Self::FloatAbsolute => "float_absolute",
             Self::FloatToInt => "float_to_int",
+            Self::FloatRatio => "float_ratio",
+            Self::FloatIsInteger => "float_is_integer",
+            Self::FloatSame => "float_same",
+            Self::IntBitLength => "int_bit_length",
+            Self::IntBitCount => "int_bit_count",
+            Self::IntToBytes => "int_to_bytes",
+            Self::IntFromBytes => "int_from_bytes",
             Self::FloatToStr => "float_to_str",
             Self::FloatFromStr => "float_from_str",
             Self::StrConcat => "str_concat",
@@ -1562,8 +2066,10 @@ impl RuntimeFunction {
             Self::RangeCheckStep => "range_check_step",
             Self::NameError => "name_error",
             Self::ModuleAttributeError => "module_attribute_error",
+            Self::ClassAttributeError => "class_attribute_error",
             Self::ModuleImportError => "module_import_error",
             Self::ListNew => "list_new",
+            Self::ListDerive => "list_derive",
             Self::ListAppend => "list_append",
             Self::ListLength => "list_length",
             Self::ListGet => "list_get",
@@ -1625,6 +2131,33 @@ impl RuntimeFunction {
             Self::BytesContains => "bytes_contains",
             Self::BytesContainsByte => "bytes_contains_byte",
             Self::BytesZeros => "bytes_zeros",
+            Self::BytesOfByte => "bytes_of_byte",
+            Self::SystemClock => "system_clock",
+            Self::SystemClockNs => "system_clock_ns",
+            Self::SystemSleep => "system_sleep",
+            Self::SystemBrokenDown => "system_broken_down",
+            Self::SystemZoneOf => "system_zone_of",
+            Self::SystemMktime => "system_mktime",
+            Self::SystemStrftime => "system_strftime",
+            Self::SystemZoneInfo => "system_zone_info",
+            Self::SystemZoneNames => "system_zone_names",
+            Self::SystemUrandom => "system_urandom",
+            Self::SystemSha512 => "system_sha512",
+            Self::SystemStat => "system_stat",
+            Self::SystemFstat => "system_fstat",
+            Self::SystemGetcwd => "system_getcwd",
+            Self::SystemReadlink => "system_readlink",
+            Self::SystemStrerror => "system_strerror",
+            Self::SystemGetenv => "system_getenv",
+            Self::SystemHome => "system_home",
+            Self::SystemListdir => "system_listdir",
+            Self::SystemMkdir => "system_mkdir",
+            Self::SystemRmdir => "system_rmdir",
+            Self::SystemUnlink => "system_unlink",
+            Self::SystemRename => "system_rename",
+            Self::SystemTouch => "system_touch",
+            Self::SystemCopy => "system_copy",
+            Self::SystemDeepcopy => "system_deepcopy",
             Self::BytesFromList => "bytes_from_list",
             Self::BytesRepr => "bytes_repr",
             Self::BytearrayNew => "bytearray_new",
@@ -1696,6 +2229,7 @@ impl RuntimeFunction {
             Self::SetReplace => "set_replace",
             Self::SetRelation => "set_relation",
             Self::DictNew => "dict_new",
+            Self::DictDerive => "dict_derive",
             Self::DictSet => "dict_set",
             Self::DictFind => "dict_find",
             Self::DictContains => "dict_contains",
@@ -1801,15 +2335,19 @@ impl RuntimeFunction {
             Self::RangeNew => "range_new",
             Self::RangeLength => "range_length",
             Self::RangeBound => "range_bound",
+            Self::RangeIndex => "range_index",
+            Self::RangeCount => "range_count",
             Self::RangeGet => "range_get",
             Self::RangeSlice => "range_slice",
             Self::RangeContains => "range_contains",
+            Self::RangeContainsFloat => "range_contains_float",
             Self::RangeEqual => "range_equal",
             Self::FormatInt => "format_int",
             Self::FormatBool => "format_bool",
             Self::FormatFloat => "format_float",
             Self::FormatStr => "format_str",
             Self::FormatOther => "format_other",
+            Self::FormatObject => "format_object",
             Self::PercentInt => "percent_int",
             Self::PercentFloat => "percent_float",
             Self::PercentStr => "percent_str",
@@ -1822,6 +2360,35 @@ impl RuntimeFunction {
             Self::NotImplemented => "not_implemented",
             Self::OperandsUnsupported => "operands_unsupported",
             Self::CastFailed => "cast_failed",
+            Self::AnyFailed => "any_failed",
+            Self::AnyAttributeError => "any_attribute_error",
+            Self::AnyStoreError => "any_store_error",
+            Self::AnyUnaryError => "any_unary_error",
+            Self::AnyGetItem => "any_get_item",
+            Self::AnySetItem => "any_set_item",
+            Self::AnyLength => "any_length",
+            Self::AnyContains => "any_contains",
+            Self::AnyIterator => "any_iterator",
+            Self::AnyMethodFound => "any_method_found",
+            Self::AnyMethod => "any_method",
+            Self::AnyOrder => "any_order",
+            Self::AnyBuiltinError => "any_builtin_error",
+            Self::AnySliceBound => "any_slice_bound",
+            Self::AnyBinary => "any_binary",
+            Self::AnySlice => "any_slice",
+            Self::AnySum => "any_sum",
+            Self::AnyDict => "any_dict",
+            Self::AnyReversed => "any_reversed",
+            Self::AnySortKeyed => "any_sort_keyed",
+            Self::AnyToContainer => "any_to_container",
+            Self::ContainerIs => "container_is",
+            Self::AnyAsIterator => "any_as_iterator",
+            Self::AnyCall => "any_call",
+            Self::AnyBind => "any_bind",
+            Self::AnyDeleteItem => "any_delete_item",
+            Self::AnyMerge => "any_merge",
+            Self::AnyIsInstance => "any_isinstance",
+            Self::AnyIsSubclass => "any_issubclass",
             Self::GuardFailed => "guard_failed",
             Self::OrderingUnsupported => "ordering_unsupported",
             Self::SlotRaised => "slot_raised",
@@ -1959,8 +2526,48 @@ impl RuntimeFunction {
             Self::CdataLength => "cdata_length",
             Self::CdataSize => "cdata_size",
             Self::CdataField => "cdata_field",
-            Self::CdataCopy => "cdata_copy",
-            Self::CdataSetPointer => "cdata_set_pointer",
+            Self::CdataGetChar => "cdata_get_char",
+            Self::CdataSetCharBytes => "cdata_set_char_bytes",
+            Self::CdataSetCharInt => "cdata_set_char_int",
+            Self::CdataGetWideChar => "cdata_get_wide_char",
+            Self::CdataSetWideChar => "cdata_set_wide_char",
+            Self::CdataGetWideText => "cdata_get_wide_text",
+            Self::CdataSetWideText => "cdata_set_wide_text",
+            Self::CdataCharsValue => "cdata_chars_value",
+            Self::CdataCharsRaw => "cdata_chars_raw",
+            Self::CdataSetCharsValue => "cdata_set_chars_value",
+            Self::CdataSetCharsRaw => "cdata_set_chars_raw",
+            Self::CdataWideCharsValue => "cdata_wide_chars_value",
+            Self::CdataSetWideCharsValue => "cdata_set_wide_chars_value",
+            Self::CtypesWideText => "ctypes_wide_text",
+            Self::CtypesCharArgument => "ctypes_char_argument",
+            Self::CtypesCharIntArgument => "ctypes_char_int_argument",
+            Self::CtypesWideCharArgument => "ctypes_wide_char_argument",
+            Self::CdataArrayClass => "cdata_array_class",
+            Self::CdataPointerClass => "cdata_pointer_class",
+            Self::CdataClassSize => "cdata_class_size",
+            Self::CdataNewOf => "cdata_new_of",
+            Self::CdataPointerTo => "cdata_pointer_to",
+            Self::CdataSetContents => "cdata_set_contents",
+            Self::CdataCopyChecked => "cdata_copy_checked",
+            Self::CdataSetPointerChecked => "cdata_set_pointer_checked",
+            Self::CdataSlice => "cdata_slice",
+            Self::CdataSliceBytes => "cdata_slice_bytes",
+            Self::CdataSliceStr => "cdata_slice_str",
+            Self::CtypesByref => "ctypes_byref",
+            Self::CtypesCast => "ctypes_cast",
+            Self::CtypesCastBytes => "ctypes_cast_bytes",
+            Self::CtypesCastAddress => "ctypes_cast_address",
+            Self::CtypesAddressOf => "ctypes_address_of",
+            Self::CtypesStringBuffer => "ctypes_string_buffer",
+            Self::CtypesStringBufferSized => "ctypes_string_buffer_sized",
+            Self::CdataSetCharsField => "cdata_set_chars_field",
+            Self::CdataSetWideCharsField => "cdata_set_wide_chars_field",
+            Self::CdataGetBits => "cdata_get_bits",
+            Self::CdataSetBits => "cdata_set_bits",
+            Self::CtypesLibraryName => "ctypes_library_name",
+            Self::CtypesCallback => "ctypes_callback",
+            Self::CtypesFunctionAddress => "ctypes_function_address",
         }
     }
 }

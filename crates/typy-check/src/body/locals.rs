@@ -1,5 +1,7 @@
 //! Finds the local variables of a body and binds values to them (LR 4.2.2, TYP-02, TYP-03).
 
+use std::collections::BTreeSet;
+
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::{Expr, Stmt};
 
@@ -317,10 +319,12 @@ impl BodyChecker<'_> {
         }
         // An item of a list, or an entry of a dict, takes a value of its own type, which a
         // member of a union becomes (TYP-14).
-        if let Expr::Subscript { value, .. } = target {
+        if let Expr::Subscript { value, index, .. } = target {
             return match self.known_type(value)? {
                 Type::List(item) => Some(*item),
                 Type::Dict(_, value) => Some(*value),
+                // A key of a `TypedDict` value takes its own type (TYP-32).
+                Type::TypedDict(class) => self.typed_item_type(&class, index),
                 _ => None,
             };
         }
@@ -328,13 +332,18 @@ impl BodyChecker<'_> {
             return None;
         };
         let symbol = self.locals.get(id)?;
-        // A variable declared of a literal type takes only its values (TYP-28).
+        // A variable declared of a literal type takes only its values (TYP-28), and one
+        // declared with `Self` the values a method's instance gives (TYP-36).
         if let Some(declared) = self.declared.get(symbol)
-            && declared.has_literal()
+            && (declared.has_literal() || declared.has_self())
         {
             return Some(declared.clone());
         }
-        self.types.get(symbol).cloned()
+        // A copy's variable expects the type its generic body gave it (ADR-0155).
+        self.types
+            .get(symbol)
+            .or_else(|| self.copy_types.get(symbol))
+            .cloned()
     }
 
     /// Binds a target, a name or a tuple of targets, to a value of type `ty`; a tuple target
@@ -351,6 +360,11 @@ impl BodyChecker<'_> {
             span,
         } = target
         {
+            // An item of an `Any` container is assigned as the container's type takes it
+            // (TYP-25, ADR-0126), unless a test narrowed the container (TYP-37).
+            if self.peek_narrowed(list) == Some(Type::Any) {
+                return Some(self.any_item_target(list, index, &ty, *span));
+            }
             return self.item_target(list, index, &ty, *span);
         }
         if let Expr::Attribute {
@@ -379,8 +393,16 @@ impl BodyChecker<'_> {
                     super::class_value::ClassValueAssignment::Refused => None,
                 };
             }
+            // An attribute of an `Any` object is assigned as the object's type has it (TYP-25,
+            // ADR-0125), unless a test narrowed the object.
+            if self.peek_narrowed(object) == Some(Type::Any) {
+                return Some(self.any_attribute_target(object, attribute, &ty, *span));
+            }
+            let ty = self.assigned_type(value, ty);
             if let Some(declared) = self.conversion_for(target, &ty) {
                 let inner = self.attribute_target(object, attribute, &declared, None, *span)?;
+                // A value that is not `None` narrows the attribute's path (TYP-38).
+                self.narrow_assigned(&inner, value, &ty);
                 let (holder, converted) = self.conversion(&ty, &declared, *span);
                 return Some(AssignTarget::Converted {
                     holder,
@@ -388,7 +410,9 @@ impl BodyChecker<'_> {
                     target: Box::new(inner),
                 });
             }
-            return self.attribute_target(object, attribute, &ty, None, *span);
+            let target = self.attribute_target(object, attribute, &ty, None, *span)?;
+            self.narrow_assigned(&target, value, &ty);
+            return Some(self.converted_through_object(target, &ty, *span));
         }
         let (Expr::Tuple { elements, span } | Expr::List { elements, span }) = target else {
             if let Some(declared) = self.conversion_for(target, &ty) {
@@ -448,9 +472,23 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> Option<AssignTarget> {
         let list = self.expression(list);
+        // A key of a `TypedDict` value takes a value of its own type (TYP-32).
+        if let Type::TypedDict(class) = list.ty.clone() {
+            return self.typed_entry_target((list, &class), index, ty, span);
+        }
+        // An instance of a class derived from `dict` or `list` takes items as it (CLS-48).
+        let list = Self::built_in_view(list);
         if let Type::CData(class) = list.ty.clone() {
             if matches!(index, Expr::Slice { .. }) {
                 self.cdata_item((list, &class), index, span);
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        DiagnosticCode::error(201),
+                        span,
+                        "assigning a slice of a `ctypes` array is planned for TyPy 1.0 (FFI-16)",
+                    )
+                    .with_rule(RuleId::FFI_16),
+                );
                 return None;
             }
             let index = self.expression(index);
@@ -583,7 +621,7 @@ impl BodyChecker<'_> {
                 return None;
             }
         };
-        self.expect(&index, Type::Int, "an index");
+        let index = self.index_of(index, &list.ty);
         if !ty.is_assignable_to(&item) {
             self.diagnostics.push(
                 Diagnostic::new(
@@ -622,9 +660,9 @@ impl BodyChecker<'_> {
             Diagnostic::new(
                 DiagnosticCode::error(201),
                 span,
-                "an augmented assignment to a slice is planned for after TyPy 1.0",
+                "an augmented assignment to a slice is planned for TyPy 1.0 (SMT-13)",
             )
-            .with_rule(RuleId::DAT_13),
+            .with_rule(RuleId::SMT_13),
         );
     }
 
@@ -640,8 +678,7 @@ impl BodyChecker<'_> {
         let bounds = bounds.map(|bound| {
             bound.as_deref().map(|bound| {
                 let value = self.expression(bound);
-                self.expect(&value, Type::optional(Type::Int), "a slice bound");
-                Box::new(value)
+                Box::new(self.slice_bound(value))
             })
         });
         self.slice_target_of(list, bounds, ty, span)
@@ -711,6 +748,7 @@ impl BodyChecker<'_> {
         {
             return None;
         }
+        let assigns = super::path_narrowing::assigns_value(value, &ty);
         // A variable declared as an abstract collection takes what its declaration takes.
         let declared = self
             .declared
@@ -719,6 +757,14 @@ impl BodyChecker<'_> {
             .cloned();
         match self.types.get(&symbol).cloned() {
             None => {
+                // A variable first assigned a value of `Self`, in a method that names `Self`,
+                // is of `Self`, as mypy reads it (TYP-36).
+                if !self.declared.contains_key(&symbol)
+                    && self.names_self_type()
+                    && self.is_self(value)
+                {
+                    self.declared.insert(symbol, Type::self_of(ty.clone()));
+                }
                 self.types.insert(symbol, ty);
             }
             Some(existing) if !ty.is_assignable_to(declared.as_ref().unwrap_or(&existing)) => {
@@ -758,11 +804,7 @@ impl BodyChecker<'_> {
         }
         // A value that is not `None` shows the optional variable is not `None` until it is
         // assigned again (TYP-13); a `for` loop's item of the base type shows it too.
-        let not_none = matches!(self.types.get(&symbol), Some(Type::Optional(_)))
-            && match &value.kind {
-                TypedExprKind::Wrap(inner) => inner.ty != Type::NoneType,
-                _ => !matches!(value.ty, Type::NoneType | Type::Optional(_) | Type::Error),
-            };
+        let not_none = matches!(self.types.get(&symbol), Some(Type::Optional(_))) && assigns;
         if let Some(facts) = &mut self.assigned {
             facts.insert(Fact::Assigned(symbol));
             if not_none {
@@ -773,6 +815,8 @@ impl BodyChecker<'_> {
             // An assignment replaces what an `isinstance` test showed (TYP-07).
             facts.retain(|fact| !matches!(fact, Fact::Narrowed(each, _) if *each == symbol));
         }
+        // and what was known of the paths read from the variable (TYP-38).
+        self.forget_paths_through(&BTreeSet::from([symbol]), &BTreeSet::new());
         Some(symbol)
     }
 
@@ -841,6 +885,48 @@ impl BodyChecker<'_> {
         Self::needs_conversion(ty, &declared, target.span()).then_some(declared)
     }
 
+    /// Returns `target`, an attribute of an object no peek types, such as a call's result,
+    /// with a value of type `ty` converted to the attribute's type when its form changes
+    /// there, as an attribute of a variable converts it.
+    fn converted_through_object(
+        &mut self,
+        target: AssignTarget,
+        ty: &Type,
+        span: Span,
+    ) -> AssignTarget {
+        let AssignTarget::Attribute { object, index } = &target else {
+            return target;
+        };
+        let Some(declared) = object
+            .ty
+            .class_id()
+            .and_then(|class| self.program.attribute_ty(class, *index))
+            .map(|declared| declared.with_self(None))
+        else {
+            return target;
+        };
+        if !Self::needs_conversion(ty, &declared, span) {
+            return target;
+        }
+        let (holder, converted) = self.conversion(ty, &declared, span);
+        AssignTarget::Converted {
+            holder,
+            value: Box::new(converted),
+            target: Box::new(target),
+        }
+    }
+
+    /// Returns the type of a variable as a test narrowed it, or as `peek_type` gives it.
+    fn peek_narrowed(&self, expression: &Expr) -> Option<Type> {
+        if let Expr::Name { id, .. } = expression
+            && let Some(symbol) = self.locals.get(id)
+            && let Some(narrowed) = self.narrowed_type(*symbol, id)
+        {
+            return Some(narrowed);
+        }
+        self.peek_type(expression)
+    }
+
     /// Returns whether a value of type `ty` changes its form to be held as `declared`.
     fn needs_conversion(ty: &Type, declared: &Type, span: Span) -> bool {
         if ty.matches(declared) || !ty.is_assignable_to(declared) {
@@ -867,6 +953,7 @@ pub(super) fn annotation_scope(program: &super::Program) -> AnnotationScope<'_> 
         copies: &program.class_copies,
         names: &program.annotation_names,
         standard: &program.annotation_modules,
+        structures: &program.annotation_structures,
         bound: u32::MAX,
     }
 }

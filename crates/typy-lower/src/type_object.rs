@@ -87,7 +87,15 @@ impl FunctionLowerer<'_> {
                 | Type::Traceback
                 | Type::Callable { .. }
                 | Type::Union(_)
-                | Type::Object,
+                | Type::Object
+                | Type::Any
+                // A `ctypes` object's type is its class, and a value of `ctypes` carries its
+                // own type (FFI-10).
+                | Type::CData(_)
+                | Type::CDataClass(_)
+                | Type::CtypesFunction(_)
+                | Type::CtypesReference(_)
+                | Type::ForeignLibrary(_),
                 _,
             ) => {
                 let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);

@@ -66,3 +66,20 @@ fn the_main_threads_limit_is_rlimit_stack_below_the_stack_pointer() {
     );
     assert!(typy_rt_check_stack().is_null());
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+#[cfg_attr(miri, ignore = "Miri cannot call `getrlimit`")]
+fn the_main_threads_stack_size_is_read_once_and_kept() {
+    let limits = [super::main_limit(), super::main_limit()];
+    let expected = usize::try_from(crate::libc::stack_limit().unwrap_or(super::DEFAULT_STACK))
+        .unwrap_or(usize::MAX);
+    assert_eq!(super::SIZE.with(|size| *size), expected);
+    let stack = super::stack_pointer();
+    for limit in limits {
+        assert!(
+            limit <= stack.saturating_sub(expected.saturating_sub(super::MARGIN)),
+            "{limit:#x} {stack:#x}"
+        );
+    }
+}

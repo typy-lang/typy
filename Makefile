@@ -7,15 +7,15 @@
 COMPOSE := USER_UID=$(shell id -u) USER_GID=$(shell id -g) \
 	docker compose -f .devcontainer/compose.yaml
 # CARGO_PROFILE_DEV_DEBUG and NEXTEST_PROFILE pass through when set, so a
-# runner short of disk builds the tests with less debug information and a CI
-# job can choose nextest's `ci` profile, which runs every test.
+# debugging session can build with full debug information and a CI job can
+# choose nextest's `ci` profile, which runs every test.
 EXEC := $(COMPOSE) exec -T -e CARGO_PROFILE_DEV_DEBUG -e NEXTEST_PROFILE dev
 DIAGRAMS := $(filter-out docs/diagrams/style.puml,$(wildcard docs/diagrams/*.puml))
 MARKDOWN := "**/*.md" "\#.tmp/**" "\#target/**" "\#dist/**" "\#site/**"
 
 
 .PHONY: dev image shell runtime fmt fmt-check lint type test coverage sweep docs docs-lint ascii-check traceability test-int test-e2e test-all \
-	build dist bless typeshed stdlib-signatures bench-peers bench-compare corpus corpus-select corpus-check coverage-branches miri fuzz runtime-size diagrams diagrams-check unicode-tables unicode-tables-check format-cases format-cases-check stdlib-names stdlib-names-check errno-texts errno-texts-check mutants mutants-package bench check hooks clean
+	build dist bless typeshed stdlib-signatures bench-peers bench-compare bench-agreement corpus corpus-select corpus-check coverage-branches coverage-quick miri fuzz runtime-size diagrams diagrams-check unicode-tables unicode-tables-check format-cases format-cases-check stdlib-names stdlib-names-check errno-texts errno-texts-check mutants mutants-package bench check check-full hooks clean
 
 dev: ## Start the dev service, building its image the first time
 ifneq ($(EXEC),)
@@ -63,8 +63,11 @@ coverage: build ## Run the tests with coverage; fail below 96 percent of lines (
 		--final-status-level fail --fail-under-lines 96 --summary-only \
 		--ignore-filename-regex 'typy-conformance/'
 
-coverage-branches: build ## Measure line and branch coverage with nightly; fail below 96 percent of either (NFR-11)
+coverage-branches: build ## Measure line and branch coverage with nightly over every test; fail below 96 percent of either (NFR-11)
 	@$(EXEC) scripts/coverage-branches.sh
+
+coverage-quick: build ## As coverage-branches, without the sanitizers', the other architecture's and the determinism pass of the conformance suite
+	@$(EXEC) scripts/coverage-branches.sh --quick
 
 sweep: dev ## Delete the build outputs Cargo keeps but no build uses: older copies of each crate and test program, and caches, untouched for 12 hours
 	@$(EXEC) python3.15 scripts/sweep.py
@@ -117,13 +120,16 @@ bench-peers: dev ## Download and install the languages bench-compare measures th
 	@$(COMPOSE) exec -T -u root dev chown dev:dev /var/cache/typy/bench
 	@$(EXEC) scripts/bench-peers.sh
 
-# One job at a time unless asked; the report names the jobs at once.
+# One job at a time unless asked; the report names the jobs at once and the mode.
 BENCH_LANES ?= 1
 
-bench-compare: runtime ## Compare TyPy with the languages of make bench-peers on tests/bench/programs, about two hours, and write the results into docs/testing/benchmark-report.md; BENCH_WORKLOADS names a subset, BENCH_LANES=N runs N jobs at once for a quicker, noisier check
+bench-compare: runtime ## Compare TyPy with the languages of make bench-peers on tests/bench/programs, about two hours, and write the results into docs/testing/benchmark-report.md; BENCH_WORKLOADS names a subset, BENCH_LANES=N times the peers in rounds of N at once, one to a physical core, a quicker check (NFR-28)
 	@$(EXEC) cargo build --release -p typy-cli --locked
 	@$(EXEC) python3.15 tests/bench/compare.py --lanes $(BENCH_LANES) $(BENCH_WORKLOADS)
 	@$(EXEC) python3.15 tests/bench/report.py
+
+bench-agreement: dev ## Check that the last runs of bench-compare in rounds and one job at a time agree on every ratio against C within 3 percent (NFR-28)
+	@$(EXEC) python3.15 tests/bench/agreement.py
 
 mutants: ## Mutation-test the Rust lines changed since MUTANTS_BASE, by default the uncommitted work, in a container limited to 6 GB; the report goes to .tmp/mutants/diff/
 	@scripts/mutants.sh diff $(MUTANTS_BASE)
@@ -161,7 +167,7 @@ format-cases: dev ## Write the runtime's table of format() results from CPython 
 format-cases-check: dev ## Fail when the committed table of format() results differs from CPython's
 	@$(EXEC) python3.15 scripts/generate-format-cases.py --check
 
-stdlib-names: dev ## Write the loader's table of CPython 3.12 to 3.15's standard library module names (LIB-08)
+stdlib-names: dev ## Write the loader's tables of CPython 3.12 to 3.15's standard library modules and where each is read (LIB-08, MOD-18)
 	@$(EXEC) python3.15 scripts/generate-stdlib-names.py
 
 stdlib-names-check: dev ## Fail when the committed table of standard library module names differs from CPython's
@@ -175,7 +181,10 @@ errno-texts-check: dev ## Fail when the committed table of error texts differs f
 
 # The quickest checks run first, so a formatting, text or document mistake stops the gate in
 # seconds; Clippy and the build follow, and the tests with coverage, the longest step, run last.
-check: sweep fmt-check ascii-check docs-lint traceability stdlib-signatures docs unicode-tables-check format-cases-check stdlib-names-check errno-texts-check diagrams-check lint runtime-size coverage-branches ## Run the whole quality gate, quickest checks first
+STATIC_CHECKS = sweep fmt-check ascii-check docs-lint traceability stdlib-signatures docs unicode-tables-check format-cases-check stdlib-names-check errno-texts-check diagrams-check lint runtime-size
+
+check: $(STATIC_CHECKS) coverage-quick ## Run the gate of every commit: every check, and every test but three passes of the conformance suite
+check-full: $(STATIC_CHECKS) coverage-branches ## Run the whole quality gate, every test included, before a push and in CI
 
 hooks: ## Use the hooks in .githooks for this clone
 	git config core.hooksPath .githooks

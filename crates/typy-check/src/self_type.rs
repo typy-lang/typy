@@ -54,6 +54,16 @@ impl Type {
         }
     }
 
+    /// Returns true when the type is `Self` or `Self | None`.
+    #[must_use]
+    pub fn is_plain_self(&self) -> bool {
+        match self {
+            Self::SelfType(_) => true,
+            Self::Optional(inner) => matches!(inner.as_ref(), Self::SelfType(_)),
+            _ => false,
+        }
+    }
+
     /// Returns true when the type holds `Self` other than as itself or the value of an
     /// optional, the forms a call reads as the type of what it is made through.
     #[must_use]
@@ -62,6 +72,19 @@ impl Type {
             Self::SelfType(_) => false,
             Self::Optional(inner) => inner.has_nested_self(),
             other => other.has_self(),
+        }
+    }
+
+    /// Returns the type a call or a read through a value of type `receiver` gives for a
+    /// declared result or attribute of this type: a plain `Self` or `Self | None` as the
+    /// receiver's type, and `Self` inside another type as the class that declares it, whose
+    /// items no test checks (ADR-0158).
+    #[must_use]
+    pub fn read_through(&self, receiver: &Self) -> Self {
+        if self.is_plain_self() {
+            self.with_self(Some(receiver))
+        } else {
+            self.with_self(None)
         }
     }
 }

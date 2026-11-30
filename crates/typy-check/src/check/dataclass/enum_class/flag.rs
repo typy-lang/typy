@@ -7,7 +7,7 @@
 
 use std::fmt::Write as _;
 
-use typy_source::syntax::{Expr, Stmt};
+use typy_source::syntax::{Constant, Expr, Stmt};
 
 use super::Member;
 use crate::class_type::{
@@ -44,10 +44,17 @@ impl Layout {
     }
 }
 
-/// Returns the source of the methods of a flag class `class` with `members`, single bits, for
-/// an `IntFlag` when `int_flag`; the expansion parses it and renames the hidden names.
-pub(super) fn source(class: &str, members: &[&Member], int_flag: bool) -> String {
-    let bits = Layout::of(members);
+/// Returns the source of the methods of a flag class `class` with `members`, single bits, and
+/// `named` composites, members of `0` or of several bits, whose bits count among the class's
+/// (CLS-47), for an `IntFlag` when `int_flag`; the expansion parses it and renames the hidden
+/// names.
+pub(super) fn source(
+    class: &str,
+    (members, named): (&[&Member], &[&Member]),
+    int_flag: bool,
+) -> String {
+    let all: Vec<&Member> = members.iter().chain(named).copied().collect();
+    let bits = Layout::of(&all);
     let mut source = format!(
         "def __init__(self, _name_: str | None, _value_: int) -> None:\n    \
          self._name_ = _name_\n    self._value_ = _value_\n\
@@ -73,7 +80,7 @@ pub(super) fn source(class: &str, members: &[&Member], int_flag: bool) -> String
             "    if self._value_ & {value}:\n        found.append({class}.{name})"
         );
     }
-    if members.is_empty() {
+    if all.is_empty() {
         let _ = writeln!(
             source,
             "    return found\n\
@@ -186,7 +193,7 @@ fn composite(
     }
     let _ = writeln!(
         source,
-        "    name: str | None = None\n    if value & {mask} != 0:\n        \
+        "    name: str | None = None\n    if names:\n        \
          name = '|'.join(names)\n        if value & ~{mask} != 0:\n            \
          name = name + '|' + str(value & ~{mask})\n    \
          made = MEMBER_(name, value)\n    FLAGS_[value] = made\n    FLAGS_[given] = made\n    \
@@ -220,7 +227,10 @@ pub(super) fn rename_hidden(methods: &mut [Stmt], class: &str) {
         ("_bits_", ENUM_BITS.to_owned()),
         ("_width_", ENUM_FLAG_WIDTH.to_owned()),
         ("_binary_", ENUM_FLAG_BINARY.to_owned()),
-        ("_lookup_", ENUM_LOOKUP.to_owned()),
+        (
+            "_lookup_",
+            crate::class_type::enum_static_name(ENUM_LOOKUP, class),
+        ),
         ("_value_of_", ENUM_VALUE.to_owned()),
         ("FLAGS_", format!("{ENUM_FLAGS}{class}")),
         ("MEMBER_", format!("{ENUM_MEMBER}{class}")),
@@ -235,6 +245,40 @@ pub(super) fn rename_hidden(methods: &mut [Stmt], class: &str) {
             }
         }
     }
+}
+
+/// Returns the statements that keep each member of `0` or of several bits among the
+/// composites of the flag class `class`, by its value, so a lookup of the value gives the
+/// member, as CPython gives it (CLS-47).
+pub(super) fn named_composites(
+    class: &str,
+    members: &[Member],
+    at: typy_diagnostics::Span,
+) -> Vec<Stmt> {
+    let name = |id: &str| Expr::Name {
+        id: id.to_owned(),
+        span: at,
+    };
+    members
+        .iter()
+        .filter(|member| member.alias_of.is_none() && member.composite)
+        .map(|member| Stmt::Assign {
+            targets: vec![Expr::Subscript {
+                value: Box::new(name(&format!("{ENUM_FLAGS}{class}"))),
+                index: Box::new(Expr::Constant {
+                    value: Constant::Int(bit(member).to_string()),
+                    span: at,
+                }),
+                span: at,
+            }],
+            value: Expr::Attribute {
+                value: Box::new(name(class)),
+                attribute: member.name.clone(),
+                span: at,
+            },
+            span: at,
+        })
+        .collect()
 }
 
 /// Returns the module variable that keeps the composites of the flag class `class`, by value,

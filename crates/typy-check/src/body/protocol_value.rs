@@ -9,11 +9,8 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::Identifier;
 
 use super::{BodyChecker, Program};
-use crate::typed::{
-    Argument, ClassId, EachMember, FunctionId, FunctionSignature, MemberTest, SignatureParameter,
-    SymbolId, SymbolKind, TypedExpr, TypedExprKind, TypedFunction, TypedStmt,
-};
-use crate::types::{Type, TypeObjectOf};
+use crate::typed::{Argument, AssignTarget, ClassId, FunctionId, TypedExpr, TypedExprKind};
+use crate::types::Type;
 
 /// What the program knows of protocol values.
 #[derive(Clone, Debug, Default)]
@@ -22,6 +19,20 @@ pub(crate) struct ProtocolValues {
     pub(crate) fits: BTreeSet<(ClassId, ClassId)>,
     /// What the instances of each iterator or iterable class are (TYP-20).
     pub(crate) iterations: std::collections::BTreeMap<ClassId, crate::iterator_fits::Iteration>,
+    /// The copy of each method with type parameters that a dispatcher's arm calls, by class,
+    /// protocol and name: one whose parameter names a protocol, which takes the protocol's
+    /// values in the copy (GEN-17).
+    pub(crate) arm_methods: BTreeMap<(ClassId, ClassId, String), FunctionId>,
+    /// Each built-in type whose values satisfy a protocol, with the protocol (GEN-17).
+    pub(crate) builtin_types: Vec<(Type, ClassId)>,
+    /// Why the values of a built-in type do not satisfy a protocol, or `None` when they do, by
+    /// protocol and type, once asked (GEN-17).
+    pub(crate) builtin_reasons: Vec<((ClassId, Type), Option<String>)>,
+    /// The function a dispatcher calls for a built-in value, by protocol and member: the
+    /// member read or called through an `Any` value (GEN-17, ADR-0125).
+    pub(crate) builtin_arms: BTreeMap<(ClassId, String), FunctionId>,
+    /// What each dispatcher reaches (GEN-17).
+    pub(crate) members: BTreeMap<FunctionId, super::protocol_dispatcher::Member>,
     /// The dispatcher of each member read through a protocol value, by protocol and name.
     pub(crate) dispatchers: BTreeMap<(ClassId, String), FunctionId>,
     /// Each method read through a protocol value as a value, by protocol and name (FUN-09).
@@ -64,263 +75,43 @@ impl Program {
                 if self.protocol_values.fits.contains(&pair) {
                     continue;
                 }
+                // A protocol may name itself in its methods' signatures, so the pair is
+                // assumed while it is checked (GEN-17).
+                crate::protocol_fits::note(class, *protocol);
                 if self.class_unsatisfied(class, *protocol).is_none() {
                     self.protocol_values.fits.insert(pair);
-                    crate::protocol_fits::note(class, *protocol);
+                    self.copy_arm_methods(class, *protocol);
+                } else {
+                    crate::protocol_fits::forget(class, *protocol);
                 }
             }
         }
     }
-}
-
-/// What a dispatcher reaches through a protocol value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Member {
-    /// A method, called with the protocol's method's arguments.
-    Method,
-    /// An attribute, read.
-    Attribute,
 }
 
 impl Program {
-    /// Makes the dispatcher of each method and attribute of the protocol `protocol`, whose
-    /// bodies are written once every module is checked; a lookup of a method of the protocol
-    /// gives its dispatcher, so every call through a protocol value reaches the object's
-    /// class.
-    pub(crate) fn make_protocol_dispatchers(&mut self, protocol: ClassId) {
-        let info = &self.classes[protocol.0 as usize];
-        let methods: Vec<String> = info.methods.iter().map(|(name, _)| name.clone()).collect();
-        let attributes: Vec<String> = info
-            .attributes
-            .iter()
-            .map(|attribute| attribute.name.clone())
-            .collect();
-        for name in methods {
-            self.protocol_dispatcher(protocol, &name, Member::Method);
-        }
-        for name in attributes {
-            self.protocol_dispatcher(protocol, &name, Member::Attribute);
-        }
-    }
-
-    /// Returns the dispatcher of the member `name` of the protocol `class`, if it is one.
-    pub(crate) fn dispatcher(&self, class: ClassId, name: &str) -> Option<FunctionId> {
-        self.protocol_values
-            .dispatchers
-            .get(&(class, name.to_owned()))
-            .copied()
-    }
-
-    /// Makes the dispatcher of the member `name` of `protocol`: its signature is the
-    /// protocol's method's, or for an attribute a getter's.
-    fn protocol_dispatcher(&mut self, protocol: ClassId, name: &str, member: Member) {
-        let instance = self.instance_type(protocol);
-        let signature = match member {
-            Member::Method => {
-                let info = &self.classes[protocol.0 as usize];
-                let method = info.method(name).unwrap_or(FunctionId(0));
-                self.signatures[method.0 as usize].clone()
-            }
-            Member::Attribute => {
-                let info = &self.classes[protocol.0 as usize];
-                let returns = info
-                    .attribute(name)
-                    .and_then(|index| info.attributes[index].ty.clone())
-                    .unwrap_or(Type::Error);
-                FunctionSignature {
-                    parameters: vec![SignatureParameter {
-                        name: "self".to_owned(),
-                        ty: instance,
-                        default: None,
-                        default_call: None,
-                        kind: typy_source::syntax::ParameterKind::Normal,
-                    }],
-                    returns,
-                }
-            }
-        };
-        let id = self.next_function();
-        self.functions.push(None);
-        self.signatures.push(signature);
-        self.protocol_values
-            .dispatchers
-            .insert((protocol, name.to_owned()), id);
-    }
-
-    /// Writes the body of every dispatcher: a switch over the classes that satisfy its
-    /// protocol, the most derived first, each arm reaching the member of the object's class.
-    pub(crate) fn write_protocol_dispatchers(&mut self) {
-        let dispatchers: Vec<((ClassId, String), FunctionId)> = self
-            .protocol_values
-            .dispatchers
-            .iter()
-            .map(|(key, id)| (key.clone(), *id))
-            .collect();
-        for ((protocol, name), id) in dispatchers {
-            let member = if self.classes[protocol.0 as usize].method(&name).is_some() {
-                Member::Method
-            } else {
-                Member::Attribute
-            };
-            let function = self.dispatcher_body(protocol, &name, member, id);
-            self.functions[id.0 as usize] = Some(function);
-        }
-    }
-
-    /// Returns the dispatcher `id` of the member `name` of `protocol`, with its body.
-    fn dispatcher_body(
-        &mut self,
-        protocol: ClassId,
-        name: &str,
-        member: Member,
-        id: FunctionId,
-    ) -> TypedFunction {
-        let signature = self.signatures[id.0 as usize].clone();
-        let info = &self.classes[protocol.0 as usize];
-        let (protocol_name, span) = (info.name.clone(), info.span);
-        let module = self.class_modules[protocol.0 as usize].clone();
-        let symbols: Vec<SymbolId> = signature
-            .parameters
-            .iter()
-            .map(|parameter| {
-                self.add_symbol(
-                    &parameter.name,
-                    SymbolKind::Parameter,
-                    parameter.ty.clone(),
-                    span,
-                )
-            })
-            .collect();
-        let typed = |kind: TypedExprKind, ty: Type| TypedExpr { kind, ty, span };
-        let receiver = typed(
-            TypedExprKind::Local(symbols[0]),
-            signature.parameters[0].ty.clone(),
-        );
-        let mut arms = Vec::new();
-        for class in self.satisfying_classes(protocol) {
-            let Some(arm) = self.dispatcher_arm(class, name, member, (&signature, &symbols), span)
-            else {
+    /// Makes the copy of each method of `class` with type parameters that a dispatcher of
+    /// `protocol` calls, for the types the protocol's method passes it (GEN-17).
+    fn copy_arm_methods(&mut self, class: ClassId, protocol: ClassId) {
+        let wanted = self.classes[protocol.0 as usize].methods.clone();
+        for (name, wanted_id) in wanted {
+            let Some(method) = self.method(class, &name) else {
                 continue;
             };
-            let of = TypeObjectOf::Instance(class, self.classes[class.0 as usize].name.clone());
-            arms.push((MemberTest::Class(of), arm));
+            if self.generic(method).is_none() {
+                continue;
+            }
+            let operands: Vec<Type> = self.signatures[wanted_id.0 as usize]
+                .parameters
+                .iter()
+                .skip(1)
+                .map(|parameter| parameter.ty.clone())
+                .collect();
+            let copy = self.slot_copy(class, method, &operands);
+            self.protocol_values
+                .arm_methods
+                .insert((class, protocol, name), copy);
         }
-        // No value of the protocol is made when no class satisfies it, so the body never runs.
-        let statement = if arms.is_empty() {
-            TypedStmt::Raise {
-                exception: None,
-                cause: crate::typed::RaiseCause::Absent,
-                span,
-            }
-        } else {
-            TypedStmt::Return {
-                value: Some(typed(
-                    TypedExprKind::EachMember(Box::new(EachMember {
-                        value: receiver,
-                        arms,
-                    })),
-                    signature.returns.clone(),
-                )),
-                span,
-            }
-        };
-        TypedFunction {
-            id,
-            name: name.to_owned(),
-            qualified_name: format!("<protocol {protocol_name}.{name}>"),
-            module,
-            signature,
-            parameters: symbols,
-            locals: Vec::new(),
-            body: vec![statement],
-            span,
-            generic: false,
-            named_targets: Vec::new(),
-            generator: None,
-        }
-    }
-
-    /// Returns the classes that satisfy `protocol`, each class derived from another before it.
-    pub(super) fn satisfying_classes(&self, protocol: ClassId) -> Vec<ClassId> {
-        let mut classes: Vec<ClassId> = self
-            .protocol_values
-            .fits
-            .iter()
-            .filter(|(_, each)| *each == protocol)
-            .map(|(class, _)| *class)
-            .collect();
-        let depth = |class: ClassId| {
-            std::iter::successors(Some(class), |each| self.classes[each.0 as usize].base).count()
-        };
-        classes.sort_by_key(|class| std::cmp::Reverse(depth(*class)));
-        classes
-    }
-
-    /// Returns the arm of a dispatcher for `class`: its method called with the dispatcher's
-    /// arguments, each converted to the method's type, and its result converted to the
-    /// dispatcher's; or its attribute read.
-    fn dispatcher_arm(
-        &self,
-        class: ClassId,
-        name: &str,
-        member: Member,
-        (signature, symbols): (&FunctionSignature, &[SymbolId]),
-        span: Span,
-    ) -> Option<TypedExpr> {
-        let typed = |kind: TypedExprKind, ty: Type| TypedExpr { kind, ty, span };
-        let instance = self.instance_type(class);
-        let object = typed(
-            TypedExprKind::Downcast(Box::new(typed(
-                TypedExprKind::Local(symbols[0]),
-                signature.parameters[0].ty.clone(),
-            ))),
-            instance.clone(),
-        );
-        let reached = match member {
-            Member::Method => {
-                let method = self.method(class, name)?;
-                let own = &self.signatures[method.0 as usize];
-                let mut arguments = vec![Argument {
-                    passed: crate::typed::Passed::Position,
-                    parameter: 0,
-                    value: BodyChecker::converted(
-                        object,
-                        own.parameters.first().map(|each| &each.ty),
-                    ),
-                }];
-                for (position, (parameter, symbol)) in
-                    signature.parameters.iter().zip(symbols).enumerate().skip(1)
-                {
-                    let value = typed(TypedExprKind::Local(*symbol), parameter.ty.clone());
-                    let wanted = own.parameters.get(position).map(|each| &each.ty);
-                    arguments.push(Argument {
-                        passed: crate::typed::Passed::Position,
-                        parameter: position,
-                        value: BodyChecker::converted(value, wanted),
-                    });
-                }
-                typed(
-                    TypedExprKind::Call {
-                        function: method,
-                        arguments,
-                        dispatch: true,
-                    },
-                    own.returns.clone(),
-                )
-            }
-            Member::Attribute => {
-                let index = self.classes[class.0 as usize].attribute(name)?;
-                let ty = self.attribute_ty(class, index)?;
-                typed(
-                    TypedExprKind::Attribute {
-                        object: Box::new(object),
-                        index,
-                    },
-                    ty,
-                )
-            }
-        };
-        Some(BodyChecker::converted(reached, Some(&signature.returns)))
     }
 }
 
@@ -334,10 +125,18 @@ impl BodyChecker<'_> {
         span: Span,
     ) -> TypedExpr {
         let info = &self.program.classes[protocol.0 as usize];
+        // An attribute, a property and a class variable are read through their dispatchers
+        // (GEN-17).
+        let read = info.attribute(&attribute.name).is_some()
+            || info.properties.contains(&attribute.name)
+            || info
+                .class_variable_members
+                .iter()
+                .any(|(each, _)| *each == attribute.name);
         let getter = self
             .program
             .dispatcher(protocol, &attribute.name)
-            .filter(|_| info.attribute(&attribute.name).is_some());
+            .filter(|_| read);
         let Some(getter) = getter else {
             if let Some(method) = info.method(&attribute.name) {
                 return self.protocol_method_value(object, (protocol, method), attribute, span);
@@ -367,25 +166,68 @@ impl BodyChecker<'_> {
 }
 
 impl BodyChecker<'_> {
-    /// Reports an assignment of an attribute through a protocol value, planned for 1.0
-    /// (GEN-17); returns true when it reports one.
-    pub(super) fn refuse_through_protocol(
+    /// Returns `object.name = value` through a protocol value, `object` being `value`
+    /// checked: a call of the attribute's setter dispatcher, which assigns the attribute of the
+    /// object's class (GEN-17); `None` after reporting a member that is no attribute or a value
+    /// of another type.
+    pub(super) fn protocol_attribute_target(
         &mut self,
-        class: ClassId,
+        (object, protocol): (TypedExpr, ClassId),
         attribute: &Identifier,
-    ) -> bool {
-        if !self.program.is_protocol(class) {
-            return false;
-        }
-        self.diagnostics.push(
-            Diagnostic::new(
-                DiagnosticCode::error(201),
-                attribute.span,
-                "assigning an attribute through a protocol value is planned for TyPy 0.13 (GEN-17)",
+        ty: &Type,
+        span: Span,
+    ) -> Option<AssignTarget> {
+        let info = &self.program.classes[protocol.0 as usize];
+        let name = info.name.clone();
+        // A property with a setter is assigned through the setter's dispatcher (GEN-17).
+        let (declared, setter) = if info.properties.contains(&attribute.name) {
+            let setter = self
+                .program
+                .dispatcher(protocol, &format!("{}.setter", attribute.name));
+            let getter = self.program.dispatcher(protocol, &attribute.name);
+            let declared =
+                getter.map(|getter| self.program.signatures[getter.0 as usize].returns.clone());
+            (declared, setter)
+        } else {
+            let declared = info
+                .attribute(&attribute.name)
+                .and_then(|index| info.attributes[index].ty.clone());
+            (
+                declared,
+                self.program.setter_dispatcher(protocol, &attribute.name),
             )
-            .with_rule(RuleId::GEN_17),
-        );
-        true
+        };
+        let (Some(declared), Some(setter)) = (declared, setter) else {
+            self.diagnostics.push(
+                Diagnostic::new(
+                    DiagnosticCode::error(414),
+                    attribute.span,
+                    format!("`{name}` has no attribute `{}` to assign", attribute.name),
+                )
+                .with_rule(RuleId::GEN_17),
+            );
+            return None;
+        };
+        if !ty.is_assignable_to(&declared) {
+            self.diagnostics.push(
+                Diagnostic::new(
+                    DiagnosticCode::error(402),
+                    span,
+                    format!(
+                        "the attribute `{name}.{}` is {declared} and is assigned {}",
+                        attribute.name,
+                        ty.with_article()
+                    ),
+                )
+                .with_rule(RuleId::TYP_03),
+            );
+            return None;
+        }
+        Some(AssignTarget::Property {
+            object: Box::new(object),
+            setter,
+            value: ty.clone(),
+        })
     }
 
     /// Returns why a value of type `actual` cannot be held where `expected`, a protocol or a
@@ -408,10 +250,24 @@ impl BodyChecker<'_> {
                 .class_unsatisfied(class.id, protocol)
                 .map(|(reason, _)| format!("it does not satisfy the protocol `{name}`: {reason}")),
             Type::Error | Type::Instance(_) | Type::Union(_) | Type::Optional(_) => None,
-            other => Some(format!(
-                "{} held as the protocol `{name}` is planned for TyPy 0.13 (GEN-17)",
-                other.with_article()
-            )),
+            // A built-in value's reason was found where it was converted (GEN-17).
+            other => {
+                let known = self
+                    .program
+                    .protocol_values
+                    .builtin_reasons
+                    .iter()
+                    .find(|((each, ty), _)| *each == protocol && ty == other)
+                    .and_then(|(_, reason)| reason.clone());
+                Some(match known {
+                    Some(reason) => format!("it does not satisfy the protocol `{name}`: {reason}"),
+                    None => format!(
+                        "{} does not satisfy the protocol `{name}`, whose members a class or a \
+                         built-in type has",
+                        other.with_article()
+                    ),
+                })
+            }
         }
     }
 }

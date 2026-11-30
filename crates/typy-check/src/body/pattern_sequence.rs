@@ -6,7 +6,6 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::{CompareOperator, Constant, Expr, Identifier, Pattern, UnaryOperator};
 
 use super::BodyChecker;
-use super::flow::test_facts;
 use crate::builtin::Builtin;
 use crate::typed::{TypedConstant, TypedExpr, TypedExprKind, TypedPattern};
 use crate::types::{Type, TypeObjectOf};
@@ -165,7 +164,8 @@ impl BodyChecker<'_> {
             return false;
         }
         if !always || matches!(ty, Type::Optional(_)) {
-            self.add_facts(test_facts(&test).0);
+            let facts = self.test_facts(&test).0;
+            self.add_facts(facts);
             steps.push(TypedPattern::Test(test));
         }
         true

@@ -14,6 +14,7 @@ use typy_diagnostics::SourceLookup;
 use typy_tyir::{TyirModule, TyirType};
 
 use crate::abi::function_type;
+use crate::dwarf::Dwarf;
 use crate::error::CodegenError;
 use crate::function::{FunctionEmitter, Shared};
 use crate::heap::emit_heap_hooks;
@@ -117,6 +118,7 @@ pub(crate) fn generate(
         .collect();
     let functions = declare_functions(&context, &llvm_module, module, &raising);
     mark_size(&context, &functions, optimization);
+    let dwarf = Dwarf::new(&context, &llvm_module, module, &functions, options, lookup)?;
     let globals = declare_globals(&context, &llvm_module, module);
     let mut statics = Statics::new(&context);
     let mut shared = Shared {
@@ -128,6 +130,7 @@ pub(crate) fn generate(
         globals: &globals,
         raising: &raising,
         lookup,
+        dwarf: dwarf.as_ref(),
         target: target.triple,
         closes_generators: module
             .functions
@@ -137,6 +140,7 @@ pub(crate) fn generate(
     for function in &module.functions {
         FunctionEmitter::emit(&mut shared, function)?;
     }
+    crate::cdata::register_classes(&shared, functions[module.entry.0 as usize])?;
     if let Some(library) = &module.library {
         LibraryEmitter {
             context: &context,
@@ -149,10 +153,15 @@ pub(crate) fn generate(
         .emit(library)?;
     }
     emit_heap_hooks(&context, &llvm_module, &module.allocator)?;
+    if let Some(dwarf) = &dwarf {
+        dwarf.finish();
+    }
+    if let Some(bitcode) = &options.runtime_bitcode {
+        crate::inline_runtime::link_runtime(&context, &llvm_module, bitcode)?;
+    }
     llvm_module
         .verify()
         .map_err(|error| CodegenError(format!("LLVM rejected the module: {error}")))?;
-    let text = |module: &Module<'_>| module.print_to_string().to_bytes().to_vec();
     let mut written = vec![Vec::new(); outputs.len()];
     for (index, output) in outputs.iter().enumerate() {
         if *output == CodegenOutput::UnoptimisedIr {
@@ -172,11 +181,22 @@ pub(crate) fn generate(
             PassBuilderOptions::create(),
         )
         .map_err(|error| CodegenError(format!("LLVM passes: {error}")))?;
+    write_optimised(&llvm_module, &machine, outputs, written)
+}
+
+/// Writes each of `outputs` but the unoptimised IR, which `written` holds already, from the
+/// optimised `llvm_module`.
+fn write_optimised(
+    llvm_module: &Module<'_>,
+    machine: &TargetMachine,
+    outputs: &[CodegenOutput],
+    mut written: Vec<Vec<u8>>,
+) -> Result<Vec<Vec<u8>>, CodegenError> {
     let last_machine_code = outputs.iter().rposition(|output| output.is_machine_code());
     for (index, output) in outputs.iter().enumerate() {
         written[index] = match output {
             CodegenOutput::UnoptimisedIr => continue,
-            CodegenOutput::LlvmIr => text(&llvm_module),
+            CodegenOutput::LlvmIr => text(llvm_module),
             CodegenOutput::Bitcode => llvm_module.write_bitcode_to_memory().as_slice().to_vec(),
             CodegenOutput::Assembly | CodegenOutput::Object => {
                 let file_type = if *output == CodegenOutput::Object {
@@ -188,7 +208,7 @@ pub(crate) fn generate(
                 // last is written from a copy.
                 let copy;
                 let source = if Some(index) == last_machine_code {
-                    &llvm_module
+                    llvm_module
                 } else {
                     copy = llvm_module.clone();
                     &copy
@@ -201,6 +221,11 @@ pub(crate) fn generate(
         };
     }
     Ok(written)
+}
+
+/// Returns the text of `module`, as `--emit=llvm-ir` writes it.
+fn text(module: &Module<'_>) -> Vec<u8> {
+    module.print_to_string().to_bytes().to_vec()
 }
 
 /// Marks each function `optsize` for `-Os`, and `minsize` too for `-Oz`.

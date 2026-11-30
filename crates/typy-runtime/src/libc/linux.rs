@@ -58,6 +58,59 @@ pub(crate) const fn mode_of(status: &[u64; 18]) -> u32 {
     mode
 }
 
+/// Returns the fields of a `struct stat` that `os.stat` gives: `st_mode`, `st_ino`, `st_dev`,
+/// `st_nlink`, `st_uid`, `st_gid`, `st_size`, and the seconds and nanoseconds of the access,
+/// modification and change times. On x86-64 `st_nlink` is the third word and `st_mode` and
+/// `st_uid` share the fourth; on AArch64 `st_mode` and `st_nlink` share the third and
+/// `st_uid` and `st_gid` the fourth. Both put the size at word 6 and the times from word 9.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "each field is the low or high 32 bits of its word"
+)]
+pub(crate) fn status_fields(status: &[u64; 18]) -> [i64; 13] {
+    let low = |word: u64| i64::from(word as u32);
+    let high = |word: u64| i64::from((word >> 32) as u32);
+    #[cfg(target_arch = "aarch64")]
+    let (mode, nlink, uid, gid) = (
+        low(status[2]),
+        high(status[2]),
+        low(status[3]),
+        high(status[3]),
+    );
+    #[cfg(not(target_arch = "aarch64"))]
+    let (mode, nlink, uid, gid) = (
+        low(status[3]),
+        status[2].cast_signed(),
+        high(status[3]),
+        low(status[4]),
+    );
+    let word = |index: usize| status[index].cast_signed();
+    [
+        mode,
+        word(1),
+        word(0),
+        nlink,
+        uid,
+        gid,
+        word(6),
+        word(9),
+        word(10),
+        word(11),
+        word(12),
+        word(13),
+        word(14),
+    ]
+}
+
+/// Returns `pw_dir` of a `struct passwd`: its fifth word, after `pw_name`, `pw_passwd`,
+/// `pw_uid` with `pw_gid`, and `pw_gecos`.
+pub(crate) fn home_of(entry: &[u64; 10]) -> *const core::ffi::c_char {
+    core::ptr::with_exposed_provenance(usize::try_from(entry[4]).unwrap_or(0))
+}
+
+/// The offset of `d_name` in a `struct dirent`, after `d_ino`, `d_off`, `d_reclen` and `d_type`.
+pub(crate) const DIRENT_NAME: usize = 19;
+
 /// The error numbers whose `OSError` subclass is not the same number on every system.
 pub(crate) const EAGAIN: i32 = 11;
 pub(crate) const ECONNABORTED: i32 = 103;

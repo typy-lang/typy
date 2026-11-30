@@ -54,6 +54,11 @@ impl BodyChecker<'_> {
         if builtin == Builtin::Round {
             return self.call_round(arguments, keywords, span);
         }
+        if builtin == Builtin::Str
+            && let Some(call) = self.str_keywords(arguments, keywords, span)
+        {
+            return call;
+        }
         if builtin == Builtin::Hash {
             return self.hash_call(arguments, keywords, span);
         }
@@ -84,6 +89,13 @@ impl BodyChecker<'_> {
             .iter()
             .map(|argument| {
                 let value = self.expression(argument);
+                // An instance of a class derived from `dict` or `list` is the built-in to a
+                // builtin that does not read its class (CLS-48).
+                let value = if reads_its_class(builtin) {
+                    value
+                } else {
+                    Self::built_in_view(value)
+                };
                 // `len` of an enum class is its number of members, and a member of an `IntEnum`
                 // or a `StrEnum` is its value to the builtins of numbers and text (CLS-44).
                 let value = if matches!(
@@ -115,6 +127,67 @@ impl BodyChecker<'_> {
                 }
             })
             .collect();
+        // `len` of an `Any` value is the length its type gives (TYP-25).
+        if builtin == Builtin::Len
+            && keywords.is_empty()
+            && let [value] = values.as_slice()
+            && value.ty == Type::Any
+        {
+            let value = values.into_iter().next().unwrap_or_else(|| unreachable!());
+            return self.any_length(value, span);
+        }
+        // An `Any` argument of a builtin that reads integers is read through `__index__`, and
+        // any other builtin given an `Any` argument runs as the type it holds (TYP-25).
+        if super::any_builtin::takes_index(builtin) {
+            values = values
+                .into_iter()
+                .map(|value| {
+                    if value.ty == Type::Any {
+                        self.any_index(value, builtin.name())
+                    } else {
+                        value
+                    }
+                })
+                .collect();
+        }
+        if super::any_builtin::dispatches(builtin)
+            && values.iter().any(|value| value.ty == Type::Any)
+        {
+            return self.any_builtin(builtin, values, keywords, span);
+        }
+        // `min` and `max` of several values, one of them `Any`, order them all as objects.
+        let mut values = Self::extreme_values(builtin, values);
+        // An `Any` bound of a slice converts to the `int | None` TyPy holds a bound as; the
+        // prompt of `input` may be any value, which it writes as `str` does (TYP-25).
+        if builtin == Builtin::Slice {
+            values = values
+                .into_iter()
+                .map(|value| {
+                    if value.ty == Type::Any {
+                        self.expected(value, &Type::optional(Type::Int), "an argument of `slice`")
+                    } else {
+                        value
+                    }
+                })
+                .collect();
+        }
+        // `int(text, base=16)` gives the base by keyword, as CPython's `int` takes it; the
+        // keyword is read after the text, as CPython evaluates it.
+        let keywords = match keywords {
+            [keyword]
+                if builtin == Builtin::Int
+                    && values.len() == 1
+                    && keyword
+                        .name
+                        .as_ref()
+                        .is_some_and(|name| name.name == "base") =>
+            {
+                let base = self.expression(&keyword.value);
+                values.push(base);
+                &[]
+            }
+            other => other,
+        };
         // `len` of a `ctypes` array is its number of items (FFI-03).
         if builtin == Builtin::Len
             && keywords.is_empty()
@@ -135,6 +208,21 @@ impl BodyChecker<'_> {
             && let Some(call) = self.length_call(value, span)
         {
             return call;
+        }
+        // `float` and `int` of an instance call its class's `__float__` and `__int__`
+        // (CLS-50).
+        if matches!(builtin, Builtin::Float | Builtin::Int)
+            && keywords.is_empty()
+            && let [value] = values.as_slice()
+        {
+            let name = if builtin == Builtin::Float {
+                "__float__"
+            } else {
+                "__int__"
+            };
+            if let Some(call) = self.operator_unary(name, value, span) {
+                return call;
+            }
         }
         // `abs` of an instance calls its class's `__abs__` (CLS-07).
         if builtin == Builtin::Abs
@@ -344,6 +432,9 @@ impl BodyChecker<'_> {
                     );
                 }
                 let first = types[0].clone();
+                if first == Type::Any {
+                    return self.any_extreme(builtin, values, span);
+                }
                 if let Some(other) = values.iter().find(|value| value.ty != first) {
                     return self.error(
                         Diagnostic::new(
@@ -356,6 +447,25 @@ impl BodyChecker<'_> {
                             ),
                         )
                         .with_rule(RuleId::TYP_09),
+                        span,
+                    );
+                }
+                // Values of another type that orders, such as instances of a class with `__lt__`,
+                // are compared as `max([a, b])` compares them, which CPython's two forms share.
+                if !matches!(first, Type::Int | Type::Float | Type::Str)
+                    && self.orders(&first, &first)
+                {
+                    return Self::typed(
+                        TypedExprKind::IterableBuiltin {
+                            builtin,
+                            iterable: Box::new(Self::typed(
+                                TypedExprKind::List(values),
+                                Type::List(Box::new(first.clone())),
+                                span,
+                            )),
+                            option: None,
+                        },
+                        first,
                         span,
                     );
                 }
@@ -472,6 +582,46 @@ impl BodyChecker<'_> {
         )
     }
 
+    /// Checks `str` with keywords: `str(object=value)` is `str(value)`, and `encoding` and
+    /// `errors`, which decode bytes, are refused with what to use instead. Returns `None`
+    /// for a call without keywords.
+    fn str_keywords(
+        &mut self,
+        arguments: &[Expr],
+        keywords: &[Keyword],
+        span: Span,
+    ) -> Option<TypedExpr> {
+        let named = |keyword: &Keyword, name: &str| {
+            keyword
+                .name
+                .as_ref()
+                .is_some_and(|given| given.name == name)
+        };
+        if let ([], [keyword]) = (arguments, keywords)
+            && named(keyword, "object")
+        {
+            return Some(self.call_builtin(
+                Builtin::Str,
+                core::slice::from_ref(&keyword.value),
+                &[],
+                span,
+            ));
+        }
+        let decoding = keywords
+            .iter()
+            .find(|keyword| named(keyword, "encoding") || named(keyword, "errors"))?;
+        Some(self.error(
+            Diagnostic::new(
+                DiagnosticCode::error(404),
+                decoding.span,
+                "`str` with `encoding` or `errors` decodes bytes, which TyPy does not do through \
+                 `str`; use `data.decode(encoding, errors)`",
+            )
+            .with_rule(RuleId::LIB_01),
+            span,
+        ))
+    }
+
     pub(super) fn print(
         &mut self,
         arguments: &[Expr],
@@ -515,12 +665,10 @@ impl BodyChecker<'_> {
             };
             match name.name.as_str() {
                 "sep" => {
-                    self.expect(&value, Type::Str, "`sep`");
-                    sep = Some(value);
+                    sep = Some(self.expected(value, &Type::Str, "`sep`"));
                 }
                 "end" => {
-                    self.expect(&value, Type::Str, "`end`");
-                    end = Some(value);
+                    end = Some(self.expected(value, &Type::Str, "`end`"));
                 }
                 // `file=None` is standard output, as no `file` is.
                 "file" if value.ty == Type::NoneType => {}
@@ -532,8 +680,7 @@ impl BodyChecker<'_> {
                     file = Some(value);
                 }
                 "flush" => {
-                    self.expect(&value, Type::Bool, "`flush`");
-                    flush = Some(value);
+                    flush = Some(self.expected(value, &Type::Bool, "`flush`"));
                 }
                 other => {
                     return self.error(
@@ -629,12 +776,29 @@ impl BodyChecker<'_> {
                 span,
                 format!(
                     "`{}` outside a `for` loop, a comprehension or an iterable argument is \
-                     planned for after TyPy 1.0",
+                     planned for TyPy 1.0 (LIB-45)",
                     builtin.name()
                 ),
             )
-            .with_rule(RuleId::CST_09),
+            .with_rule(RuleId::LIB_45),
             span,
         )
     }
+}
+
+/// Returns true for a builtin that reads the class of its argument, as its type, its text or
+/// its identity, which an instance of a class derived from `dict` or `list` keeps (CLS-48).
+fn reads_its_class(builtin: Builtin) -> bool {
+    matches!(
+        builtin,
+        Builtin::Str
+            | Builtin::Repr
+            | Builtin::Print
+            | Builtin::Type
+            | Builtin::IsInstance
+            | Builtin::IsSubclass
+            | Builtin::Hash
+            | Builtin::Format
+            | Builtin::Callable
+    )
 }

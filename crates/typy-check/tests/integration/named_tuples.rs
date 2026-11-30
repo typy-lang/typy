@@ -253,3 +253,24 @@ fn cls_43_the_members_of_a_later_release_are_planned() {
         );
     }
 }
+
+#[test]
+fn cls_27_a_named_tuple_compares_with_its_own_eq() {
+    let source = "from typing import NamedTuple\n\n\nclass Point(NamedTuple):\n    x: int\n    \
+                  y: int\n\n    def __eq__(self, other: object) -> bool:\n        \
+                  return True\n\n\nprint(Point(1, 2) == Point(3, 4))\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn cls_27_a_named_tuple_holds_fields_of_any_type() {
+    let source = "from typing import NamedTuple\n\n\nclass Tagged(NamedTuple):\n    \
+                  tags: set[int]\n    name: str\n\n\nprint(Tagged({1}, 'a').name)\n";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn an_instance_of_a_class_that_is_no_named_tuple_is_never_a_tuple() {
+    let source = "class Point:\n    pass\n\n\nprint(isinstance(Point(), tuple))\n";
+    assert_eq!(messages(source), Vec::new());
+}

@@ -72,10 +72,21 @@ impl Converter<'_> {
                             .collect()
                     })
                     .unwrap_or_default(),
-                keyword_count: node
+                keywords: node
                     .arguments
                     .as_deref()
-                    .map_or(0, |arguments| arguments.keywords.len()),
+                    .map(|arguments| {
+                        arguments
+                            .keywords
+                            .iter()
+                            .map(|keyword| super::super::syntax::Keyword {
+                                name: keyword.arg.as_ref().map(|name| self.identifier(name)),
+                                value: self.expression(&keyword.value),
+                                span: self.span(keyword.range),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
                 body: self.statements(&node.body),
                 decorators: node
                     .decorator_list

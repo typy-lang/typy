@@ -25,6 +25,7 @@ fn fun_05_a_bound_method_is_equal_to_one_of_its_instance_and_method_only() {
         code: core::ptr::without_provenance(code),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     let (first, second) = (descriptor(1), descriptor(2));
     let (left, right) = (from_str("left"), from_str("right"));
@@ -70,15 +71,18 @@ fn fun_08_a_builtin_method_binds_its_value_and_compares_by_the_function_it_stand
         code: core::ptr::without_provenance(1),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     // A second hidden function of `list.append` stands for the first.
     let second = FunctionDescriptor {
         code: core::ptr::without_provenance(2),
         identity: &raw const first,
+        boxed: core::ptr::null(),
         ..first
     };
     let first = FunctionDescriptor {
         identity: &raw const first,
+        boxed: core::ptr::null(),
         ..first
     };
     let value = from_str("held");
@@ -124,6 +128,7 @@ fn fun_09_a_chosen_method_binds_the_instance_and_a_chosen_function_is_itself() {
         code: core::ptr::without_provenance(1),
         captures: core::ptr::null(),
         identity: core::ptr::null(),
+        boxed: core::ptr::null(),
     };
     // A `str` stands for the static method's function object, which is returned held.
     let (instance, function) = (from_str("shape"), from_str("function"));
@@ -147,6 +152,57 @@ fn fun_09_a_chosen_method_binds_the_instance_and_a_chosen_function_is_itself() {
         }
         for each in [instance, function, names[0], names[1]] {
             assert_eq!((*each).header.reference_count, 1);
+            crate::refcount::typy_rt_decrement(each.cast());
+        }
+    }
+}
+
+/// Raises `ValueError`, as a `__repr__` that raises does.
+unsafe extern "C" fn failing_repr(
+    _: *mut crate::header::ObjectHeader,
+) -> crate::Raising<*mut crate::string::StrObject> {
+    crate::Raising::error(
+        core::ptr::null_mut(),
+        crate::exception::raise(crate::exception::ExceptionKind::ValueError, "no repr"),
+    )
+}
+
+#[test]
+fn fun_05_the_repr_of_a_bound_method_raises_what_its_instance_s_repr_raises() {
+    use crate::type_object::{OBJECT, TypeObject};
+    let layout: &'static crate::tuple::TupleType = Box::leak(Box::new(crate::tuple::TupleType {
+        size: 0,
+        length: 0,
+        fields: core::ptr::null(),
+    }));
+    let mut class = TypeObject::new("Shape", &raw const OBJECT);
+    class.fields = layout;
+    class.repr = Some(failing_repr);
+    let class: &'static TypeObject = Box::leak(Box::new(class));
+    let names = [from_str("area"), from_str("Shape.area")];
+    let descriptor = FunctionDescriptor {
+        name: names[0],
+        qualified_name: names[1],
+        code: core::ptr::without_provenance(1),
+        captures: core::ptr::null(),
+        identity: core::ptr::null(),
+        boxed: core::ptr::null(),
+    };
+    // SAFETY: the class lays out no attributes; the descriptor and the names live for the
+    // whole test, and the method holds the instance until it is released.
+    unsafe {
+        let instance = crate::instance::typy_rt_instance_new(class);
+        let bound = super::typy_rt_method_new(word(&raw const descriptor), word(instance));
+        let written = super::method_repr(bound.cast());
+        assert!(written.value.is_null());
+        assert_eq!(
+            (*written.exception).kind(),
+            crate::exception::ExceptionKind::ValueError
+        );
+        crate::refcount::typy_rt_decrement(written.exception.cast());
+        crate::refcount::typy_rt_decrement(bound.cast());
+        crate::refcount::typy_rt_decrement(instance.cast());
+        for each in names {
             crate::refcount::typy_rt_decrement(each.cast());
         }
     }

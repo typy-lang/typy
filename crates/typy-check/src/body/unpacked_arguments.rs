@@ -66,6 +66,18 @@ impl BodyChecker<'_> {
         let Type::Tuple(items) = &tuple.ty else {
             unreachable!("a tuple of a fixed number of items")
         };
+        // A generic body passes on its own `*args: *Ts` whole to a `*args: *Ts` it solves for
+        // them; each copy spells both out as the same types (GEN-06).
+        if let Some(Slot::Packed(index, expected)) = shape.of_position(position)
+            && items.iter().any(crate::generic::is_unpacked)
+            && held_alike(&tuple.ty, expected)
+        {
+            return Ok(Argument {
+                parameter: position + skip,
+                passed: Passed::Items(vec![index + skip]),
+                value: tuple,
+            });
+        }
         let mut targets = Vec::new();
         for (offset, item) in items.iter().enumerate() {
             let Some(slot) = shape.of_position(position + offset) else {
@@ -198,9 +210,24 @@ impl BodyChecker<'_> {
                     (SpreadPart::Item(value), fits)
                 }
                 SpreadPart::Each(source) => {
-                    let fits = ty.has_error() || item.has_error() || held_alike(&ty, &item);
-                    (SpreadPart::Each(source), fits)
+                    if ty.has_error() || item.has_error() || held_alike(&ty, &item) {
+                        (SpreadPart::Each(source), true)
+                    } else if widens(&ty, &item) {
+                        // Values held otherwise than the items, such as `str` values for
+                        // `str | PathLike[str]`, are widened one by one.
+                        (
+                            SpreadPart::Widened {
+                                source,
+                                from: ty.clone(),
+                                to: item.clone(),
+                            },
+                            true,
+                        )
+                    } else {
+                        (SpreadPart::Each(source), false)
+                    }
                 }
+                widened @ SpreadPart::Widened { .. } => (widened, true),
             };
             if !fits {
                 let unpacked = matches!(part, SpreadPart::Each(_));
@@ -420,4 +447,15 @@ fn written(parameter: &SignatureParameter) -> String {
         _ => "",
     };
     format!("{stars}{}", parameter.name)
+}
+
+/// Returns true when a value of `from` widens to `to` as one of its members, as a `str` does
+/// to `str | PathLike[str]` or an `int` to `int | None`, which the lowering tags.
+fn widens(from: &Type, to: &Type) -> bool {
+    matches!(to, Type::Union(_) | Type::Optional(_))
+        && !matches!(
+            from,
+            Type::Union(_) | Type::Optional(_) | Type::Any | Type::Object
+        )
+        && from.is_assignable_to(to)
 }

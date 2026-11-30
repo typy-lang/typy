@@ -233,3 +233,31 @@ fn lib_26_math_integer_is_no_module_below_the_floor_3_15() {
         );
     }
 }
+
+#[test]
+fn an_undefined_value_in_an_argument_of_math_is_reported_once() {
+    for source in [
+        "import math\nprint(math.sqrt([missing]))\n",
+        "import math\nprint(math.hypot(*[missing]))\n",
+    ] {
+        assert_eq!(
+            diagnostics(source),
+            [("E0205".to_owned(), "`missing` is not defined".to_owned())],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn math_hypot_of_a_dict_unpacked_with_two_stars_is_planned() {
+    let found = diagnostics("import math\nsizes = {'a': 1}\nprint(math.hypot(**sizes))\n");
+    assert_eq!(
+        found,
+        [(
+            "E0201".to_owned(),
+            "`**` of a dict held in a variable in a call of a builtin other than `print` is \
+             planned for TyPy 1.0 (EXP-24)"
+                .to_owned()
+        )]
+    );
+}

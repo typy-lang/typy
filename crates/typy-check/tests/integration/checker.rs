@@ -377,7 +377,7 @@ fn rejected_programs_give_their_codes() {
             "class A:\n    @staticmethod\n    def f():\n        pass\n",
             &["E0204"],
         ),
-        ("def f(x: Any) -> None:\n    pass\n", &["E0201"]),
+        ("def f(x: Any) -> None:\n    pass\n", &["E0205"]),
         ("def f(x: Thing) -> None:\n    pass\n", &["E0205"]),
         ("print(undefined)\n", &["E0205"]),
         ("print(eval(\"1\"))\n", &["E0202"]),
@@ -591,7 +591,7 @@ fn errors_inside_compound_statements_are_found() {
         ("print(max(None, None))\n", &["E0407"]),
         ("print(int(\"a\", \"b\"))\n", &["E0404"]),
         ("print(float(None))\n", &["E0404"]),
-        ("print(1 @ 2)\n", &["E0202"]),
+        ("print(1 @ 2)\n", &["E0201"]),
         ("print(2.0 ** \"a\")\n", &["E0401"]),
         ("x = -8.0\nprint(x ** 0.5)\n", &["E0302"]),
         ("n = 2\nprint(n ** 0.5)\n", &["E0302"]),
@@ -750,7 +750,7 @@ fn each_operator_gives_python_s_result_type_or_its_diagnostic() {
         ("i << f", Err(&["E0401"])),
         ("n ** i", Err(&["E0401"])),
         ("f / n", Err(&["E0401"])),
-        ("i @ i", Err(&["E0202"])),
+        ("i @ i", Err(&["E0201"])),
         ("n + i", Err(&["E0401"])),
         // Powers with one result type (EXP-04).
         ("i ** 2", Ok("int")),
@@ -868,7 +868,7 @@ fn each_builtin_call_name_and_statement_rule_gives_its_code() {
         // Functions and builtins are not values; no requirement provides warnings or
         // exception groups.
         ("x = len\n", &["E0203"]),
-        ("x = UserWarning\n", &["E0202"]),
+        ("x = BufferError\n", &["E0202"]),
         ("x = ExceptionGroup\n", &["E0202"]),
         // A return value of another type (TYP-03, TYP-09).
         ("def f() -> str:\n    return 1\n", &["E0405"]),
@@ -1809,13 +1809,13 @@ else:
 fn statements_and_expressions_outside_the_subset_give_their_codes() {
     let cases: &[(&str, &[&str])] = &[
         ("@d\ndef f() -> None:\n    pass\n", &["E0205"]),
-        ("def f[*Ts](a: int) -> None:\n    pass\n", &["E0201"]),
+        ("def f[*Ts](a: Ts) -> None:\n    pass\n", &["E0408"]),
         ("return 1\n", &["E0103"]),
         ("break\n", &["E0103"]),
         ("continue\n", &["E0103"]),
         ("print([x for x in 1 for y in x])\n", &["E0411"]),
         ("print({u: 1 for x in [1]})\n", &["E0205"]),
-        ("print(UserWarning)\n", &["E0202"]),
+        ("print(BufferError)\n", &["E0202"]),
         ("print(ExceptionGroup)\n", &["E0202"]),
         // `raise` takes an exception or an exception class (SMT-06, EXC-07, EXC-12).
         ("raise 1\n", &["E0415"]),
@@ -2161,12 +2161,12 @@ fn a_floor_that_defers_annotations_lets_a_signature_name_a_later_class() {
 fn class_statements_outside_the_subset_give_their_codes() {
     let cases: &[(&str, &[&str])] = &[
         ("@d\nclass C:\n    pass\n", &["E0201"]),
-        ("class C(metaclass=M):\n    pass\n", &["E0202"]),
-        ("def f() -> None:\n    class C:\n        pass\n", &["E0202"]),
-        ("class C:\n    if True:\n        pass\n", &["E0202"]),
-        ("class C:\n    x, y = 1, 2\n", &["E0202"]),
+        ("class C(metaclass=M):\n    pass\n", &["E0201"]),
+        ("def f() -> None:\n    class C:\n        pass\n", &["E0201"]),
+        ("class C:\n    if True:\n        pass\n", &["E0201"]),
+        ("class C:\n    x, y = 1, 2\n", &["E0201"]),
         (
-            "from typing import ClassVar\nclass C:\n    x: ClassVar[int]\n",
+            "from typing import ClassVar\nclass C:\n    x: ClassVar\n",
             &["E0408"],
         ),
         (
@@ -2194,7 +2194,7 @@ fn class_statements_outside_the_subset_give_their_codes() {
         ),
         ("class C:\n    x = 1\nc = C()\nc.x += 1\n", &["E0414"]),
         ("class C(B, object):\n    pass\n", &["E0201"]),
-        ("class C:\n    x: 'int('\n", &["E0202"]),
+        ("class C:\n    x: 'int('\n", &["E0201"]),
     ];
     for (source, expected) in cases {
         assert_eq!(&rejected(source), expected, "\n{source}");
@@ -2205,7 +2205,7 @@ fn class_statements_outside_the_subset_give_their_codes() {
 #[test]
 fn type_objects_give_their_codes() {
     let cases: &[(&str, &[&str])] = &[
-        ("print(type(1, 2, 3))\n", &["E0202"]),
+        ("print(type(1, 2, 3))\n", &["E0201"]),
         ("print(type())\n", &["E0404"]),
         ("print(type(x=1))\n", &["E0404"]),
         ("print(int.foo)\n", &["E0412"]),
@@ -2325,7 +2325,7 @@ fn isinstance_narrows_variables_where_its_test_holds() {
             &["E0414"],
         ),
         (
-            "class A:\n    pass\nclass B:\n    def __init__(self) -> None:\n        self.b = 1\n\
+            "class A:\n    pass\nclass B(A):\n    pass\n\
              def f(a: A) -> int:\n    if isinstance(a, B):\n        return a.b\n    return 0\n",
             &["E0414"],
         ),

@@ -12,6 +12,7 @@ component "typy-tyir" as Tyir
 component "typy-lower" as Lower
 component "typy-codegen" as Codegen
 component "typy-build" as Build
+component "typy-bind" as Bind
 component "typy-diagnostics" as Diagnostics <<shared kernel>>
 component "typy-stdlib" as Stdlib
 component "typy-runtime" as Runtime <<no_std>>
@@ -19,8 +20,10 @@ component "typy-conformance" as Conformance <<test tool>>
 
 component "ruff_python_parser" as Ruff <<external>>
 component "inkwell and LLVM 23" as Inkwell <<external>>
+component "C preprocessor (cc -E)" as Preprocessor <<external>>
 
 Cli --> Driver
+Cli --> Bind
 Driver --> Source
 Driver --> Check
 Driver --> Lower
@@ -36,6 +39,7 @@ Codegen --> Inkwell
 Build --> Codegen
 Build --> Source
 Build ..> Runtime : links the built archive
+Bind ..> Preprocessor : runs
 Source --> Diagnostics
 Check --> Diagnostics
 

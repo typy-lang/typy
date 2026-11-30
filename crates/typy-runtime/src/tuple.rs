@@ -150,6 +150,26 @@ pub(crate) unsafe fn field_type(tuple: *const TupleType, index: usize) -> ItemTy
     unsafe { (*tuple).fields()[index].item_type() }
 }
 
+/// Returns the number of items of a tuple type.
+///
+/// # Safety
+///
+/// `tuple` is a live descriptor.
+pub(crate) unsafe fn length(tuple: *const TupleType) -> usize {
+    // SAFETY: the caller's guarantee.
+    usize::try_from(unsafe { (*tuple).length }).unwrap_or(0)
+}
+
+/// Returns the byte offset of item `index` from the start of a tuple of a tuple type.
+///
+/// # Safety
+///
+/// As for `field_type`.
+pub(crate) unsafe fn field_offset(tuple: *const TupleType, index: usize) -> u64 {
+    // SAFETY: the caller's guarantee.
+    u64::from(unsafe { (*tuple).fields()[index].offset })
+}
+
 /// Stores `item` as field `index` of the tuple at `address`, taking `item` as `field` gives
 /// it: eight bytes, one byte for a `bool`, nothing for `None`, and for a nested tuple the
 /// address of the bytes to copy. No reference is counted.

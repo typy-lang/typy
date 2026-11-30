@@ -46,7 +46,7 @@ pub(crate) fn runtime_global<'ctx>(shared: &Shared<'_, 'ctx>, name: &str) -> Poi
 
 /// Returns the type of the functions that write an object for `repr`: the object in, then a
 /// string and an exception out.
-fn repr_type<'ctx>(shared: &Shared<'_, 'ctx>) -> inkwell::types::FunctionType<'ctx> {
+pub(crate) fn repr_type<'ctx>(shared: &Shared<'_, 'ctx>) -> inkwell::types::FunctionType<'ctx> {
     function_type(
         shared.context,
         &shared.tyir.tuple_types,
@@ -68,6 +68,46 @@ fn text_global<'ctx>(
     (pointer, text.len() as u64)
 }
 
+/// Returns the built-in container `class` derives from, through its chain of bases (CLS-48).
+fn container_base(
+    classes: &[typy_tyir::TyirClass],
+    class: &typy_tyir::TyirClass,
+) -> Option<typy_tyir::ContainerBase> {
+    let mut current = class;
+    for _ in 0..=classes.len() {
+        if let Some(base) = current.container_base {
+            return Some(base);
+        }
+        current = classes.get(current.base? as usize)?;
+    }
+    None
+}
+
+/// Returns the name of the runtime's `slot` function of the container `base`, which a class
+/// derived from it takes where it defines no method of its own (CLS-48).
+fn container_slot(base: typy_tyir::ContainerBase, slot: &str) -> String {
+    let container = match base {
+        typy_tyir::ContainerBase::Dict => "dict",
+        typy_tyir::ContainerBase::List => "list",
+    };
+    format!("typy_rt_{container}_slot_{slot}")
+}
+
+/// Returns the address of the runtime's `slot` function of the container `container`, of
+/// type `ty`, or `None` for a class derived from no container (CLS-48).
+fn container_symbol<'ctx>(
+    shared: &Shared<'_, 'ctx>,
+    container: Option<typy_tyir::ContainerBase>,
+    slot: &str,
+    ty: inkwell::types::FunctionType<'ctx>,
+) -> Option<PointerValue<'ctx>> {
+    container.map(|base| {
+        runtime_symbol(shared, &container_slot(base, slot), ty)
+            .as_global_value()
+            .as_pointer_value()
+    })
+}
+
 /// Returns the function the type object of class `index` names to write an instance for
 /// `repr`: one that calls the class's `__repr__`, or the runtime's default.
 fn repr_function<'ctx>(
@@ -75,14 +115,14 @@ fn repr_function<'ctx>(
     index: u32,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
     let class = &shared.tyir.classes[index as usize];
-    let default = if class.exception_base.is_some() {
-        "typy_rt_exception_repr"
-    } else {
-        "typy_rt_instance_repr"
+    let default = match container_base(&shared.tyir.classes, class) {
+        Some(base) => container_slot(base, "repr"),
+        None if class.exception_base.is_some() => "typy_rt_exception_repr".to_owned(),
+        None => "typy_rt_instance_repr".to_owned(),
     };
     match class.repr {
         Some(method) => method_writer(shared, index, method, "repr"),
-        None => Ok(runtime_symbol(shared, default, repr_type(shared))),
+        None => Ok(runtime_symbol(shared, &default, repr_type(shared))),
     }
 }
 
@@ -124,20 +164,105 @@ fn method_writer<'ctx>(
     method: typy_tyir::FunctionId,
     slot: &str,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let ty = repr_type(shared);
-    let function = shared.module.add_function(
-        &format!("typy.class{index}.{slot}"),
-        ty,
-        Some(Linkage::Private),
+    slot_writer(shared, (index, slot), method, repr_type(shared))
+}
+
+/// Returns the function the type object of class `index` names to format an instance, one
+/// that calls the class's `__format__` with the instance and the specification, or null when
+/// the class has none (CLS-50).
+fn format_function<'ctx>(
+    shared: &Shared<'_, 'ctx>,
+    index: u32,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let class = &shared.tyir.classes[index as usize];
+    let Some(method) = class.format else {
+        return Ok(shared
+            .context
+            .ptr_type(AddressSpace::default())
+            .const_null());
+    };
+    let ty = function_type(
+        shared.context,
+        &shared.tyir.tuple_types,
+        &[TyirType::STR, TyirType::STR],
+        TyirType::STR,
+        true,
+        true,
     );
+    Ok(slot_writer(shared, (index, "format"), method, ty)?
+        .as_global_value()
+        .as_pointer_value())
+}
+
+/// Returns the functions the type object of class `index` names to copy an instance, one that
+/// calls the class's `__copy__` with the instance and one that calls its `__deepcopy__` with
+/// the instance and the memo; each is null when the class has no such method (LIB-33).
+fn copy_functions<'ctx>(
+    shared: &Shared<'_, 'ctx>,
+    index: u32,
+) -> Result<(PointerValue<'ctx>, PointerValue<'ctx>), CodegenError> {
+    let class = &shared.tyir.classes[index as usize];
+    let null = shared
+        .context
+        .ptr_type(AddressSpace::default())
+        .const_null();
+    // The instance and the copy are objects, held as pointers, as a `str` is.
+    let entries = [
+        (class.copy, "copy", &[TyirType::STR][..]),
+        (
+            class.deep_copy,
+            "deep_copy",
+            &[TyirType::STR, TyirType::DICT][..],
+        ),
+    ];
+    let mut made = [null, null];
+    for (slot, (method, name, parameters)) in made.iter_mut().zip(entries) {
+        let Some(method) = method else {
+            continue;
+        };
+        let ty = function_type(
+            shared.context,
+            &shared.tyir.tuple_types,
+            parameters,
+            TyirType::STR,
+            true,
+            true,
+        );
+        *slot = slot_writer(shared, (index, name), method, ty)?
+            .as_global_value()
+            .as_pointer_value();
+    }
+    Ok((made[0], made[1]))
+}
+
+/// Returns a function of type `ty` that calls `method` of class `index` with its own
+/// parameters and returns the string the method gives, with a null exception added when the
+/// method cannot raise.
+fn slot_writer<'ctx>(
+    shared: &Shared<'_, 'ctx>,
+    (index, slot): (u32, &str),
+    method: typy_tyir::FunctionId,
+    ty: inkwell::types::FunctionType<'ctx>,
+) -> Result<FunctionValue<'ctx>, CodegenError> {
+    named_writer(shared, &format!("typy.class{index}.{slot}"), method, ty)
+}
+
+/// Returns a function `name` of type `ty` that calls `method` with its arguments, and adds a
+/// null exception to the result when the method cannot raise.
+pub(crate) fn named_writer<'ctx>(
+    shared: &Shared<'_, 'ctx>,
+    name: &str,
+    method: typy_tyir::FunctionId,
+    ty: inkwell::types::FunctionType<'ctx>,
+) -> Result<FunctionValue<'ctx>, CodegenError> {
+    let function = shared.module.add_function(name, ty, Some(Linkage::Private));
     let builder = shared.context.create_builder();
     builder.position_at_end(shared.context.append_basic_block(function, ""));
-    let instance = function
-        .get_first_param()
-        .ok_or_else(|| CodegenError("the writer takes the instance".to_owned()))?;
+    let parameters: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+        function.get_param_iter().map(Into::into).collect();
     let callee = shared.functions[method.0 as usize];
     let result = builder
-        .build_call(callee, &[instance.into()], "")?
+        .build_call(callee, &parameters, "")?
         .try_as_basic_value()
         .basic()
         .ok_or_else(|| CodegenError("the method returns a string".to_owned()))?;
@@ -616,13 +741,36 @@ fn bases<'ctx>(
             runtime_global(shared, &symbol)
         }
         (None, None) if class.tuple_base => runtime_global(shared, "typy_rt_type_tuple"),
+        (None, None) if class.container_base == Some(typy_tyir::ContainerBase::Dict) => {
+            runtime_global(shared, "typy_rt_type_dict")
+        }
+        (None, None) if class.container_base == Some(typy_tyir::ContainerBase::List) => {
+            runtime_global(shared, "typy_rt_type_list")
+        }
         (None, None) => runtime_global(shared, "typy_rt_object"),
     };
     Ok((base, public))
 }
 
+/// Returns the descriptor of a class's boxed constructor, which a call of an `Any` value
+/// holding the class runs, or null when the class has none (ADR-0128).
+fn constructor_descriptor<'ctx>(
+    shared: &mut Shared<'_, 'ctx>,
+    constructor: Option<typy_tyir::FunctionId>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let null = shared
+        .context
+        .ptr_type(AddressSpace::default())
+        .const_null();
+    let Some(entry) = constructor else {
+        return Ok(null);
+    };
+    crate::function_object::function_object(shared, entry)?;
+    Ok(shared.statics.function_descriptor(entry.0).unwrap_or(null))
+}
+
 /// Returns the layout of a runtime `TypeObject`, which the runtime reads.
-fn type_object_type(context: &inkwell::context::Context) -> StructType<'_> {
+pub(crate) fn type_object_type(context: &inkwell::context::Context) -> StructType<'_> {
     let (half, word) = (context.i32_type(), context.i64_type());
     let pointer = context.ptr_type(AddressSpace::default());
     let header = context.struct_type(&[half.into(), half.into()], false);
@@ -647,6 +795,13 @@ fn type_object_type(context: &inkwell::context::Context) -> StructType<'_> {
             pointer.into(),
             word.into(),
             pointer.into(),
+            // The descriptor of the boxed constructor (ADR-0128).
+            pointer.into(),
+            // `format`, which calls `__format__` (CLS-50).
+            pointer.into(),
+            // `copy` and `deep_copy`, which call `__copy__` and `__deepcopy__` (LIB-33).
+            pointer.into(),
+            pointer.into(),
         ],
         false,
     )
@@ -664,6 +819,83 @@ fn class_object_type(context: &inkwell::context::Context, methods: u32) -> Struc
         false,
     )
 }
+
+/// Returns the hash, truth, equality and order slots of the type object of class `index`: the
+/// class's own methods, or what its base gives.
+fn value_slots<'ctx>(
+    shared: &mut Shared<'_, 'ctx>,
+    index: u32,
+) -> Result<ValueSlots<'ctx>, CodegenError> {
+    let class = &shared.tyir.classes[index as usize];
+    let context = shared.context;
+    let word = context.i64_type();
+    let pointer = context.ptr_type(AddressSpace::default());
+    // An instance of a class derived from `dict` or `list` is unhashable, and is true, equal
+    // and ordered as the built-in is where the class defines no method (CLS-48).
+    let container = container_base(&shared.tyir.classes, class);
+    let hash = match class.hash {
+        Some(method) => hash_slot(shared, index, method)?
+            .as_global_value()
+            .as_pointer_value(),
+        None if container.is_some() => pointer.const_null(),
+        None => runtime_symbol(
+            shared,
+            "typy_rt_identity_hash",
+            word.fn_type(&[pointer.into()], false),
+        )
+        .as_global_value()
+        .as_pointer_value(),
+    };
+    let bool_type = context.bool_type();
+    let truth = match class.truth {
+        Some(method) => truth_slot(shared, index, method)?
+            .as_global_value()
+            .as_pointer_value(),
+        None => container_symbol(
+            shared,
+            container,
+            "truth",
+            bool_type.fn_type(&[pointer.into()], false),
+        )
+        .unwrap_or_else(|| pointer.const_null()),
+    };
+    let equal = match class.equal {
+        Some((method, takes)) => equal_slot(shared, index, method, takes)?
+            .as_global_value()
+            .as_pointer_value(),
+        None => container_symbol(
+            shared,
+            container,
+            "equal",
+            bool_type.fn_type(&[pointer.into(), pointer.into()], false),
+        )
+        .unwrap_or_else(|| pointer.const_null()),
+    };
+    let order = if class.order.iter().any(Option::is_some) {
+        order_slot(shared, index, class.order)?
+            .as_global_value()
+            .as_pointer_value()
+    } else if container == Some(typy_tyir::ContainerBase::List) {
+        container_symbol(
+            shared,
+            container,
+            "order",
+            bool_type.fn_type(&[pointer.into(), pointer.into(), word.into()], false),
+        )
+        .unwrap_or_else(|| pointer.const_null())
+    } else {
+        pointer.const_null()
+    };
+    Ok((hash, truth, equal, order))
+}
+
+/// The hash, truth, equality and order slots of a type object.
+type ValueSlots<'ctx> = (
+    PointerValue<'ctx>,
+    PointerValue<'ctx>,
+    PointerValue<'ctx>,
+    PointerValue<'ctx>,
+);
 
 /// Returns the address of the type object of class `index`, emitting it on first use: an
 /// immortal object of type `type`, whose base is the class's base or the runtime's `object`,
@@ -684,9 +916,11 @@ pub(crate) fn type_object<'ctx>(
         None,
         &format!("typy.class{index}"),
     );
+    // A type object is its class's identity, which `isinstance`, `type(x) is C` and the
+    // switch over the copies of a generic class compare, so two copies whose type objects
+    // hold the same bytes keep addresses of their own (GEN-14).
     global.set_constant(true);
     global.set_linkage(Linkage::Private);
-    global.set_unnamed_addr(true);
     shared
         .statics
         .add_type_object(index, global.as_pointer_value());
@@ -698,36 +932,13 @@ pub(crate) fn type_object<'ctx>(
     let (module, module_length) =
         text_global(shared, &class.module, &format!("typy.class{index}.module"));
     let (base, public) = bases(shared, class)?;
-    let hash = match class.hash {
-        Some(method) => hash_slot(shared, index, method)?,
-        None => runtime_symbol(
-            shared,
-            "typy_rt_identity_hash",
-            word.fn_type(&[pointer.into()], false),
-        ),
-    };
-    let truth = match class.truth {
-        Some(method) => truth_slot(shared, index, method)?
-            .as_global_value()
-            .as_pointer_value(),
-        None => pointer.const_null(),
-    };
-    let equal = match class.equal {
-        Some((method, takes)) => equal_slot(shared, index, method, takes)?
-            .as_global_value()
-            .as_pointer_value(),
-        None => pointer.const_null(),
-    };
-    let order = if class.order.iter().any(Option::is_some) {
-        order_slot(shared, index, class.order)?
-            .as_global_value()
-            .as_pointer_value()
-    } else {
-        pointer.const_null()
-    };
+    let (hash, truth, equal, order) = value_slots(shared, index)?;
     let repr = repr_function(shared, index)?;
     let str = str_function(shared, index)?;
     let (next, iter, next_kind, next_tuple) = iteration_entries(shared, index, class)?;
+    let constructor = constructor_descriptor(shared, class.constructor)?;
+    let format = format_function(shared, index)?;
+    let (copy, deep_copy) = copy_functions(shared, index)?;
     let header = context.const_struct(
         &[
             half.const_int(u64::from(IMMORTAL), false).into(),
@@ -741,7 +952,7 @@ pub(crate) fn type_object<'ctx>(
         word.const_int(name_length, false).into(),
         base.into(),
         truth.into(),
-        hash.as_global_value().as_pointer_value().into(),
+        hash.into(),
         equal.into(),
         order.into(),
         repr.as_global_value().as_pointer_value().into(),
@@ -754,6 +965,10 @@ pub(crate) fn type_object<'ctx>(
         iter.into(),
         word.const_int(next_kind, false).into(),
         next_tuple.into(),
+        constructor.into(),
+        format.into(),
+        copy.into(),
+        deep_copy.into(),
     ]);
     let methods: Vec<PointerValue<'ctx>> = class
         .methods
@@ -834,10 +1049,19 @@ impl<'ctx> FunctionEmitter<'_, '_, 'ctx> {
         let fields = value_type(self.shared.context, tuples, TyirType::Tuple(class.fields))
             .ok_or_else(|| CodegenError("attributes have a type".to_owned()))?;
         let context = self.shared.context;
-        if class.exception_base.is_some() {
-            let fixed = context
-                .i8_type()
-                .array_type(crate::layout::EXCEPTION_PREFIX);
+        // An exception's, a dict's or a list's fixed part comes before the attributes
+        // (ADR-0024, ADR-0143).
+        let prefix = if class.exception_base.is_some() {
+            Some(crate::layout::EXCEPTION_PREFIX)
+        } else {
+            match container_base(&self.shared.tyir.classes, class) {
+                Some(typy_tyir::ContainerBase::Dict) => Some(crate::layout::DICT_PREFIX),
+                Some(typy_tyir::ContainerBase::List) => Some(crate::layout::LIST_PREFIX),
+                None => None,
+            }
+        };
+        if let Some(prefix) = prefix {
+            let fixed = context.i8_type().array_type(prefix);
             let layout = context.struct_type(&[fixed.into(), fields], false);
             return Ok((layout, items, 1));
         }

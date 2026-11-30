@@ -2,16 +2,32 @@
 
 mod abstract_call;
 mod accessor;
+mod added_name;
 mod alias_value;
+mod any_builtin;
+mod any_call;
+mod any_collection;
+mod any_conversion;
+mod any_iterable;
+mod any_method;
+mod any_operation;
+mod any_shape;
 mod arity_table;
+mod attribute_path;
 mod binding;
+mod bool_operation;
+mod built_in_class;
+mod builtin_any;
 mod builtin_call;
 mod builtin_module;
+mod builtin_protocol;
+mod builtin_type_any;
 mod builtin_unpacking;
 mod builtin_value;
 mod call;
 mod call_expression;
 mod callable_adapter;
+mod callback;
 mod cast_call;
 mod cdata;
 mod class;
@@ -25,12 +41,16 @@ mod comparison_chain;
 mod comprehension;
 mod conditional;
 mod container_method;
+mod copy_locals;
+mod copy_view;
+mod ctypes_address;
 mod delete;
 mod dict;
 mod dict_call;
 mod each_member;
 mod enum_call;
 mod foreign_call;
+mod foreign_value;
 mod frozendict;
 mod function_value;
 mod generator;
@@ -39,11 +59,21 @@ mod generic_call;
 mod generic_copy;
 mod guard_call;
 mod hash_call;
+mod hidden_function;
+mod hidden_syntax;
+mod instance_class_method;
 mod override_adapter;
 mod override_copy;
+mod path_narrowing;
+mod planned_os;
+mod protocol_dispatcher;
+mod protocol_members;
 mod protocol_method_value;
+mod protocol_pairs;
 mod protocol_value;
+mod special_copy;
 mod static_bridge;
+mod structure_member;
 mod truth_bridge;
 pub use comparison_bridge::{COMPARISON_BRIDGES, EQUAL_BRIDGE};
 pub use each_member::{member_class, member_test};
@@ -55,10 +85,13 @@ mod exception_part;
 mod exception_unpacking;
 mod expression;
 mod first_add;
+mod fixed_spread;
 mod flow;
 mod fstring;
 mod import;
 mod in_place;
+mod init_overload;
+mod int_call;
 mod isinstance;
 mod iterable_call;
 mod iterator;
@@ -84,12 +117,14 @@ mod named;
 mod named_tuple;
 mod nested_function;
 mod nested_generic;
+mod nested_result;
 mod number_call;
 mod open_call;
 mod open_options;
 mod operator;
 mod operator_method;
 mod os_error;
+mod overload_adapter;
 mod overload_call;
 mod pattern_class;
 mod pattern_coverage;
@@ -97,23 +132,30 @@ mod pattern_held_class;
 mod pattern_mapping;
 mod pattern_sequence;
 mod percent;
+mod place;
 mod program;
 mod protocol;
 mod rebound;
 mod round_call;
 mod self_call;
+mod self_scope;
+mod self_value;
 mod set;
+mod signed_call;
 mod slice;
 mod slice_object;
 mod spread;
 mod statement;
 mod super_call;
 mod sys_call;
+mod system_call;
 mod type_alias_value;
 mod type_object;
+mod typed_dict;
 mod typing_class;
 mod typing_value;
 mod union;
+mod union_chain;
 mod union_loop;
 mod unpacked_arguments;
 mod unpacking;
@@ -122,6 +164,7 @@ mod version_info;
 mod view_operator;
 mod yield_from;
 
+pub(crate) use any_shape::shape_of;
 pub(crate) use builtin_module::ModuleFunction;
 pub(crate) use cast_call::can_test;
 pub(crate) use class_copy::{ClassCopies, GenericClass};
@@ -130,6 +173,7 @@ pub(crate) use generic_copy::{Generic, GenericCopy};
 pub(crate) use import::Imported;
 pub(crate) use module_context::ModuleContext;
 pub(crate) use name::frozendict_below_floor;
+pub(crate) use place::CALLER_PLACE;
 pub(crate) use program::Program;
 pub(crate) use rebound::{Binding, Bound, binding_variable, rebound_planned};
 
@@ -175,8 +219,29 @@ impl ResultSource {
     }
 }
 
+/// Where a value is read, which decides whether a function value needs a `Callable` type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ValueContext {
+    /// A declared type, or none, is expected.
+    Declared,
+    /// `Any` or `object` is expected, which holds any function as an object (ADR-0128).
+    Open,
+    /// A function value whose parameters keep their names, kinds and defaults is expected,
+    /// as where a `P` is solved, so a function is read with its signature (GEN-06).
+    Signed,
+}
+
 /// Checks the statements of one body.
 pub(crate) struct BodyChecker<'program> {
+    /// How the signature of the function being checked spells out a variadic type parameter,
+    /// which a call that passes on `*args, **kwargs` reads (GEN-06).
+    spread: Option<crate::callable_signature::Spread>,
+    /// Each parameter of a copy whose annotation names a protocol, with the protocol, whose
+    /// overloads a call of the parameter's methods reads (TYP-35).
+    protocol_parameters: BTreeMap<String, crate::typed::ClassId>,
+    /// The copy of a generic class the call being checked makes, where the call names the
+    /// class and a copy of it is expected (GEN-19); set only until that call takes it.
+    expected_copy: Option<crate::typed::ClassId>,
     program: &'program mut Program,
     diagnostics: &'program mut Diagnostics,
     locals: BTreeMap<String, SymbolId>,
@@ -186,11 +251,19 @@ pub(crate) struct BodyChecker<'program> {
     /// The `Callable` expected of the attribute read at this span, which a method of a
     /// built-in value takes as its type (FUN-08); set only while that read is checked.
     expected_method: Option<(Span, Vec<Type>, Option<Type>)>,
+    /// The place a call of `warnings.warn` being bound gives its `_place`, when it is not the
+    /// call's own: the place of the call of the function it warns for (LIB-38, ADR-0156).
+    call_place: Option<TypedExpr>,
     declared: BTreeMap<SymbolId, Type>,
     types: BTreeMap<SymbolId, Type>,
+    /// In a copy of a generic function, the type each variable without an annotation has in
+    /// the generic body, which its first assignment expects (ADR-0155).
+    copy_types: BTreeMap<SymbolId, Type>,
     assigned: Assigned,
     breaks: Vec<Vec<Assigned>>,
-    reported_unassigned: BTreeSet<SymbolId>,
+    /// Where this body's diagnostics start among `diagnostics`, which a variable read
+    /// before it is assigned is reported once among (TYP-12).
+    own_diagnostics: usize,
     returns: Option<Type>,
     /// How the function's result is known (TYP-26).
     result: ResultSource,
@@ -199,6 +272,9 @@ pub(crate) struct BodyChecker<'program> {
     /// The types `isinstance` tests narrow variables to, which `Fact::Narrowed` names by
     /// position (TYP-07).
     narrowings: Vec<Type>,
+    /// The attribute paths tests and assignments narrow, which `Fact::PathNotNone` names by
+    /// position (TYP-38).
+    paths: attribute_path::Paths,
     /// Statements that follow the statement being checked, such as the one that stores a
     /// lazy import's number in its binding variables (ADR-0036).
     following: Vec<crate::typed::TypedStmt>,
@@ -211,8 +287,14 @@ pub(crate) struct BodyChecker<'program> {
     splitting: Vec<(each_member::Split, Type)>,
     /// The class and instance of the method being checked, which `super()` reads.
     method: Option<class::Initializing>,
+    /// The structure class whose method is being checked, with the method's first parameter,
+    /// which `super()` reads (FFI-11).
+    structure_owner: Option<(std::sync::Arc<crate::ctypes::StructureClass>, SymbolId)>,
     /// `cls` of the class method being checked, which holds its class exactly (ADR-0025).
     class_parameter: Option<SymbolId>,
+    /// The `Any` variable an arm of a dispatch found is one class itself, by its type object,
+    /// so the arm reads that class's own members (CLS-39).
+    exact_class: Option<SymbolId>,
     /// Whether a use of the incomplete instance has been reported, so one cause gives one error.
     reported_incomplete: bool,
     /// How many `except` clauses enclose the statement being checked, in this function.
@@ -234,9 +316,6 @@ pub(crate) struct BodyChecker<'program> {
     /// The alias whose value is being written, whose names are its module's and its own
     /// type parameters (TYP-18).
     alias_rendering: Option<typing_value::AliasRendering>,
-    /// Whether the next expression checked may be a `ctypes` class, as the value of an
-    /// assignment to a name is; checking it clears this (FFI-03).
-    class_allowed: bool,
     /// The function's `__qualname__`, which a nested function's extends (FUN-04).
     qualified_name: String,
     /// What the body's nested functions capture of its variables, from its source (FUN-04).
@@ -257,6 +336,12 @@ pub(crate) struct BodyChecker<'program> {
     unpacking_calls: Vec<Span>,
     /// What the check knows and learns of the empty collections variables hold (TYP-27).
     first_adds: first_add::FirstAdds,
+    /// Whether a name or an attribute is read where `Any` or `object` is expected, which holds
+    /// a function value whose type has no `Callable` spelling as an object (ADR-0128).
+    value_context: ValueContext,
+    /// The operator whose arms on an `Any` value are being checked, where two `int`s raise to
+    /// a power the runtime decides the type of (TYP-25).
+    any_operator: Option<typy_source::syntax::BinaryOperator>,
 }
 
 impl<'program> BodyChecker<'program> {
@@ -265,24 +350,33 @@ impl<'program> BodyChecker<'program> {
         diagnostics: &'program mut Diagnostics,
         returns: Option<Type>,
     ) -> Self {
+        let own_diagnostics = diagnostics.len();
         Self {
+            spread: None,
+            expected_copy: None,
+            protocol_parameters: BTreeMap::new(),
             program,
             diagnostics,
             locals: BTreeMap::new(),
             local_order: Vec::new(),
             named_targets: Vec::new(),
             expected_method: None,
+            call_place: None,
             declared: BTreeMap::new(),
             types: BTreeMap::new(),
+            copy_types: BTreeMap::new(),
             assigned: Some(BTreeSet::new()),
             breaks: Vec::new(),
-            reported_unassigned: BTreeSet::new(),
+            own_diagnostics,
             returns,
             result: ResultSource::Annotated,
             initializing: None,
             method: None,
+            structure_owner: None,
             class_parameter: None,
+            exact_class: None,
             narrowings: Vec::new(),
+            paths: attribute_path::Paths::default(),
             splitting: Vec::new(),
             following: Vec::new(),
             pins: Vec::new(),
@@ -294,7 +388,6 @@ impl<'program> BodyChecker<'program> {
             generator: None,
             received: None,
             alias_rendering: None,
-            class_allowed: false,
             qualified_name: String::new(),
             closure_scope: closure_scope::ClosureScope::default(),
             closure: None,
@@ -304,6 +397,8 @@ impl<'program> BodyChecker<'program> {
             used_cells: BTreeSet::new(),
             unpacking_calls: Vec::new(),
             first_adds: first_add::FirstAdds::default(),
+            value_context: ValueContext::Declared,
+            any_operator: None,
         }
     }
 
@@ -326,6 +421,13 @@ impl<'program> BodyChecker<'program> {
         closure: Option<nested_function::Closure>,
         diagnostics: &mut Diagnostics,
     ) {
+        // A copy whose types hold a type parameter is checked and never run, and so is
+        // each function nested in it, such as a generator expression (ADR-0023).
+        let outer = program.generic_pass;
+        if outer.is_none() && program.is_opaque_copy(function) {
+            program.generic_pass = Some(function);
+        }
+        let replaced = self_scope::enter(program, definition);
         let overload_errors =
             Self::check_against_overloads(program, function, definition, closure.as_ref());
         let first_adds = Self::look_for_adds(program, function, definition, closure.as_ref());
@@ -345,6 +447,8 @@ impl<'program> BodyChecker<'program> {
             }
         }
         Self::check_nested(program, pending, diagnostics);
+        self_scope::leave(program, replaced);
+        program.generic_pass = outer;
     }
 
     /// Checks the body of `function` knowing `first_adds` of its empty collections, and
@@ -369,6 +473,13 @@ impl<'program> BodyChecker<'program> {
         checker.first_adds = first_adds;
         let parameters = checker.bind_parameters(definition);
         checker.class_parameter = checker.class_method_parameter(definition, parameters.first());
+        // A method of a structure class is a module function of a hidden name (FFI-11).
+        if let Some((id, _)) = crate::ctypes::StructureClass::member_of(&definition.name)
+            && let Some(owner) = checker.program.foreign.structures.get(id as usize)
+            && let Some(first) = parameters.first()
+        {
+            checker.structure_owner = Some((std::sync::Arc::clone(owner), *first));
+        }
         if let (Some(class), true, Some(instance)) = (
             definition.class,
             definition.takes_instance,
@@ -394,18 +505,29 @@ impl<'program> BodyChecker<'program> {
                 facts.extend(defaults.into_iter().map(flow::Fact::Attribute));
             }
         }
-        // A protocol's method only says what a class that satisfies the protocol has, so its
-        // body, often `...`, is never run or checked (GEN-04).
+        // A protocol's method whose body is `...` only says what a class that satisfies the
+        // protocol has, so it is never run or checked (GEN-04); one with a body of its own is
+        // the method a class derived from the protocol inherits (GEN-17).
         let protocol = definition
             .class
-            .is_some_and(|class| checker.program.is_protocol(class));
-        let checked_body: &[Stmt] = if protocol { &[] } else { definition.body };
+            .is_some_and(|class| checker.program.is_protocol(class))
+            && crate::check::is_trivial_body(definition.body);
+        checker.spread = program_spread(&checker, function);
+        checker.protocol_parameters = checker.program.protocol_parameters(function);
+        let spread_body = spread_prologue(checker.spread.clone(), definition);
+        let checked_body: &[Stmt] = if protocol {
+            &[]
+        } else {
+            spread_body.as_deref().unwrap_or(definition.body)
+        };
         checker.enter_closure(definition, checked_body, closure);
         checker.declare_globals(checked_body);
         let saved = checker.import_names_of(checked_body);
         let statements: Vec<&Stmt> = checked_body.iter().collect();
         checker.collect_locals(&statements);
+        checker.declare_copy_locals(definition.span);
         let mut body = checker.statements(&statements);
+        checker.note_generic_locals(definition.span);
         checker.finish_first_adds();
         checker.restore_names(saved);
         checker.check_instance_complete(definition.span);
@@ -518,14 +640,19 @@ impl<'program> BodyChecker<'program> {
     /// declared types, and returns them in order.
     fn bind_parameters(&mut self, definition: &Definition<'_>) -> Vec<SymbolId> {
         let mut parameters = Vec::new();
-        for ((name, span), parameter) in definition
-            .parameters
-            .iter()
-            .zip(&definition.signature.parameters)
-        {
+        // A copy spells out `*args: *Ts` and `P.args` as parameters the source does not
+        // name, which take the place of `*args` (GEN-06).
+        for parameter in &definition.signature.parameters {
+            let (name, span) = definition
+                .parameters
+                .iter()
+                .find(|(name, _)| *name == parameter.name)
+                .map_or((&parameter.name, definition.span), |(name, span)| {
+                    (name, *span)
+                });
             let symbol =
                 self.program
-                    .add_symbol(name, SymbolKind::Parameter, parameter.ty.clone(), *span);
+                    .add_symbol(name, SymbolKind::Parameter, parameter.ty.clone(), span);
             self.locals.insert(name.clone(), symbol);
             // A parameter of an abstract collection holds the built-in collection given, and
             // takes another as its declared type says (LIB-20).
@@ -718,4 +845,40 @@ impl<'program> BodyChecker<'program> {
         };
         TypedExpr { kind, ty, span }
     }
+}
+
+/// Returns how the signature of `function` spells out a variadic type parameter, if it does.
+fn program_spread(
+    checker: &BodyChecker<'_>,
+    function: FunctionId,
+) -> Option<crate::callable_signature::Spread> {
+    checker.program.spreads.get(&function).cloned()
+}
+
+/// Returns the body of a copy whose `*args: *Ts` is spelled out as parameters, after an
+/// assignment of the tuple of them to `args`, so the body reads `args` as the source writes
+/// it (GEN-06, ADR-0131); `None` for any other body.
+fn spread_prologue(
+    spread: Option<crate::callable_signature::Spread>,
+    definition: &Definition<'_>,
+) -> Option<Vec<Stmt>> {
+    let Some(crate::callable_signature::Spread::Tuple { name, parameters }) = spread else {
+        return None;
+    };
+    let span = definition.span;
+    let tuple = typy_source::syntax::Expr::Tuple {
+        elements: parameters
+            .into_iter()
+            .map(|id| typy_source::syntax::Expr::Name { id, span })
+            .collect(),
+        span,
+    };
+    let assignment = Stmt::Assign {
+        targets: vec![typy_source::syntax::Expr::Name { id: name, span }],
+        value: tuple,
+        span,
+    };
+    let mut body = vec![assignment];
+    body.extend(definition.body.iter().cloned());
+    Some(body)
 }

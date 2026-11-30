@@ -8,7 +8,7 @@ use super::operator::BinaryOperator;
 use super::tree::Identifier;
 
 /// How a parameter may be passed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ParameterKind {
     /// Before `/`.
     PositionalOnly,
@@ -62,7 +62,7 @@ pub struct TypeParameter {
 }
 
 /// What a type parameter stands for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TypeParameterKind {
     /// `T`: one type.
     Type,
@@ -119,12 +119,12 @@ pub enum Stmt {
         type_parameters: Vec<TypeParameter>,
         span: Span,
     },
-    /// `class name(bases): body`; `keyword_count` counts keyword arguments such as
-    /// `metaclass=...`.
+    /// `class name(bases): body`, with its keyword arguments, such as `total=False` of a
+    /// `TypedDict` class or `metaclass=...`.
     ClassDef {
         name: Identifier,
         bases: Vec<Expr>,
-        keyword_count: usize,
+        keywords: Vec<super::Keyword>,
         body: Vec<Stmt>,
         decorators: Vec<Expr>,
         type_parameters: Vec<TypeParameter>,

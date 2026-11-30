@@ -62,3 +62,38 @@ fn frozendict_below_the_floor_3_15_names_the_floor() {
         assert_eq!(found[0].2, "DAT-18", "{source}");
     }
 }
+
+#[test]
+fn a_class_of_the_program_named_frozendict_is_not_the_builtin() {
+    let source = "\
+class frozendict:
+    def __init__(self) -> None:
+        self.items = 1
+
+
+made = frozendict()
+print(made.items)
+";
+    assert_eq!(messages_at(source, PythonFloor::V3_15), Vec::new());
+}
+
+#[test]
+fn a_call_that_passes_another_call_is_made_from_dict_of_it() {
+    let source = "\
+def made() -> dict[str, int]:
+    return {'a': 1}
+
+
+prices: frozendict[str, int] = frozendict(made())
+print(prices)
+";
+    assert_eq!(messages_at(source, PythonFloor::V3_15), Vec::new());
+    let other = "\
+class Other:
+    pass
+
+
+prices: frozendict[str, int] = Other()
+";
+    assert_eq!(messages_at(other, PythonFloor::V3_15).len(), 1);
+}

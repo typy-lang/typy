@@ -6,7 +6,7 @@ use typy_source::{PythonFloor, SourceFile, parse};
 use std::sync::Arc;
 
 use super::{ModuleDeclarations, ReadModule, Restype, read};
-use crate::ctypes::{CData, CType, StructureClass};
+use crate::ctypes::{CData, CType, StructureClass, StructureField};
 
 /// Reads `source` as the module `name`, after the structures earlier modules declared.
 fn read_module(
@@ -142,7 +142,7 @@ fn each_declaration_ctypes_would_not_run_alike_is_e0430() {
             "or by `None`, the C library every program links",
         ),
         (
-            "lib = ctypes.CDLL(\"a\")\nlib.f.argtypes = [ctypes.c_char]\n",
+            "lib = ctypes.CDLL(\"a\")\nlib.f.argtypes = [ctypes.c_longdouble]\n",
             "this is not one of the `ctypes` types TyPy compiles",
         ),
         (
@@ -198,7 +198,7 @@ fn a_declaration_whose_value_is_refused_still_counts_as_made() {
     let (found, messages, _) = declarations(
         "import ctypes\n\
          lib = ctypes.CDLL(\"libc.so.6\")\n\
-         lib.f.argtypes = [ctypes.c_wchar_p]\n\
+         lib.f.argtypes = [ctypes.py_object]\n\
          lib.f.restype = ctypes.c_longdouble\n",
     );
     assert_eq!(messages.len(), 2, "{messages:?}");
@@ -241,15 +241,11 @@ fn a_pointer_type_is_read_by_pointer_or_by_a_name_bound_to_one_before() {
 fn a_pointer_type_ctypes_has_that_typy_does_not_compile_is_refused() {
     for (source, message) in [
         (
-            "lib.f.argtypes = [ctypes.POINTER(ctypes.POINTER(ctypes.c_int))]\n",
-            "E0201 a pointer to a pointer or to an array is planned for TyPy 0.13 (FFI-10)",
-        ),
-        (
             "lib.f.argtypes = [ctypes.POINTER(ctypes.c_int, 2)]\n",
             "E0430 `POINTER` takes one `ctypes` type",
         ),
         (
-            "lib.f.argtypes = [ctypes.POINTER(ctypes.c_char)]\n",
+            "lib.f.argtypes = [ctypes.POINTER(ctypes.c_longdouble)]\n",
             "E0430 this is not one of the `ctypes` types TyPy compiles",
         ),
         (
@@ -295,18 +291,18 @@ fn a_structure_class_is_laid_out_and_its_statement_binds_its_name_to_it() {
     let point = CData::Structure(Arc::clone(&structures[0]));
     let boxed = &structures[1];
     assert_eq!((boxed.name.as_str(), boxed.module.as_str()), ("Box", "app"));
-    let offsets: Vec<u64> = boxed.fields.iter().map(|field| field.offset).collect();
+    let offsets: Vec<u64> = boxed.fields().iter().map(|field| field.offset).collect();
     assert_eq!(offsets, [0, 16, 32, 48, 56]);
-    assert_eq!(boxed.size, 88);
+    assert_eq!(boxed.size(), 88);
     assert_eq!(
-        boxed.fields[3].class,
+        boxed.fields()[3].class(),
         CData::Pointer(Box::new(point.clone()))
     );
     assert_eq!(
-        boxed.fields[4].class,
-        CData::Array(Box::new(point.clone()), 2)
+        boxed.fields()[4].class(),
+        CData::Array(Box::new(point.clone()), Some(2))
     );
-    assert_eq!(structures[2].size, 0);
+    assert_eq!(structures[2].size(), 0);
     let declared = found.function("lib", "f").unwrap();
     assert_eq!(declared.result, Some(Restype::Of(point)));
     // The class statement became `Box = <structure 1>`.
@@ -321,19 +317,64 @@ fn a_structure_class_is_laid_out_and_its_statement_binds_its_name_to_it() {
 }
 
 #[test]
+fn ffi_10_pointers_and_arrays_nest_and_a_final_name_gives_a_length() {
+    let mut structures = Vec::new();
+    let (found, messages, _) = read_module(
+        "app",
+        "import ctypes\nfrom typing import Final\n\
+         SIZE: Final = 3\n\
+         WIDE: Final[int] = SIZE * 2 + 1\n\
+         class Grid(ctypes.Structure):\n    _fields_ = [(\"name\", ctypes.c_char * WIDE), \
+         (\"cells\", (ctypes.c_int * 2) * SIZE), \
+         (\"rows\", ctypes.POINTER(ctypes.c_int * 2)), \
+         (\"next\", ctypes.POINTER(ctypes.POINTER(ctypes.c_int)))]\n\
+         lib = ctypes.CDLL(\"lib.so\")\n\
+         lib.f.argtypes = [ctypes.POINTER(ctypes.POINTER(ctypes.c_char))]\n\
+         lib.f.restype = ctypes.POINTER(ctypes.c_wchar_p)\n",
+        &mut structures,
+    );
+    assert_eq!(messages, Vec::<String>::new());
+    let int = CData::Scalar(CType::Int32);
+    let pair = CData::Array(Box::new(int.clone()), Some(2));
+    let grid = &structures[0];
+    let classes: Vec<CData> = grid.fields().iter().map(StructureField::class).collect();
+    assert_eq!(
+        classes,
+        [
+            CData::Array(Box::new(CData::Scalar(CType::Char)), Some(7)),
+            CData::Array(Box::new(pair.clone()), Some(3)),
+            CData::Pointer(Box::new(pair)),
+            CData::Pointer(Box::new(CData::Pointer(Box::new(int)))),
+        ]
+    );
+    assert_eq!(grid.size(), 48);
+    let declared = found.function("lib", "f").unwrap();
+    let char_pointer = CData::Pointer(Box::new(CData::Scalar(CType::Char)));
+    assert_eq!(
+        declared.parameters.as_deref(),
+        Some(&[CData::Pointer(Box::new(char_pointer))][..])
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines, reason = "one row per refused form")]
 fn each_part_of_a_structure_class_typy_does_not_compile_is_refused() {
     for (source, message) in [
         (
-            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int)]\n    def area(self) -> int:\n        return 0\n",
-            "E0201 a `Structure` subclass with methods or class attributes other than one `_fields_` is planned for TyPy 0.13 (FFI-11)",
+            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int)]\n    def __eq__(self, other: object) -> bool:\n        return True\n",
+            "E0201 the special method `__eq__` of a structure class is planned for TyPy 1.0 (FFI-16)",
         ),
         (
-            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int, 3)]\n",
-            "E0201 a bit field is planned for TyPy 0.13 (FFI-11)",
+            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_double, 3)]\n",
+            "E0430 bit fields not allowed for type c_double",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int, bits)]\n",
+            "E0430 number of bits invalid for bit field 'x'",
         ),
         (
             "@decorate\nclass S(ctypes.Structure):\n    pass\n",
-            "E0201 a `Structure` subclass with decorators, keywords or type parameters is planned",
+            "E0201 a `Structure` or `Union` subclass with decorators, keywords or type parameters",
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int), (\"x\", ctypes.c_int)]\n",
@@ -341,47 +382,99 @@ fn each_part_of_a_structure_class_typy_does_not_compile_is_refused() {
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = fields\n",
-            "E0430 `_fields_` is a list of `(name, type)` pairs written in the class",
+            "E0430 `_fields_` is a list of `(name, type)` pairs written where it is assigned",
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = [x]\n",
-            "E0430 each item of `_fields_` is a `(name, type)` pair",
+            "E0430 each item of `_fields_` is a `(name, type)` pair or a `(name, type, bits)`",
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = [(name, ctypes.c_int)]\n",
             "E0430 a field is named by a string literal",
         ),
         (
-            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_char)]\n",
+            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_longdouble)]\n",
             "E0430 this is not one of the `ctypes` types TyPy compiles",
         ),
         (
-            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int * n)]\n",
-            "E0201 an array whose length is not an integer literal is planned for TyPy 0.13",
-        ),
-        (
-            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", (ctypes.c_int * 2) * 2)]\n",
-            "E0201 an array of pointers or arrays is planned for TyPy 0.13 (FFI-10)",
-        ),
-        (
-            "class S(ctypes.Structure):\n    pass\nclass T(S):\n    pass\n",
-            "E0201 a subclass of a `Structure` subclass is planned for TyPy 0.13 (FFI-11)",
+            "class S(ctypes.Structure):\n    pass\nclass T(S, ctypes.Union):\n    pass\n",
+            "E0201 a `Structure` or `Union` subclass with several bases is planned for TyPy 2.0",
         ),
         (
             "class S(ctypes.Structure, metaclass=Meta):\n    pass\n",
-            "E0201 a `Structure` subclass with decorators, keywords or type parameters is planned",
+            "E0201 a `Structure` or `Union` subclass with decorators, keywords or type parameters",
         ),
         (
             "class S[T](ctypes.Structure):\n    pass\n",
-            "E0201 a `Structure` subclass with decorators, keywords or type parameters is planned",
+            "E0201 a `Structure` or `Union` subclass with decorators, keywords or type parameters",
         ),
         (
             "class S(ctypes.Structure):\n    pass\n    \"\"\"Late.\"\"\"\n",
-            "E0201 a `Structure` subclass with methods or class attributes other than one",
+            "E0201 a statement other than a `def` or an assignment to one name in a structure",
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = []\n    _fields_ = []\n",
-            "E0201 a `Structure` subclass with methods or class attributes other than one",
+            "E0430 `_fields_` is assigned twice in the class",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _pack_ = -1\n    _fields_ = []\n",
+            "E0430 _pack_ must be a non-negative integer",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _align_ = size\n    _fields_ = []\n",
+            "E0430 _align_ must be an integer",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _layout_ = \"x\"\n    _fields_ = []\n",
+            "E0430 unknown _layout_: 'x'",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _layout_ = layout\n    _fields_ = []\n",
+            "E0430 `_layout_` is a string literal",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _anonymous_ = names\n    _fields_ = []\n",
+            "E0430 `_anonymous_` is a list of field names written in the class",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _anonymous_ = (\"x\",)\n",
+            "E0430 `_anonymous_` names fields of the class's own `_fields_`",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _anonymous_ = (\"x\",)\n    _fields_ = [(\"x\", ctypes.c_int)]\n",
+            "E0430 `_anonymous_` names `x`, which is no field of a structure or union class",
+        ),
+        (
+            "class S(ctypes.Structure):\n    pass\nS._fields_ = []\nS._fields_ = []\n",
+            "E0430 _fields_ is final",
+        ),
+        (
+            "class S(ctypes.Structure):\n    pass\nclass T(ctypes.Structure):\n    _fields_ = [(\"s\", S)]\nS._fields_ = []\n",
+            "E0430 the field `s` holds a class whose `_fields_` are not assigned yet",
+        ),
+        (
+            "class S(ctypes.Structure):\n    pass\nclass T(S):\n    pass\nS._fields_ = []\n",
+            "E0430 the class `S` is derived from before its `_fields_` are assigned",
+        ),
+        (
+            "class S(ctypes.Structure):\n    @decorate\n    def m(self) -> None:\n        pass\n",
+            "E0201 a decorator other than `staticmethod`, `classmethod`, `property`",
+        ),
+        (
+            "class S(ctypes.Structure):\n    def m() -> None:\n        pass\n",
+            "E0430 the method `m` takes no object or class first",
+        ),
+        (
+            "class S(ctypes.Structure):\n    @x.setter\n    def x(self, v: int) -> None:\n        pass\n",
+            "E0430 the setter of `x` comes before its property",
+        ),
+        (
+            "class S(ctypes.Structure):\n    def m(self) -> None:\n        pass\n    def m(self) -> None:\n        pass\n",
+            "E0201 `m` defined twice in a structure class is planned for TyPy 1.0 (FFI-16)",
+        ),
+        (
+            "class S(ctypes.Structure):\n    def m(self) -> None:\n        pass\nclass T(S):\n    def m(self) -> None:\n        pass\n",
+            "E0201 `m` defined again in a class derived from a structure is planned for TyPy 1.0",
         ),
         (
             "class S(ctypes.Structure):\n    _fields_ = [(\"x\", tools.shapes.Point)]\n",
@@ -396,8 +489,13 @@ fn each_part_of_a_structure_class_typy_does_not_compile_is_refused() {
             "E0430 this is not one of the `ctypes` types TyPy compiles",
         ),
         (
-            "lib = ctypes.CDLL(\"lib.so\")\nlib.f.argtypes = [ctypes.POINTER(ctypes.c_int * 2)]\n",
-            "E0201 a pointer to a pointer or to an array is planned for TyPy 0.13 (FFI-10)",
+            "size = 2\nclass S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int * size)]\n",
+            "E0430 the length of an array in a declaration is an integer known when the program \
+             compiles",
+        ),
+        (
+            "class S(ctypes.Structure):\n    _fields_ = [(\"x\", ctypes.c_int * 5000000000)]\n",
+            "E0430 an array of 5000000000 items is not one TyPy lays out",
         ),
         (
             "lib = ctypes.CDLL(\"lib.so\")\nlib.f.argtypes = [ctypes.POINTER(type=ctypes.c_int)]\n",

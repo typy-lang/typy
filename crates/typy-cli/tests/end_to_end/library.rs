@@ -249,6 +249,37 @@ fn cli_09_a_static_library_exports_only_its_functions() {
 }
 
 #[test]
+fn cli_31_a_library_with_the_runtime_inlined_runs_in_a_c_program_and_exports_its_functions() {
+    let project = Project::new(&[("tools.py", TOOLS), ("host.c", HOST)]);
+    let inlined = ["-O2", "-C", "inline-runtime=yes"];
+    project.build(&[&["build", "--lib", "static", "tools.py"][..], &inlined].concat());
+    let mut names = symbols(
+        &project.root,
+        &["--defined-only", "--extern-only"],
+        "libtools.a",
+    );
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "add", "depth", "describe", "fail", "leave", "positive", "scale"
+        ]
+    );
+    project.tool("cc", &["-o", "host", "host.c", "-L.", "-ltools", "-lm"]);
+    let run = project.run("host", &[]);
+    assert_eq!(run.status.code(), Some(0), "{}", text(&run.stderr));
+    assert_eq!(text(&run.stdout), format!("{HOST_OUTPUT}host ends\n"));
+    project.build(&[&["build", "--lib", "shared", "tools.py"][..], &inlined].concat());
+    let listing: &[&str] = if cfg!(target_os = "macos") {
+        &["--defined-only", "--extern-only"]
+    } else {
+        &["-D", "--defined-only"]
+    };
+    let names = symbols(&project.root, listing, &loaded_name("tools", None));
+    assert_eq!(names.len(), 7, "{names:?}");
+}
+
+#[test]
 fn exc_05_an_exception_that_leaves_an_export_ends_the_process() {
     let project = Project::new(&[("tools.py", TOOLS), ("host.c", HOST)]);
     project.build(&["build", "--lib", "static", "tools.py"]);

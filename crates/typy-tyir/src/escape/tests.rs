@@ -39,7 +39,12 @@ fn class(name: &str, fields: crate::types::TupleTypeId) -> TyirClass {
         exception_base: None,
         os_error: false,
         tuple_base: false,
+        container_base: None,
+        format: None,
+        copy: None,
+        deep_copy: None,
         public: None,
+        constructor: None,
     }
 }
 
@@ -81,6 +86,7 @@ fn module(mut functions: Vec<TyirFunction>) -> TyirModule {
         allocator: crate::module::TyirAllocator::default(),
         foreign_libraries: Vec::new(),
         foreign_functions: Vec::new(),
+        callbacks: Vec::new(),
         cdata_classes: Vec::new(),
         library: None,
     }

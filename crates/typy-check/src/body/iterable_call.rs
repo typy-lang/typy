@@ -120,14 +120,18 @@ impl BodyChecker<'_> {
             Builtin::Sum if item == Type::Bool => Type::Int,
             _ => item.clone(),
         };
+        let option = option.map(|value| self.expression_expecting(value, Some(&option_type)));
+        // `sum` of `Any` items, or from an `Any` start, adds them as objects when the program
+        // runs, as CPython adds whatever the items are (TYP-25).
+        if builtin == Builtin::Sum
+            && !item.has_error()
+            && (item == Type::Any || option.as_ref().is_some_and(Self::held_as_any))
+        {
+            return self.any_sum(iterable, option.map(Self::without_cast), span);
+        }
         let option = option.map(|value| {
-            let value = self.expression_expecting(value, Some(&option_type));
-            self.expect(
-                &value,
-                option_type.clone(),
-                &format!("`{}`", option_name(builtin).unwrap_or_default()),
-            );
-            Box::new(value)
+            let what = format!("`{}`", option_name(builtin).unwrap_or_default());
+            Box::new(self.expected(value, &option_type, &what))
         });
         if item.has_error() {
             return Self::invalid(span);
@@ -218,7 +222,7 @@ impl BodyChecker<'_> {
                 Some(Type::Bool)
             }
             Builtin::Sorted | Builtin::Min | Builtin::Max => {
-                if !item.can_order(item) {
+                if !self.orders(item, item) {
                     self.comparison_error(item, item, span);
                     return None;
                 }
@@ -313,8 +317,8 @@ impl BodyChecker<'_> {
                     format!("{} cannot be iterated over", other.with_article()),
                 )
                 .with_rule(RuleId::CST_03);
-                if *other == Type::Object {
-                    diagnostic = diagnostic.with_help(super::operator::OBJECT_HELP);
+                if let Some(help) = super::operator::open_help(other) {
+                    diagnostic = diagnostic.with_help(help);
                 }
                 self.diagnostics.push(diagnostic);
                 Type::Error

@@ -12,6 +12,12 @@ pub const EXCEPTION_TYPE_ID: u32 = 2;
 /// The bytes of an exception's fixed part, which a class's attributes follow; the runtime's
 /// `exception::PREFIX`, which its tests pin to this number.
 pub(crate) const EXCEPTION_PREFIX: u32 = 96;
+/// The bytes of a dict object, which the attributes of an instance of a class derived from
+/// `dict` follow; the runtime's `DictObject`, whose size its tests pin to this number (CLS-48).
+pub(crate) const DICT_PREFIX: u32 = 96;
+/// The bytes of a list object, which the attributes of an instance of a class derived from
+/// `list` follow; the runtime's `ListObject`, whose size its tests pin to this number (CLS-48).
+pub(crate) const LIST_PREFIX: u32 = 56;
 /// The type ID of large integers.
 pub const BIG_INT_TYPE_ID: u32 = 3;
 /// The type ID of a type object, such as a class's (ADR-0012).
@@ -33,6 +39,12 @@ pub(crate) const METHOD_DESCRIPTOR_TYPE_ID: u32 = 29;
 pub(crate) const BUILTIN_TYPE_FUNCTION_TYPE_ID: u32 = 31;
 /// The type ID of a typing value, such as `list[int]` read as a value (TYP-18).
 pub(crate) const TYPING_VALUE_TYPE_ID: u32 = 36;
+/// The type ID of a library a `ctypes` declaration loads: the header, then its name as a
+/// `str`, or null for `CDLL(None)` (FFI-09, ADR-0164).
+pub(crate) const FOREIGN_LIBRARY_TYPE_ID: u32 = 39;
+/// The type ID of a C function held as a value, laid out as a function object (FFI-09,
+/// ADR-0164).
+pub(crate) const FOREIGN_FUNCTION_TYPE_ID: u32 = 40;
 /// The smallest integer held inline: -2^62.
 pub const INLINE_MIN: i128 = -(1 << 62);
 /// The largest integer held inline: 2^62 - 1.

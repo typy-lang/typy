@@ -3,7 +3,9 @@
 
 use camino::Utf8PathBuf;
 use typy_diagnostics::{Diagnostic, SourceLookup};
-use typy_source::{LoadFailure, MainSource, ModuleName, Project, ProjectSettings};
+use typy_source::{
+    LoadFailure, MainSource, ModuleName, Project, ProjectSettings, is_embedded_path, name_added_in,
+};
 
 /// Writes the files of a project and returns its directory, its root and the main file.
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, Utf8PathBuf) {
@@ -130,12 +132,14 @@ fn typing_collections_abc_and_types_need_no_file() {
         "from collections.abc import Iterator\nimport typing\nfrom types import TracebackType\n",
     )])
     .unwrap();
-    for name in ["collections", "collections.abc", "typing", "types"] {
+    for name in ["collections.abc", "typing", "types"] {
         assert!(
             project.imports_standard(&ModuleName::new(name).unwrap()),
             "{name}"
         );
     }
+    // `collections.abc` is built in, so importing it loads none of `collections`.
+    assert!(!project.imports_standard(&ModuleName::new("collections").unwrap()));
     assert_eq!(names(&project), ["__main__"]);
 }
 
@@ -144,15 +148,24 @@ fn standard_library_modules_are_left_to_the_checker() {
     let project = load(&[(
         "app.py",
         "import math
-from os.path import join
+from sys import argv
 ",
     )])
     .unwrap();
-    for name in ["math", "os", "os.path"] {
+    for name in ["math", "sys"] {
         assert!(
             project.imports_standard(&ModuleName::new(name).unwrap()),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn a_package_typy_writes_in_python_loads_with_the_module_inside_it() {
+    let project = load(&[("app.py", "from os.path import join\n")]).unwrap();
+    let loaded = names(&project);
+    for name in ["os", "os.path", "_fspath"] {
+        assert!(loaded.contains(&name), "{name} in {loaded:?}");
     }
 }
 
@@ -497,4 +510,74 @@ fn a_module_that_is_not_there_or_a_package_without_main_cannot_run() {
             .collect();
         assert_eq!(reported, [("E0206".to_owned(), message)], "{name}");
     }
+}
+
+#[test]
+fn a_program_module_named_like_a_preloaded_standard_module_is_never_read() {
+    let project = load(&[
+        ("app.py", "import os\nimport sys\nfrom time import time\n"),
+        ("os.py", "sep = 1\n"),
+        ("sys.py", "argv = 1\n"),
+        ("time.py", "time = 1\n"),
+    ])
+    .unwrap();
+    for name in ["os", "time"] {
+        let module = project.module(&ModuleName::new(name).unwrap()).unwrap();
+        let path = project.file(module.file).unwrap().path();
+        assert!(path.as_str().starts_with("<typy-stdlib>"), "{name}: {path}");
+    }
+    assert!(project.imports_standard(&ModuleName::new("sys").unwrap()));
+}
+
+#[test]
+fn a_program_module_named_like_a_build_dependent_standard_module_is_refused() {
+    let failure = load(&[
+        (
+            "app.py",
+            "import random\nfrom math import tau\nimport warnings\n",
+        ),
+        ("math.py", "tau = 6\n"),
+        ("warnings.py", ""),
+    ])
+    .unwrap_err();
+    let refusal = |line: &str, name: &str| {
+        (
+            "E0202".to_owned(),
+            format!(
+                "the program's module `{name}.py` has the name of the standard module \
+                 `{name}`, which some CPython builds build in and others read from the \
+                 program's directory"
+            ),
+            format!("app.py:{line}"),
+        )
+    };
+    assert_eq!(
+        errors(&failure),
+        [refusal("2", "math"), refusal("3", "warnings")]
+    );
+}
+
+#[test]
+fn a_program_module_named_like_a_standard_module_written_in_python_serves_the_library() {
+    let project = load(&[
+        ("app.py", "import statistics\n"),
+        ("random.py", "def random() -> float:\n    return 0.5\n"),
+    ])
+    .unwrap();
+    let random = project.module(&ModuleName::new("random").unwrap()).unwrap();
+    assert_eq!(project.file(random.file).unwrap().path(), "random.py");
+}
+
+#[test]
+fn only_a_module_typy_gives_in_python_has_an_embedded_path() {
+    assert!(is_embedded_path("<typy-stdlib>/heapq.py"));
+    assert!(is_embedded_path("<typy-stdlib>/os/__init__.py"));
+    assert!(!is_embedded_path("heapq.py"));
+    assert!(!is_embedded_path("<typy-stdlib>heapq.py"));
+}
+
+#[test]
+fn a_name_a_later_python_adds_names_its_version() {
+    assert_eq!(name_added_in("base64", "z85encode"), Some(13));
+    assert_eq!(name_added_in("base64", "b64encode"), None);
 }

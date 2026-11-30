@@ -142,3 +142,38 @@ fn cls_18_a_class_pattern_takes_a_class_held_in_a_value() {
         assert_eq!(codes(&[("app.py", &source)]), [code], "{statement}");
     }
 }
+
+#[test]
+fn an_attribute_a_type_object_lacks_is_refused_with_the_type_it_has() {
+    let cases = [
+        (
+            "def show(value: object) -> None:\n    print(type(value).nothing)\n\n\nshow(1)\n",
+            "a type has no attribute `nothing` in TyPy; it has `__name__`",
+        ),
+        (
+            "print(str.nothing)\n",
+            "a type[str] has no attribute `nothing` in TyPy; it has `__name__`",
+        ),
+    ];
+    for (source, message) in cases {
+        let found = messages(source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            ("E0412", message),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn isinstance_of_a_class_held_as_a_type_is_tested_when_the_program_runs() {
+    let source = "\
+def check(value: object, kind: type) -> bool:
+    return isinstance(value, kind)
+
+
+print(check(1, int), check('a', int))
+";
+    assert_eq!(app(source), Vec::<String>::new());
+}

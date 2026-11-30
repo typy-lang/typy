@@ -5,7 +5,9 @@ use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId, Span};
 use typy_source::syntax::{Alias, Expr, Identifier, Stmt};
 use typy_source::{ModuleName, absolute_name};
 
-use super::builtin_module::{BuiltinName, MATH_INTEGER, ModuleFunction, is_builtin_module};
+use super::builtin_module::{
+    BuiltinName, MATH_INTEGER, ModuleFunction, is_builtin_module, public_builtin_modules,
+};
 use crate::check::{ANNOTATION_MODULES, AnnotationName, annotation_name};
 
 use super::{BodyChecker, Program};
@@ -136,7 +138,7 @@ impl Program {
                 {
                     for alias in names {
                         let found = annotation_name(base.as_str(), &alias.name.name)
-                            .ok_or_else(|| Box::new(not_given(&base, alias)))?;
+                            .ok_or_else(|| Box::new(not_given(base.as_str(), &alias.name)))?;
                         if let Some(refused) = self.newer_than_floor(&base, alias) {
                             return Err(Box::new(refused));
                         }
@@ -200,7 +202,7 @@ impl Program {
             .iter()
             .filter_map(|alias| {
                 if annotation_name(base.as_str(), &alias.name.name).is_none() {
-                    return Some(not_given(&base, alias));
+                    return Some(not_given(base.as_str(), &alias.name));
                 }
                 self.newer_than_floor(&base, alias)
             })
@@ -208,10 +210,15 @@ impl Program {
     }
 
     /// Returns the error for a name of `typing` newer than the program's Python floor:
-    /// `TypeIs` is there from Python 3.13 (TYP-31).
+    /// `TypeIs` (TYP-31) and `ReadOnly` (TYP-32) are there from Python 3.13.
     fn newer_than_floor(&self, module: &ModuleName, alias: &Alias) -> Option<Diagnostic> {
         let name = &alias.name.name;
-        if module.as_str() != "typing" || name != "TypeIs" || self.floor >= 13 {
+        let (rule, instead) = match name.as_str() {
+            "TypeIs" => (RuleId::TYP_31, ", or use `TypeGuard`"),
+            "ReadOnly" => (RuleId::TYP_32, ""),
+            _ => return None,
+        };
+        if module.as_str() != "typing" || self.floor >= 13 {
             return None;
         }
         Some(
@@ -220,10 +227,10 @@ impl Program {
                 alias.name.span,
                 format!("module `typing` has no name `{name}` before Python 3.13"),
             )
-            .with_rule(RuleId::TYP_31)
+            .with_rule(rule)
             .with_help(format!(
                 "the program's Python floor is 3.{}; set `python-floor = \"3.13\"` in typy.toml \
-                 to use it, or use `TypeGuard`",
+                 to use it{instead}",
                 self.floor
             )),
         )
@@ -341,6 +348,9 @@ impl Program {
         if base.as_str() == self.module && self.loaded.contains(child.as_str()) {
             return Ok(Imported::Module(child));
         }
+        if let Some(added) = self.added_name(base.as_str(), name, alias.name.span) {
+            return Err(Box::new(added));
+        }
         match self.named(base.as_str(), name) {
             None => return Err(Box::new(checked_later(span, base))),
             Some(Named::Function(function)) => return Ok(Imported::Function(function)),
@@ -362,6 +372,9 @@ impl Program {
             return Ok(Imported::Module(child));
         }
         if let Some(planned) = self.rebound_elsewhere(base.as_str(), name, alias.name.span) {
+            return Err(Box::new(planned));
+        }
+        if let Some(planned) = planned_name(base.as_str(), name, alias.name.span) {
             return Err(Box::new(planned));
         }
         Err(Box::new(
@@ -393,20 +406,14 @@ impl Program {
         if !self.standard.contains(top) {
             return Ok(());
         }
-        // The modules a later release gives (ADR-0093, ADR-0097).
+        // The modules a later release gives (ADR-0093, ADR-0097, ADR-0161).
         let planned = match top {
-            // `os.path` comes with the modules of LIB-35, the rest of `os` later.
-            "os" if module.as_str() == "os.path" => Some(("0.13", RuleId::LIB_35)),
-            "os" => Some(("1.0", RuleId::LIB_07)),
-            "itertools" | "collections" | "datetime" | "pathlib" | "fractions" | "re" => {
-                Some(("0.13", RuleId::LIB_35))
-            }
-            "warnings" => Some(("0.13", RuleId::LIB_38)),
             "json" | "functools" | "argparse" | "logging" | "csv" => Some(("0.14", RuleId::LIB_36)),
-            // These reach the operating system through `_typy` (ADR-0119).
-            "statistics" | "time" | "random" => Some(("0.13", RuleId::LIB_30)),
-            // `copy` reads each object's class, so the compiler gives it (ADR-0121).
-            "copy" => Some(("0.13", RuleId::LIB_33)),
+            "unittest" => Some(("1.0", RuleId::LIB_49)),
+            "weakref" => Some(("1.0", RuleId::MEM_07)),
+            "cmath" => Some(("1.0", RuleId::LEX_13)),
+            "threading" | "queue" | "concurrent" => Some(("1.1", RuleId::LIB_46)),
+            "asyncio" => Some(("1.1", RuleId::FUN_21)),
             _ => None,
         };
         Err(Box::new(match planned {
@@ -420,22 +427,88 @@ impl Program {
             None if top == "doctest" => Diagnostic::new(
                 DiagnosticCode::error(201),
                 span,
-                "the module `doctest` is planned for a release after TyPy 1.0",
+                "the module `doctest` is planned for TyPy 2.0 (LIB-48)",
             )
-            .with_rule(RuleId::LIB_08),
+            .with_rule(RuleId::LIB_48),
             None => Diagnostic::new(
                 DiagnosticCode::error(206),
                 span,
                 format!("TyPy does not provide the standard library module `{module}`"),
             )
             .with_rule(RuleId::LIB_08)
-            .with_help(
-                "TyPy provides `math`, `sys`, `dataclasses`, `abc`, `enum`, `typing`, \
-                 `collections.abc` and `types`",
-            ),
+            .with_help(provided_modules()),
         }))
     }
 }
+
+/// Returns the help that lists every standard library module TyPy provides (LIB-08): its
+/// built-in modules, the modules annotations read, and those it gives in Python.
+fn provided_modules() -> String {
+    let mut modules: Vec<&str> = public_builtin_modules()
+        .chain(ANNOTATION_MODULES)
+        .chain(typy_source::stdlib_modules())
+        .collect();
+    modules.sort_unstable();
+    modules.dedup();
+    let mut quoted: Vec<String> = modules.iter().map(|module| format!("`{module}`")).collect();
+    let last = quoted.pop().unwrap_or_default();
+    format!("TyPy provides {} and {last}", quoted.join(", "))
+}
+
+/// The names of `collections` a later release gives (LIB-41).
+const PLANNED_COLLECTIONS: [&str; 5] = [
+    "ChainMap",
+    "UserDict",
+    "UserList",
+    "UserString",
+    "namedtuple",
+];
+
+/// Returns E0201 for a name of a module TyPy gives in part that comes in a later release:
+/// the classes of `collections` derived from abstract collections and `namedtuple`, and the
+/// paths of Windows of `pathlib`, in 0.14 (LIB-41, LIB-43), and the names of `os` beyond its
+/// path names, in 1.0 (LIB-07, LIB-42).
+fn planned_name(module: &str, name: &str, span: Span) -> Option<Diagnostic> {
+    let (release, rule) = match module {
+        "collections" if PLANNED_COLLECTIONS.contains(&name) => ("0.14", RuleId::LIB_41),
+        "os" if super::planned_os::is_planned_os_name(name) => ("1.0", RuleId::LIB_07),
+        "pathlib" if matches!(name, "PureWindowsPath" | "WindowsPath") => ("0.14", RuleId::LIB_43),
+        // The names Python 3.15 adds, and `copy.replace` and `warnings.deprecated` of 3.13.
+        "copy" if name == "replace" => ("1.0", RuleId::LIB_51),
+        "warnings" if name == "deprecated" => ("1.0", RuleId::LIB_51),
+        "re" if name == "prefixmatch" => ("1.0", RuleId::LIB_51),
+        "binascii" if LIB_51_BINASCII.contains(&name) => ("1.0", RuleId::LIB_51),
+        _ => return None,
+    };
+    Some(
+        Diagnostic::new(
+            DiagnosticCode::error(201),
+            span,
+            format!("`{module}.{name}` is planned for TyPy {release} ({rule})"),
+        )
+        .with_rule(rule),
+    )
+}
+
+/// The names Python 3.15 adds to `binascii`, planned for 1.0 (LIB-51).
+const LIB_51_BINASCII: [&str; 16] = [
+    "ASCII85_ALPHABET",
+    "BASE32HEX_ALPHABET",
+    "BASE32_ALPHABET",
+    "BASE64_ALPHABET",
+    "BASE85_ALPHABET",
+    "BINHEX_ALPHABET",
+    "CRYPT_ALPHABET",
+    "URLSAFE_BASE64_ALPHABET",
+    "UU_ALPHABET",
+    "Z85_ALPHABET",
+    "a2b_ascii85",
+    "a2b_base32",
+    "a2b_base85",
+    "b2a_ascii85",
+    "b2a_base32",
+    "b2a_base85",
+];
 
 /// Returns E0206 for a submodule of a built-in module, which has none.
 fn not_a_package(module: &ModuleName, span: Span) -> Diagnostic {
@@ -451,76 +524,77 @@ fn not_a_package(module: &ModuleName, span: Span) -> Diagnostic {
 /// Returns the error for a name of `typing`, `collections.abc`, `types` or `dataclasses` that
 /// TyPy does not give: one a later release gives, such as `Any`, `TypedDict` or some
 /// abstract collections, names that release, and any other name is not given (LIB-17).
-fn not_given(module: &ModuleName, alias: &Alias) -> Diagnostic {
-    let name = &alias.name.name;
-    if module.as_str() == "types" {
+pub(super) fn not_given(module: &str, given: &Identifier) -> Diagnostic {
+    let name = &given.name;
+    if module == "types" {
         return Diagnostic::new(
             DiagnosticCode::error(425),
-            alias.name.span,
+            given.span,
             format!("TyPy's `types` gives `TracebackType` and `ModuleType`, not `{name}`"),
         )
         .with_rule(RuleId::TYP_15);
     }
     // A generic is written with a type parameter list, which needs no `TypeVar` (GEN-01).
-    if module.as_str() == "typing" && matches!(name.as_str(), "TypeVar" | "Generic") {
+    if module == "typing" && matches!(name.as_str(), "TypeVar" | "Generic") {
         return Diagnostic::new(
-            DiagnosticCode::error(202),
-            alias.name.span,
-            format!(
-                "`typing.{name}` is refused: TyPy writes generic functions and classes with \
-                 type parameter lists (GEN-01)"
-            ),
+            DiagnosticCode::error(201),
+            given.span,
+            format!("`typing.{name}` is planned for TyPy 0.14 (GEN-21)"),
         )
-        .with_rule(RuleId::GEN_01)
+        .with_rule(RuleId::GEN_21)
         .with_help("write `def first[T](items: list[T]) -> T:` or `class Box[T]:`");
     }
     // The names a later release gives, with the release and the requirement that plans them
-    // (ADR-0086, ADR-0090, ADR-0091, ADR-0094).
-    let typing = module.as_str() == "typing";
+    // (ADR-0086, ADR-0090, ADR-0091).
     let planned = match name.as_str() {
         "Sized" | "Hashable" | "MappingView" => Some(("0.14", RuleId::LIB_24)),
-        "Any" if typing => Some(("0.13", RuleId::TYP_25)),
-        "TypedDict" | "Required" | "NotRequired" | "ReadOnly" if typing => {
-            Some(("0.13", RuleId::TYP_32))
-        }
         _ => None,
     };
     if let Some((release, rule)) = planned {
         return Diagnostic::new(
             DiagnosticCode::error(201),
-            alias.name.span,
+            given.span,
             format!("`{module}.{name}` is planned for TyPy {release} ({rule})"),
         )
         .with_rule(rule);
     }
-    // The other names of `enum`, such as `unique` and `member`, come with the forms of enum
-    // class they serve (CLS-47).
-    if module.as_str() == "enum" {
+    // The other names of `enum`, such as `member` and `verify`, come with the forms of enum
+    // class they serve (CLS-64).
+    if module == "enum" {
         return Diagnostic::new(
             DiagnosticCode::error(201),
-            alias.name.span,
-            format!("`enum.{name}` is planned for TyPy 0.13 (CLS-47)"),
+            given.span,
+            format!("`enum.{name}` is planned for TyPy 1.0 (CLS-64)"),
         )
-        .with_rule(RuleId::CLS_47);
+        .with_rule(RuleId::CLS_64);
     }
-    let rule = if module.as_str() == "abc" {
+    let rule = if module == "abc" {
         RuleId::CLS_45
     } else {
         RuleId::LIB_17
     };
     Diagnostic::new(
         DiagnosticCode::error(425),
-        alias.name.span,
+        given.span,
         format!(
             "TyPy's `{module}` gives {}, not `{name}`",
-            listed(given_names(module.as_str()))
+            listed(given_names(module))
         ),
     )
     .with_rule(rule)
 }
 
-/// Returns the names TyPy gives of `typing`, `collections.abc` or `dataclasses`, each of
-/// which `annotation_name` resolves.
+/// Returns the first name TyPy gives of `module`, one of the modules annotations read, which
+/// a message shows as an example; `None` for any other module.
+pub(super) fn first_given(module: &str) -> Option<&'static str> {
+    ANNOTATION_MODULES
+        .contains(&module)
+        .then(|| given_names(module).first().copied())
+        .flatten()
+}
+
+/// Returns the names TyPy gives of a module that annotations read, which a refusal of
+/// another name of the module lists.
 fn given_names(module: &str) -> &'static [&'static str] {
     match module {
         "collections.abc" => &[
@@ -541,9 +615,12 @@ fn given_names(module: &str) -> &'static [&'static str] {
             "ValuesView",
             "ItemsView",
         ],
+        "types" => &["TracebackType", "ModuleType"],
         "dataclasses" => &["dataclass", "field"],
         "abc" => &["ABC", "abstractmethod"],
-        "enum" => &["Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto"],
+        "enum" => &[
+            "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto", "unique",
+        ],
         _ => &[
             "Iterator",
             "Iterable",
@@ -560,6 +637,10 @@ fn given_names(module: &str) -> &'static [&'static str] {
             "ClassVar",
             "Protocol",
             "NamedTuple",
+            "TypedDict",
+            "Required",
+            "NotRequired",
+            "ReadOnly",
             "Literal",
             "overload",
             "Self",
@@ -577,6 +658,7 @@ fn given_names(module: &str) -> &'static [&'static str] {
             "KeysView",
             "ValuesView",
             "ItemsView",
+            "Any",
             "cast",
         ],
     }
@@ -862,6 +944,9 @@ impl BodyChecker<'_> {
 
     /// Reads `module.name` without running a lazy import of it.
     fn module_attribute_now(&mut self, module: &str, name: &str, span: Span) -> TypedExpr {
+        if let Some(added) = self.program.added_name(module, name, span) {
+            return self.error(added, span);
+        }
         let Some(found) = self.program.named(module, name) else {
             let module = ModuleName::new(module).unwrap_or_else(|_| ModuleName::main());
             return self.error(checked_later(span, &module), span);
@@ -904,6 +989,9 @@ impl BodyChecker<'_> {
         if let Named::Function(function) = found {
             return self.function_value(function, name, span);
         }
+        if let Some(planned) = planned_name(module, name, span) {
+            return self.error(planned, span);
+        }
         self.error(
             Diagnostic::new(
                 DiagnosticCode::error(425),
@@ -936,24 +1024,39 @@ impl BodyChecker<'_> {
                 | super::builtin_module::ModuleFunction::GetRecursionLimit
                 | super::builtin_module::ModuleFunction::SetRecursionLimit,
             )) => self.module_function_without_context(&format!("{module}.{name}"), attribute.span),
-            Ok(BuiltinName::Function(_)) => {
-                self.ctypes_value(&format!("{module}.{name}"), attribute.span, span)
+            Ok(BuiltinName::Function(function)) => {
+                self.ctypes_function_value(function, &format!("{module}.{name}"), span)
             }
             Err(diagnostic) => self.error(*diagnostic, span),
         }
     }
 
-    /// Returns E0201 for a function of `ctypes`, or `ctypes.CDLL` or `ctypes.cdll`, read as a
-    /// value, which TyPy reads only where it compiles a declaration or a C call, so a value
-    /// of one is planned for 0.13 (FFI-10).
-    pub(super) fn ctypes_value(&mut self, shown: &str, at: Span, span: Span) -> TypedExpr {
-        self.error(
-            Diagnostic::new(
-                DiagnosticCode::error(201),
-                at,
-                format!("using `{shown}` as a value is planned for TyPy 0.13 (FFI-10)"),
-            )
-            .with_rule(RuleId::FFI_10),
+    /// Returns a function of `ctypes`, or `ctypes.CDLL` or `ctypes.cdll`, read as a value: its
+    /// immortal object, which a call through the value reaches as the function (FFI-10). A
+    /// function of `_typy`, `shown` as the program names it, is no value: only the standard
+    /// library calls it.
+    pub(super) fn ctypes_function_value(
+        &mut self,
+        function: super::builtin_module::ModuleFunction,
+        shown: &str,
+        span: Span,
+    ) -> TypedExpr {
+        let (super::builtin_module::ModuleFunction::Ctypes(function)
+        | super::builtin_module::ModuleFunction::LoadLibrary(function)) = function
+        else {
+            return self.error(
+                Diagnostic::new(
+                    DiagnosticCode::error(202),
+                    span,
+                    format!("`{shown}` is called by the standard library and is no value"),
+                )
+                .with_rule(RuleId::LIB_30),
+                span,
+            );
+        };
+        Self::typed(
+            TypedExprKind::CData(crate::typed::CDataExpr::Function(function)),
+            Type::CtypesFunction(function),
             span,
         )
     }
@@ -1047,6 +1150,12 @@ impl BodyChecker<'_> {
         keywords: &[typy_source::syntax::Keyword],
         span: Span,
     ) -> TypedExpr {
+        if let Some(added) = self.program.added_name(module, &name.name, name.span) {
+            for argument in arguments {
+                self.expression(argument);
+            }
+            return self.error(added, span);
+        }
         match self.program.named(module, &name.name) {
             None => {
                 let module = ModuleName::new(module).unwrap_or_else(|_| ModuleName::main());
@@ -1062,8 +1171,12 @@ impl BodyChecker<'_> {
         }
         let read = self.module_attribute(module, &name.name, name.span);
         // A module variable bound to a `ctypes` class makes an object of it (FFI-03).
-        if let Type::CDataClass(class) = &read.ty {
-            return self.cdata_new(class, arguments, keywords, span);
+        if let Type::CDataClass(_) = &read.ty {
+            return self.cdata_new_value(read, arguments, keywords, span);
+        }
+        // A module variable that holds a function value is called through it (FUN-05).
+        if let Type::Callable { .. } | Type::SignedCallable { .. } = read.ty {
+            return self.call_value(read, arguments, keywords, span);
         }
         for argument in arguments {
             self.expression(argument);

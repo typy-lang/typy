@@ -2,10 +2,11 @@
 
 TyPy's own code is licensed under either of the
 [Apache License, Version 2.0](LICENSE-APACHE) or the
-[MIT license](LICENSE-MIT), at your option. Parts of the runtime come from
-other projects and keep their own licences, listed below. The runtime is
-linked into every program TyPy builds, so those programs contain these parts
-too, and the notices below go with them.
+[MIT license](LICENSE-MIT), at your option. Parts of the runtime and of
+the standard library come from other projects and keep their own licences,
+listed below. The runtime is linked into every program TyPy builds, and a
+library module into every program that imports it, so those programs
+contain these parts too, and the notices below go with them.
 
 ## Libraries linked into TyPy
 
@@ -22,10 +23,13 @@ The runtime uses no crates besides Rust's own libraries.
 
 ## CPython
 
-Four files of the runtime are derived from the source code of CPython 3.15.
-Each port keeps CPython's algorithm, constants and order of operations, so
-TyPy's results agree with CPython's to the last bit, and its sort makes the
-same comparisons in the same order.
+Parts of TyPy's runtime and standard library are derived from the source
+code of CPython 3.15. Each keeps CPython's algorithm, constants and order
+of operations, so TyPy's results and messages agree with CPython's: its
+floats to the last bit, and its sort with the same comparisons in the same
+order.
+
+### Runtime
 
 | File | Derived from |
 | --- | --- |
@@ -34,11 +38,55 @@ same comparisons in the same order.
 | `crates/typy-runtime/src/math/gamma.rs` | `m_tgamma`, `m_lgamma`, `m_sinpi`, `lanczos_sum` and the Lanczos coefficients in `Modules/mathmodule.c` |
 | `crates/typy-runtime/src/math/sums.rs` | `fsum`, `dist`, `prod` and `sumprod` with its triple-length arithmetic in `Modules/mathmodule.c` |
 
-Summary of the changes made to Python: each part is rewritten from C in Rust.
-It works on TyPy's own representation of integers, floats and lists instead
-of CPython's objects, calls the comparison TyPy's runtime gives instead of
-`PyObject_RichCompare`, and reports errors by raising TyPy's exceptions with
-CPython's messages. Nothing else of CPython is included.
+### Standard library
+
+The modules of TyPy's standard library, in `crates/typy-stdlib/lib`, are
+written in typed Python from these CPython sources, and keep their
+docstrings, algorithms and messages:
+
+| File | Derived from |
+| --- | --- |
+| `base64.py` | `Lib/base64.py` |
+| `binascii.py` | `Modules/binascii.c` |
+| `bisect.py` | `Lib/bisect.py` |
+| `collections.py` | `Lib/collections/__init__.py` and `Modules/_collectionsmodule.c` |
+| `copy.py` | `Lib/copy.py` |
+| `datetime.py` | `Lib/_pydatetime.py` |
+| `fractions.py` | `Lib/fractions.py` |
+| `_frozendict.py` | `frozendict` in `Objects/dictobject.c` |
+| `_fspath.py` | `fspath` and `PathLike` in `Lib/os.py` |
+| `_glob.py` | `Lib/glob.py` and `Lib/fnmatch.py` |
+| `heapq.py` | `Lib/heapq.py` |
+| `itertools.py` | `Modules/itertoolsmodule.c` |
+| `os/__init__.py` | the path names of `Lib/os.py` |
+| `os/path.py` | `Lib/posixpath.py` and `Lib/genericpath.py` |
+| `pathlib.py` | `Lib/pathlib/__init__.py` and `Lib/pathlib/_local.py` |
+| `random.py` | `Lib/random.py` and the Mersenne Twister of `Modules/_randommodule.c` |
+| `re.py` | `Lib/re/__init__.py` |
+| `_re_casefix.py` | `Lib/re/_casefix.py` |
+| `_re_compiler.py` | `Lib/re/_compiler.py` |
+| `_re_constants.py` | `Lib/re/_constants.py` |
+| `_re_engine.py` | `Modules/_sre/sre.c` and `Modules/_sre/sre_lib.h` |
+| `_re_parser.py` | `Lib/re/_parser.py` |
+| `statistics.py` | `Lib/statistics.py` |
+| `string/__init__.py` | `Lib/string/__init__.py` |
+| `string/templatelib.py` | `Lib/string/templatelib.py`, `Objects/templateobject.c` and `Objects/interpolationobject.c` |
+| `_strptime.py` | `Lib/_strptime.py` |
+| `textwrap.py` | `Lib/textwrap.py` |
+| `time.py` | `Modules/timemodule.c` |
+| `warnings.py` | `Lib/_py_warnings.py` and `Python/_warnings.c` |
+
+Summary of the changes made to Python: each runtime part is rewritten from
+C in Rust. It works on TyPy's own representation of integers, floats and
+lists instead of CPython's objects, calls the comparison TyPy's runtime
+gives instead of `PyObject_RichCompare`, and reports errors by raising
+TyPy's exceptions with CPython's messages. Each library module is
+rewritten in typed Python, from C where its source is C: it has type
+annotations, leaves out what TyPy does not give yet, as its first lines
+say, and calls TyPy's runtime through the private module `_typy` where
+CPython calls C. TyPy's programs compile these modules into themselves, so
+a program that imports one contains a derivative of CPython. Nothing else
+of CPython is included.
 
 Copyright (c) 2001 Python Software Foundation; All Rights Reserved
 

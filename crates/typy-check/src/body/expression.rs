@@ -1,23 +1,17 @@
 //! Checks expressions and gives each its type.
 
 use typy_diagnostics::{Diagnostic, DiagnosticCode, RuleId};
-use typy_source::syntax::{BoolOperator, Constant, Expr};
+use typy_source::syntax::{CompareOperator, Constant, Expr};
 
 use super::BodyChecker;
-use super::flow::test_facts;
 use super::slice::Bounds;
 use crate::typed::{SpreadKind, TypedConstant, TypedExpr, TypedExprKind};
 use crate::types::Type;
 
 impl BodyChecker<'_> {
-    /// Checks an expression; a `ctypes` class is refused unless the caller allowed it.
+    /// Checks an expression, which may be a `ctypes` class, a value of type `type` (FFI-10).
     pub(super) fn expression(&mut self, expression: &Expr) -> TypedExpr {
-        let allowed = std::mem::take(&mut self.class_allowed);
-        let typed = self.expression_or_class(expression);
-        if allowed {
-            return typed;
-        }
-        self.refuse_class(typed)
+        self.expression_or_class(expression)
     }
 
     /// Checks an expression that may be a `ctypes` class, which a call, a `*`, `POINTER`
@@ -27,6 +21,9 @@ impl BodyChecker<'_> {
         let span = expression.span();
         if let Some(each) = self.each_member(expression) {
             return each;
+        }
+        if let Some(chain) = self.union_chain(expression) {
+            return chain;
         }
         if let Some(folded) = self.version_info_use(expression) {
             return folded;
@@ -74,13 +71,7 @@ impl BodyChecker<'_> {
                 self.program.makes_surrogates |= constant.holds_unescapable_surrogate();
                 Self::typed(TypedExprKind::Constant(constant), ty, span)
             }
-            Expr::Name { id, .. } => {
-                let read = self.name(id, span);
-                if matches!(read.ty, Type::ForeignLibrary(_)) {
-                    return self.library_as_value(id, span);
-                }
-                read
-            }
+            Expr::Name { id, .. } => self.name(id, span),
             Expr::BinOp {
                 left,
                 operator: typy_source::syntax::BinaryOperator::Mod,
@@ -99,19 +90,34 @@ impl BodyChecker<'_> {
                 right,
                 ..
             } => {
+                let (written_left, written_right) = (left.as_ref(), right.as_ref());
                 let left = self.expression_or_class(left);
                 let right = self.expression_or_class(right);
                 // `T * length` and `length * T` make an array class (FFI-03).
                 if *operator == typy_source::syntax::BinaryOperator::Mult {
-                    if let Type::CDataClass(class) = left.ty.clone() {
-                        return self.cdata_array_class(class, right, span);
+                    if let Type::CDataClass(_) = left.ty {
+                        return self.cdata_array_class(left, right, span);
                     }
-                    if let Type::CDataClass(class) = right.ty.clone() {
-                        return self.cdata_array_class(class, left, span);
+                    if let Type::CDataClass(_) = right.ty {
+                        return self.cdata_array_class(right, left, span);
                     }
                 }
-                let left = self.refuse_class(left);
-                let right = self.refuse_class(right);
+                // Text formatted with `%` and values held as `Any` reads each conversion's
+                // value when the program runs, as a format that is not a literal does (TYP-25).
+                if right.ty.holds_any()
+                    && let Some(formatted) = self.percent_dynamic(*operator, &left, &right, span)
+                {
+                    return formatted;
+                }
+                // An operator on an `Any` value is bound to the value's type (TYP-25).
+                if left.ty == Type::Any || right.ty == Type::Any {
+                    return self.any_binary(
+                        (*operator, false),
+                        (left, right),
+                        (written_left, written_right),
+                        span,
+                    );
+                }
                 let left = Self::version_tuple(left);
                 let right = Self::version_tuple(right);
                 // A member of an `IntEnum` or a `StrEnum` is its value here (CLS-44).
@@ -135,6 +141,9 @@ impl BodyChecker<'_> {
                 if let Some(formatted) = self.percent_dynamic(*operator, &left, &right, span) {
                     return formatted;
                 }
+                if let Some(power) = self.any_power(*operator, (&left, &right), span) {
+                    return power;
+                }
                 let (left, right) = Self::bool_operands(*operator, left, right);
                 let ty = self.binary_type(*operator, &left, &right, span);
                 Self::typed(
@@ -150,7 +159,15 @@ impl BodyChecker<'_> {
             Expr::UnaryOp {
                 operator, operand, ..
             } => {
-                let operand = self.expression(operand);
+                // `not` reads only its operand's truth (EXP-09).
+                let operand = if *operator == typy_source::syntax::UnaryOperator::Not {
+                    self.truth_test(operand)
+                } else {
+                    self.expression(operand)
+                };
+                if operand.ty == Type::Any && *operator != typy_source::syntax::UnaryOperator::Not {
+                    return self.any_unary(*operator, operand, span);
+                }
                 // `~` of a flag makes a flag (CLS-44).
                 let operand = match operator {
                     typy_source::syntax::UnaryOperator::Not => operand,
@@ -184,61 +201,61 @@ impl BodyChecker<'_> {
             }
             Expr::BoolOp {
                 operator, values, ..
-            } => {
-                // Each operand is read only when the ones before it held for `and`, or failed
-                // for `or`, so it is checked with what that shows (TYP-13).
-                let outer = self.assigned.clone();
-                let values: Vec<TypedExpr> = values
-                    .iter()
-                    .map(|value| {
-                        let value = self.truth_test(value);
-                        let (holds, fails) = test_facts(&value);
-                        self.add_facts(if *operator == BoolOperator::And {
-                            holds
-                        } else {
-                            fails
-                        });
-                        value
-                    })
-                    .collect();
-                self.assigned = outer;
-                let ty = values[0].ty.clone();
-                if let Some(other) = values.iter().find(|value| !value.ty.is_assignable_to(&ty)) {
-                    let word = if *operator == BoolOperator::And {
-                        "and"
-                    } else {
-                        "or"
-                    };
-                    return self.error(
-                        Diagnostic::new(
-                            DiagnosticCode::error(303),
-                            other.span,
-                            format!(
-                                "the operands of `{word}` must have one type; they are {ty} and {}",
-                                other.ty
-                            ),
-                        )
-                        .with_rule(RuleId::EXP_09),
-                        span,
-                    );
-                }
-                Self::typed(
-                    TypedExprKind::BoolOp {
-                        operator: *operator,
-                        values,
-                    },
-                    ty,
-                    span,
-                )
-            }
+            } => self.bool_operation(*operator, values, (span, false)),
             Expr::Compare {
                 left,
                 operators,
                 comparators,
                 ..
             } => {
+                let left_written = left.as_ref();
                 let operands = self.comparison_operands(left, comparators, operators);
+                // `in` with an `Any` container, or an `Any` value and a built-in collection,
+                // looks by the type when the program runs (TYP-25).
+                if let [operator @ (CompareOperator::In | CompareOperator::NotIn)] =
+                    operators.as_slice()
+                    && let [value, container] = operands.as_slice()
+                    && (container.ty == Type::Any
+                        || (value.ty == Type::Any && is_collection(&container.ty)))
+                {
+                    let negated = *operator == CompareOperator::NotIn;
+                    let mut operands = operands;
+                    let container = operands
+                        .pop()
+                        .unwrap_or_else(|| unreachable!("two operands"));
+                    let value = operands
+                        .pop()
+                        .unwrap_or_else(|| unreachable!("two operands"));
+                    return if container.ty == Type::Any {
+                        self.any_contains((value, container), negated, span)
+                    } else {
+                        Self::any_value_in((value, container), negated, span)
+                    };
+                }
+                // An ordering of an `Any` value is bound to the value's type (TYP-25).
+                if let [
+                    operator @ (CompareOperator::Lt
+                    | CompareOperator::LtE
+                    | CompareOperator::Gt
+                    | CompareOperator::GtE),
+                ] = operators.as_slice()
+                    && operands.len() == 2
+                    && operands.iter().any(|operand| operand.ty == Type::Any)
+                {
+                    let mut operands = operands;
+                    let right = operands
+                        .pop()
+                        .unwrap_or_else(|| unreachable!("two operands"));
+                    let left = operands
+                        .pop()
+                        .unwrap_or_else(|| unreachable!("two operands"));
+                    let written = (left_written, &comparators[0]);
+                    return self.any_ordering(*operator, (left, right), written, span);
+                }
                 let operands = self.enum_containers(operators, operands);
+                // An instance of a class derived from `dict` or `list` compares as it, unless
+                // its class defines its own comparison (CLS-48).
+                let operands = Self::built_in_operands(operators, operands);
                 let operands = self.enum_values_compared(operators, operands);
                 // What the comparison shows of a variable, read before a `bool` is compared as
                 // an `int` (TYP-28).
@@ -313,9 +330,9 @@ impl BodyChecker<'_> {
                 generators,
                 ..
             } => self.generator_expression(element, generators, None, span),
-            Expr::Tuple { elements, .. } if has_starred(elements) => {
-                self.spread_display(SpreadKind::Tuple, elements, None, span)
-            }
+            Expr::Tuple { elements, .. } if has_starred(elements) => self
+                .fixed_spread_tuple(elements, span)
+                .unwrap_or_else(|| self.spread_display(SpreadKind::Tuple, elements, None, span)),
             Expr::Tuple { elements, .. } => {
                 let elements: Vec<TypedExpr> = elements
                     .iter()
@@ -326,6 +343,10 @@ impl BodyChecker<'_> {
             }
             Expr::Subscript { value, index, .. } => {
                 let value = self.tuple_expression(value);
+                // An item of an `Any` value is read as the value's type has it (TYP-25).
+                if value.ty == Type::Any {
+                    return self.any_item(value, index, span);
+                }
                 if let Type::CData(class) = value.ty.clone() {
                     return self.cdata_item((value, &class), index, span);
                 }
@@ -333,11 +354,17 @@ impl BodyChecker<'_> {
                 if let Some(found) = self.enum_named(&value, index, span) {
                     return found;
                 }
+                // A key of a `TypedDict` value gives its own type (TYP-32).
+                if let Type::TypedDict(class) = value.ty.clone() {
+                    return self.typed_dict_item((value, &class), index, span);
+                }
                 // An instance's class may define `__getitem__` (CLS-07).
                 let value = match self.item_call(value, index, span) {
                     Ok(call) => return call,
                     Err(value) => value,
                 };
+                // An instance of a class derived from `dict` or `list` is read as it (CLS-48).
+                let value = Self::built_in_view(value);
                 if let Expr::Slice {
                     lower, upper, step, ..
                 } = index.as_ref()
@@ -390,7 +417,7 @@ impl BodyChecker<'_> {
                     );
                 }
                 if matches!(value.ty, Type::Bytes | Type::Bytearray | Type::Range) {
-                    self.expect(&index, Type::Int, "an index");
+                    let index = self.index_of(index, &value.ty);
                     return Self::typed(
                         TypedExprKind::Index {
                             value: Box::new(value),
@@ -417,7 +444,7 @@ impl BodyChecker<'_> {
                         span,
                     );
                 }
-                self.expect(&index, Type::Int, "an index");
+                let index = self.index_of(index, &Type::Str);
                 Self::typed(
                     TypedExprKind::Index {
                         value: Box::new(value),
@@ -453,7 +480,23 @@ impl BodyChecker<'_> {
         }
     }
 
+    /// Returns `test` checked where only its truth is read: a condition, or the operand of
+    /// `not`, where `and` and `or` take operands of other types (EXP-09).
     pub(super) fn truth_test(&mut self, test: &Expr) -> TypedExpr {
+        if let Expr::BoolOp {
+            operator,
+            values,
+            span,
+        } = test
+        {
+            return self.bool_operation(*operator, values, (*span, true));
+        }
+        self.tested_value(test)
+    }
+
+    /// Returns `test` checked as a value whose truth is tested, as an operand of `and` or `or`
+    /// is.
+    pub(super) fn tested_value(&mut self, test: &Expr) -> TypedExpr {
         if let Some(truth) = self.tested_part(test) {
             return truth;
         }
@@ -543,8 +586,35 @@ impl BodyChecker<'_> {
         )
     }
 
+    /// Returns `value` as `expected`: an `Any` value converted to the type when the program
+    /// runs, which raises `TypeError` for a value of another type (TYP-25, ADR-0125), and any
+    /// other value as it is, reported when its type is not `expected`.
+    pub(super) fn expected(&mut self, value: TypedExpr, expected: &Type, what: &str) -> TypedExpr {
+        if value.ty == Type::Any && !expected.is_open() && !expected.has_error() {
+            let converted = self.converted_from_any(value, expected);
+            self.expect(&converted, expected.clone(), what);
+            return converted;
+        }
+        self.expect(&value, expected.clone(), what);
+        value
+    }
+
     /// Reports a value whose type is not `expected`.
     pub(super) fn expect(&mut self, value: &TypedExpr, expected: Type, what: &str) {
+        // An `Any` value converts where the program reads it as the type it holds; one left
+        // here is of a type no `Any` value converts to.
+        if value.ty == Type::Any && !expected.is_open() && !expected.has_error() {
+            let message = format!(
+                "{what} must be {}, and an `Any` value does not convert to {expected} in TyPy",
+                expected.with_article()
+            );
+            self.diagnostics.push(
+                Diagnostic::new(DiagnosticCode::error(404), value.span, message)
+                    .with_rule(RuleId::TYP_25)
+                    .with_help("narrow it first, such as `if isinstance(value, int):`"),
+            );
+            return;
+        }
         // A type that holds an error was already reported where the error arose.
         if value.ty.has_error() || value.ty.is_assignable_to(&expected) {
             return;
@@ -598,4 +668,22 @@ pub(super) fn has_starred(elements: &[Expr]) -> bool {
     elements
         .iter()
         .any(|element| matches!(element, Expr::Starred { .. }))
+}
+
+/// Returns true for a built-in collection the runtime looks through by its item kind: a list,
+/// a tuple, a set, a dict, one of its views, a `str`, `bytes`, a bytearray or a range.
+fn is_collection(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::List(_)
+            | Type::TupleOf(_)
+            | Type::Tuple(_)
+            | Type::Set(_)
+            | Type::Dict(..)
+            | Type::DictView(..)
+            | Type::Str
+            | Type::Bytes
+            | Type::Bytearray
+            | Type::Range
+    )
 }

@@ -147,7 +147,7 @@ pub const CODES: &[CodeInfo] = &[
         "assignment changes the type of a variable",
         RuleId::TYP_03,
     ),
-    // `object`, `Any` and `cast` are planned (TYP-23 to TYP-25), so their refusal is E0201.
+    // `object` and `cast` are accepted since 0.11, and `Any` since 0.13 (TYP-23 to TYP-25).
     CodeInfo {
         code: DiagnosticCode::error(403),
         summary: "`Any`, `cast` or an `object` annotation",
@@ -287,6 +287,11 @@ pub const CODES: &[CodeInfo] = &[
         "`@abstractmethod` above another method decorator, or a direct call of an abstract method that gives no value",
         RuleId::CLS_45,
     ),
+    active(
+        435,
+        "`Self` outside a class's methods and attributes",
+        RuleId::TYP_36,
+    ),
     active(701, "C toolchain program not found", RuleId::A_01),
     active(702, "link failed", RuleId::A_01),
     CodeInfo {
@@ -295,6 +300,7 @@ pub const CODES: &[CodeInfo] = &[
         rule: None,
         status: CodeStatus::Active,
     },
+    active(704, "C preprocessor refused a header", RuleId::FFI_07),
     active(9001, "internal compiler error", RuleId::NFR_09),
     warning(101, "invalid escape sequence", RuleId::DIA_08),
     warning(
@@ -311,6 +317,11 @@ pub const CODES: &[CodeInfo] = &[
         402,
         "pattern that never matches its subject's type, whose case never runs",
         RuleId::CST_06,
+    ),
+    warning(
+        701,
+        "declaration of a C header with no `ctypes` form, left out of the module",
+        RuleId::FFI_07,
     ),
 ];
 

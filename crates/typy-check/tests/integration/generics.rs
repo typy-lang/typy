@@ -1,7 +1,7 @@
 //! Tests of checking generic functions through the public API (GEN-01 to GEN-03, GEN-07):
 //! how calls solve type parameters, and what is refused.
 
-use crate::common::{app, codes};
+use crate::common::{app, codes, dump};
 
 #[test]
 fn calls_solve_type_parameters_from_every_kind_of_argument() {
@@ -39,6 +39,53 @@ fn calls_solve_type_parameters_from_every_kind_of_argument() {
         "print(outer(1), outer(2), mixed(1.5, 'z'), bounded(Shape()))\n",
     );
     assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn a_generic_function_passes_its_sequence_on_to_another() {
+    let source = concat!(
+        "from collections.abc import Mapping, Sequence\n",
+        "def first[T](items: Sequence[T]) -> T:\n",
+        "    return items[0]\n",
+        "def last[T](items: Sequence[T]) -> T:\n",
+        "    return items[len(items) - 1] if len(items) > 1 else first(items)\n",
+        "def value[K, V](table: Mapping[K, V], key: K) -> V:\n",
+        "    return table[key]\n",
+        "def looked[K, V](table: Mapping[K, V], key: K) -> V:\n",
+        "    return value(table, key)\n",
+        "print(last('abc'), last(range(3)), last([1.5]), last((1, 2)), looked({'a': 1}, 'a'))\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn gen_01_a_lambda_or_built_in_result_gives_a_type_parameter() {
+    let source = concat!(
+        "from collections.abc import Callable\n",
+        "def mapped[T, R](items: list[T], change: Callable[[T], R]) -> list[R]:\n",
+        "    return [change(item) for item in items]\n",
+        "def apply[T, R](change: Callable[[T], R], value: T) -> R:\n",
+        "    return change(value)\n",
+        "def scaled(items: list[int], factor: int) -> list[float]:\n",
+        "    return mapped(items, lambda item: item * factor / 2)\n",
+        "a: int = sum(mapped(['a'], lambda word: len(word)))\n",
+        "b: str = apply(lambda number: str(number), 1)\n",
+        "c: list[float] = scaled([1], 3)\n",
+        "d: list[int] = mapped(['a'], len)\n",
+        "e: list[str] = mapped(['a'], str.upper)\n",
+        "def same[U](items: list[U]) -> list[U]:\n",
+        "    return mapped(items, lambda item: item)\n",
+        "f: list[int] = same([1])\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+    let open = concat!(
+        "from collections.abc import Callable\n",
+        "def run[T, R](change: Callable[[T], R]) -> R:\n",
+        "    raise ValueError\n",
+        "run(lambda value: value)\n",
+    );
+    // No argument gives the `lambda`'s parameter type, so it stays open.
+    assert_eq!(app(open), ["E0404"]);
 }
 
 #[test]
@@ -125,24 +172,6 @@ fn calls_that_give_no_fitting_type_are_refused() {
             "def f[T](x: T | str) -> int:\n    return 0\nprint(f('s'))\n",
             "E0404",
         ),
-        // A generic method overrides or is overridden by one with as many type parameters
-        // alone (GEN-09, GEN-16).
-        (
-            "class B:\n    def m(self, x: int) -> int:\n        return x\nclass C(B):\n    def m[T](self, x: T) -> T:\n        return x\n",
-            "E0201",
-        ),
-        (
-            "class B:\n    def m[T](self, x: T) -> T:\n        return x\nclass C(B):\n    def m(self, x: int) -> int:\n        return x\n",
-            "E0201",
-        ),
-        (
-            "class C:\n    @classmethod\n    def m[T](cls, x: T) -> T:\n        return x\nprint(C().m(1))\n",
-            "E0201",
-        ),
-        (
-            "class C:\n    def __eq__[T](self, other: T) -> bool:\n        return True\n",
-            "E0201",
-        ),
         (
             "class C:\n    def m[T](self, x: T) -> T:\n        return x\nprint(C().m())\n",
             "E0404",
@@ -214,11 +243,10 @@ fn every_copy_of_a_generic_class_shares_its_class_variables() {
     assert_eq!(app(accepted), Vec::<String>::new());
     let refused = [
         "from typing import ClassVar\nclass Box[T]:\n    shared: ClassVar[list[T]] = []\n",
-        "class Box[T]:\n    last: T | None = None\n    def __init__(self, item: T) -> None:\n        self.item = item\nprint(Box(1).last)\n",
         "class Box[T]:\n    last: 'list[T]' = []\n",
     ];
     for source in refused {
-        assert_eq!(app(source), vec!["E0201".to_string()], "{source}");
+        assert_eq!(app(source), vec!["E0408".to_string()], "{source}");
     }
 }
 
@@ -243,23 +271,23 @@ fn a_generic_class_derives_from_a_class_of_the_program() {
             &[],
         ),
         ("items: list[Base] = [Box(1), Box('a'), Base('b')]\n", &[]),
-        // The variable keeps its type, as the object's copy is known only when it runs.
+        // The variable is some copy of `Box`, whose copy is known only when it runs (GEN-14).
         (
             "def f(b: Base) -> None:\n    if isinstance(b, Box):\n        print(b.held())\n",
-            &["E0414"],
+            &[],
         ),
         (
             "class Wrong[T](Base):\n    def __init__(self, item: T) -> None:\n        super().__init__('w')\n        self.item = item\n    def get(self) -> T:\n        return self.item\n",
             &["E0404"],
         ),
-        ("class Failure[T](Exception):\n    pass\n", &["E0201"]),
+        ("class Failure[T](Exception):\n    pass\n", &[]),
         (
             "from typing import Protocol\nclass Getter[T](Protocol):\n    def get(self) -> T: ...\n",
-            &["E0201"],
+            &[],
         ),
         (
-            "from dataclasses import dataclass\n@dataclass\nclass P:\n    x: int\n@dataclass\nclass Q[T](P):\n    y: T\n",
-            &["E0201"],
+            "from dataclasses import dataclass\n@dataclass\nclass P:\n    x: int\n@dataclass\nclass Q[T](P):\n    y: T\nprint(Q(1, 'a') == Q(1, 'a'))\n",
+            &[],
         ),
         (
             "from dataclasses import dataclass\n@dataclass\nclass P:\n    x: int\n@dataclass(eq=False)\nclass Q[T](P):\n    y: T\nprint(Q(1, 'a').y)\n",
@@ -315,13 +343,19 @@ fn a_generic_method_overrides_one_with_as_many_type_parameters() {
             "class C(B):\n    def m[T](self, x: T) -> T:\n        return x\n",
             &["E0404"],
         ),
+        // An override with other type parameters, or none, is fitted to each copy a call
+        // through the base makes, and refused for one it does not fit (GEN-16).
         (
-            "class C(B):\n    def m(self, x: int) -> list[int]:\n        return [x]\n",
-            &["E0201"],
+            "class C(B):\n    def m(self, x: int) -> list[int]:\n        return [x]\ndef f(b: B) -> int:\n    return len(b.m(1))\nprint(f(C()))\n",
+            &[],
         ),
         (
-            "class C(B):\n    def m[T, U](self, x: T) -> list[T]:\n        return [x]\n",
-            &["E0201"],
+            "class C(B):\n    def m(self, x: int) -> list[int]:\n        return [x]\ndef f(b: B) -> int:\n    return len(b.m('a'))\n",
+            &["E0404"],
+        ),
+        (
+            "class C(B):\n    def m[T, U](self, x: T) -> list[T]:\n        return [x]\ndef f(b: B) -> int:\n    return len(b.m(1))\n",
+            &["E0404"],
         ),
     ];
     for (body, expected) in cases {
@@ -450,9 +484,9 @@ fn generic_classes_check_their_type_arguments() {
         ("x: Held[int] = Held(Shape())\n", "E0408"),
         ("x: Either[float] = Either(1)\n", "E0408"),
         ("x: Box = Box(1)\n", "E0408"),
-        ("class Box2[T]:\n    count: T | None = None\n", "E0201"),
+        ("class Box2[T]:\n    count: T = 0\n", "E0408"),
         ("class Sub(Box):\n    pass\n", "E0408"),
-        ("class Sub(list[int]):\n    pass\n", "E0201"),
+        ("class Sub(set[int]):\n    pass\n", "E0201"),
         ("@decorated\nclass Box3[T]:\n    pass\n", "E0201"),
     ];
     for (body, code) in refused {
@@ -503,4 +537,291 @@ fn gen_18_a_type_parameter_compares_in_each_copy() {
     let refused = "def first_over[T](items: list[T], limit: T) -> bool:\n    \
                    return limit < items[0]\n\n\nprint(first_over([{'a': 1}], {'b': 2}))\n";
     assert_eq!(app(refused), ["E0407"]);
+}
+
+#[test]
+fn gen_11_a_default_typed_by_a_type_parameter_is_a_constant_of_its_type() {
+    let cases = [
+        (
+            "class Box[T]:\n    last: T = 0\n",
+            "`last` is declared as T, and its default is an int",
+        ),
+        (
+            "class Box[T]:\n    items: list[T] = []\n",
+            "the default of `items` in the generic class `Box` is shared by every copy",
+        ),
+        (
+            "from typing import ClassVar\nclass Box[T]:\n    shared: ClassVar[T | None] = None\n",
+            "a class variable of `Box` names no type parameter of its class",
+        ),
+    ];
+    for (source, wanted) in cases {
+        let found = crate::common::messages(source);
+        assert_eq!(found[0].0, "E0408", "{source}");
+        assert!(found[0].1.starts_with(wanted), "{source}: {found:?}");
+    }
+    let accepted = "class Box[T]:\n    last: T | None = None\n    def __init__(self, item: T) -> None:\n        self.item = item\nprint(Box(1).last, Box('a').last)\n";
+    assert_eq!(crate::common::messages(accepted), Vec::new());
+}
+
+#[test]
+fn gen_16_a_special_method_no_value_can_give_a_copy_is_refused() {
+    let cases: &[(&str, &str)] = &[
+        // The operand gives `list[U]` no type, so `+` finds no method.
+        (
+            "class R:\n    def __add__[U](self, other: list[U]) -> int:\n        return 1\nprint(R() + 1)\n",
+            "E0401",
+        ),
+        // No operand names `V`, which has no default.
+        (
+            "class R:\n    def __eq__[U, V](self, other: U) -> bool:\n        return True\n",
+            "E0404",
+        ),
+        // A type parameter two values give stays one.
+        (
+            "class R:\n    def __setitem__[K](self, key: K, value: K) -> None:\n        pass\nr = R()\nr[1] = 2\nr['a'] = 'b'\nprint(R() + 1)\n",
+            "E0401",
+        ),
+        // The constraints of `U` take no instance of the class, which lists compare.
+        (
+            "class R:\n    def __eq__[U: (int, str)](self, other: U) -> bool:\n        return True\n",
+            "E0404",
+        ),
+    ];
+    for (source, code) in cases {
+        assert_eq!(app(source), vec![(*code).to_owned()], "{source}");
+    }
+}
+
+#[test]
+fn gen_14_a_member_some_copy_reaches_only_through_its_copy_is_refused() {
+    let class = concat!(
+        "class Box[T]:\n",
+        "    def __init__(self, item: T) -> None:\n",
+        "        self.item = item\n",
+        "    def paired[U](self, other: U) -> tuple[T, U]:\n",
+        "        return (self.item, other)\n",
+        "    @staticmethod\n",
+        "    def made() -> int:\n",
+        "        return 1\n",
+        "    def get(self) -> T:\n",
+        "        return self.item\n",
+        "print(Box(1).get())\n",
+    );
+    let cases = [
+        "def f(x: object) -> None:\n    if isinstance(x, Box):\n        print(x.paired(2))\n",
+        "def f(x: object) -> None:\n    if isinstance(x, Box):\n        print(x.made())\n",
+        "def f(x: object) -> None:\n    if isinstance(x, Box):\n        print(x.get)\n",
+        "def f(x: object) -> None:\n    if isinstance(x, Box):\n        print(x.missing)\n",
+    ];
+    for case in cases {
+        let found = app(&format!("{class}{case}"));
+        assert_eq!(found.len(), 1, "{case}\n{found:?}");
+    }
+}
+
+#[test]
+fn a_call_in_a_generic_body_through_an_overload_makes_no_copy_for_object() {
+    let source = concat!(
+        "from typing import overload\n",
+        "class Window[T]:\n",
+        "    @overload\n",
+        "    def __init__(self, *, size: int = 2) -> None: ...\n",
+        "    @overload\n",
+        "    def __init__(self, items: list[T], size: int = 2) -> None: ...\n",
+        "    def __init__(self, items: list[T] | None = None, size: int = 2) -> None:\n",
+        "        self.items: list[T] = []\n",
+        "        self.size = size\n",
+        "    def cleared(self) -> 'Window[T]':\n",
+        "        made: Window[T] = Window(size=self.size)\n",
+        "        return made\n",
+        "window: Window[int] = Window()\n",
+        "print(window.cleared().items)\n",
+    );
+    let dumped = dump(source);
+    assert!(dumped.contains("Window[int]"), "{dumped}");
+    assert!(!dumped.contains("Window[object]"), "{dumped}");
+}
+
+#[test]
+fn gen_14_a_member_of_some_copy_reaches_a_copy_of_object_items_too() {
+    let source = concat!(
+        "class Box[T]:\n",
+        "    def __init__(self, item: T) -> None:\n",
+        "        self.item = item\n",
+        "    def put(self, item: T) -> None:\n",
+        "        self.item = item\n",
+        "def fill(value: object) -> None:\n",
+        "    if isinstance(value, Box):\n",
+        "        value.put(1)\n",
+        "        value.item = 2\n",
+        "other = Box[object]('a')\n",
+        "fill(other)\n",
+        "print(other.item)\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn gen_02_a_constrained_parameter_no_argument_solves_takes_its_first_constraint() {
+    for source in [
+        concat!(
+            "def pair[S: (int, str), U](value: U, other: int | S = 0) -> U:\n",
+            "    return value\n",
+            "print(pair(1))\n",
+        ),
+        concat!(
+            "class Box[T]:\n",
+            "    def __init__(self, item: T) -> None:\n",
+            "        self.item = item\n",
+            "    def pick[S: (int, str)](self, other: int | S = 0) -> T:\n",
+            "        return self.item\n",
+            "    def again(self) -> T:\n",
+            "        return self.pick()\n",
+            "print(Box(1).again())\n",
+        ),
+    ] {
+        assert_eq!(app(source), Vec::<String>::new(), "{source}");
+    }
+}
+
+#[test]
+fn gen_02_a_bounded_parameter_no_argument_solves_is_refused() {
+    let source = concat!(
+        "class Base:\n",
+        "    pass\n",
+        "def count[T: Base](items: list[T] | None = None) -> int:\n",
+        "    return 0 if items is None else len(items)\n",
+        "print(count())\n",
+    );
+    let found = crate::common::messages(source);
+    assert!(
+        found.iter().any(|(code, text, _)| code == "E0404"
+            && text == "no argument of this call of `count` gives its type parameter `T`"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn gen_12_a_generic_class_derives_from_a_copy_of_a_generic_exception_class() {
+    let source = concat!(
+        "class Failure[T](Exception):\n",
+        "    def __init__(self, detail: T) -> None:\n",
+        "        super().__init__('failed')\n",
+        "        self.detail = detail\n",
+        "class Tagged[U](Failure[U]):\n",
+        "    def tag(self) -> str:\n",
+        "        return 'tagged ' + str(self.detail)\n",
+        "try:\n",
+        "    raise Tagged(5)\n",
+        "except Tagged as error:\n",
+        "    print(error.tag())\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn a_union_with_one_open_member_is_solved_by_a_value_of_the_union() {
+    let source = concat!(
+        "def first[T](value: T | int) -> T | int:\n",
+        "    return value\n",
+        "def show(value: str | int) -> None:\n",
+        "    print(first(value))\n",
+        "show('a')\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn a_function_of_another_number_of_parameters_is_no_callable_of_the_parameter() {
+    let source = concat!(
+        "from collections.abc import Callable\n",
+        "def apply[T](function: Callable[[T], T], value: T) -> T:\n",
+        "    return function(value)\n",
+        "def add(a: int, b: int) -> int:\n",
+        "    return a + b\n",
+        "print(apply(add, 1))\n",
+    );
+    let found = crate::common::messages(source);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0].1,
+        "argument `function` must be a Callable[[int], int], and this is a \
+         Callable[[int, int], int]"
+    );
+}
+
+#[test]
+fn gen_16_a_special_method_takes_the_default_of_a_type_parameter_no_operand_gives() {
+    let source = concat!(
+        "class R:\n",
+        "    def __eq__[U, V = int](self, other: U) -> bool:\n",
+        "        return True\n",
+        "print(R() == 1)\n",
+    );
+    assert_eq!(
+        crate::common::messages_at(source, typy_source::PythonFloor::V3_13),
+        Vec::new()
+    );
+}
+
+#[test]
+fn gen_15_a_dataclass_over_a_copy_whose_arguments_hold_a_value_is_refused() {
+    let source = concat!(
+        "from dataclasses import dataclass\n",
+        "from typing import Literal\n",
+        "@dataclass\n",
+        "class Pair[T]:\n",
+        "    first: T\n",
+        "@dataclass\n",
+        "class Named(Pair[Literal['a']]):\n",
+        "    second: int\n",
+    );
+    let found = crate::common::messages(source);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].0.as_str(), found[0].2.as_str()),
+        ("E0408", "GEN-15")
+    );
+    assert!(
+        found[0].1.starts_with(
+            "`Named` derives from a copy of a generic dataclass whose type arguments hold a value"
+        ),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_generic_function_compares_a_constant_with_a_value_of_its_type_parameter() {
+    // Each copy compares the types it has; the generic body leaves the comparison to them.
+    let source = "\
+def smaller[T](value: T) -> bool:
+    return 1 < value
+
+
+print(smaller(2))
+";
+    assert_eq!(app(source), Vec::<String>::new());
+}
+
+#[test]
+fn gen_16_a_copy_holds_a_solved_override_beside_an_override_reached_through_an_adapter() {
+    let source = concat!(
+        "class Base:\n",
+        "    def pick(self, item: int) -> int:\n",
+        "        return item\n",
+        "    def label(self) -> object:\n",
+        "        return 'base'\n",
+        "class Box[T](Base):\n",
+        "    def __init__(self, held: T) -> None:\n",
+        "        self.held = held\n",
+        "    def pick[U](self, item: U) -> U:\n",
+        "        return item\n",
+        "    def label(self) -> str:\n",
+        "        return 'box'\n",
+        "def show(value: Base) -> None:\n",
+        "    print(value.pick(1), value.label())\n",
+        "show(Box[str]('a'))\n",
+    );
+    assert_eq!(app(source), Vec::<String>::new());
 }

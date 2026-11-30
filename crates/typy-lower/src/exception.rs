@@ -133,6 +133,32 @@ impl FunctionLowerer<'_> {
         exception
     }
 
+    /// Returns a new exception of the class the type object `class` holds, which copies the
+    /// arguments `tuple`, which is released (LIB-38).
+    pub(crate) fn exception_of_class_value(
+        &mut self,
+        class: ValueId,
+        tuple: ExceptionTuple,
+        span: Span,
+    ) -> Lowered {
+        let descriptor = self.constant(Constant::TupleDescriptor(tuple.id), span);
+        let address = if let Some(tuple) = tuple.tuple {
+            self.bits(Self::borrowed(tuple.value, tuple.ty), span)
+        } else {
+            let unit = self.constant(Constant::Unit, span);
+            self.bits(Self::borrowed(unit, TyirType::Unit), span)
+        };
+        let exception = self.call_runtime(
+            RuntimeFunction::ExceptionNew,
+            vec![class, descriptor, address],
+            span,
+        );
+        if let Some(tuple) = tuple.tuple {
+            self.release(tuple, span);
+        }
+        exception
+    }
+
     /// Lowers a call of an exception class with an `__init__` of the program's: the arguments
     /// are evaluated in order, the exception is made with those written by position as its
     /// arguments, or with none for an `OSError`, then `__init__` runs on it, as CPython's

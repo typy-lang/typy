@@ -2,6 +2,7 @@
 //! built as one test program so the crate links its tests once.
 
 mod allocator;
+mod bind;
 mod cli;
 mod command_line;
 mod common;

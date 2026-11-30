@@ -1,5 +1,6 @@
 //! Runs the command the arguments name.
 
+mod bind;
 mod build;
 mod check;
 mod explain;
@@ -21,6 +22,26 @@ pub(crate) fn run(command: Command, global: Global, reporter: Reporter) -> ExitS
     let command = match command {
         Command::External(arguments) => return external::external(&arguments),
         Command::ProcessorHelp { target } => return print::processor_help(target, reporter),
+        // A header is bound without the compiler's stages (FFI-07).
+        Command::Bind {
+            headers,
+            library,
+            output,
+            include,
+            define,
+            ..
+        } => {
+            let request = typy_bind::BindRequest::new(headers)
+                .with_library(library)
+                .with_include(include)
+                .with_defines(define);
+            return bind::bind(
+                &request,
+                output.as_deref(),
+                &global.warning_levels,
+                reporter,
+            );
+        }
         other => other,
     };
     let pipeline = match compiler() {
@@ -72,7 +93,7 @@ fn dispatch(command: Command, pipeline: Pipeline, reporter: Reporter) -> (ExitSt
             ..
         } => {
             let triple = target.triple.unwrap_or(typy_codegen::Target::host().triple);
-            let generation = match resolve(&generation, triple) {
+            let generation = match resolve(&generation, triple, library.kind.is_some()) {
                 Ok(resolved) => resolved,
                 Err(status) => return (status, pipeline),
             };
@@ -96,7 +117,8 @@ fn dispatch(command: Command, pipeline: Pipeline, reporter: Reporter) -> (ExitSt
             arguments,
             ..
         } => {
-            let generation = match resolve(&generation, typy_codegen::Target::host().triple) {
+            let generation = match resolve(&generation, typy_codegen::Target::host().triple, false)
+            {
                 Ok(resolved) => resolved,
                 Err(status) => return (status, pipeline),
             };
@@ -129,21 +151,23 @@ fn dispatch(command: Command, pipeline: Pipeline, reporter: Reporter) -> (ExitSt
             );
             (status, pipeline)
         }
-        Command::External(_) | Command::ProcessorHelp { .. } => {
+        Command::External(_) | Command::ProcessorHelp { .. } | Command::Bind { .. } => {
             unreachable!("taken before the pipeline is made")
         }
     }
 }
 
-/// Returns how a build for `triple` generates code, or wrong usage, said on standard error,
-/// when the flags conflict or name a processor the target does not have.
+/// Returns how a build for `triple`, of a library when `library` is true, generates code, or
+/// wrong usage, said on standard error, when the flags conflict, name a processor the target
+/// does not have, or a sanitizer the build cannot link.
 fn resolve(
     flags: &crate::arguments::Generation,
     triple: typy_codegen::TargetTriple,
+    library: bool,
 ) -> Result<generation::Generation, ExitStatus> {
     flags
         .choice()
-        .and_then(|choice| generation::resolve(choice, triple))
+        .and_then(|choice| generation::resolve(choice, triple, library))
         .map_err(|message| {
             eprintln!("error: {message}");
             ExitStatus::Usage

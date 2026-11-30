@@ -58,7 +58,12 @@ impl BodyChecker<'_> {
             );
         }
         let value = self.expression(value);
-        let calls = |ty: &Type| matches!(ty, Type::Callable { .. } | Type::TypeObject(_));
+        let calls = |ty: &Type| {
+            matches!(
+                ty,
+                Type::Callable { .. } | Type::SignedCallable { .. } | Type::TypeObject(_)
+            )
+        };
         let (always, members) = match &value.ty {
             Type::Optional(inner) => (calls(inner), Vec::new()),
             Type::Union(members) => (
@@ -115,6 +120,27 @@ impl BodyChecker<'_> {
             other => vec![other],
         };
         let bases: Vec<TypedExpr> = named.iter().map(|each| self.expression(each)).collect();
+        // A class or classes held as `Any` are read when the program runs (TYP-25).
+        if class.ty == Type::Any || bases.iter().any(|base| base.ty == Type::Any) {
+            let ty = Type::Tuple(vec![Type::Any; bases.len()]);
+            let bases = bases
+                .into_iter()
+                .map(|base| Self::converted(base, Some(&Type::Any)))
+                .collect();
+            let classes = Self::typed(TypedExprKind::Tuple(bases), ty, span);
+            let tested = Self::typed(
+                TypedExprKind::AnyCollection {
+                    operation: crate::typed::CollectionOperation::IsSubclass,
+                    operands: vec![
+                        Self::converted(class, Some(&Type::Any)),
+                        Self::converted(classes, Some(&Type::Any)),
+                    ],
+                },
+                Type::Any,
+                span,
+            );
+            return self.converted_from_any(tested, &Type::Bool);
+        }
         let not_class = |value: &TypedExpr| {
             !matches!(value.ty, Type::TypeObject(_) | Type::Error) && !holds_classes(&value.ty)
         };
@@ -185,6 +211,33 @@ impl BodyChecker<'_> {
                 );
             }
         };
+        // Classes held as `Any` are read when the program runs, all of them with the others
+        // as one tuple, and the value keeps its type (TYP-25).
+        if held.iter().any(|class| class.ty == Type::Any) {
+            let items: Vec<TypedExpr> = classes
+                .into_iter()
+                .map(|of| {
+                    let ty = TypeObjectOf::type_of(Some(of.clone()));
+                    Self::typed(TypedExprKind::TypeObject(Box::new(of)), ty, span)
+                })
+                .chain(held)
+                .map(|class| Self::converted(class, Some(&Type::Any)))
+                .collect();
+            let ty = Type::Tuple(vec![Type::Any; items.len()]);
+            let tuple = Self::typed(TypedExprKind::Tuple(items), ty, span);
+            let tested = Self::typed(
+                TypedExprKind::AnyCollection {
+                    operation: crate::typed::CollectionOperation::IsInstance,
+                    operands: vec![
+                        Self::converted(value, Some(&Type::Any)),
+                        Self::converted(tuple, Some(&Type::Any)),
+                    ],
+                },
+                Type::Any,
+                span,
+            );
+            return self.converted_from_any(tested, &Type::Bool);
+        }
         let test = self.isinstance_test(value, &classes, span);
         self.with_held_classes(test, held)
     }
@@ -246,7 +299,10 @@ impl BodyChecker<'_> {
             && classes
                 .iter()
                 .any(|class| matches!(class, TypeObjectOf::NoneType | TypeObjectOf::Object));
-        let outcomes: Vec<Outcome> = classes.iter().map(|class| outcome(&inner, class)).collect();
+        let outcomes: Vec<Outcome> = classes
+            .iter()
+            .map(|class| self.instance_outcome(&inner, class))
+            .collect();
         let always = outcomes.iter().any(|each| matches!(each, Outcome::Always));
         let checks: Vec<MemberTest> = classes
             .iter()
@@ -393,11 +449,36 @@ impl BodyChecker<'_> {
                 .with_help("test for a class that satisfies the protocol"),
             )));
         }
+        // CPython raises `TypeError` for a `TypedDict` class, whose values are plain dicts
+        // (TYP-32).
+        if let TypedExprKind::TypeObject(of) = &typed.kind
+            && let TypeObjectOf::Instance(class, name) = of.as_ref()
+            && self.program.classes[class.0 as usize].typed_keys.is_some()
+        {
+            return Err(Some(Box::new(
+                Diagnostic::new(
+                    DiagnosticCode::error(401),
+                    each.span(),
+                    format!(
+                        "`isinstance` with the `TypedDict` class `{name}` raises `TypeError` in \
+                         CPython"
+                    ),
+                )
+                .with_rule(RuleId::TYP_32)
+                .with_help("test `isinstance(value, dict)`, as a value of the class is a dict"),
+            )));
+        }
         match typed.kind {
             TypedExprKind::TypeObject(of) => Ok(Named::Class(*of)),
             _ if typed.ty == Type::Error => Err(None),
-            // A class held in a value is tested when the program runs (CLS-18).
-            _ if matches!(typed.ty, Type::TypeObject(_)) || holds_classes(&typed.ty) => {
+            // A class held in a value is tested when the program runs (CLS-18), and so are the
+            // classes an `Any` value holds (TYP-25) and a `ctypes` class, whose type object an
+            // object's type is (FFI-10).
+            _ if matches!(
+                typed.ty,
+                Type::TypeObject(_) | Type::Any | Type::CDataClass(_)
+            ) || holds_classes(&typed.ty) =>
+            {
                 Ok(Named::Held(typed))
             }
             // Any other value is no class: CPython raises `TypeError` for it.
@@ -438,8 +519,8 @@ impl BodyChecker<'_> {
                 return None;
             }
             Type::union(kept)
-        } else if *inner == Type::Object {
-            self.object_narrowed(classes, value.span)?
+        } else if inner.is_open() {
+            self.object_narrowed(classes)?
         } else if let Type::Exception(own) = inner {
             let mut tested = Vec::new();
             for class in classes {
@@ -453,7 +534,21 @@ impl BodyChecker<'_> {
             if tested.is_empty() {
                 return None;
             }
-            Type::Exception(crate::exception::common_base(&tested))
+            // A generic exception class narrows to some copy of it (GEN-12).
+            match tested.as_slice() {
+                [only] => only
+                    .class_id()
+                    .and_then(|class| self.program.copy_view(class))
+                    .unwrap_or_else(|| Type::Exception(only.clone())),
+                _ => Type::Exception(crate::exception::common_base(&tested)),
+            }
+        } else if matches!(inner, Type::Dict(..) | Type::List(_)) {
+            // A dict or a list narrows to a class derived from it (CLS-48).
+            let kept = self.member_when_true(inner, classes);
+            if kept.is_empty() {
+                return None;
+            }
+            Type::union(kept)
         } else if let Type::Iterable(item) = inner
             && classes.iter().all(|class| {
                 matches!(
@@ -476,12 +571,7 @@ impl BodyChecker<'_> {
                 let TypeObjectOf::Instance(id, _) = class else {
                     return None;
                 };
-                // A generic class has no instances of its own: the variable keeps its type, as
-                // the copy the object belongs to is known only when the program runs (GEN-14).
-                if self.program.is_opaque_class(*id) {
-                    return None;
-                }
-                let Type::Instance(tested) = self.program.instance_type(*id) else {
+                let Type::Instance(tested) = self.tested_instance(*id)? else {
                     return None;
                 };
                 if !tested.derives_from(own) {
@@ -518,13 +608,13 @@ impl BodyChecker<'_> {
         else {
             return None;
         };
-        if value.ty != Type::Object || super::flow::narrowable_variable(value).is_none() {
+        if !value.ty.is_open() || super::flow::narrowable_variable(value).is_none() {
             return None;
         }
         let class = class.as_ref().clone();
         let exact = match &class {
             TypeObjectOf::Int => Some(Type::Int),
-            _ => self.object_narrowed(std::slice::from_ref(&class), value.span),
+            _ => self.object_narrowed(std::slice::from_ref(&class)),
         };
         let narrowed = exact.map(|narrowed| self.narrowing_index(narrowed));
         let test = Self::typed(
@@ -558,10 +648,10 @@ impl BodyChecker<'_> {
 
     /// Returns the type a true test gives an `object`: the union of the tested classes'
     /// types, `int` taking `bool` too, as a `bool` is an `int` in CPython and stays a `bool`
-    /// (TYP-23, ADR-0090). A built-in collection or an abstract one is reported: its items'
-    /// type would be `Any`, which is planned (TYP-25), and TyPy holds the items of a collection
-    /// by their own type, so no other item type reads them safely.
-    fn object_narrowed(&mut self, classes: &[TypeObjectOf], span: Span) -> Option<Type> {
+    /// (TYP-23, ADR-0090). A built-in collection or an abstract one gives `Any`: TyPy holds
+    /// the items of a collection by their own type, which only the operations of an `Any`
+    /// value read whatever it is (TYP-25).
+    fn object_narrowed(&self, classes: &[TypeObjectOf]) -> Option<Type> {
         let mut found = Vec::new();
         for class in classes {
             found.extend(match class {
@@ -576,31 +666,28 @@ impl BodyChecker<'_> {
                 TypeObjectOf::Type => vec![Type::TypeObject(None)],
                 TypeObjectOf::Range => vec![Type::Range],
                 TypeObjectOf::Slice => vec![Type::Slice],
-                TypeObjectOf::Exception(exception) => vec![Type::Exception(exception.clone())],
-                // A generic class has no instances of its own (GEN-14).
-                TypeObjectOf::Instance(id, _) if self.program.is_opaque_class(*id) => {
-                    return None;
-                }
-                TypeObjectOf::Instance(id, _) => vec![self.program.instance_type(*id)],
-                collection => {
-                    self.diagnostics.push(
-                        Diagnostic::new(
-                            DiagnosticCode::error(201),
-                            span,
-                            format!(
-                                "narrowing an `object` to `{}` needs the type of its items, \
-                                 `Any`, which is planned for TyPy 0.13 (TYP-25)",
-                                collection.name()
-                            ),
-                        )
-                        .with_rule(RuleId::TYP_25)
-                        .with_help("hold the collection in a variable of its own type instead"),
-                    );
-                    return None;
-                }
+                TypeObjectOf::Exception(exception) => vec![
+                    exception
+                        .class_id()
+                        .and_then(|class| self.program.copy_view(class))
+                        .unwrap_or_else(|| Type::Exception(exception.clone())),
+                ],
+                TypeObjectOf::Instance(id, _) => vec![self.tested_instance(*id)?],
+                _ => return Some(Type::Any),
             });
         }
         Some(Type::union(found))
+    }
+
+    /// Returns the type of a value an `isinstance` test with the class `class` found: an
+    /// instance of the class, or for a generic class a view of every copy of it, as the copy
+    /// is known only when the program runs (GEN-14); `None` for a protocol, which has no
+    /// instances.
+    fn tested_instance(&self, class: crate::typed::ClassId) -> Option<Type> {
+        if self.program.is_opaque_class(class) {
+            return self.program.copy_view(class);
+        }
+        Some(self.program.instance_type(class))
     }
 
     /// Returns the position of `narrowed` in the function's table of narrowed types, unless
@@ -627,6 +714,24 @@ impl BodyChecker<'_> {
         u32::try_from(position).unwrap_or(u32::MAX)
     }
 
+    /// Returns what testing a value of type `ty` against `class` gives, where an instance of
+    /// one class of the program is never an instance of another class it is not related to,
+    /// as a class has one base; a protocol and a generic class are told apart only when the
+    /// program runs.
+    fn instance_outcome(&self, ty: &Type, class: &TypeObjectOf) -> Outcome {
+        let found = outcome(ty, class);
+        if let (Outcome::Checked, Type::Instance(own), TypeObjectOf::Instance(id, _)) =
+            (&found, ty, class)
+            && !self.program.is_opaque_class(own.id)
+            && !self.program.is_opaque_class(*id)
+            && !matches!(self.program.instance_type(*id),
+                Type::Instance(tested) if tested.derives_from(own))
+        {
+            return Outcome::Never;
+        }
+        found
+    }
+
     /// Returns what a member of a union may be when the test holds: the member, when a tested
     /// class takes all of it or may take part, or the tested classes derived from it, when
     /// only they can.
@@ -650,11 +755,35 @@ impl BodyChecker<'_> {
                     }
                     // With single inheritance, an unrelated class takes no instance.
                     (Type::Instance(_), TypeObjectOf::Instance(..)) => {}
+                    // A dict or a list is an instance of a class derived from it, which it
+                    // narrows to, and of no other class (CLS-48).
+                    (Type::Dict(..) | Type::List(_), TypeObjectOf::Instance(id, _)) => {
+                        found.extend(self.derived_from(*id, member));
+                    }
                     _ => return vec![member.clone()],
                 },
             }
         }
         found
+    }
+
+    /// Returns the instance type of class `id`, or of the copy of it when it is generic, whose
+    /// instances are the dict or the list `built_in`, when it derives from it (CLS-48).
+    fn derived_from(&self, id: crate::typed::ClassId, built_in: &Type) -> Option<Type> {
+        let tested = self.program.instance_type(id);
+        if super::built_in_class::built_in_of(&tested).as_ref() == Some(built_in) {
+            return Some(tested);
+        }
+        self.program
+            .class_copies
+            .borrow()
+            .copies
+            .iter()
+            .filter(|copy| copy.root == id)
+            .map(|copy| copy.instance.clone())
+            .find(|instance| {
+                super::built_in_class::built_in_of(instance).as_ref() == Some(built_in)
+            })
     }
 
     /// Returns the position of the type a false test gives a variable that holds a union: the
@@ -791,18 +920,25 @@ fn abstract_outcome(
 
 /// Returns what testing a value of type `ty`, which is not optional, against `class` gives.
 fn outcome(ty: &Type, class: &TypeObjectOf) -> Outcome {
+    // An instance of a class derived from `dict` or `list` is an instance of what the
+    // built-in always is (CLS-48).
+    if let Type::Instance(own) = ty
+        && let Some(built_in) = &own.builtin
+        && matches!(outcome(built_in, class), Outcome::Always)
+    {
+        return Outcome::Always;
+    }
     if let TypeObjectOf::Abstract { kind, implementers } = class
-        && !matches!(ty, Type::Union(_) | Type::Object)
+        && !matches!(ty, Type::Union(_) | Type::Object | Type::Any)
     {
         return abstract_outcome(ty, *kind, implementers);
     }
     match (ty, class) {
         // An `object` may hold an instance of any class (TYP-23), and `None` is the one
         // instance of its class.
-        (Type::Object, TypeObjectOf::Object) | (Type::NoneType, TypeObjectOf::NoneType) => {
-            Outcome::Always
-        }
-        (Type::Object, _) => Outcome::Checked,
+        (Type::Object | Type::Any, TypeObjectOf::Object)
+        | (Type::NoneType, TypeObjectOf::NoneType) => Outcome::Always,
+        (Type::Object | Type::Any, _) => Outcome::Checked,
         // A union is an instance when each member is, and is not when no member is.
         (Type::Union(members), _) => {
             let each: Vec<Outcome> = members
@@ -843,8 +979,10 @@ fn outcome(ty: &Type, class: &TypeObjectOf) -> Outcome {
         (Type::Instance(own), TypeObjectOf::Tuple) if own.operators.named_tuple() => {
             Outcome::Always
         }
-        // These hold an object whose type only the object knows.
-        (Type::Iterator(_) | Type::Iterable(_) | Type::AnyModule, _) => Outcome::Checked,
+        // These hold an object whose type only the object knows, and a dict or a list may be
+        // an instance of a class derived from it (CLS-48).
+        (Type::Iterator(_) | Type::Iterable(_) | Type::AnyModule, _)
+        | (Type::Dict(..) | Type::List(_), TypeObjectOf::Instance(..)) => Outcome::Checked,
         _ => match TypeObjectOf::of(ty) {
             Some(own) if own == *class => Outcome::Always,
             _ => Outcome::Never,

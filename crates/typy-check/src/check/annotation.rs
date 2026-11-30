@@ -30,6 +30,8 @@ pub(crate) struct AnnotationScope<'classes> {
     pub(crate) names: &'classes BTreeMap<String, AnnotationName>,
     /// For each name bound to one of those modules, the module.
     pub(crate) standard: &'classes BTreeMap<String, String>,
+    /// The `ctypes` structure classes the module binds, which annotations name (FFI-10).
+    pub(crate) structures: &'classes BTreeMap<String, crate::ctypes::CData>,
     /// The type each type parameter in scope stands for: its opaque type while a generic
     /// body is checked, and its argument while a copy is (GEN-01).
     pub(crate) parameters: &'classes BTreeMap<String, Type>,
@@ -89,6 +91,11 @@ pub(crate) enum AnnotationName {
     /// `typing.NamedTuple`, the base of a named tuple, which the dataclass expansion reads
     /// (CLS-27).
     NamedTuple,
+    /// `typing.TypedDict`, the base of a `TypedDict` class (TYP-32).
+    TypedDict,
+    /// `Required`, `NotRequired` or `ReadOnly`, which qualify a key of a `TypedDict` class
+    /// (TYP-32).
+    KeyQualifier(super::typed_dict::KeyQualifier),
     /// A name that imports bind to more than one class, whose type depends on the import
     /// that ran last (MOD-14).
     Rebound,
@@ -114,6 +121,12 @@ pub(crate) enum AnnotationName {
     /// `typing.TypeGuard` and `typing.TypeIs`, a function's result that narrows its
     /// argument (TYP-31).
     Guard(crate::guard_type::GuardKind),
+    /// `typing.Any`, a value of any type whose operations bind when the program runs
+    /// (TYP-25, ADR-0125).
+    Any,
+    /// `typing.Concatenate`, the parameters before a parameter specification in a
+    /// `Callable` (GEN-06).
+    Concatenate,
 }
 
 /// The module a name of both `typing` and `collections.abc` comes from: the class of
@@ -161,7 +174,13 @@ pub(crate) fn annotation_name(module: &str, name: &str) -> Option<AnnotationName
         ("typing", "Self") => Some(AnnotationName::SelfType),
         ("typing", "TypeGuard") => Some(AnnotationName::Guard(GuardKind::TypeGuard)),
         ("typing", "TypeIs") => Some(AnnotationName::Guard(GuardKind::TypeIs)),
+        ("typing", "Any") => Some(AnnotationName::Any),
+        ("typing", "Concatenate") => Some(AnnotationName::Concatenate),
         ("typing", "NamedTuple") => Some(AnnotationName::NamedTuple),
+        ("typing", "TypedDict") => Some(AnnotationName::TypedDict),
+        ("typing", "Required" | "NotRequired" | "ReadOnly") => {
+            super::typed_dict::KeyQualifier::named(name).map(AnnotationName::KeyQualifier)
+        }
         ("typing", "Optional") => Some(AnnotationName::Optional),
         ("typing", "Union") => Some(AnnotationName::Union),
         ("typing", "Literal") => Some(AnnotationName::Literal),
@@ -172,7 +191,7 @@ pub(crate) fn annotation_name(module: &str, name: &str) -> Option<AnnotationName
         ("typing", "Type") => Some(AnnotationName::Builtin("type")),
         ("dataclasses", "dataclass" | "field") => Some(AnnotationName::Dataclasses),
         ("abc", "ABC" | "abstractmethod") => Some(AnnotationName::AbstractClasses),
-        ("enum", "Enum" | "IntEnum" | "StrEnum" | "Flag" | "IntFlag" | "auto") => {
+        ("enum", "Enum" | "IntEnum" | "StrEnum" | "Flag" | "IntFlag" | "auto" | "unique") => {
             Some(AnnotationName::EnumClasses)
         }
         ("typing" | "collections.abc", _) => AbstractCollection::named(module, name)
@@ -228,13 +247,47 @@ pub(crate) fn standard_name(
     }
 }
 
+/// Returns the type of the objects of the `ctypes` class an annotation names: a structure
+/// class, a scalar class of `ctypes`, or `ctypes.CDLL`, any library (FFI-09); `None` for any
+/// other annotation (FFI-10).
+fn ctypes_annotation(annotation: &Expr, scope: &AnnotationScope<'_>) -> Option<Type> {
+    if let Expr::Name { id, .. } = annotation
+        && let Some(class) = scope.structures.get(id)
+    {
+        return Some(Type::CData(class.clone()));
+    }
+    // `type[S]` of a structure class names the class itself, as a class method takes it
+    // (FFI-11).
+    if let Expr::Subscript { value, index, .. } = annotation
+        && matches!(value.as_ref(), Expr::Name { id, .. } if id == "type")
+        && let Expr::Name { id, .. } = index.as_ref()
+        && let Some(class) = scope.structures.get(id)
+    {
+        return Some(Type::CDataClass(class.clone()));
+    }
+    if !matches!(annotation, Expr::Name { .. } | Expr::Attribute { .. }) {
+        return None;
+    }
+    let name = standard_module(annotation, scope)?;
+    let name = name.strip_prefix("ctypes.")?;
+    if name == "CDLL" {
+        return Some(Type::ForeignLibrary(None));
+    }
+    crate::ctypes::CType::from_name(name)
+        .map(|scalar| Type::CData(crate::ctypes::CData::Scalar(scalar)))
+}
+
 /// Returns the type a name of `typing`, `collections.abc` or `types` names, with its items
-/// for `Iterator[T]` and `Iterable[T]`, or `None` for any other annotation (TYP-15).
+/// for `Iterator[T]` and `Iterable[T]`, a `ctypes` class's objects, or `None` for any other
+/// annotation (TYP-15).
 fn standard_annotation(
     annotation: &Expr,
     scope: &AnnotationScope<'_>,
     diagnostics: &mut Diagnostics,
 ) -> Option<Type> {
+    if let Some(objects) = ctypes_annotation(annotation, scope) {
+        return Some(objects);
+    }
     Some(match annotation {
         Expr::Subscript { value, index, .. }
             if let Some(name @ (AnnotationName::Iterator(_) | AnnotationName::Iterable(_))) =
@@ -324,6 +377,11 @@ fn standard_annotation(
         {
             final_elsewhere(annotation, diagnostics)
         }
+        Expr::Subscript { value, .. }
+            if let Some(AnnotationName::KeyQualifier(qualifier)) = standard_name(value, scope) =>
+        {
+            qualifier_elsewhere(qualifier, annotation, diagnostics)
+        }
         _ if let Some(name) = standard_name(annotation, scope) => {
             bare_standard(name, annotation, scope, diagnostics)
         }
@@ -358,17 +416,11 @@ fn bare_standard(
             );
             Type::Error
         }
-        AnnotationName::NamedTuple => {
-            diagnostics.push(
-                Diagnostic::new(
-                    DiagnosticCode::error(408),
-                    annotation.span(),
-                    "`NamedTuple` is not a type in TyPy; a named tuple's class derives from it",
-                )
-                .with_rule(RuleId::CLS_27)
-                .with_help("annotate the value with the named tuple's class"),
-            );
-            Type::Error
+        AnnotationName::NamedTuple | AnnotationName::TypedDict => {
+            base_not_a_type(name, annotation, diagnostics)
+        }
+        AnnotationName::KeyQualifier(qualifier) => {
+            qualifier_elsewhere(qualifier, annotation, diagnostics)
         }
         AnnotationName::Rebound => {
             let Expr::Name { id, .. } = annotation else {
@@ -431,6 +483,13 @@ fn bare_standard(
         }
         AnnotationName::SelfType => self_annotation(annotation, scope, diagnostics),
         AnnotationName::Guard(kind) => guard_form(kind, annotation, diagnostics),
+        AnnotationName::Any => Type::Any,
+        AnnotationName::Concatenate => {
+            diagnostics.push(super::spread_annotation::misplaced_concatenate(
+                annotation.span(),
+            ));
+            Type::Error
+        }
     }
 }
 
@@ -452,9 +511,9 @@ fn guard_form(kind: GuardKind, annotation: &Expr, diagnostics: &mut Diagnostics)
     Type::Error
 }
 
-/// Returns the type `TypeGuard[T]` or `TypeIs[T]` names, or the error type, reported, for a
-/// `T` whose values no test of their class tells apart, such as `list[int]`, which TyPy
-/// gives in 0.13 (TYP-37).
+/// Returns the type `TypeGuard[T]` or `TypeIs[T]` names: `T` a type a test of the class
+/// tells apart (TYP-31), or a container whose items a test checks (TYP-37); the error type,
+/// reported, for any other `T`.
 fn guard_annotation(
     kind: GuardKind,
     index: &Expr,
@@ -465,28 +524,32 @@ fn guard_annotation(
     if target.has_error() {
         return Type::Error;
     }
-    if !crate::guard_type::tested_by_class(&target) {
+    // A container narrows by a test of the items it holds as declared, as the same object
+    // (TYP-37, ADR-0159); no test tells the values of any other such type apart.
+    if !crate::guard_type::tested_by_class(&target) && crate::body::shape_of(&target).is_none() {
         diagnostics.push(
             Diagnostic::new(
-                DiagnosticCode::error(201),
+                DiagnosticCode::error(202),
                 index.span(),
                 format!(
-                    "`{}` of {}, whose values a test of their class does not tell apart, is \
-                     planned for TyPy 0.13 (TYP-37)",
+                    "`{}` of {} cannot be checked when the program runs: no test of a value \
+                     tells whether it is one, and TyPy does not read a value as a type it is \
+                     not",
                     kind.name(),
                     target.with_article()
                 ),
             )
-            .with_rule(RuleId::TYP_37),
+            .with_rule(RuleId::TYP_37)
+            .with_help("narrow to a class, or to a list, a set or a dict of classes and of `int`, `float`, `bool`, `str` or `bytes`"),
         );
         return Type::Error;
     }
     Type::guard(kind, target)
 }
 
-/// Returns the type `Self` names: the class a method is called through, in the parameters
-/// and the result of an instance or a class method (TYP-30). Anywhere else it is E0201,
-/// planned for 0.13 (TYP-36).
+/// Returns the type `Self` names: the class a method is called through, in a method's
+/// signature and body and in an attribute's annotation (TYP-30, TYP-36). Anywhere else it
+/// names no class, E0435, as mypy refuses it.
 fn self_annotation(
     annotation: &Expr,
     scope: &AnnotationScope<'_>,
@@ -497,13 +560,13 @@ fn self_annotation(
     }
     diagnostics.push(
         Diagnostic::new(
-            DiagnosticCode::error(201),
+            DiagnosticCode::error(435),
             annotation.span(),
-            "`Self` outside the parameters and the result of an instance or a class method \
-             of a class that is neither generic nor a protocol is planned for TyPy 0.13 \
-             (TYP-36)",
+            "`Self` is the class a method is called through, so it is written in a class's \
+             methods and in the annotations of its attributes, and not here",
         )
-        .with_rule(RuleId::TYP_36),
+        .with_rule(RuleId::TYP_36)
+        .with_help("name the class, such as `Node`"),
     );
     Type::Error
 }
@@ -608,6 +671,51 @@ fn final_elsewhere(annotation: &Expr, diagnostics: &mut Diagnostics) -> Type {
     Type::Error
 }
 
+/// Returns the error for `NamedTuple` or `TypedDict` as an annotation: a class derives from
+/// it, and no value is of it (CLS-27, TYP-32).
+fn base_not_a_type(name: AnnotationName, annotation: &Expr, diagnostics: &mut Diagnostics) -> Type {
+    let diagnostic = if name == AnnotationName::NamedTuple {
+        Diagnostic::new(
+            DiagnosticCode::error(408),
+            annotation.span(),
+            "`NamedTuple` is not a type in TyPy; a named tuple's class derives from it",
+        )
+        .with_rule(RuleId::CLS_27)
+        .with_help("annotate the value with the named tuple's class")
+    } else {
+        Diagnostic::new(
+            DiagnosticCode::error(408),
+            annotation.span(),
+            "`TypedDict` is not a type; a `TypedDict` class derives from it",
+        )
+        .with_rule(RuleId::TYP_32)
+        .with_help("annotate the value with the `TypedDict` class")
+    };
+    diagnostics.push(diagnostic);
+    Type::Error
+}
+
+/// Returns the error for `Required`, `NotRequired` or `ReadOnly` anywhere but the annotation
+/// of a key of a `TypedDict` class (TYP-32).
+fn qualifier_elsewhere(
+    qualifier: super::typed_dict::KeyQualifier,
+    annotation: &Expr,
+    diagnostics: &mut Diagnostics,
+) -> Type {
+    diagnostics.push(
+        Diagnostic::new(
+            DiagnosticCode::error(408),
+            annotation.span(),
+            format!(
+                "`{}` qualifies a key of a `TypedDict` class only",
+                qualifier.name()
+            ),
+        )
+        .with_rule(RuleId::TYP_32),
+    );
+    Type::Error
+}
+
 /// Reports `ClassVar` outside the declaration of a class variable in a class body.
 fn class_var_elsewhere(annotation: &Expr, diagnostics: &mut Diagnostics) -> Type {
     diagnostics.push(
@@ -637,6 +745,60 @@ pub(crate) fn class_var_type<'tree>(
     standard: &BTreeMap<String, String>,
 ) -> Option<ClassVarAnnotation<'tree>> {
     qualified(annotation, AnnotationName::ClassVar, names, standard)
+}
+
+/// Returns `annotation` with each `typing.Self` in it written as `class`, the class an
+/// annotation of its body names, for a default the module holds after the class statement
+/// (TYP-36).
+pub(crate) fn self_as_class(
+    annotation: &Expr,
+    class: &str,
+    names: &BTreeMap<String, AnnotationName>,
+    standard: &BTreeMap<String, String>,
+) -> Expr {
+    let again = |expression: &Expr| Box::new(self_as_class(expression, class, names, standard));
+    match annotation {
+        Expr::Name { id, span } if names.get(id) == Some(&AnnotationName::SelfType) => Expr::Name {
+            id: class.to_owned(),
+            span: *span,
+        },
+        Expr::Attribute {
+            value, attribute, ..
+        } if attribute.name == "Self"
+            && matches!(value.as_ref(), Expr::Name { id, .. }
+                if standard.get(id).map(String::as_str) == Some("typing")) =>
+        {
+            Expr::Name {
+                id: class.to_owned(),
+                span: annotation.span(),
+            }
+        }
+        Expr::Subscript { value, index, span } => Expr::Subscript {
+            value: again(value),
+            index: again(index),
+            span: *span,
+        },
+        Expr::BinOp {
+            left,
+            operator,
+            right,
+            span,
+        } => Expr::BinOp {
+            left: again(left),
+            operator: *operator,
+            right: again(right),
+            span: *span,
+        },
+        Expr::Tuple { elements, span } => Expr::Tuple {
+            elements: elements.iter().map(|element| *again(element)).collect(),
+            span: *span,
+        },
+        Expr::List { elements, span } => Expr::List {
+            elements: elements.iter().map(|element| *again(element)).collect(),
+            span: *span,
+        },
+        other => other.clone(),
+    }
 }
 
 /// Returns the annotation of a name declared `Final[T]` or `Final`, or `None` for any other
@@ -673,6 +835,9 @@ fn qualified<'tree>(
         _ => false,
     };
     match annotation {
+        // A whole annotation written as a string, as `"ClassVar[Day]"` must be where the
+        // class names itself, is read as the annotation it holds (CLS-51).
+        Expr::Quoted { annotation, .. } => qualified(annotation, qualifier, names, standard),
         Expr::Subscript { value, index, .. } if is_qualifier(value) => {
             Some(ClassVarAnnotation::Typed(index))
         }
@@ -795,6 +960,7 @@ fn imported_alias_type(
         imported_aliases: &written.aliases,
         names: &written.names,
         standard: &written.standard,
+        structures: &written.structures,
         parameters: &parameters,
         copies: scope.copies,
         bound: u32::MAX,
@@ -832,11 +998,25 @@ pub(crate) fn annotation_type(
     if let Some(ty) = generic_class_annotation(annotation, scope, diagnostics) {
         return ty;
     }
+    if let Some(ty) = super::spread_annotation::misplaced_attribute(annotation, scope, diagnostics)
+    {
+        return ty;
+    }
+    if let Expr::Subscript { value, span, .. } = annotation
+        && standard_name(value, scope) == Some(AnnotationName::Concatenate)
+    {
+        diagnostics.push(super::spread_annotation::misplaced_concatenate(*span));
+        return Type::Error;
+    }
     match annotation {
         Expr::Constant {
             value: Constant::None,
             ..
         } => Type::NoneType,
+        // `*Ts` names several types, which only a list of them takes (GEN-06).
+        Expr::Starred { value, span } => {
+            super::spread_annotation::misplaced_unpacked(value, *span, scope, diagnostics)
+        }
         Expr::Name { id, span } => named_type(id, *span, scope, diagnostics),
         Expr::Attribute {
             value,
@@ -861,7 +1041,13 @@ pub(crate) fn annotation_type(
         Expr::Subscript { value, index, .. } if matches!(value.as_ref(), Expr::Name { id, .. } if id == "type") =>
         {
             let of = annotation_type(index, scope, diagnostics);
-            crate::types::TypeObjectOf::type_of(crate::types::TypeObjectOf::of(&of))
+            // `type[E]` of an exception class holds `E` or a class derived from it, as the
+            // name of the class does as a value.
+            let of = match of {
+                Type::Exception(class) => Some(crate::types::TypeObjectOf::Exception(class)),
+                other => crate::types::TypeObjectOf::of(&other),
+            };
+            crate::types::TypeObjectOf::type_of(of)
         }
         Expr::Subscript { value, index, .. } if matches!(value.as_ref(), Expr::Name { id, .. } if id == "list") => {
             Type::List(Box::new(annotation_type(index, scope, diagnostics)))
@@ -955,6 +1141,10 @@ fn named_type(
     diagnostics: &mut Diagnostics,
 ) -> Type {
     if let Some(parameter) = scope.parameters.get(id) {
+        if let Some(misplaced) = super::spread_annotation::bare(id, parameter, span) {
+            diagnostics.push(misplaced);
+            return Type::Error;
+        }
         return parameter.clone();
     }
     if let Some(class) = scope.classes.get(id) {
@@ -992,7 +1182,6 @@ fn named_type(
         "slice" => Type::Slice,
         // A value of any type, narrowed before use, as Java holds `Object` (TYP-23, ADR-0090).
         "object" => Type::Object,
-        "Any" => planned_open_type(id, span, diagnostics),
         "tuple" => {
             diagnostics.push(
                 Diagnostic::new(
@@ -1155,32 +1344,7 @@ fn tuple_annotation(
         );
         return Type::Error;
     }
-    Type::Tuple(
-        items
-            .into_iter()
-            .map(|item| annotation_type(item, scope, diagnostics))
-            .collect(),
-    )
-}
-
-/// Returns the error type after reporting `Any` as a type, which a later release gives, bound
-/// when the program runs (ADR-0094).
-fn planned_open_type(
-    id: &str,
-    span: typy_diagnostics::Span,
-    diagnostics: &mut Diagnostics,
-) -> Type {
-    let (release, rule) = ("0.13", RuleId::TYP_25);
-    diagnostics.push(
-        Diagnostic::new(
-            DiagnosticCode::error(201),
-            span,
-            format!("`{id}` as a type is planned for TyPy {release} ({rule})"),
-        )
-        .with_rule(rule)
-        .with_help("annotate the value with its type, or a union of its types"),
-    );
-    Type::Error
+    Type::Tuple(super::spread_annotation::items(&items, scope, diagnostics))
 }
 
 /// Returns the error type after reporting a name of `dataclasses` or `typing.cast` used as a

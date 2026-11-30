@@ -119,12 +119,14 @@ print(list(n for n in values), last)
 ## E0202: feature TyPy cannot compile with CPython's meaning
 
 The program uses valid Python that TyPy refuses because it cannot give it
-CPython's meaning (STD-04), such as a class defined inside a function, a
-builtin TyPy does not provide, a variable that is both a nested function
-and assigned, or an `except ... as name` clause whose name another
-function shares, which the clause would delete. Restructure the code:
-pass values as arguments and return them, define classes at the top of
-the module, and give the exception a variable of its own.
+CPython's meaning (STD-04), such as `eval` of text built when the program
+runs, a builtin TyPy does not provide, a variable that is both a nested
+function and assigned, or an `except ... as name` clause whose name
+another function shares, which the clause would delete, or a module of
+the program named like a standard module some CPython builds build in,
+such as `math.py` (MOD-18). Restructure the code: pass values as
+arguments and return them, give the exception a variable of its own, and
+rename the module.
 
 This program gives E0202:
 
@@ -177,15 +179,17 @@ print(double(2))
 
 ## E0204: function without a return annotation
 
-A function defined at module level or an instance method without a
-return annotation returns what its `return` statements give (TYP-26).
-Every other function needs the annotation (TYP-01): a static or class
-method, a special method such as `__len__`, a property, a method that
-overrides another or that another overrides, a method of a generic class
-or of a protocol, a nested function, a generator, a function that calls
-itself, directly or through others, and a function a library exports
-(ADR-0109). A nested function's result is inferred from 0.13 on (TYP-33).
-Write `-> None` when it returns nothing. `__init__` may leave it out.
+A function defined at module level, an instance method or a nested
+function without a return annotation returns what its `return`
+statements give (TYP-26, TYP-33). Every other function needs the
+annotation (TYP-01): a static or class method, a special method such as
+`__len__`, a property, a method that overrides another or that another
+overrides, a method of a generic class or of a protocol, a generator, a
+function that calls itself, directly or through others, and a function a
+library exports (ADR-0109). A nested function needs it too when it has
+type parameters of its own, or reads a variable the function around it
+assigns only after the `def`. Write `-> None` when it returns nothing.
+`__init__` may leave it out.
 
 This program gives E0204, since the function calls itself:
 
@@ -311,7 +315,10 @@ print(cube(2))
 ## E0303: `and` or `or` with operands of different types
 
 `and` and `or` return one of their operands, which must have one type
-(EXP-09). Make both operands the same type, or use an `if` statement.
+where the result is a value (EXP-09). In a condition, such as the test
+of an `if` or a `while`, or under `not`, the operands may differ, since
+only their truth is read. Make both operands the same type, or use an
+`if` statement.
 
 This program gives E0303:
 
@@ -360,8 +367,10 @@ show([1])
 
 ## E0305: conditional expression with branches of different types
 
-`x if c else y` gives one of two values, which must have one type
-(EXP-11). Make both branches the same type.
+`x if c else y` gives one of two values, which must have one type, unless
+the place the value goes declares a union that holds both, such as
+`int | str` (EXP-11). Make both branches the same type, or declare the
+union.
 
 This program gives E0305:
 
@@ -377,6 +386,15 @@ This one is correct:
 ```python
 count = 2
 print("many" if count > 1 else str(count))
+```
+
+So is this one, whose variable declares the union:
+
+<!-- typy-expect: accepted -->
+```python
+count = 2
+shown: str | int = "many" if count > 1 else count
+print(shown)
 ```
 
 ## E0306: variable read before it is assigned on every path
@@ -1171,6 +1189,19 @@ Importing a name the module defines is correct:
 from shapes import area
 ```
 
+A name, a method or a parameter a later Python adds to a module of the
+standard library is E0425 under an earlier Python floor, since CPython
+of that version has none (LIB-05, LIB-32). The message names the version
+that adds it. Set `python-floor` to that version in `typy.toml`, or keep
+to what the floor has. Under the default floor 3.12, this gives E0425,
+since Python 3.14 adds `heapq.heapify_max`:
+
+```text
+import heapq
+
+heapq.heapify_max(tasks)
+```
+
 ## E0426: import inside `__init__` of a module that imports this one
 
 TyPy checks each module after the modules it imports at module level, and
@@ -1325,7 +1356,10 @@ read that way:
 - `argtypes` assigned something other than a list or tuple of `ctypes`
   types, `restype` something other than a `ctypes` type or `None`, or
   either assigned twice;
-- a `ctypes` type TyPy does not compile, such as `c_char`;
+- a `ctypes` type TyPy does not compile, such as `c_longdouble`;
+- an array length in a declaration that is not known when the program is
+  compiled: write an integer literal, or a name declared `Final` at
+  module level before it;
 - a function called without both its `argtypes` and its `restype`, or
   called at module level before them.
 
@@ -1532,6 +1566,39 @@ class Square(Shape):
 print(Square().area())
 ```
 
+## E0435: `Self` outside a class
+
+`typing.Self` is the class a method is called through. It is written in
+a class's methods, a static method among them, and in the annotations of
+the class's attributes (TYP-36). Outside a class it names no class, and
+mypy refuses it too. Name the class instead.
+
+This program gives E0435:
+
+<!-- typy-expect: rejected E0435 at 4:23 -->
+```python
+from typing import Self
+
+
+def first(nodes: list[Self]) -> None:
+    print(len(nodes))
+```
+
+This one is correct:
+
+<!-- typy-expect: accepted -->
+```python
+class Node:
+    pass
+
+
+def first(nodes: list[Node]) -> None:
+    print(len(nodes))
+
+
+first([Node()])
+```
+
 ## E0701: C toolchain program not found
 
 TyPy links programs with the system C toolchain, which is not installed
@@ -1556,6 +1623,18 @@ LIBRARY_PATH=$PWD/lib typy build app.py
 The runtime library TyPy links into programs is not beside the `typy`
 command, or comes from another version. Unpack the release archive again
 and run its own `bin/typy`.
+
+## E0704: C preprocessor refused a header
+
+`typy bind` runs the C preprocessor, `cc -E`, over the headers it binds
+(FFI-07). The preprocessor stopped, most often at an `#include` it cannot
+find. The help shows the command it ran and what it wrote. Give the
+directory of the headers the header includes with `-I`, and the macros its
+build defines with `--define`:
+
+```sh
+typy bind include/shapes.h -I include --define SHAPES_API= -o shapes.py
+```
 
 ## E9001: internal compiler error
 
@@ -1676,4 +1755,18 @@ This one is correct:
 ```python
 count = 0
 assert count == 0, "count starts at zero"
+```
+
+## W0701: declaration of a C header with no `ctypes` form, left out of the module
+
+`typy bind` writes no `ctypes` declaration for a declaration of the header
+that has none TyPy compiles, and names why (FFI-07): a function of a
+variable number of arguments, a variable, `long double`, a union passed by
+value, a packed structure, a macro that takes parameters or stands for no
+constant, or a name that is a Python keyword. The rest of the module is
+written. Declare the function yourself in a module of your own, or leave
+the warning out with `-A W0701`:
+
+```sh
+typy bind shapes.h -A W0701 -o shapes.py
 ```

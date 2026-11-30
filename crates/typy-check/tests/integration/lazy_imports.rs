@@ -196,7 +196,7 @@ fn lazy_imports_outside_module_level_are_rejected() {
     let cases: &[(&str, &[&str])] = &[
         ("def f() -> None:\n    lazy import tools\n", &["E0103"]),
         // A class body holds only methods and its docstring in TyPy.
-        ("class C:\n    lazy import tools\n", &["E0202"]),
+        ("class C:\n    lazy import tools\n", &["E0201"]),
         (
             "try:\n    lazy import tools\nexcept ImportError:\n    pass\n",
             &["E0103"],

@@ -24,7 +24,11 @@ impl FunctionLowerer<'_> {
         let join = self.builder.create_block();
         let gives = ty != TyirType::Unit;
         let result = gives.then(|| self.builder.add_block_parameter(join, ty));
-        let last = each.arms.len() - 1;
+        // With what runs when no arm's test holds, every arm is tested (TYP-25).
+        let last = match &each.otherwise {
+            Some(_) => each.arms.len(),
+            None => each.arms.len() - 1,
+        };
         for (position, (class, body)) in each.arms.iter().enumerate() {
             if position < last {
                 let found = self.member_found(value, class, span);
@@ -41,6 +45,9 @@ impl FunctionLowerer<'_> {
             } else {
                 self.member_arm(body, join, gives, span);
             }
+        }
+        if let Some(otherwise) = &each.otherwise {
+            self.member_arm(otherwise, join, gives, span);
         }
         let result = self.joined(join, result, ty, span);
         self.release(value, span);
@@ -69,6 +76,11 @@ impl FunctionLowerer<'_> {
                 let class = self.type_object(class, span);
                 self.identical(own, class, span)
             }
+            // A class held as `object` or `Any` is its class's type object (CLS-39).
+            typy_check::MemberTest::Identical(class) => {
+                let class = self.type_object(class, span);
+                self.identical(Self::borrowed(value.value, value.ty), class, span)
+            }
             typy_check::MemberTest::Kind(kind) => {
                 let id = match kind {
                     typy_check::RuntimeKind::Iterator => typy_tyir::TypeId::ITERATOR,
@@ -83,6 +95,20 @@ impl FunctionLowerer<'_> {
                 let id = self.constant(Constant::Int(id.0.to_string()), span);
                 self.call_runtime(RuntimeFunction::ObjectHasTypeId, vec![object, id], span)
                     .value
+            }
+            // A container holding its items as declared (TYP-37, ADR-0159).
+            typy_check::MemberTest::Container { shape, classes } => {
+                let shape = self.string(shape, span);
+                let classes = self.expression(classes);
+                let found = self
+                    .call_runtime(
+                        RuntimeFunction::ContainerIs,
+                        vec![object, shape, classes.value],
+                        span,
+                    )
+                    .value;
+                self.release(classes, span);
+                found
             }
         }
     }

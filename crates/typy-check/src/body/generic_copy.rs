@@ -33,6 +33,17 @@ pub(crate) struct GenericCopy {
     pub(crate) depth: usize,
     /// For a copy of a method of a generic class, the class copy it belongs to (ADR-0028).
     pub(crate) class: Option<crate::typed::ClassId>,
+    /// For a copy of an implementation that the calls one overload takes run, its signature
+    /// with the overload's parameter types (TYP-35).
+    pub(crate) narrowed: Option<FunctionSignature>,
+}
+
+impl GenericCopy {
+    /// Returns true when it is the copy of `generic` for `arguments` that any call may run,
+    /// rather than one made for an overload's calls.
+    pub(crate) fn is_plain(&self, generic: FunctionId, arguments: &[Type]) -> bool {
+        self.generic == generic && self.arguments == arguments && self.narrowed.is_none()
+    }
 }
 
 /// What asking for a copy gives.
@@ -85,15 +96,52 @@ impl Program {
         arguments: Vec<Type>,
         class: Option<crate::typed::ClassId>,
     ) -> Requested {
+        self.requested((generic, arguments), class, None)
+    }
+
+    /// Returns the copy of the implementation `generic` for `arguments` that the calls one
+    /// overload takes run, whose parameters have the overload's types, `narrowed`: a test of
+    /// a parameter that those types decide rules code out, which is then neither checked nor
+    /// compiled (TYP-35, ADR-0138).
+    pub(crate) fn request_overload_copy(
+        &mut self,
+        generic: FunctionId,
+        arguments: Vec<Type>,
+        narrowed: FunctionSignature,
+    ) -> Requested {
+        self.requested((generic, arguments), None, Some(narrowed))
+    }
+
+    fn requested(
+        &mut self,
+        (generic, arguments): (FunctionId, Vec<Type>),
+        class: Option<crate::typed::ClassId>,
+        narrowed: Option<FunctionSignature>,
+    ) -> Requested {
         let known = self
-            .generics
-            .copies
-            .iter()
-            .any(|copy| copy.generic == generic && copy.arguments == arguments);
+            .known_copy(generic, &arguments, narrowed.as_ref())
+            .is_some();
         if !known && self.generics.depth >= MOST_NESTED_COPIES {
             return Requested::TooDeep;
         }
-        Requested::Copy(self.made_copy(generic, arguments, class))
+        Requested::Copy(self.made((generic, arguments), class, narrowed))
+    }
+
+    fn known_copy(
+        &self,
+        generic: FunctionId,
+        arguments: &[Type],
+        narrowed: Option<&FunctionSignature>,
+    ) -> Option<FunctionId> {
+        self.generics
+            .copies
+            .iter()
+            .find(|copy| {
+                copy.generic == generic
+                    && copy.arguments == arguments
+                    && copy.narrowed.as_ref() == narrowed
+            })
+            .map(|copy| copy.copy)
     }
 
     /// Returns the copy of `generic` for `arguments`, making it when it is new; a copy of a
@@ -104,18 +152,26 @@ impl Program {
         arguments: Vec<Type>,
         class: Option<crate::typed::ClassId>,
     ) -> FunctionId {
-        if let Some(known) = self
-            .generics
-            .copies
-            .iter()
-            .find(|copy| copy.generic == generic && copy.arguments == arguments)
-        {
-            return known.copy;
+        self.made((generic, arguments), class, None)
+    }
+
+    fn made(
+        &mut self,
+        (generic, arguments): (FunctionId, Vec<Type>),
+        class: Option<crate::typed::ClassId>,
+        narrowed: Option<FunctionSignature>,
+    ) -> FunctionId {
+        if let Some(known) = self.known_copy(generic, &arguments, narrowed.as_ref()) {
+            return known;
         }
         let copy = self.next_function();
-        let signature = self.instantiated(generic, &arguments);
+        let (signature, spread) =
+            crate::callable_signature::expanded(self.substituted_signature(generic, &arguments));
+        if let Some(spread) = spread {
+            self.spreads.insert(copy, spread);
+        }
         self.functions.push(None);
-        self.signatures.push(signature);
+        self.signatures.push(narrowed.clone().unwrap_or(signature));
         self.generics.pending.push(self.generics.copies.len());
         self.generics.copies.push(GenericCopy {
             generic,
@@ -123,16 +179,27 @@ impl Program {
             copy,
             depth: self.generics.depth + 1,
             class,
+            narrowed,
         });
+        // A copy takes the parameters a later Python adds as its generic does (LIB-32).
+        if let Some(added) = self.added_parameters.get(&generic).cloned() {
+            self.added_parameters.insert(copy, added);
+        }
         copy
     }
 
-    /// Returns the signature of `generic` with each type parameter replaced by its argument.
+    /// Returns the signature of `generic` with each type parameter replaced by its argument,
+    /// and `*Ts` and `P` spelled out as parameters (GEN-06).
     pub(crate) fn instantiated(
         &self,
         generic: FunctionId,
         arguments: &[Type],
     ) -> FunctionSignature {
+        crate::callable_signature::expanded(self.substituted_signature(generic, arguments)).0
+    }
+
+    /// Returns the signature of `generic` with each type parameter replaced by its argument.
+    fn substituted_signature(&self, generic: FunctionId, arguments: &[Type]) -> FunctionSignature {
         let signature = &self.signatures[generic.0 as usize];
         let parameters = self
             .generics

@@ -30,6 +30,15 @@ impl Type {
                 other => flat.push(other),
             }
         }
+        // Two libraries are any library, one object either way (FFI-09).
+        let libraries = flat
+            .iter()
+            .filter(|member| matches!(member, Self::ForeignLibrary(_)))
+            .count();
+        if libraries > 1 {
+            flat.retain(|member| !matches!(member, Self::ForeignLibrary(_)));
+            flat.push(Self::ForeignLibrary(None));
+        }
         let mut kept: Vec<Self> = Vec::new();
         for (position, member) in flat.iter().enumerate() {
             // A member is dropped for a wider one, or for an equal one written before it.
@@ -126,6 +135,7 @@ impl Type {
                 | Self::TypeObject(_)
                 | Self::Union(_)
                 | Self::Object
+                | Self::Any
         )
     }
 

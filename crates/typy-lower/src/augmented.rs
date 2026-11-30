@@ -77,6 +77,9 @@ impl FunctionLowerer<'_> {
             AssignTarget::Converted { .. } => {
                 unreachable!("an augmented assignment computes the item's own type")
             }
+            AssignTarget::Dispatched { .. } => {
+                unreachable!("the checker gives an augmented attribute of `Any` to its assignment")
+            }
             AssignTarget::Property { .. } => {
                 unreachable!("the checker gives an augmented property to its setter")
             }

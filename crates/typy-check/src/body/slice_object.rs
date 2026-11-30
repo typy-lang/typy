@@ -15,38 +15,49 @@ use crate::types::Type;
 const BOUNDS: [&str; 3] = ["start", "stop", "step"];
 
 impl BodyChecker<'_> {
-    /// Returns `slice.start`, `slice.stop` or `slice.step`, each an `int` or `None`.
+    /// Returns `start`, `stop` or `step` of a slice, each an `int` or `None`, or of a range,
+    /// each an `int` (LIB-40).
     pub(super) fn slice_attribute(
         &mut self,
         slice: TypedExpr,
         attribute: &Identifier,
         span: Span,
     ) -> TypedExpr {
+        let (kind, rule) = if slice.ty == Type::Range {
+            ("range", RuleId::LIB_40)
+        } else {
+            ("slice", RuleId::CLS_23)
+        };
         let Some(part) = BOUNDS.iter().position(|bound| *bound == attribute.name) else {
             return self.error(
                 Diagnostic::new(
                     DiagnosticCode::error(412),
                     attribute.span,
                     format!(
-                        "a slice has no attribute `{}`; it has `start`, `stop` and `step`",
+                        "a {kind} has no attribute `{}`; it has `start`, `stop` and `step`",
                         attribute.name
                     ),
                 )
-                .with_rule(RuleId::CLS_23),
+                .with_rule(rule),
                 span,
             );
         };
         Self::bound_of(slice, part, span)
     }
 
-    /// Returns the bound at `part` of `slice`.
+    /// Returns the bound at `part` of `slice`, a slice or a range.
     fn bound_of(slice: TypedExpr, part: usize, span: Span) -> TypedExpr {
+        let ty = if slice.ty == Type::Range {
+            Type::Int
+        } else {
+            Type::optional(Type::Int)
+        };
         Self::typed(
             TypedExprKind::SliceBound {
                 slice: Box::new(slice),
                 part: u8::try_from(part).unwrap_or(0),
             },
-            Type::optional(Type::Int),
+            ty,
             span,
         )
     }
@@ -70,8 +81,7 @@ impl BodyChecker<'_> {
                 Some(bound) => self.expression(bound),
                 None => none(self),
             };
-            self.expect(&value, Type::optional(Type::Int), "a slice bound");
-            values.push(value);
+            values.push(self.slice_bound(value));
         }
         Self::typed(
             TypedExprKind::Builtin {

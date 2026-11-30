@@ -14,6 +14,7 @@ fn key(request: &BuildRequest, files: &[(String, String)], compiler: &[u8]) -> S
     )
 }
 use typy_build::{BuildMode, BuildRequest};
+use typy_codegen::DebugInfo;
 
 /// Returns the levels that deny the warnings `selector` names.
 fn denied(selector: WarningSelector) -> WarningLevels {
@@ -54,6 +55,28 @@ fn the_key_changes_with_each_input() {
             b"build",
         ),
         key(&BuildRequest::new("other.py").unwrap(), &program, b"build"),
+        key(
+            &request.clone().with_inline_runtime(true),
+            &program,
+            b"build",
+        ),
+        key(
+            &request.clone().with_debug_info(DebugInfo::LineTables),
+            &program,
+            b"build",
+        ),
+        key(
+            &request.clone().with_debug_info(DebugInfo::Full),
+            &program,
+            b"build",
+        ),
+        key(
+            &request
+                .clone()
+                .with_sanitizer(Some(typy_build::Sanitizer::Address)),
+            &program,
+            b"build",
+        ),
         super::key(
             &request,
             &program,

@@ -47,6 +47,7 @@ impl BodyChecker<'_> {
                 ty: item.clone(),
                 span: generator.iter.span(),
             };
+            self.declare_self_item(&generator.target, &generator.iter);
             let target = self.assign_target(&generator.target, item, &binding);
             // Each condition, and what comes after it, is read only where those before held.
             let conditions = generator
@@ -54,7 +55,8 @@ impl BodyChecker<'_> {
                 .iter()
                 .map(|condition| {
                     let condition = self.truth_test(condition);
-                    self.add_facts(super::flow::test_facts(&condition).0);
+                    let facts = self.test_facts(&condition).0;
+                    self.add_facts(facts);
                     condition
                 })
                 .collect();

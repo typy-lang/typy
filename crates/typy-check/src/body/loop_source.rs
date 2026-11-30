@@ -167,8 +167,7 @@ impl BodyChecker<'_> {
         let start = match arguments.get(1).or(keyword) {
             Some(start) => {
                 let start = self.expression(start);
-                self.expect(&start, Type::Int, "the start of `enumerate`");
-                start
+                self.expected(start, &Type::Int, "the start of `enumerate`")
             }
             None => TypedExpr {
                 kind: TypedExprKind::Constant(TypedConstant::Int("0".to_owned())),
@@ -190,8 +189,7 @@ impl BodyChecker<'_> {
             .collect();
         let strict = strict.map(|strict| {
             let strict = self.expression(strict);
-            self.expect(&strict, Type::Bool, "`strict`");
-            strict
+            self.expected(strict, &Type::Bool, "`strict`")
         });
         LoopSource::Zip { sources, strict }
     }
@@ -207,6 +205,16 @@ impl BodyChecker<'_> {
             return self.range(range_arguments, range_keywords, true, span);
         }
         let sequence = self.sequence(&arguments[0]);
+        // An `Any` value is reversed as the type it holds reverses itself when the program
+        // runs (TYP-25).
+        let sequence = match sequence.kind {
+            TypedExprKind::AnyIterator(value) => return Self::any_reversed(*value, span),
+            kind => TypedExpr {
+                kind,
+                ty: sequence.ty,
+                span: sequence.span,
+            },
+        };
         // A value of an abstract collection, held as one of several built-in types, is read
         // from its last item by the runtime's reversed iterator of the member it holds
         // (LIB-20).
@@ -277,8 +285,34 @@ impl BodyChecker<'_> {
                 span,
             ));
         }
+        if sequence.ty.class_id().is_some() {
+            return self.reversed_instance(&sequence, span);
+        }
         self.iterated_item(&sequence, "`reversed`");
         LoopSource::Reversed(sequence)
+    }
+
+    /// Refuses `reversed` of a class instance: CPython reverses one through its class's
+    /// `__reversed__`, which is planned, so `reversed` of a `deque`, which can be iterated
+    /// front first, waits for it too (CLS-57).
+    fn reversed_instance(&mut self, sequence: &TypedExpr, span: Span) -> LoopSource {
+        self.diagnostics.push(
+            Diagnostic::new(
+                DiagnosticCode::error(201),
+                sequence.span,
+                format!(
+                    "`reversed` of {}, which calls its class's `__reversed__`, is planned for \
+                     TyPy 1.0 (CLS-57)",
+                    sequence.ty.with_article()
+                ),
+            )
+            .with_rule(RuleId::CLS_57),
+        );
+        LoopSource::Reversed(Self::typed(
+            TypedExprKind::Constant(TypedConstant::None),
+            Type::Error,
+            span,
+        ))
     }
 
     /// Checks `range(stop)`, `range(start, stop)` or `range(start, stop, step)`, each an `int`,
@@ -310,6 +344,10 @@ impl BodyChecker<'_> {
             .map(|argument| {
                 let value = self.expression(argument);
                 let value = self.enum_value(value);
+                // An `Any` bound is read through `__index__` when the program runs (TYP-25).
+                if value.ty == Type::Any {
+                    return self.any_index(value, "range");
+                }
                 self.expect(&value, Type::Int, "an argument of `range`");
                 value
             })
@@ -337,9 +375,9 @@ impl BodyChecker<'_> {
             ));
         }
         LoopSource::Range {
-            start: first,
-            stop: end,
-            step: increment,
+            start: Box::new(first),
+            stop: Box::new(end),
+            step: Box::new(increment),
             reversed,
         }
     }
@@ -360,14 +398,27 @@ impl BodyChecker<'_> {
         // A loop over an enum class reads the list of its members (CLS-44), and one over a
         // `frozendict` the dict it holds, which gives the same keys in the same order
         // (DAT-18).
-        let value = self.tuple_expression(expression);
+        let value = Self::checked_for_iteration(self.tuple_expression(expression));
         let value = self.frozendict_items(value);
         Self::sequence_of(self.enum_members(value))
     }
 
     /// Returns the checked `value` as the sequence a loop reads, as `sequence` does.
     pub(super) fn sequence_of(value: TypedExpr) -> TypedExpr {
-        let value = Self::as_iterator(value);
+        // An instance of a class derived from `dict` or `list` is gone over as it (CLS-48).
+        let value = Self::built_in_view(value);
+        // An `Any` value is gone over through an iterator that gives each item as an object
+        // (TYP-25).
+        if value.ty == Type::Any {
+            let span = value.span;
+            return Self::typed(
+                TypedExprKind::AnyIterator(Box::new(value)),
+                Type::Iterator(Box::new(Type::Any)),
+                span,
+            );
+        }
+        // A narrowed attribute a call reset to `None` raises CPython's error (TYP-38).
+        let value = Self::as_iterator(Self::checked_for_iteration(value));
         // A union of built-in iterables of one item type, such as a `Sequence[int]`, is gone
         // over through the runtime's iterator of the member it holds (LIB-20, ADR-0086).
         if let Type::Union(members) = &value.ty

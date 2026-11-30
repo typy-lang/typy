@@ -9,7 +9,7 @@ mod part;
 mod report;
 mod text;
 mod traceback;
-mod variadic;
+pub(crate) mod variadic;
 
 use crate::allocator::{allocate, free};
 use crate::header::{EXCEPTION_TYPE_ID, ObjectHeader};
@@ -27,7 +27,7 @@ pub use kind::ExceptionKind;
         reason = "only `main` reports uncaught exceptions, and tests have no `main`"
     )
 )]
-pub(crate) use report::{report_ignored, report_uncaught};
+pub(crate) use report::{report_callback, report_ignored, report_uncaught};
 pub(crate) use text::{ExitCode, exit_code, typy_rt_exception_str};
 use traceback::Traceback;
 
@@ -192,6 +192,57 @@ pub unsafe extern "C" fn typy_rt_exception_new(
         arguments_type,
         owned,
     )
+}
+
+/// Returns a new exception of the class of `exception`, not yet raised, with its message and a
+/// copy of its arguments, each holding a reference of its own, and every attribute of the class
+/// zero, as `copy` makes it before it copies the attributes (LIB-33, ADR-0152). Arguments a
+/// call with `*` gave have their layout after them in their block, which the copy repeats.
+///
+/// # Safety
+///
+/// `exception` points to a live exception.
+pub(crate) unsafe fn copied(exception: *const ExceptionObject) -> *mut ExceptionObject {
+    // SAFETY: the caller's guarantee; a layout lies after its arguments only when the two
+    // share one block, which `typy_rt_exception_from_list` made.
+    unsafe {
+        let source = &*exception;
+        if !source.message.is_null() {
+            typy_rt_increment(source.message.cast());
+        }
+        let (layout, arguments) = if source.arguments.is_null() {
+            (source.arguments_type, core::ptr::null_mut())
+        } else {
+            let size = usize::try_from((*source.arguments_type).size).unwrap_or(0);
+            let shared = core::ptr::eq(
+                source.arguments_type.cast::<u8>(),
+                source.arguments.add(size),
+            );
+            let length = usize::try_from((*source.arguments_type).length).unwrap_or(0);
+            let block_size = if shared {
+                size + core::mem::size_of::<TupleType>()
+                    + length * core::mem::size_of::<crate::tuple::Field>()
+            } else {
+                size
+            };
+            let block = allocate(block_size);
+            core::ptr::copy_nonoverlapping(source.arguments, block, block_size);
+            let layout = if shared {
+                #[allow(
+                    clippy::cast_ptr_alignment,
+                    reason = "the values take a multiple of eight bytes of a block malloc aligned"
+                )]
+                let layout = block.add(size).cast::<TupleType>();
+                (*layout).fields = layout.add(1).cast::<crate::tuple::Field>();
+                layout.cast_const()
+            } else {
+                source.arguments_type
+            };
+            crate::tuple::retain(layout, block.expose_provenance() as u64);
+            (layout, block)
+        };
+        new(source.class(), source.message, layout, arguments)
+    }
 }
 
 /// Gives an exception the runtime raised the arguments its `repr` shows, as eight-byte words
@@ -485,6 +536,14 @@ pub unsafe extern "C" fn typy_rt_exception_keep(exception: *mut ExceptionObject,
     }
     let object =
         core::ptr::with_exposed_provenance_mut::<ObjectHeader>(usize::try_from(value).unwrap_or(0));
+    // A variable that holds the exception itself, as `raise error` of a local does, is not
+    // kept: the traceback is the exception's own, so it would hold the exception forever,
+    // where CPython's collector frees the cycle. The raise holds the exception meanwhile.
+    if object == exception.cast() {
+        // SAFETY: the caller gave up a reference to the live exception.
+        unsafe { crate::refcount::typy_rt_decrement(object) };
+        return;
+    }
     // SAFETY: the caller's guarantee.
     unsafe { (*exception).traceback.keep(object) };
 }

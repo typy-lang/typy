@@ -128,9 +128,9 @@ impl BodyChecker<'_> {
         kind: OperatorKind,
         span: Span,
     ) -> Option<TypedExpr> {
-        let forward = self.operator_method(&left.ty, name, &right.ty);
+        let forward = self.operator_method(&left.ty, name, &right.ty, span);
         let mut left_reflected = None;
-        let mut backward = self.operator_method(&right.ty, reflected, &left.ty);
+        let mut backward = self.operator_method(&right.ty, reflected, &left.ty, span);
         // A class derived from the right operand's may define the reflected method its own
         // class lacks, which CPython calls for an object of that class (CLS-07).
         let reported = self.diagnostics.len();
@@ -147,38 +147,25 @@ impl BodyChecker<'_> {
         if let (Type::Instance(left_class), Type::Instance(_)) = (&left.ty, &right.ty) {
             // Which runs is the runtime's to decide, from the objects' classes, which may
             // derive from the static ones.
-            left_reflected = self.program.method(left_class.id, reflected);
+            // The right object's class may derive from the left's, whose reflected method
+            // then takes the left operand.
+            left_reflected = self
+                .program
+                .method(left_class.id, reflected)
+                .and_then(|method| {
+                    self.special_target(left_class.id, method, std::slice::from_ref(&left.ty), span)
+                })
+                .map(|(method, _)| method);
         } else {
             // The left operand is not an instance, so only the reflected method applies.
             backward = backward.filter(|_| forward.is_none());
         }
-        let returns = |method: FunctionId| {
-            self.program.signatures[method.0 as usize]
-                .returns
-                .implemented()
-        };
-        let ty = match (forward, backward) {
-            (Some(forward), Some(backward)) => {
-                let ty = returns(forward);
-                // The reflected method's result is the operator's too when it may run (CLS-22).
-                let methods = (forward, backward);
-                if self.reflected_may_run(methods, (reflected, left_reflected), left, right) {
-                    Type::union(vec![ty, returns(backward)])
-                } else {
-                    ty
-                }
-            }
-            (Some(method), None) | (None, Some(method)) => returns(method),
-            (None, None) => Type::union(below.iter().map(|(_, method)| returns(*method)).collect()),
-        };
-        // Each method a derived class defines may give the operator's value.
-        let ty = if forward.is_some() && !below.is_empty() {
-            let mut members = vec![ty];
-            members.extend(below.iter().map(|(_, method)| returns(*method)));
-            Type::union(members)
-        } else {
-            ty
-        };
+        let methods = (forward, backward, below.as_slice());
+        let names = (reflected, left_reflected);
+        let held = self.operator_result(methods, names, (left, right), false);
+        // A special method with overloads gives the result of the one the other operand fits,
+        // read through a test of the value (TYP-35).
+        let narrowed = self.operator_result(methods, names, (left, right), true);
         Some(Self::typed(
             TypedExprKind::OperatorCall(Box::new(OperatorCall {
                 left: left.clone(),
@@ -191,9 +178,67 @@ impl BodyChecker<'_> {
                 reflected_below: below,
                 kind,
             })),
-            ty,
+            held.clone(),
             span,
         ))
+        .map(|call| {
+            if narrowed == held {
+                call
+            } else {
+                Self::overload_result(call, &narrowed)
+            }
+        })
+    }
+
+    /// Returns the type of an operator's value: the result of the method that runs, or of
+    /// each that may; with `narrowed`, the result of the overload each takes the other
+    /// operand by (TYP-35).
+    fn operator_result(
+        &self,
+        (forward, backward, below): (
+            Option<FunctionId>,
+            Option<FunctionId>,
+            &[(crate::typed::ClassId, FunctionId)],
+        ),
+        (reflected, left_reflected): (&str, Option<FunctionId>),
+        (left, right): (&TypedExpr, &TypedExpr),
+        narrowed: bool,
+    ) -> Type {
+        let returns = |method: FunctionId, other: &Type| {
+            narrowed
+                .then(|| self.special_overload_result(method, std::slice::from_ref(other)))
+                .flatten()
+                .unwrap_or_else(|| self.program.signatures[method.0 as usize].returns.clone())
+                .implemented()
+        };
+        let ty = match (forward, backward) {
+            (Some(forward), Some(backward)) => {
+                let ty = returns(forward, &right.ty);
+                // The reflected method's result is the operator's too when it may run (CLS-22).
+                let methods = (forward, backward);
+                if self.reflected_may_run(methods, (reflected, left_reflected), left, right) {
+                    Type::union(vec![ty, returns(backward, &left.ty)])
+                } else {
+                    ty
+                }
+            }
+            (Some(method), None) => returns(method, &right.ty),
+            (None, Some(method)) => returns(method, &left.ty),
+            (None, None) => Type::union(
+                below
+                    .iter()
+                    .map(|(_, method)| returns(*method, &left.ty))
+                    .collect(),
+            ),
+        };
+        // Each method a derived class defines may give the operator's value.
+        if forward.is_some() && !below.is_empty() {
+            let mut members = vec![ty];
+            members.extend(below.iter().map(|(_, method)| returns(*method, &left.ty)));
+            Type::union(members)
+        } else {
+            ty
+        }
     }
 
     /// Returns the classes derived from `class`, which has no method `reflected`, that define
@@ -225,10 +270,12 @@ impl BodyChecker<'_> {
             .collect();
         let mut below = Vec::new();
         for (other, method, other_name) in definers {
-            let takes = self.program.signatures[method.0 as usize]
-                .parameters
-                .get(1)
+            let target = self.special_target(other, method, std::slice::from_ref(left), span);
+            let takes = target
+                .as_ref()
+                .and_then(|(_, signature)| signature.parameters.get(1))
                 .map(|parameter| parameter.ty.clone());
+            let method = target.map_or(method, |(method, _)| method);
             if takes
                 .as_ref()
                 .is_some_and(|takes| left.is_assignable_to(takes))
@@ -290,23 +337,28 @@ impl BodyChecker<'_> {
     /// Returns the comparison method `name` of the class of an instance of type `ty`, when
     /// its class defines or inherits one that takes a value of type `other`.
     pub(super) fn operator_method(
-        &self,
+        &mut self,
         ty: &Type,
         name: &str,
         other: &Type,
+        span: Span,
     ) -> Option<FunctionId> {
         let class = ty.class_id().filter(|_| matches!(ty, Type::Instance(_)))?;
         let method = self.program.method(class, name)?;
-        let parameter = self.program.signatures[method.0 as usize]
-            .parameters
-            .get(1)?;
+        // A method with type parameters is called through the copy the operand gives
+        // (GEN-16).
+        let (method, signature) =
+            self.special_target(class, method, std::slice::from_ref(other), span)?;
+        let parameter = signature.parameters.get(1)?;
         other.is_assignable_to(&parameter.ty).then_some(method)
     }
 }
 
 /// Returns the method a comparison calls, the reflected one, `a > b` being `b < a`, and the
 /// kind of operator it is.
-fn method_names(operator: CompareOperator) -> Option<(&'static str, &'static str, OperatorKind)> {
+pub(super) fn method_names(
+    operator: CompareOperator,
+) -> Option<(&'static str, &'static str, OperatorKind)> {
     Some(match operator {
         CompareOperator::Eq => (
             "__eq__",

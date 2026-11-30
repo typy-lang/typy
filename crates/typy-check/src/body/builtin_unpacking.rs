@@ -591,8 +591,7 @@ impl BodyChecker<'_> {
             .only_keyword(Builtin::Zip, "strict", keywords)
             .map(|strict| {
                 let strict = self.expression(strict);
-                self.expect(&strict, Type::Bool, "`strict`");
-                Box::new(strict)
+                Box::new(self.expected(strict, &Type::Bool, "`strict`"))
             });
         let Some(item) = iterable.iterable_item() else {
             let message = format!("`zip` takes iterables, and `*` gives values of type {iterable}");

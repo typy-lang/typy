@@ -16,9 +16,22 @@ import, as in CPython (MOD-03).
 | `from __future__ import annotations` at the start of a module, and the other features of `__future__` that Python 3 already has; see [Future imports](#future-imports) | LIB-29 |
 
 `import tools.text` runs `tools/__init__.py`, then `tools/text.py`, and
-binds `tools`. A package is preferred to a module of the same name, and a
-module of the program hides a standard library module of the same name,
-as CPython's search order does.
+binds `tools`. A package is preferred to a module of the same name.
+
+A module of the program named like a standard library module is read
+where CPython reads it (MOD-18, ADR-0154):
+
+- `sys`, `os`, `time`, `itertools`, `errno` and the other modules every
+  CPython build has before it looks in the program's directory, built in
+  or imported at startup, are never read from the program. A `time.py`
+  beside the main file is not imported.
+- A standard module CPython writes in Python, such as `random`, `string`
+  or `re`, is read from the program's file, which takes its place for
+  the whole program, also where a standard module imports it.
+- A module that some CPython builds build in and others read from the
+  program's directory first, such as `math`, `binascii`, `cmath` or
+  `warnings`, is E0202: the program would run differently by build.
+  Rename the module.
 
 `from m import x` copies the value `x` has when the import runs, while
 `m.x` reads the variable as it is when it runs, so a later assignment in
@@ -179,12 +192,14 @@ def sqrt(value: float) -> float:
     return value / 2
 ```
 
-`from m import *` is planned for after 1.0. Standard library modules come
+`from m import *` is planned for 1.0 (MOD-17). Standard library modules come
 with their releases: `math` and `sys` in 0.3, `dataclasses` in 0.4,
-`ctypes` in 0.5, and `abc` and `enum` in 0.12 (LIB-04 to LIB-07, FFI-01,
-CLS-44, CLS-45). `textwrap`, `base64`, `heapq`, `bisect`, `copy` and
-`string` are planned for 0.12 (LIB-27), `statistics`, `time` and
-`random` for 0.13 (LIB-30), and `os` for 1.0 (LIB-07). `typing` and
+`ctypes` in 0.5, `abc` and `enum` in 0.12 (LIB-04 to LIB-07, FFI-01,
+CLS-44, CLS-45), `textwrap`, `base64`, `binascii`, `heapq`, `bisect` and
+`string` in 0.12 (LIB-27), and `statistics`, `time` and `random` in 0.13
+(LIB-30), `os` with `os.path`, `pathlib` and `re` (LIB-35, LIB-42), and
+`copy` (LIB-33) in 0.13. The rest of `os` is planned for 1.0 (LIB-07).
+`typing` and
 `collections.abc` give `Iterator` and `Iterable`, `typing` gives
 `ClassVar`, `Final` and `Protocol`, and `types` gives `TracebackType`
 and `ModuleType`, for annotations (TYP-15, LIB-06). `dataclasses` gives
@@ -202,5 +217,5 @@ module planned for a later release is refused:
 
 <!-- typy-expect: rejected E0201 at 1:1 -->
 ```python
-import time
+import json
 ```

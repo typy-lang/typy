@@ -3,7 +3,7 @@
 
 use typy_check::{Conversion, FStringPart, FormattedValue, Type};
 use typy_diagnostics::Span;
-use typy_tyir::{Constant, RuntimeFunction, TyirType};
+use typy_tyir::{Constant, Operation, RuntimeFunction, TyirType};
 
 use crate::function::FunctionLowerer;
 use crate::ownership::Lowered;
@@ -82,6 +82,21 @@ impl FunctionLowerer<'_> {
                     None => converted,
                 }
             }
+            // An instance of a class with `__format__` is formatted by it, also with no
+            // specification, as CPython calls `format(value, "")`, and so is one held as an
+            // object (CLS-50).
+            (None, None) if self.formats_itself(&field.value.ty) => {
+                let spec = Self::borrowed(self.string("", span), TyirType::STR);
+                self.format_through_class(value, spec, span)
+            }
+            (None, None) if matches!(value.ty, TyirType::OPEN | TyirType::UNION) => {
+                let spec = Self::borrowed(self.string("", span), TyirType::STR);
+                self.call_runtime(
+                    RuntimeFunction::FormatObject,
+                    vec![value.value, spec.value],
+                    span,
+                )
+            }
             (None, None) => {
                 let written = self.string_of(value, span);
                 self.owned_text(written, span)
@@ -145,6 +160,21 @@ impl FunctionLowerer<'_> {
                     |lowerer, held| lowerer.format_value(held, inner, spec, span),
                 )
             }
+            // A value held as an object is formatted by its own type's rules (TYP-23, TYP-25).
+            TyirType::OPEN | TyirType::UNION => self.call_runtime(
+                RuntimeFunction::FormatObject,
+                vec![value.value, spec.value],
+                span,
+            ),
+            // A union of scalars is formatted by the rules of the member it holds, as
+            // CPython calls the value's own `__format__`.
+            _ if self.is_tagged(value.ty) => {
+                let members = ty.members().to_vec();
+                self.tag_switch(value, TyirType::STR, span, |lowerer, position, held| {
+                    lowerer.format_value(held, &members[position], spec, span)
+                })
+            }
+            _ if self.formats_itself(ty) => self.format_through_class(value, spec, span),
             _ => {
                 let text = self.string_of(value, span);
                 // The error names the value's own class, as `type(value).__name__` does, and a
@@ -163,6 +193,34 @@ impl FunctionLowerer<'_> {
                 formatted
             }
         }
+    }
+
+    /// Returns true for an instance whose class, a base or a class derived from it defines
+    /// `__format__`, which the object's own class decides through its type object (CLS-50).
+    fn formats_itself(&self, ty: &Type) -> bool {
+        let Type::Instance(class) = ty else {
+            return false;
+        };
+        self.program.method(class.id, "__format__").is_some()
+            || self.subclass_defines(class.id, "__format__")
+    }
+
+    /// Returns `format(value, spec)` of an instance through its class's `format` slot; neither
+    /// is released.
+    fn format_through_class(&mut self, value: Lowered, spec: Lowered, span: Span) -> Lowered {
+        let object = self.builder.push_value(
+            Operation::Upcast {
+                value: value.value,
+                ty: TyirType::UNION,
+            },
+            TyirType::UNION,
+            span,
+        );
+        self.call_runtime(
+            RuntimeFunction::FormatObject,
+            vec![object, spec.value],
+            span,
+        )
     }
 
     /// Returns `object.__format__(spec)` of a value already written as `text`.

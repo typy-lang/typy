@@ -18,7 +18,15 @@ impl BodyChecker<'_> {
     /// operation needs the member: an attribute, a method, an operator, an item, or a builtin
     /// other than those that take any object. `None` leaves the expression to its own check.
     pub(super) fn each_member(&mut self, expression: &Expr) -> Option<TypedExpr> {
-        let operand = self.member_operand(expression)?;
+        self.each_member_of_capture(expression)
+            .or_else(|| self.each_member_of_variable(expression))
+    }
+
+    /// Returns `expression` checked for each member of the union a variable of the function
+    /// holds, when its operation needs the member.
+    fn each_member_of_variable(&mut self, expression: &Expr) -> Option<TypedExpr> {
+        let operand =
+            self.member_operand(expression, &|operand| self.union_operand(operand).is_some())?;
         let (split, members) = self.union_operand(operand)?;
         let span = expression.span();
         // The runtime tells the members apart by their classes, or by the kind of the
@@ -29,7 +37,7 @@ impl BodyChecker<'_> {
                 .iter()
                 .filter_map(|test| match test {
                     MemberTest::Kind(kind) => Some(*kind),
-                    MemberTest::Class(_) | MemberTest::Exact(_) => None,
+                    _ => None,
                 })
                 .collect();
             kinds
@@ -111,7 +119,11 @@ impl BodyChecker<'_> {
             })
             .collect();
         Some(Self::typed(
-            TypedExprKind::EachMember(Box::new(EachMember { value, arms })),
+            TypedExprKind::EachMember(Box::new(EachMember {
+                value,
+                arms,
+                otherwise: None,
+            })),
             ty,
             span,
         ))
@@ -207,12 +219,62 @@ impl BodyChecker<'_> {
         Type::union(results)
     }
 
-    /// Returns the operand whose member an operation needs, if the expression is one.
+    /// Returns an operation on a union that a nested function captures, checked for each
+    /// member as a variable of the function is: the captured value is read once into a hidden
+    /// variable, which the operation then reads (TYP-14).
+    fn each_member_of_capture(&mut self, expression: &Expr) -> Option<TypedExpr> {
+        let operand = self.member_operand(expression, &|operand| self.captured_union(operand))?;
+        let read = self.expression(operand);
+        let held = self.held(read);
+        let rewritten = with_operand(expression, operand, held.name);
+        let body = match self.each_member(&rewritten) {
+            Some(body) => body,
+            None => self.expression(&rewritten),
+        };
+        let (ty, span) = (body.ty.clone(), body.span);
+        Some(Self::typed(
+            TypedExprKind::Sequence {
+                first: Box::new(held.store),
+                then: Box::new(body),
+            },
+            ty,
+            span,
+        ))
+    }
+
+    /// Returns true when `operand` names a variable the nested function captures that holds
+    /// a union whose members an operation tells apart, as `union_variable` splits one.
+    fn captured_union(&self, operand: &Expr) -> bool {
+        let Expr::Name { id, .. } = operand else {
+            return false;
+        };
+        if self.locals.contains_key(id) {
+            return false;
+        }
+        let Some(ty) = self
+            .closure
+            .as_ref()
+            .and_then(|closure| closure.captured_type(id))
+        else {
+            return false;
+        };
+        let ty = ty.without_literal();
+        let Type::Union(members) = &ty else {
+            return false;
+        };
+        ty.union_base().is_none()
+            && !members
+                .iter()
+                .all(|member| matches!(member, Type::Exception(_)))
+    }
+
+    /// Returns the operand whose member an operation needs, if the expression is one: the
+    /// first operand `is_union` accepts.
     fn member_operand<'expression>(
         &self,
         expression: &'expression Expr,
+        is_union: &dyn Fn(&Expr) -> bool,
     ) -> Option<&'expression Expr> {
-        let is_union = |operand: &Expr| self.union_operand(operand).is_some();
         let first =
             |operands: &[&'expression Expr]| operands.iter().copied().find(|each| is_union(each));
         match expression {
@@ -310,6 +372,75 @@ impl BodyChecker<'_> {
     }
 }
 
+/// Returns `expression` with its operand `operand`, one of its direct parts, written as
+/// `replacement`.
+fn with_operand(expression: &Expr, operand: &Expr, replacement: Expr) -> Expr {
+    let is = |part: &Expr| std::ptr::eq(part, operand);
+    let mut rewritten = expression.clone();
+    match (expression, &mut rewritten) {
+        (Expr::Attribute { value, .. }, Expr::Attribute { value: slot, .. })
+        | (Expr::Subscript { value, .. }, Expr::Subscript { value: slot, .. })
+            if is(value) =>
+        {
+            **slot = replacement;
+        }
+        (
+            Expr::Call {
+                function,
+                arguments,
+                ..
+            },
+            Expr::Call {
+                function: function_slot,
+                arguments: argument_slots,
+                ..
+            },
+        ) => {
+            if let (Expr::Attribute { value, .. }, Expr::Attribute { value: slot, .. }) =
+                (function.as_ref(), function_slot.as_mut())
+                && is(value)
+            {
+                **slot = replacement;
+            } else if let Some(position) = arguments.iter().position(is) {
+                argument_slots[position] = replacement;
+            }
+        }
+        (
+            Expr::BinOp { left, .. },
+            Expr::BinOp {
+                left: left_slot,
+                right: right_slot,
+                ..
+            },
+        ) => {
+            if is(left) {
+                **left_slot = replacement;
+            } else {
+                **right_slot = replacement;
+            }
+        }
+        (Expr::UnaryOp { .. }, Expr::UnaryOp { operand: slot, .. }) => **slot = replacement,
+        (
+            Expr::Compare {
+                left, comparators, ..
+            },
+            Expr::Compare {
+                left: left_slot,
+                comparators: comparator_slots,
+                ..
+            },
+        ) => {
+            if is(left) {
+                **left_slot = replacement;
+            } else if let Some(position) = comparators.iter().position(is) {
+                comparator_slots[position] = replacement;
+            }
+        }
+        _ => {}
+    }
+    rewritten
+}
+
 /// Returns, for each member, whether `expression` is `variable[position]` with a literal
 /// position outside the member, a tuple too short for it.
 fn short_members(expression: &Expr, members: &[Type]) -> Vec<bool> {
@@ -348,7 +479,7 @@ impl Split {
 }
 
 /// Returns true for a builtin that takes any object, as a union is.
-const fn takes_any_object(builtin: Builtin) -> bool {
+pub(super) const fn takes_any_object(builtin: Builtin) -> bool {
     matches!(
         builtin,
         Builtin::Print

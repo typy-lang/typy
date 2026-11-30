@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy corpus report |
-| Version | 0.3 |
+| Version | 0.4 |
 | Status | Draft |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-24 |
+| Last updated | 2026-11-30 |
 
 ## 1. Purpose
 
@@ -99,48 +99,52 @@ release archive.
 
 | Corpus | Commit | Modules | Built | Same output | Share |
 | --- | --- | --- | --- | --- | --- |
-| TheAlgorithms/Python | 30507bb | 584 | 85 | 85 | 14.6 % |
-| mypyc run tests | 1572a18 | 83 | 19 | 19 | 22.9 % |
+| TheAlgorithms/Python | 30507bb | 584 | 107 | 107 | 18.3 % |
+| mypyc run tests | 1572a18 | 83 | 29 | 29 | 34.9 % |
 
 | Corpus | Outcome | Modules |
 | --- | --- | --- |
-| TheAlgorithms/Python | refused: E0201 | 295 |
-| TheAlgorithms/Python | refused: E0206 | 56 |
-| TheAlgorithms/Python | refused: E0412 | 26 |
-| TheAlgorithms/Python | refused: E0404 | 23 |
-| TheAlgorithms/Python | refused: E0302 | 21 |
-| TheAlgorithms/Python | refused: E0202 | 17 |
+| TheAlgorithms/Python | refused: E0201 | 327 |
+| TheAlgorithms/Python | refused: E0404 | 35 |
+| TheAlgorithms/Python | refused: E0302 | 23 |
+| TheAlgorithms/Python | refused: E0402 | 10 |
 | TheAlgorithms/Python | refused: E0103 | 9 |
-| TheAlgorithms/Python | refused: E0411 | 8 |
-| TheAlgorithms/Python | refused: E0402 | 7 |
-| TheAlgorithms/Python | refused: E0410 | 7 |
-| TheAlgorithms/Python | refused: E0303 | 5 |
-| TheAlgorithms/Python | refused: E0306 | 4 |
-| TheAlgorithms/Python | refused: E0401 | 4 |
+| TheAlgorithms/Python | refused: E0206 | 9 |
+| TheAlgorithms/Python | refused: E0410 | 9 |
+| TheAlgorithms/Python | refused: E0202 | 7 |
+| TheAlgorithms/Python | refused: E0306 | 6 |
+| TheAlgorithms/Python | refused: E0401 | 5 |
+| TheAlgorithms/Python | refused: E0412 | 5 |
+| TheAlgorithms/Python | refused: E0205 | 4 |
+| TheAlgorithms/Python | refused: E0303 | 4 |
 | TheAlgorithms/Python | refused: E0405 | 4 |
-| TheAlgorithms/Python | refused: E0205 | 3 |
-| TheAlgorithms/Python | refused: E0407 | 3 |
-| TheAlgorithms/Python | refused: E0408 | 2 |
+| TheAlgorithms/Python | refused: E0407 | 4 |
+| TheAlgorithms/Python | refused: E0408 | 4 |
+| TheAlgorithms/Python | refused: E0304 | 3 |
+| TheAlgorithms/Python | refused: E0309 | 2 |
 | TheAlgorithms/Python | refused: E0409 | 2 |
+| TheAlgorithms/Python | refused: E0411 | 2 |
 | TheAlgorithms/Python | refused: E0301 | 1 |
 | TheAlgorithms/Python | refused: E0305 | 1 |
-| TheAlgorithms/Python | refused: E0309 | 1 |
-| mypyc run tests | refused: E0201 | 29 |
-| mypyc run tests | refused: E0202 | 9 |
+| TheAlgorithms/Python | refused: E0432 | 1 |
+| mypyc run tests | refused: E0201 | 22 |
+| mypyc run tests | refused: E0202 | 5 |
 | mypyc run tests | refused: E0104 | 4 |
-| mypyc run tests | refused: E0206 | 4 |
-| mypyc run tests | refused: E0404 | 3 |
-| mypyc run tests | refused: E0205 | 2 |
+| mypyc run tests | refused: E0404 | 4 |
+| mypyc run tests | refused: E0301 | 2 |
 | mypyc run tests | refused: E0309 | 2 |
+| mypyc run tests | refused: E0402 | 2 |
 | mypyc run tests | refused: E0412 | 2 |
 | mypyc run tests | refused: E0414 | 2 |
-| mypyc run tests | refused: E0301 | 1 |
+| mypyc run tests | refused: E0205 | 1 |
+| mypyc run tests | refused: E0206 | 1 |
 | mypyc run tests | refused: E0303 | 1 |
-| mypyc run tests | refused: E0402 | 1 |
 | mypyc run tests | refused: E0407 | 1 |
 | mypyc run tests | refused: E0409 | 1 |
+| mypyc run tests | refused: E0410 | 1 |
 | mypyc run tests | refused: E0411 | 1 |
 | mypyc run tests | refused: E0425 | 1 |
+| mypyc run tests | refused: E0432 | 1 |
 
 <!-- end of corpus results -->
 

@@ -72,6 +72,17 @@ impl Checker<'_> {
                 "foreign#{function} is not a C function of the module"
             )));
         };
+        // A call through a function pointer takes the address first (FFI-06).
+        let arguments = match (foreign.indirect, arguments.split_first()) {
+            (true, Some((address, rest))) if self.ty(*address)? == TyirType::Bits => rest,
+            (true, _) => {
+                return Err(self.error(format!(
+                    "a call through a {} takes its address first",
+                    foreign.name
+                )));
+            }
+            (false, _) => arguments,
+        };
         if arguments.len() != foreign.parameters.len() {
             return Err(self.error(format!(
                 "{} takes {} arguments, not {}",
@@ -113,7 +124,7 @@ impl Checker<'_> {
 
     fn expect(&self, value: ValueId, expected: TyirType, what: &str) -> Result<(), VerifyError> {
         let actual = self.ty(value)?;
-        if actual == expected {
+        if actual == expected || held_alike(actual, expected) {
             Ok(())
         } else {
             Err(self.error(format!("{what} v{} is {actual}, not {expected}", value.0)))
@@ -547,17 +558,26 @@ impl Checker<'_> {
     /// Returns true when `from` holds instances of a class of the module that is `to`'s class
     /// or derives from it, both optional or neither.
     fn derives_from(&self, from: TyirType, to: TyirType) -> bool {
-        // Every object is held as a union of objects as it is (TYP-14).
-        if let (TyirType::Object(_), TyirType::UNION)
+        // Every object is held as a union of objects as it is (TYP-14), and as a value of an
+        // open type (TYP-25).
+        if let (TyirType::Object(_), TyirType::UNION | TyirType::OPEN)
         | (
             TyirType::Optional(crate::types::OptionalBase::Object(_)),
-            TyirType::Optional(crate::types::OptionalBase::Object(TypeId::UNION)),
+            TyirType::Optional(crate::types::OptionalBase::Object(TypeId::UNION | TypeId::OPEN)),
         ) = (from, to)
         {
             return true;
         }
         // A generator is an iterator, held as the same object (ADR-0063).
         if (from, to) == (TyirType::GENERATOR, TyirType::ITERATOR) {
+            return true;
+        }
+        // An instance of a class derived from `dict` or `list` is that built-in (CLS-48).
+        if let TyirType::Object(class) = from
+            && self
+                .container_base(class)
+                .is_some_and(|base| base.ty() == to)
+        {
             return true;
         }
         let classes = match (from, to) {
@@ -589,6 +609,20 @@ impl Checker<'_> {
             }
         }
         false
+    }
+
+    /// Returns the built-in container the class whose instances have type `class` derives
+    /// from, through its chain of bases.
+    fn container_base(&self, class: TypeId) -> Option<crate::module::ContainerBase> {
+        let mut current = class.class_index()?;
+        for _ in 0..=self.module.classes.len() {
+            let found = self.module.classes.get(current as usize)?;
+            if let Some(base) = found.container_base {
+                return Some(base);
+            }
+            current = found.base?;
+        }
+        None
     }
 
     /// Returns the type an optional value holds, after checking it is optional.
@@ -833,4 +867,16 @@ impl Checker<'_> {
             }
         }
     }
+}
+
+/// Returns true when one type is a union of objects and the other a value of an open type, or
+/// optional ones: both are any object, held alike (TYP-25).
+fn held_alike(left: TyirType, right: TyirType) -> bool {
+    use crate::types::OptionalBase;
+    let open = |ty: TyirType| match ty {
+        TyirType::UNION | TyirType::OPEN => Some(false),
+        TyirType::Optional(OptionalBase::Object(TypeId::UNION | TypeId::OPEN)) => Some(true),
+        _ => None,
+    };
+    open(left).is_some() && open(left) == open(right)
 }

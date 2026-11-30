@@ -5,11 +5,14 @@ mod annotation;
 pub(crate) mod builtin_iterators;
 mod callable_annotation;
 mod class;
+mod class_names;
 pub(crate) mod ctypes_declarations;
 mod dataclass;
 pub(crate) mod decorators;
 
+pub(crate) use abstract_class::is_trivial_body;
 pub(crate) use annotation::{unhashable, unhashable_key};
+pub(crate) use protocol::protocols;
 pub(crate) mod class_index;
 mod definition;
 mod definition_order;
@@ -27,12 +30,16 @@ mod module_scope;
 pub(crate) mod not_implemented;
 pub(crate) mod overload_fit;
 mod overloads;
-mod overriding;
+pub(crate) mod overriding;
 mod protocol;
+mod spread_annotation;
 pub(crate) mod subclass_variables;
 pub(crate) mod type_alias;
+mod typed_dict;
 mod visit;
+mod warn_place;
 pub(crate) use visit::{nested_blocks, visit_expression, visit_statement};
+pub(crate) use warn_place::{CALLER_PLACE_PARAMETER, constant_int, stacklevel};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,11 +63,14 @@ pub(crate) struct ImportedNames {
     pub(crate) aliases: AliasTable,
     pub(crate) names: BTreeMap<String, AnnotationName>,
     pub(crate) standard: BTreeMap<String, String>,
+    /// The `ctypes` structure classes the module binds, which annotations name (FFI-10).
+    pub(crate) structures: BTreeMap<String, crate::ctypes::CData>,
 }
 pub(crate) use annotation::{AliasTable, ClassVarAnnotation, ExportedAlias, final_type};
 pub(crate) use class::{ClassInfo, Frozen, class_alias_name, class_value_variable, class_values};
 pub(crate) use definition::{
-    Definition, FunctionParts, factory_call, function_definition, resolve_type_parameters,
+    Definition, FunctionParts, factory_call, function_definition, function_overload_signatures,
+    missing_result, resolve_type_parameters,
 };
 pub(crate) use generic_body::combinations;
 
@@ -84,6 +94,7 @@ impl ImportedNames {
             aliases: imports.aliases.clone(),
             names: imports.annotations.clone(),
             standard: imports.standard.clone(),
+            structures: imports.structures.clone(),
         }
     }
 }
@@ -122,10 +133,7 @@ impl TypeChecker {
                 // signatures (TYP-29).
                 let gathered = overloads::gather(&mut module.syntax.body, &mut diagnostics);
                 overloads.insert(module.name.as_str().to_owned(), gathered);
-                // A decorated function binds what its decorators return (FUN-06, ADR-0082).
-                decorators::expand(&mut module.syntax.body);
-                // A module that calls `map` or `filter` gets their classes (LIB-23, ADR-0089).
-                builtin_iterators::expand(&mut module.syntax.body);
+                rewrite(&mut module.syntax.body);
                 let aliases = type_alias::expand(&mut module.syntax.body, &mut diagnostics);
                 let (name, package) = (module.name.as_str().to_owned(), module.package());
                 let reading = ctypes_declarations::ReadModule {
@@ -264,8 +272,10 @@ impl Checked<'_> {
             .foreign
             .set_declarations(self.foreign.clone(), self.structures.to_vec());
         crate::protocol_fits::reset(&program.protocol_values.fits);
+        crate::protocol_fits::reset_builtins(&program.protocol_values.builtin_types);
         crate::iterator_fits::reset(&program.protocol_values.iterations);
         program.set_floor(project.settings().python_floor.minor());
+        program.set_sources(project);
         program.set_platform(project.settings().platform);
         program.set_known_creations(known.cloned());
         let mut assigned = BTreeSet::new();
@@ -340,7 +350,16 @@ impl Checked<'_> {
         }
         // Every class that satisfies a protocol is known now (ADR-0041).
         program.write_protocol_dispatchers();
+        // Every copy of a generic class is known now (GEN-14).
+        program.write_copy_views();
         program.write_protocol_method_values(diagnostics);
+        // Every class is known now, and whether the program imports `warnings` (LIB-38).
+        program.refuse_unmade_warnings(diagnostics);
+        // Every function value is known now, and each one a call of an `Any` value may run
+        // gets its boxed entry (ADR-0128).
+        program.write_boxed_entries(diagnostics);
+        // Every built-in type the program reads as a value is known now too (ADR-0129).
+        program.write_call_dispatcher(diagnostics);
         program
     }
 }
@@ -457,7 +476,7 @@ fn check_module<'tree>(
     let first_class = program.class_count();
     let first_function = program.function_count();
     program.prepare_module(module);
-    let mut imports = module_imports::module_imports(program, &tree.body);
+    let mut imports = module_imports::module_imports(program, &tree.body, module.name.as_str());
     imports.add_binding_variables();
     let annotations = ImportedNames::of(program, &imports);
     let classes = collect_classes(&tree.body, first_class, diagnostics);
@@ -489,9 +508,8 @@ fn check_module<'tree>(
         (first_function + definitions.len(), copies),
         diagnostics,
     );
-    program
-        .overloads
-        .extend(function_overloads.into_iter().chain(method_overloads));
+    let found = (function_overloads, method_overloads);
+    note_overloads(program, found, gathered.overloads);
     mark_classes(program, &mut class_infos, &classes, gathered);
     let mut variables = imports.variables.clone();
     module_variables(&tree.body, &mut variables);
@@ -578,6 +596,7 @@ fn check_initializers<'definitions, 'tree>(
             .type_parameters
             .iter()
             .map(|parameter| (parameter.name.clone(), Type::parameter(parameter.clone())))
+            .chain(definition.type_arguments.iter().cloned())
             .collect();
         let id = FunctionId(u32::try_from(first_function + index).unwrap_or(u32::MAX));
         BodyChecker::check_function(program, id, definition, diagnostics);
@@ -727,12 +746,20 @@ fn check_body(
         generic_body::check(program, id, definition, diagnostics);
         return;
     }
-    if definition.copy_of.is_none() {
+    if definition.copy_of.is_none() && definition.type_arguments.is_empty() {
         BodyChecker::check_function(program, id, definition, diagnostics);
         return;
     }
+    // A class method inherited through a copy of a generic class reads its type parameters
+    // as the copy's arguments (GEN-15), and a property or a special method that takes its
+    // type parameters' defaults reads them as those (GEN-16).
+    let saved = program.type_arguments.clone();
+    program
+        .type_arguments
+        .extend(definition.type_arguments.iter().cloned());
     let mut found = Diagnostics::new();
     BodyChecker::check_function(program, id, definition, &mut found);
+    program.type_arguments = saved;
     for diagnostic in found.iter() {
         if !diagnostics.iter().any(|reported| reported == diagnostic) {
             diagnostics.push(diagnostic.clone());
@@ -796,6 +823,7 @@ fn note_module_generics(
             imported_aliases: &annotations.aliases,
             names: &annotations.names,
             standard: &annotations.standard,
+            structures: &annotations.structures,
             parameters: &annotation::NO_PARAMETERS,
             copies: &program.class_copies,
             bound: u32::MAX,
@@ -847,6 +875,7 @@ fn derive_module_bases(
             imported_aliases: &annotations.aliases,
             names: &annotations.names,
             standard: &annotations.standard,
+            structures: &annotations.structures,
             parameters: &annotation::NO_PARAMETERS,
             copies: &program.class_copies,
             bound: u32::MAX,
@@ -881,6 +910,19 @@ fn mark_classes(
     abstract_class::mark_abstract(infos, classes, earlier, gathered.abstracts);
 }
 
+/// Gives the program the overloads of a module's functions and methods, and those of the
+/// functions defined inside its functions, which their checks read (TYP-29, TYP-35).
+fn note_overloads(
+    program: &mut Program,
+    (functions, methods): (overloads::Overloaded, overloads::Overloaded),
+    module: &overloads::Overloads,
+) {
+    program
+        .overloads
+        .extend(functions.into_iter().chain(methods));
+    program.nested_overloads.extend(module.nested.clone());
+}
+
 fn mark_dataclasses(
     infos: &mut [ClassInfo],
     dataclasses: &BTreeMap<String, dataclass::DataclassInfo>,
@@ -898,4 +940,14 @@ fn mark_dataclasses(
             }
         }
     }
+}
+
+/// Rewrites the statements of a module before it is read: a decorated function binds what its
+/// decorators return (FUN-06, ADR-0082), one that warns for its caller takes the place of its
+/// call (LIB-38, ADR-0156), and a module that calls `map` or `filter` gets their classes
+/// (LIB-23, ADR-0089).
+fn rewrite(body: &mut Vec<Stmt>) {
+    decorators::expand(body);
+    warn_place::expand(body);
+    builtin_iterators::expand(body);
 }

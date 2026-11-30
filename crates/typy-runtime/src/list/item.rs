@@ -42,6 +42,9 @@ pub(crate) enum ItemKind {
     Union = 11,
 }
 
+/// The code of items of an open type, `object` or `Any`, held as objects (TYP-25).
+pub(crate) const OPEN_ITEMS: u32 = 12;
+
 impl ItemKind {
     /// Returns the kind with this code; an unknown code is a defect in the compiler.
     pub(crate) fn from_code(code: u32) -> Self {
@@ -49,7 +52,9 @@ impl ItemKind {
             0 => Self::Int,
             1 => Self::Float,
             2 => Self::Bool,
-            3 => Self::Object,
+            // Items of an open type, `object` or `Any`, are objects too; the code a collection
+            // keeps tells a write through `Any` that any value fits (TYP-25, ADR-0126).
+            3 | OPEN_ITEMS => Self::Object,
             4 => Self::NoneValue,
             5 => Self::Tuple,
             6 => Self::OptionalInt,
@@ -68,6 +73,9 @@ impl ItemKind {
 pub(crate) struct ItemType {
     kind: ItemKind,
     tuple: *const TupleType,
+    /// Whether the items are of an open type, `object` or `Any`: objects of any type, which
+    /// a write through `Any` may add to (TYP-25, ADR-0126).
+    open: bool,
 }
 
 impl From<ItemKind> for ItemType {
@@ -75,6 +83,7 @@ impl From<ItemKind> for ItemType {
         Self {
             kind,
             tuple: core::ptr::null(),
+            open: false,
         }
     }
 }
@@ -82,11 +91,36 @@ impl From<ItemKind> for ItemType {
 impl ItemType {
     /// Returns the type whose kind has the code `kind`, with the descriptor `tuple` for tuples.
     pub(crate) fn of(kind: u32, tuple: *const TupleType) -> Self {
+        if kind == OPEN_ITEMS {
+            return Self {
+                open: true,
+                ..Self::from(ItemKind::Object)
+            };
+        }
         match ItemKind::from_code(kind) {
             ItemKind::Tuple => Self::tuple(tuple),
-            kind @ (ItemKind::OptionalTuple | ItemKind::Union) => Self { kind, tuple },
+            kind @ (ItemKind::OptionalTuple | ItemKind::Union) => Self {
+                kind,
+                tuple,
+                open: false,
+            },
             kind => Self::from(kind),
         }
+    }
+
+    /// Returns the code a collection keeps for this type: its kind's, or the code of open
+    /// items.
+    pub(crate) fn code(self) -> u32 {
+        if self.open {
+            OPEN_ITEMS
+        } else {
+            self.kind as u32
+        }
+    }
+
+    /// Returns whether the items are of an open type, which takes any object.
+    pub(crate) const fn is_open(self) -> bool {
+        self.open
     }
 
     /// Returns the type of the values an optional item holds when it is not `None`, or `None`
@@ -189,6 +223,7 @@ impl ItemType {
         Self {
             kind: ItemKind::Tuple,
             tuple,
+            open: false,
         }
     }
 
@@ -333,13 +368,13 @@ impl ItemType {
         match self.kind {
             ItemKind::Bool => left == right,
             ItemKind::NoneValue => true,
-            ItemKind::Float => f64::from_bits(left) == f64::from_bits(right),
+            ItemKind::Float => same_float(left, right),
             // SAFETY: the caller passes live `int` words.
             ItemKind::Int => unsafe {
                 crate::int::typy_rt_int_compare(left.cast_signed(), right.cast_signed(), equal_code)
             },
             // SAFETY: the caller passes pointers to live objects of one type.
-            ItemKind::Object => unsafe { objects_equal(pointer(left), pointer(right)) },
+            ItemKind::Object => unsafe { same_or_equal(pointer(left), pointer(right)) },
             // SAFETY: the caller passes the addresses of two live tuples of this layout.
             ItemKind::Tuple => unsafe { crate::tuple::equal(self.tuple, left, right) },
             _ => unreachable!("an optional item is compared by its base"),
@@ -653,7 +688,7 @@ pub(crate) unsafe fn values_equal(
     match (left_type.kind, right_type.kind) {
         (ItemKind::Object, ItemKind::Object) => {
             // SAFETY: the caller passes live objects.
-            unsafe { objects_equal(pointer(left), pointer(right)) }
+            unsafe { same_or_equal(pointer(left), pointer(right)) }
         }
         (ItemKind::Tuple, ItemKind::Tuple) => {
             // SAFETY: the caller passes live tuples of these layouts, whose items are live.
@@ -698,6 +733,18 @@ pub(crate) unsafe fn values_equal(
         (ItemKind::Float, ItemKind::Int) => unsafe {
             int_equals_float(right, f64::from_bits(left))
         },
+        // An object item, as a collection of open items holds one, equals an item held
+        // otherwise when the objects they make are equal (TYP-25).
+        (ItemKind::Object, _) | (_, ItemKind::Object) => {
+            // SAFETY: the caller passes live items of these types; each object is released.
+            unsafe {
+                let (left, right) = (left_type.object(left), right_type.object(right));
+                let equal = same_or_equal(left, right);
+                crate::refcount::typy_rt_decrement(left);
+                crate::refcount::typy_rt_decrement(right);
+                equal
+            }
+        }
         _ => false,
     }
 }
@@ -709,7 +756,7 @@ pub(crate) unsafe fn values_equal(
     clippy::float_cmp,
     reason = "below 2**63 a float converts to an i64 and back unchanged exactly when it is whole"
 )]
-fn is_whole(float: f64) -> bool {
+pub(crate) fn is_whole(float: f64) -> bool {
     float.abs() >= 9_223_372_036_854_775_808.0 || (float as i64) as f64 == float
 }
 
@@ -724,7 +771,7 @@ fn int_of_bool(item: u64) -> u64 {
 /// # Safety
 ///
 /// `word` is an `int` word whose large integer is live.
-unsafe fn int_equals_float(word: u64, float: f64) -> bool {
+pub(super) unsafe fn int_equals_float(word: u64, float: f64) -> bool {
     if !float.is_finite() || !is_whole(float) {
         return false;
     }
@@ -735,6 +782,32 @@ unsafe fn int_equals_float(word: u64, float: f64) -> bool {
             crate::int::typy_rt_int_compare(word.cast_signed(), converted, inline(0).unwrap_or(1));
         crate::refcount::typy_rt_int_decrement(converted);
         equal
+    }
+}
+
+/// Returns whether two float items are the same in a container: equal, or of the same bits,
+/// which is one value stored twice, as CPython finds a NaN by its identity (ADR-0171).
+#[allow(
+    clippy::float_cmp,
+    reason = "Python's `==` on floats is IEEE equality; the same bits stand for one value stored twice"
+)]
+pub(crate) fn same_float(left: u64, right: u64) -> bool {
+    left == right || f64::from_bits(left) == f64::from_bits(right)
+}
+
+/// Returns whether two objects are equal as a container compares its items: the same object,
+/// or two `float` objects of the same bits, before `==`, as CPython's
+/// `PyObject_RichCompareBool` tests identity first (ADR-0171).
+///
+/// # Safety
+///
+/// Each points to a live object with a valid header.
+pub(crate) unsafe fn same_or_equal(left: *mut ObjectHeader, right: *mut ObjectHeader) -> bool {
+    // SAFETY: the caller's guarantee.
+    unsafe {
+        core::ptr::eq(left, right)
+            || crate::boxed::same_float_objects(left, right)
+            || objects_equal(left, right)
     }
 }
 
@@ -778,26 +851,103 @@ pub(crate) unsafe fn objects_equal(left: *mut ObjectHeader, right: *mut ObjectHe
     }
 }
 
-/// Returns whether two objects of one type stand in the comparison `comparison`; sets order as
-/// subsets and supersets.
+/// Returns whether two values of two item types stand in the comparison `comparison`, as
+/// their objects order: each value boxed as its type holds it, then the two objects ordered
+/// as `objects_order` orders them, with CPython's `TypeError` left with the runtime for two
+/// that do not order (TYP-25).
 ///
 /// # Safety
 ///
-/// Both point to live objects of one ordered type.
+/// Each is a live value of its type.
+pub(crate) unsafe fn values_order(
+    left_type: ItemType,
+    left: u64,
+    right_type: ItemType,
+    right: u64,
+    comparison: i64,
+) -> bool {
+    // SAFETY: the caller's guarantee; both objects made here are released.
+    unsafe {
+        let (left, right) = (left_type.object(left), right_type.object(right));
+        let ordered = objects_order(left, right, comparison);
+        crate::refcount::typy_rt_decrement(left);
+        crate::refcount::typy_rt_decrement(right);
+        ordered
+    }
+}
+
+/// Returns whether two objects stand in the comparison `comparison`, as CPython orders them:
+/// two of one type, or two instances of a class and a class derived from it, through the
+/// type's function, and two numbers by their values; sets order as subsets and supersets. Any
+/// other pair, which an `object` or an `Any` value may hold, is not ordered: CPython's
+/// `TypeError` waits with the runtime, as the error of a slot's method does (ADR-0039,
+/// TYP-25).
+///
+/// # Safety
+///
+/// Both point to live objects.
 unsafe fn objects_order(
     left: *mut ObjectHeader,
     right: *mut ObjectHeader,
     comparison: i64,
 ) -> bool {
-    // SAFETY: the caller passes live objects of one type, and its function takes them.
+    // SAFETY: the caller passes live objects, and a type's function takes two of its kind.
     unsafe {
-        match type_of(left).order {
-            Some(order) => order(left, right, comparison),
-            None => {
-                crate::libc::abort_with(b"typy runtime: a list holds an object it cannot order\n")
-            }
+        let (left_type, right_type) = (type_of(left), type_of(right));
+        if let Some(order) = left_type.order
+            && ordered_alike(left, right)
+        {
+            return order(left, right, comparison);
         }
+        if crate::boxed::holds_number(left) && crate::boxed::holds_number(right) {
+            return crate::boxed::numbers_compared(left, right, comparison);
+        }
+        crate::slot::typy_rt_slot_failed(crate::not_implemented::unordered(
+            crate::compare::symbol(comparison),
+            left_type,
+            right_type,
+        ));
+        false
     }
+}
+
+/// Returns true when the order function of `left`'s type takes `right`: an object of the same
+/// type, or an instance when both are instances of a class and a class derived from it.
+///
+/// # Safety
+///
+/// Both point to live objects.
+unsafe fn ordered_alike(left: *mut ObjectHeader, right: *mut ObjectHeader) -> bool {
+    // SAFETY: the caller's guarantee; a type's base is null or a live type.
+    unsafe {
+        let (left_type, right_type) = (type_of(left), type_of(right));
+        if core::ptr::eq(left_type, right_type) {
+            return true;
+        }
+        let instances = (*left).type_id == crate::header::INSTANCE_TYPE_ID
+            && (*right).type_id == crate::header::INSTANCE_TYPE_ID;
+        instances && (derives(left_type, right_type) || derives(right_type, left_type))
+    }
+}
+
+/// Returns true when the class `class` is `base` or derives from it.
+///
+/// # Safety
+///
+/// `class` is a live type, whose bases are live or null.
+unsafe fn derives(
+    class: &crate::type_object::TypeObject,
+    base: &crate::type_object::TypeObject,
+) -> bool {
+    let mut current: *const crate::type_object::TypeObject = class;
+    while !current.is_null() {
+        if core::ptr::eq(current, base) {
+            return true;
+        }
+        // SAFETY: the caller's guarantee.
+        current = unsafe { (*current).base };
+    }
+    false
 }
 
 /// Returns `repr(object)` with the function of the object's type.

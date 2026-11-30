@@ -8,7 +8,10 @@ mod disk;
 mod errno_text;
 mod newline;
 mod os_error;
-pub(crate) use os_error::typy_rt_os_error_str;
+pub(crate) use disk::path_bytes;
+pub(crate) use os_error::{
+    os_error, os_error_of_descriptor, set_errno_arguments, text_of, typy_rt_os_error_str,
+};
 mod position;
 mod reader;
 mod state;

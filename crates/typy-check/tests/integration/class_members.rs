@@ -105,3 +105,17 @@ fn a_member_its_class_does_not_give_is_refused_with_the_reason() {
         );
     }
 }
+
+#[test]
+fn a_class_method_named_from_bytes_of_a_program_class_is_its_own() {
+    let source = "\
+class Packet:
+    @classmethod
+    def from_bytes(cls, data: bytes) -> int:
+        return len(data)
+
+
+print(Packet.from_bytes(b'ab'), int.from_bytes(b'ab', 'big'))
+";
+    assert_eq!(app(source), Vec::<String>::new());
+}

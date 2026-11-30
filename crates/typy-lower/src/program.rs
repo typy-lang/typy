@@ -39,10 +39,12 @@ pub fn lower(program: &TypedProgram) -> Result<TyirModule, Diagnostics> {
         .collect();
     loop {
         // A slot's method that may raise leaves its exception with the runtime, which each
-        // runtime call that may run a slot is then followed by a test of (CLS-22, ADR-0039).
-        let raising_slots = slot_methods
-            .iter()
-            .any(|method| may_raise[method.0 as usize]);
+        // runtime call that may run a slot is then followed by a test of (CLS-22, ADR-0039);
+        // so does an ordering of objects of two types `Any` values hold (TYP-25).
+        let raising_slots = program.orders_any_values
+            || slot_methods
+                .iter()
+                .any(|method| may_raise[method.0 as usize]);
         let mut strings = StringPool::default();
         let mut tuple_types = TupleTypes::default();
         let mut cdata_classes = crate::cdata::CDataClasses::default();
@@ -92,7 +94,8 @@ pub fn lower(program: &TypedProgram) -> Result<TyirModule, Diagnostics> {
             allocator: typy_tyir::TyirAllocator::default(),
             foreign_libraries: foreign_libraries(program),
             foreign_functions: foreign_functions(program, &mut cdata_classes),
-            cdata_classes: cdata_classes.into_table(),
+            callbacks: callbacks(program, &mut cdata_classes),
+            cdata_classes: cdata_classes.into_table(program),
             library: program
                 .exports
                 .as_ref()
@@ -245,6 +248,34 @@ fn foreign_functions(
                 .result
                 .as_ref()
                 .map(|ty| crate::foreign_call::foreign_type(ty, classes)),
+            indirect: function.indirect,
+        })
+        .collect()
+}
+
+/// Returns the callbacks the program makes, with the C types C calls each with, adding the
+/// class of each pointer they take to `classes` (FFI-06).
+fn callbacks(
+    program: &TypedProgram,
+    classes: &mut crate::cdata::CDataClasses,
+) -> Vec<typy_tyir::TyirCallback> {
+    program
+        .foreign_callbacks
+        .iter()
+        .map(|callback| typy_tyir::TyirCallback {
+            function: FunctionId(callback.function.0),
+            parameters: callback
+                .prototype
+                .parameters
+                .iter()
+                .map(|ty| crate::foreign_call::foreign_type(ty, classes))
+                .collect(),
+            result: callback
+                .prototype
+                .result
+                .as_ref()
+                .map(|ty| crate::foreign_call::foreign_type(ty, classes)),
+            name: callback.name.clone(),
         })
         .collect()
 }
@@ -338,11 +369,28 @@ impl Slots {
         // `a < b` does, the right one's reflected method first when its class derives from the
         // left one's; the bridge compares so (CLS-22).
         let chain = program.class(class).base.is_some() || program.has_subclass(class);
+        // A method with type parameters runs as the bridge's copy (GEN-16).
+        let generic =
+            |method: FunctionId| program.function(typy_check::FunctionId(method.0)).generic;
+        // A slot passes the other object as an object; a method that holds it otherwise, such
+        // as an `int | float` passed by value, takes it through the bridge (CLS-07).
+        let held_otherwise = |method: FunctionId| {
+            program
+                .function(typy_check::FunctionId(method.0))
+                .signature
+                .parameters
+                .get(1)
+                .is_some_and(|parameter| !held_as_object(&parameter.ty))
+        };
         let [equal, less, less_equal, greater, greater_equal] =
             typy_check::COMPARISON_BRIDGES.map(|(name, _, _, bridge)| {
                 let own = method(name);
                 match (own, method(bridge)) {
-                    (Some(own), Some(bridge)) if chain || gives_way(own) => Some(bridge),
+                    (Some(own), Some(bridge))
+                        if chain || gives_way(own) || generic(own) || held_otherwise(own) =>
+                    {
+                        Some(bridge)
+                    }
                     (Some(own), _) if !gives_way(own) => Some(own),
                     _ => None,
                 }
@@ -362,6 +410,18 @@ impl Slots {
             .chain(self.order.iter().flatten().copied())
             .chain(self.hash)
             .chain(self.truth)
+    }
+}
+
+/// Returns true for a type whose value is an object the slot can pass as it is: an instance,
+/// an optional instance, `object` or `Any`.
+fn held_as_object(ty: &typy_check::Type) -> bool {
+    match ty {
+        typy_check::Type::Instance(_) | typy_check::Type::Object | typy_check::Type::Any => true,
+        typy_check::Type::Optional(inner) => {
+            matches!(inner.as_ref(), typy_check::Type::Instance(_))
+        }
+        _ => false,
     }
 }
 
@@ -432,7 +492,23 @@ fn tyir_class(
             .as_ref()
             .is_some_and(|exception| exception.builtin().is_os_error()),
         tuple_base: class.named_tuple && class.base.is_none(),
+        container_base: match &class.builtin {
+            Some(typy_check::Type::Dict(..)) if class.base.is_none() => {
+                Some(typy_tyir::ContainerBase::Dict)
+            }
+            Some(typy_check::Type::List(_)) if class.base.is_none() => {
+                Some(typy_tyir::ContainerBase::List)
+            }
+            _ => None,
+        },
+        format: method("__format__"),
+        copy: method("__copy__"),
+        deep_copy: method("__deepcopy__"),
         public: class.generic.map(|generic| generic.0),
+        constructor: program
+            .boxed_classes
+            .get(&class.id)
+            .map(|entry| FunctionId(entry.0)),
     }
 }
 

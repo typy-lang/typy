@@ -28,12 +28,18 @@ impl FunctionLowerer<'_> {
             Some(init) => self.evaluated_arguments(init, arguments, span),
             None => Vec::new(),
         };
+        // An instance of a class derived from `dict` or `list` without `__init__` is filled
+        // with what its built-in's constructor makes of the arguments (CLS-48).
+        let contents = match (init, arguments.first()) {
+            (None, Some(contents)) => Some(self.expression(&contents.value)),
+            _ => None,
+        };
         let ty = TyirType::Object(TypeId::class(class.0));
-        let value = self
-            .builder
-            .push_value(Operation::NewInstance { class: class.0 }, ty, span);
-        let instance = self.produced(value, ty);
+        let instance = self.made_instance(class, span);
         self.store_defaults(instance, class, span);
+        if let Some(contents) = contents {
+            self.fill_derived(instance, contents, class, span);
+        }
         if let Some(init) = init {
             let mut values = self.packed_arguments(init, evaluated, span);
             values.insert(0, (0, Self::borrowed(instance.value, ty)));
@@ -45,6 +51,78 @@ impl FunctionLowerer<'_> {
             }
         }
         instance
+    }
+
+    /// Fills `instance`, of a class derived from `dict` or `list`, with `contents`, a dict or
+    /// a list of the built-in's type, which is released (CLS-48).
+    fn fill_derived(&mut self, instance: Lowered, contents: Lowered, class: ClassId, span: Span) {
+        let built_in = contents.ty;
+        let receiver = self.builder.push_value(
+            Operation::Upcast {
+                value: instance.value,
+                ty: built_in,
+            },
+            built_in,
+            span,
+        );
+        if matches!(
+            self.program.class(class).builtin,
+            Some(typy_check::Type::Dict(..))
+        ) {
+            self.dict_update(receiver, contents.value, span);
+        } else {
+            self.call_runtime(
+                RuntimeFunction::ListExtend,
+                vec![receiver, contents.value],
+                span,
+            );
+        }
+        self.release(contents, span);
+    }
+
+    /// Returns a new instance of `class`, every attribute zero: for a class derived from
+    /// `dict` or `list`, an empty one of the built-in's item types that names the class
+    /// (CLS-48, ADR-0143).
+    fn made_instance(&mut self, class: ClassId, span: Span) -> Lowered {
+        let ty = TyirType::Object(TypeId::class(class.0));
+        let info = self.program.class(class);
+        let derive = match info.builtin.clone() {
+            Some(typy_check::Type::Dict(key, value)) => {
+                let (key, value) = (self.lowered_type(&key), self.lowered_type(&value));
+                Some((
+                    self.new_dict(key, value, 0, span),
+                    RuntimeFunction::DictDerive,
+                ))
+            }
+            Some(typy_check::Type::List(item)) => {
+                let item = self.lowered_type(&item);
+                Some((
+                    self.list_display(&[], item, span),
+                    RuntimeFunction::ListDerive,
+                ))
+            }
+            _ => None,
+        };
+        let Some((built_in, function)) = derive else {
+            let value =
+                self.builder
+                    .push_value(Operation::NewInstance { class: class.0 }, ty, span);
+            return self.produced(value, ty);
+        };
+        let name = info.name.clone();
+        let of = self.type_object(&typy_check::TypeObjectOf::Instance(class, name), span);
+        // The runtime grows the new object in place, so it hands its one reference on.
+        self.untrack(built_in.value);
+        let derived = self.call_runtime(function, vec![built_in.value, of.value], span);
+        let value = self.builder.push_value(
+            Operation::Downcast {
+                value: derived.value,
+                ty,
+            },
+            ty,
+            span,
+        );
+        self.transfer(derived, value, ty)
     }
 
     /// Lowers `Class(arguments)` whose arguments bind when `__init__` is called: they are
@@ -61,10 +139,7 @@ impl FunctionLowerer<'_> {
         let called = format!("{}.{}", info.module, info.name);
         let unbound = self.unbound_arguments(init, arguments, (1, Some(&called)), span);
         let ty = TyirType::Object(TypeId::class(class.0));
-        let value = self
-            .builder
-            .push_value(Operation::NewInstance { class: class.0 }, ty, span);
-        let instance = self.produced(value, ty);
+        let instance = self.made_instance(class, span);
         self.store_defaults(instance, class, span);
         let receiver = Self::borrowed(instance.value, ty);
         let values = self.bind_when_run(init, unbound, (Some(receiver), false), span);
@@ -83,13 +158,8 @@ impl FunctionLowerer<'_> {
     ) {
         let program = self.program;
         let exception = program.class(class).exception.is_some().then_some(class.0);
-        for (index, symbol) in &program.class(class).defaults {
-            let read = TypedExpr {
-                kind: typy_check::TypedExprKind::ModuleVariable(*symbol),
-                ty: program.symbols[symbol.0 as usize].ty.clone(),
-                span,
-            };
-            let default = self.expression(&read);
+        for (index, read) in &program.class(class).defaults {
+            let default = self.expression(read);
             let stored = self.take_reference(default, span);
             self.builder.push(
                 Operation::SetField {
@@ -253,8 +323,10 @@ impl FunctionLowerer<'_> {
             unreachable!("an instance is an object");
         };
         let class = self.program.class(ClassId(id.class_index().unwrap_or(0)));
-        if self.program.has_subclass(class.id) {
-            // The instance may be of a subclass that writes itself, so its class does.
+        // The instance may be of a subclass that writes itself, so its class does; an instance
+        // of a class derived from `dict` or `list` is written as the built-in when its class
+        // writes nothing of its own (CLS-48).
+        if self.program.has_subclass(class.id) || class.builtin.is_some() {
             let object = self.bits(Self::borrowed(lowered.value, lowered.ty), span);
             let function = if repr {
                 RuntimeFunction::ObjectRepr

@@ -180,9 +180,28 @@ pub enum Method {
     BytesDecode,
     /// `bytes.hex()`.
     BytesHex,
+    /// `int.bit_length()`: the number of bits of the magnitude (LIB-37).
+    IntBitLength,
+    /// `int.bit_count()`: the number of ones in the magnitude (LIB-37).
+    IntBitCount,
+    /// `int.to_bytes(length=1, byteorder='big', *, signed=False)` (LIB-37).
+    IntToBytes,
+    /// `int.as_integer_ratio()`: the value and 1 (LIB-37).
+    IntAsIntegerRatio,
+    /// `int.from_bytes(bytes, byteorder='big', *, signed=False)`, called with the bytes as
+    /// its receiver (LIB-37).
+    IntFromBytes,
+    /// `float.as_integer_ratio()`: the reduced fraction equal to the value (LIB-37).
+    FloatAsIntegerRatio,
+    /// `float.is_integer()`: whether a finite value has no fraction (LIB-37).
+    FloatIsInteger,
     /// `slice.indices(length)`: the start, stop and step adjusted to a sequence of `length`
     /// items (CLS-23).
     SliceIndices,
+    /// `range.index(value)`: the position of the value, or `ValueError` (LIB-40).
+    RangeIndex,
+    /// `range.count(value)`: 1 when the range gives the value, else 0 (LIB-40).
+    RangeCount,
     /// `file.write(text)`: writes the text and returns the number of code points (LIB-04).
     TextWrite,
     /// `file.flush()`: writes out what the file holds.
@@ -346,12 +365,35 @@ const SET_METHODS: [Method; 17] = [
     Method::SetIsdisjoint,
 ];
 
+/// Returns the method `name` of a slice (CLS-23) or of a range (LIB-40).
+fn of_slice_or_range(receiver: &Type, name: &str) -> Option<Method> {
+    match (receiver, name) {
+        (Type::Slice, "indices") => Some(Method::SliceIndices),
+        (Type::Range, "index") => Some(Method::RangeIndex),
+        (Type::Range, "count") => Some(Method::RangeCount),
+        _ => None,
+    }
+}
+
+/// Returns the method `name` of an `int` or a `float` (LIB-37).
+fn of_number(receiver: &Type, name: &str) -> Option<Method> {
+    match (receiver, name) {
+        (Type::Int, "bit_length") => Some(Method::IntBitLength),
+        (Type::Int, "bit_count") => Some(Method::IntBitCount),
+        (Type::Int, "to_bytes") => Some(Method::IntToBytes),
+        (Type::Int, "as_integer_ratio") => Some(Method::IntAsIntegerRatio),
+        (Type::Float, "as_integer_ratio") => Some(Method::FloatAsIntegerRatio),
+        (Type::Float, "is_integer") => Some(Method::FloatIsInteger),
+        _ => None,
+    }
+}
+
 impl Method {
     /// Returns the method `name` of a value of type `receiver`, if the release provides it.
     #[must_use]
     pub fn of(receiver: &Type, name: &str) -> Option<Self> {
-        if *receiver == Type::Slice {
-            return (name == "indices").then_some(Self::SliceIndices);
+        if matches!(receiver, Type::Slice | Type::Range) {
+            return of_slice_or_range(receiver, name);
         }
         if *receiver == Type::Str {
             return STR_METHODS
@@ -425,6 +467,9 @@ impl Method {
                 _ => None,
             };
         }
+        if matches!(receiver, Type::Int | Type::Float) {
+            return of_number(receiver, name);
+        }
         if let Type::TupleOf(_) = receiver {
             return match name {
                 "index" => Some(Self::TupleIndex),
@@ -460,8 +505,8 @@ impl Method {
             Self::ListInsert => "insert",
             Self::ListExtend => "extend",
             Self::ListRemove | Self::SetRemove => "remove",
-            Self::ListIndex | Self::TupleIndex | Self::StrIndex => "index",
-            Self::ListCount | Self::TupleCount | Self::StrCount => "count",
+            Self::ListIndex | Self::TupleIndex | Self::StrIndex | Self::RangeIndex => "index",
+            Self::ListCount | Self::TupleCount | Self::StrCount | Self::RangeCount => "count",
             Self::ListClear | Self::SetClear | Self::DictClear => "clear",
             Self::ListCopy | Self::SetCopy | Self::DictCopy => "copy",
             Self::DictGet => "get",
@@ -528,6 +573,12 @@ impl Method {
             Self::StrEncode => "encode",
             Self::BytesDecode => "decode",
             Self::BytesHex => "hex",
+            Self::IntBitLength => "bit_length",
+            Self::IntBitCount => "bit_count",
+            Self::IntToBytes => "to_bytes",
+            Self::IntAsIntegerRatio | Self::FloatAsIntegerRatio => "as_integer_ratio",
+            Self::IntFromBytes => "from_bytes",
+            Self::FloatIsInteger => "is_integer",
             Self::SliceIndices => "indices",
             Self::TextWrite => "write",
             Self::TextFlush => "flush",

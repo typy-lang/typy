@@ -381,11 +381,17 @@ pub unsafe extern "C" fn typy_rt_bytearray_delete_slice(
         // The selected positions step evenly from the start, so a position is selected when
         // its distance from the start, in the slice's direction, is a multiple of the step
         // within the count.
+        if selection.count == 0 {
+            return core::ptr::null_mut();
+        }
         let first = selection.start;
         let interval = selection.step;
         let count = i64::try_from(selection.count).unwrap_or(i64::MAX);
-        let mut kept = 0;
-        for at in 0..size {
+        // The bytes before the slice stay where they are, so a slice at the end costs only
+        // its own bytes.
+        let lowest = usize::try_from(first.min(first + (count - 1) * interval)).unwrap_or(0);
+        let mut kept = lowest;
+        for at in lowest..size {
             let distance = i64::try_from(at).unwrap_or(i64::MAX) - first;
             let selected = distance % interval == 0 && (0..count).contains(&(distance / interval));
             if !selected {

@@ -48,10 +48,20 @@ impl FunctionLowerer<'_> {
             self.dict_method(receiver.value, method, &values, result, span)
         } else if receiver.ty == TyirType::SET {
             self.set_method(receiver.value, method, &values, result, span)
+        } else if receiver.ty == TyirType::Int || receiver.ty == TyirType::Float {
+            self.number_method(receiver, method, &given, result, span)
         } else if receiver.ty == TyirType::GENERATOR {
             self.generator_method(receiver.value, method, &values, result, span)
         } else if receiver.ty == TyirType::TEXT_FILE {
             self.text_method(receiver.value, binary, method, &given, span)
+        } else if receiver.ty == TyirType::RANGE {
+            // `range.index(value)` and `range.count(value)` (LIB-40).
+            let function = if method == Method::RangeIndex {
+                RuntimeFunction::RangeIndex
+            } else {
+                RuntimeFunction::RangeCount
+            };
+            self.call_runtime(function, vec![receiver.value, values[0].value], span)
         } else if receiver.ty == TyirType::SLICE {
             // `slice.indices(length)`, the one method of a slice (CLS-23).
             let length = values[0];

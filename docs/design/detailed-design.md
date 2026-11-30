@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.135 |
+| Version | 2.212 |
 | Status | Approved |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-24 |
+| Last updated | 2026-11-30 |
 
 ## 1. Purpose and scope
 
@@ -70,7 +70,11 @@ crates/
   typy-driver/src/            pipeline, emission, outcome, failure,
                               sources
   typy-cli/src/               main, arguments, command/ (check, build,
-                              run), cache, output, exit_status, guard
+                              run, bind), cache, output, exit_status, guard
+  typy-bind/src/              preprocess, lexer, token, parser/
+                              (specifiers, declarator), constant,
+                              declaration, c_type, emit/ (types,
+                              records), python, error
   typy-runtime/src/           entry, cell, header, allocator, libc, libm,
                               refcount, word, compare, int, float,
                               string, list, tuple, slice, zip, message,
@@ -119,9 +123,13 @@ The code is organised so that it stays easy to change as it grows:
 
 Within the code:
 
-- Every compiler crate starts with `#![forbid(unsafe_code)]`. Only
-  `typy-runtime` contains `unsafe`, and each block carries a comment that
-  starts with `SAFETY:` and says why it is sound.
+- Every compiler crate but `typy-codegen` starts with
+  `#![forbid(unsafe_code)]`. `typy-codegen` starts with
+  `#![deny(unsafe_code)]`, and one function, `dwarf::declare::at_end`,
+  allows it for the one LLVM call inkwell 0.11 has no sound form of on
+  LLVM 23 (ADR-0168). Apart from that call, only `typy-runtime` contains
+  `unsafe`. Each block carries a comment that starts with `SAFETY:` and
+  says why it is sound.
 - Clippy runs with `-D warnings` and the `pedantic` group. Each allowed lint
   is listed in `Cargo.toml` with its reason.
 - Identifiers of compiler objects are newtypes over `u32`: `FileId`,
@@ -333,7 +341,7 @@ it enforces and its status. `typy explain` reads the same table.
 | E0310 | Attribute whose type is not known yet, because the `__init__` that assigns it is checked later | CLS-01 |
 | E0401 | Operator not defined for these operand types | EXP-02 |
 | E0402 | Assignment changes the type of a variable | TYP-03 |
-| E0403 | Retired in 0.11: `object` and `cast` are accepted (TYP-23, TYP-24), and `Any` is E0201, planned (TYP-25) | TYP-10 |
+| E0403 | Retired in 0.11: `object` and `cast` are accepted (TYP-23, TYP-24), and `Any` since 0.13 (TYP-25) | TYP-10 |
 | E0404 | Argument of the wrong type | TYP-01 |
 | E0405 | Returned value of the wrong type | TYP-01 |
 | E0406 | `~` of a `bool` | DAT-19 |
@@ -354,7 +362,7 @@ it enforces and its status. `typy explain` reads the same table.
 | E0421 | `del` of something other than a list item, a list slice or a dict key | SMT-05 |
 | E0423 | `global` of a name the module does not bind | SMT-08 |
 | E0424 | Module variable an `__init__` reads before the module's code gives it a type | SMT-08 |
-| E0425 | Import of a name its module does not define | SMT-07 |
+| E0425 | Import of a name its module does not define, or that a later Python than the floor adds | SMT-07, LIB-05, LIB-32 |
 | E0426 | Import inside `__init__` of a module that the imported module imports | MOD-15 |
 | E0427 | `%` format that does not fit its values | LIB-10 |
 | E0428 | Copies of a generic function without end | GEN-03 |
@@ -364,6 +372,7 @@ it enforces and its status. `typy explain` reads the same table.
 | E0432 | `@overload` without an implementation, one its implementation does not accept, or a call no overload takes | TYP-29 |
 | E0433 | Value of a method's own class where `Self` is wanted | TYP-30 |
 | E0434 | `@abstractmethod` above another method decorator, or a direct call of an abstract method that gives no value | CLS-45 |
+| E0435 | `Self` outside a class's methods and attributes | TYP-36 |
 | E0701 | C toolchain program not found | A-01 |
 | E0702 | Link failed | A-01 |
 | E0703 | Runtime archive missing, or from another TyPy version | None |
@@ -446,7 +455,7 @@ not an identifier.
 | `main` | `ModuleName` | `__main__` | A key of `modules` |
 | `modules` | `BTreeMap<ModuleName, Module>` | none | The main module and every module its imports reach |
 | `files` | `Vec<SourceFile>` | none | Indexed by `FileId`; a file imported under two names, as the main file by its own name, is read once |
-| `imports` | `BTreeMap<ModuleName, Vec<Import>>` | none | Each module's imports, with the packages above each module they name |
+| `imports` | `BTreeMap<ModuleName, Vec<Import>>` | none | Each module's imports, with the packages above each module they name, but none above `collections.abc`, which the compiler builds in |
 | `order` | `Vec<ModuleName>` | none | Each module after the modules its module-level imports need, in name order otherwise |
 | `standard` | `BTreeSet<ModuleName>` | none | The standard library modules imported, which no file under the root provides |
 
@@ -485,7 +494,12 @@ prefers a package. A module no file provides is a standard library module
 when its top-level name is in `STDLIB_NAMES`, CPython 3.12 to 3.15's
 `sys.stdlib_module_names` written by `scripts/generate-stdlib-names.py`;
 the checker says whether TyPy provides it. Any other is E0206, `no module
-named 'x'`, with `; 'a' is not a package` when `a` is a module.
+named 'x'`, with `; 'a' is not a package` when `a` is a module. The same
+script writes `PRELOADED_MODULES` and `BUILD_DEPENDENT_MODULES` (MOD-18,
+ADR-0154): `is_preloaded` keeps `locate` out of the program for the first,
+and a program file `locate` finds for the second goes to
+`Loader::shadowed`, one import for each name, the program's where there is
+one, reported as E0202 once every import is followed.
 `initialisation_order` follows the module-level imports depth first; an
 import that leads back to a module on the path is E0422, with each import
 of the cycle shown, MOD-05 (ADR-0015).
@@ -550,7 +564,7 @@ grows its stack on the heap. Converting the tree counts the nesting of
 expressions and statements, an `elif` counting as the `if` it becomes,
 and stops past `MAX_DEPTH`, 25000, with E0103; so every later pass
 recurses at most that deep, and the `typy` command runs the compiler on
-a thread with a 512 MiB stack, which holds it.
+a thread with a 1 GiB stack, which holds it (ADR-0173).
 
 The parser gives a literal's value as UTF-8 text, which writes U+FFFD
 for each escape of a surrogate. `parse/surrogate.rs` reads the literal's
@@ -575,30 +589,142 @@ TyPy gives, in `crates/typy-stdlib/lib`, embedded in the `typy` binary
 with `include_str!` (ADR-0007, ADR-0119). `source(name)` gives a module's
 text and `names()` lists them; 0.12 gives `base64`, `binascii`,
 `bisect`, `heapq`, `string` and `textwrap` (LIB-27), and the private
-`_frozendict`, which writes `frozendict` (DAT-18, ADR-0123). A module
+`_frozendict`, which writes `frozendict` (DAT-18, ADR-0123); 0.13 adds
+`itertools` (LIB-35), whose classes are CPython's, each `__init__`
+overloaded as typeshed types its `__new__` (ADR-0141), with the values of
+several types held as `Any` (ADR-0142), and `collections` (LIB-35),
+whose `defaultdict`, `Counter` and `OrderedDict` derive from `dict` and
+define its methods again (CLS-49, ADR-0145), each implementation of an
+overloaded method taking `Any` and converting each value to the copy's
+type parameter as it stores it, `fractions` (LIB-35), whose `Fraction`
+defines the numeric conversions and `__format__` (CLS-50) and raises an `int` to
+a power through `_power`, as `int ** int` takes only a literal exponent
+(EXP-04), and `datetime` (LIB-35), whose class methods return their class's
+name rather than `Self` (TYP-36), whose class constants are assigned after the
+last class (CLS-51), and whose parsed ISO time keeps the message of the
+`ValueError` it raises later rather than the error, which a function the error
+leaves would keep in turn (ADR-0070), `pathlib` (LIB-35, ADR-0150), whose
+classes make their paths through `_made`, which each defines again, whose
+`glob`, `rglob` and `match` call the private `_glob`, the part of CPython's
+`glob` and `fnmatch` they need, its selector functions written as classes
+whose `select` generators walk the tree, and whose
+`read_text` and `write_text` decode and encode `bytes` with the codec and the
+handler named as literals, and `os` with `os.path` (LIB-35,
+LIB-42, ADR-0149), each function of `os.path` generic over `[S: (str,
+bytes)]` and taking `S | PathLike[S]`, with `os.fspath` and `os.PathLike`
+in the private `_fspath`, since `os` and `os.path` may not import each
+other (MOD-05), and `re` (LIB-35, ADR-0151), whose `Pattern[T]` and
+`Match[T]` are generic over `[T: (str, bytes)]` and call CPython's parser,
+compiler and engine in the private `_re_parser`, `_re_compiler` and
+`_re_engine` over `str`, a `bytes` value decoded as latin-1. `_re_engine.match`
+is `SRE(match)` of CPython's `sre_lib.h` as one loop: each label the C code
+resumes at is a mode of the loop, and each context an `_Context` on the list
+`parents`, so backtracking never deepens the call stack; the group marks and
+`lastmark` are a list and an index of `State`. `time.strptime` and
+`datetime.strptime` call the private `_strptime`, which turns a format into a
+regular expression of the C locale's names and reads the groups of its match;
+each imports it in the function, since `_strptime` imports both. A module
 gives the results and messages of CPython 3.15, as ADR-0029 says, with
-the parameters Python 3.12 has; what later versions add is planned for
-0.13 (LIB-32). After a module of the Python floor 3.15 is parsed,
+the names and parameters Python 3.13 and 3.14 add to it, which
+`typy-stdlib`'s `added.rs` lists with the version that adds each
+(LIB-32); what Python 3.15 adds is planned for 1.0 (LIB-51). After a
+module of the Python floor 3.15 is parsed,
 `built_in_import::add_built_in_imports` gives it `from _frozendict import
 frozendict` when its text holds that word and its module level binds no
 such name; the checker's `body/frozendict.rs` reads a `frozendict` as its
-`_items` dict where a mapping is read. The loader
+`_items` dict where a mapping is read. The parser's `template_string` makes
+a template string (LEX-12, ADR-0160) the call `<template>(...)` of its
+literal text and an `<interpolation>(value, expression, conversion,
+format_spec)` for each field, whose expression is its source from the
+brace to the first `=`, `!`, `:` or `}` after the expression, and whose
+format specification is an `Expr::FString`; the module then gets, after
+its docstring, `add_template_import`'s `from string.templatelib import
+Template as <template>, Interpolation as <interpolation>`. The project
+refuses an import of a module that `typy_stdlib::added_in` gives a later
+Python than the floor, such as `string.templatelib` before 3.14, with
+E0206. `added.rs` lists each name, member and parameter Python 3.13 or
+3.14 adds to a module: `name`, `Class.member`, `function(parameter)`,
+`Class.method(parameter)` or `Class(parameter)` of the constructor, with
+the minor version, and `name_added_in(module, name)` reads it; a test
+checks that each names a definition of its module, and
+`scripts/check-stdlib-signatures.py` that typeshed's stub has it at that
+version and not at the one before (LIB-32). The loader
 looks for an imported module in the program's directories first, as
 CPython looks in the script's directory first, then asks `embedded`,
 which returns a `Location` holding the text under the path
-`<typy-stdlib>/name.py`; `ProjectLoader::read` reads it as any module
+`<typy-stdlib>/name.py`, or `<typy-stdlib>/name/__init__.py` for a
+package, one inside which `typy_stdlib::is_package` finds a module, as
+`os.path` is inside `os`; `ProjectLoader::read` reads it as any module
 of the program, so the checker, lowering and the build treat it alike. A
 module is typed Python that CPython also runs.
-`scripts/check-stdlib-signatures.py` compares each public module with
-typeshed's stub of it at the revision `typeshed-revision` pins: the
-public names,
-following `from X import *`, `sys.version_info` blocks at the floor 3.12
-and plain aliases, and each function's parameters across the stub's
-overloads, by name, how each is passed and whether it may be left out,
-and its result where the stub writes a plain type; a difference kept on
-purpose is listed in `signature-differences.toml` with its reason
-(ADR-0097). The private module `_typy` comes with `statistics`, `time`
-and `random` in 0.13 (LIB-30).
+`scripts/check-stdlib-signatures.py` compares each public module, and
+each module of a package, such as `os.path`, with typeshed's stub of it
+at the revision `typeshed-revision` pins: the public names, following
+`from X import *`, a name imported as itself, which a stub exports, a
+relative import inside a package, each stub once, `sys.version_info`
+blocks at the floor 3.12, `sys.platform` blocks for a system other than
+Windows, and plain aliases, and each function's parameters across the
+stub's overloads, by name, how each is passed and whether it may be left
+out, and its result where the stub writes a plain type; a difference
+kept on purpose is listed in `signature-differences.toml` with its
+reason (ADR-0097).
+
+`statistics`, `time` and `random` reach the operating system through the
+private module `_typy` (ADR-0130, LIB-30). The checker gives it as it
+gives `math`: `SystemFunction` in `crates/typy-check/src/system.rs`
+names each function with the types of its parameters and its result, a
+call of one is `TypedExprKind::SystemCall`, and the lowering calls one
+runtime function for each, `typy_rt_system_*` in
+`crates/typy-runtime/src/system/`. The loader reads `_typy` as a
+standard library module, and a module that is not one of the standard
+library and imports it gets E0206, as for any module TyPy does not
+give. For `os.path`, `stat`, `fstat`, `getcwd`, `readlink`, `strerror`,
+`getenv` and `home` (ADR-0149) call the C library through
+`crates/typy-runtime/src/libc.rs`, which reads `struct stat` and
+`struct passwd` through `status_fields` and `home_of` of `libc/linux.rs`
+and `libc/macos.rs`; a status is a list of thirteen `int`s, or the error
+number alone, from which `os.path` raises the `OSError` naming the path
+as it was given. An `int` argument arrives as an `int` word, which
+`slice::clamped` reads. For `pathlib`, `listdir`, `mkdir`, `rmdir`, `unlink`,
+`rename` and `touch` call `opendir`, `readdir`, `mkdir`, `rmdir`, `unlink`,
+`rename`, `utimes` and `open` through `libc/entries.rs`, which reads `d_name`
+at the offset `DIRENT_NAME` of each system; a change gives its error number,
+from which `pathlib` raises the `OSError` naming its paths.
+
+`warnings` (LIB-38, ADR-0156) is written in Python over `_typy.warning`,
+which lowering makes as `typy_rt_exception_new` of the class a
+`type[Warning]` value holds, with the message as its one argument. A
+warning's place is one `str` constant of the file, the line, the module and
+the line's text, joined with NUL: `Program::place_text` builds it from the
+source files `Program::set_sources` keeps. A parameter whose default is
+`_typy.caller_place()` gets the marker `CALLER_PLACE` as its
+`default_call`, so `BodyChecker::default_call` gives each call that leaves
+it out the place of the call. Before a module is checked,
+`check::warn_place::expand` gives each function whose body calls
+`warnings.warn`, through a name the module's or the function's own imports
+bind, with the constant `stacklevel=2` the keyword-only parameter
+`<caller place>` with that default. `BodyChecker::bind_arguments` asks
+`warn_place` whether a call of `warn` names another place: with
+`stacklevel=2`, the function's `<caller place>`, or at module level the
+place `<sys>`, line 0, CPython 3.15 names; a larger or computed
+`stacklevel`, `skip_file_prefixes` and a `stacklevel=2` call the expansion
+did not see are E0201 (LIB-50), as is reading a function that takes its
+caller's place as a value, `refused_placed_value`.
+`Program::refuse_unmade_warnings` reports, in a program that imports
+`warnings`, each warning category of the program with an `__init__` or
+attributes of its own, which `_typy.warning` would neither run nor give
+(CLS-39). `type[E]` of an exception class, as an annotation and as the type
+of `type(e)`, is `TypeObjectOf::Exception(E)`, and a class value of a
+derived class takes the declared `type[E]` as it is.
+
+`body/planned_os.rs` lists the names of `os` LIB-42 does not give, and
+`import::planned_name` refuses each as E0201 planned for 1.0 (LIB-07),
+from `from os import name` and from `os.name`, as it does the names
+`collections` gives in 0.14 (LIB-41). `__fspath__` is a special method
+that takes only `self` and returns a `str`, a `bytes` or a type
+parameter (CLS-53); `open_call::path_text` calls it on a path object,
+through `typed_method_call` with the receiver already checked, and
+decodes a `bytes` path with `surrogateescape`, as `os.fsdecode` does.
 
 `math` is not written in Python either (ADR-0018): its functions take an
 `int` or a `float` and some any number of arguments, which the 0.3
@@ -606,6 +732,16 @@ subset cannot declare. `crates/typy-check/src/math.rs` lists each name:
 a constant with its value, or a function with its `MathShape`, which
 gives the types of its arguments and its result, and the Python version
 that added it, so a name newer than the program's floor is E0425.
+A module written in Python is read the same way (LIB-32):
+`body/added_name.rs` refuses, in a module of the program and not in one
+of `<typy-stdlib>`, a name `name_added_in` gives a version above the
+floor, where an import, `module.name` or `module.name()` reads it; a
+member, where a read or a call of an instance or a class finds it, the
+first class that defines the member deciding, so an override, such as
+`datetime.strptime` of `date.strptime`, is the class's own; and a
+parameter, by keyword or by position, where a call binds the arguments of
+a function `begin_module` noted in `Program::added_parameters`. Each is
+E0425, whose help names the floor that adds it.
 From the Python floor 3.15, `MATH_INTEGER` names the built-in module
 `math.integer`, whose names are the six functions `INTEGER_FUNCTIONS`
 lists, each the function of `math` (LIB-26); `has_math_integer` decides
@@ -715,7 +851,22 @@ and `max` take any number of arguments, which the 0.1 subset cannot declare
 needs generics (0.4), so ADR-0007's "written around it" applies: each
 builtin is a `Builtin` value that `typy-check` types from its own table and
 `typy-lower` lowers to runtime calls (section 7.3). A builtin moves to
-`builtins.py` when the features it needs arrive.
+`builtins.py` when the features it needs arrive. `sorted`, `sum`, `any` and
+`all` read an iterable other than a list into one first, through `ListOf`;
+`any` and `all` of a `ListOf` are lowered by `FunctionLowerer::any_or_all`
+instead, as a loop that tests each item with `truth` and leaves at the first
+true item, or the first false one for `all`, releasing the iterator on
+either way out, so a generator runs no further than CPython runs it
+(LIB-02). `reversed` of a class instance is refused with E0201 while
+`__reversed__` is planned (CLS-57). A container compares its items as
+CPython's `PyObject_RichCompareBool` does, identity first: the runtime's
+`ItemType::equal` and `values_equal` call `same_or_equal`, the same address
+or two `float` objects of the same bits before `objects_equal`, and two
+float items are the same when their bits or their values are equal;
+generated code compares tuple items in `==`, the orders and `in` through
+`FunctionLowerer::same_or_equal`, so a NaN, or an instance whose `__eq__`
+is false, is found where it is stored, while `==` itself is unchanged
+(ADR-0171).
 
 The builtins of LIB-28 follow the same path through `body/number_call.rs`.
 `pow(a, b)` is checked as the expression `a ** b`, so it keeps the rule of
@@ -1061,7 +1212,8 @@ E0103.
 `outer.<locals>.<lambda>`, or `<lambda>` at module level. `Expected`
 holds what the context gives: the parameter types by position and the
 result type. `expression_expecting` gives the `Callable` it expects, also
-through either branch of a conditional (`body/conditional.rs`), and
+through either branch of a conditional (`body/conditional.rs`) and as the
+one `Callable` member of a union expected (`display_member`), and
 `key_argument` the item type alone. A parameter without a type, where
 nothing or a `Callable` of fewer parameters is expected, is E0203; one
 taken by keyword only is E0202. The body is checked where the `lambda`
@@ -1230,47 +1382,129 @@ abstract: `BodyChecker::typed` gives every expression the type
 `without_abstract` makes, a variable's current type is its members while
 `declared` keeps the collection, and lowering maps it to its members.
 `TypeGuard[T]` and `TypeIs[T]` name `AnnotationName::Guard`, read as
-`Type::Guard` of a `GuardType` when `guard_type::tested_by_class` takes `T`
-(TYP-31, ADR-0114); it stands in declared results only, a `bool` as a value.
-`guarded_call`, from `call_function`, makes a call of a guard whose first
-argument is a variable the `isinstance` test of that variable against `T`,
-with the call as its `GuardCall`, and drops the test's `otherwise` for
-`TypeGuard`. Lowering runs the call, then the test, and calls
-`typy_rt_guard_failed` when a `TypeGuard` call is true and the test false,
-or a `TypeIs` call and the test differ; the call's result is the test's.
+`Type::Guard` of a `GuardType` when `guard_type::tested_by_class` takes `T`,
+or `any_shape::shape_of` writes a shape for it, and E0202 otherwise (TYP-31,
+TYP-37, ADR-0114, ADR-0159); it stands in declared results only, a `bool`
+as a value. `definition` refuses with E0202, through
+`guard_type::never_the_same`, a guard whose narrowed parameter, the first
+after the instance for a method, never holds a container `T` as the same
+object. `guarded_call`, from `call_function`, an instance or a class
+method's call (`(name, 1)`) and `static_call` (`(name, 0)`), makes a call
+of a guard whose narrowed argument is a variable the `isinstance` test of
+that variable against `T`, with the call as its `GuardCall`, and drops the
+test's `otherwise` for `TypeGuard`. For a container `T` and an `object` or
+`Any` variable, the test's check is `MemberTest::Container`, its shape and
+class list, its narrowed type `T`, and `GuardCall::converts` the store of
+the variable's value converted by `AnyToContainer`. Lowering runs the
+call, then, where it is true, the store, then the test, whose container
+check calls `typy_rt_container_is`, and calls `typy_rt_guard_failed` when
+a `TypeGuard` call is true and the test false, or a `TypeIs` call and the
+test differ; the call's result is the test's. An item or an attribute
+assignment reads its object's type through `peek_narrowed`, so a variable
+a test narrowed is written as its narrowed type.
 `typing.Self` names `AnnotationName::SelfType`, which reads the type
-`self_type::SELF_PARAMETER` gives in the annotation scope (TYP-30,
-ADR-0113): `method_definition` gives an instance method of a class that is
-neither generic nor a protocol `Type::SelfType` of its instances, and
-`ClassMethodCopies::make` gives each copy of a class method its own class.
-`SelfType` stands in declared types only: `value_type` and
-`Program::finish` read it as the class. `checked_self` refuses, with E0433,
-a value where `Self` is declared that `is_self` does not find to be `self`,
-a parameter declared `Self` or a `Self` result through one of them.
-`method_call_by_signature` reads a call through an instance with `Self`
-as the instance's type, converts each argument to the compiled
-parameter's type, and reads the result through `tested_as`; `bind_to`
-reads `Self` as the own class in any other call. `refuse_nested_self`
-refuses `Self` inside another type, planned for 0.13 (TYP-36).
-`check/overloads.rs` takes the `@overload` definitions out of a module and
-its classes before decorators are expanded, keeping them by the name of
-the implementation that follows, and refuses the forms TYP-35 plans with
-E0201 (TYP-29, ADR-0112). `collect_functions` and `collect_members` read
-their signatures in the scope of the implementation into
-`Program::overloads`, a parameter written with a default, often `...`,
+`self_type::SELF_PARAMETER` gives in the annotation scope (TYP-30, TYP-36,
+ADR-0113, ADR-0158); anywhere it gives none, `self_annotation` reports
+E0435. `method_definition` gives every method but a class method
+`Type::SelfType` of its class's instances, a protocol's and a generic
+class's among them, and `ClassMethodCopies::make` gives each copy of a
+class method its own class. `class_body_name` reads the class body's
+annotations with `body_parameters`, which adds `Self`, and
+`self_scope::enter` puts it among `Program::type_arguments` while a
+method's body is checked. A class value whose annotation names `Self` is
+read as the class itself (`self_as_class`), and `substituted_with` makes a
+copy's `Self` its own. `SelfType` stands in declared types only:
+`value_type` and `Program::finish` read it as the class.
+
+In a body, `self_value.rs` gives `self_bearing`, the type declared with
+`Self` of a value: the method's instance, a variable declared with `Self`,
+an attribute so declared read through a value of `Self`, a method's
+result through one, an item of such a list or dict, a captured variable
+(`Captured::self_bearing`) and a call of a nested function. `is_self` is
+true when that type is a plain `Self` or `Self | None`; `checked_self`
+refuses another value with E0433. `assign` declares a variable first
+assigned a value of `Self`, `declare_self_item` the target of a loop over
+items of `Self`, and `assigned_type` an attribute `__init__` first
+assigns one. `call_reading_self` reads a call through an instance, or a
+static method's call through a class, with each parameter's `Self` as the
+receiver's type; `init_arguments` reads a constructor's with the class it
+makes. Each argument is converted to the compiled parameter's type
+(`bind_read`), and `Type::read_through` reads a plain `Self` result as the
+receiver, after `tested_as`, and one inside another type as the class
+that declares it. `read_through` reads an attribute and a property the
+same way; `written_type` gives an attribute declared with `Self` written
+through other than `self` the type of the class it is written through.
+`bind_to` reads `Self` as the own class in any other call. A protocol
+member fits when `incompatible`, with `Self` on both sides read as the
+candidate class, finds nothing; a dispatcher arm types a `Self` result as
+the class, converted to the protocol, and tests an argument for a `Self`
+parameter with `tested_as`.
+`check/overloads.rs` takes the `@overload` definitions out of a module,
+its classes and its function bodies before decorators are expanded,
+keeping them by the name of the implementation that follows, or for a
+nested one by the span of its name in `Overloads::nested` (TYP-29, TYP-35,
+ADR-0112, ADR-0137). `check_stub` keeps `@staticmethod` and `@classmethod`
+on an overload and refuses any other decorator with E0404.
+`collect_functions` and `collect_members` read their signatures in the
+scope of the implementation into `Program::overloads`, each overload's own
+type parameters in scope, a parameter written with a default, often `...`,
 marked as one a call may leave out. `overloads::check_fits` reports with
-E0432 each overload `overload_fit::fit` refuses, one whose result
-`body::can_test` cannot tell from the implementation's others, and a
-derived class's override of an overloaded method. `overloaded_call`,
-from `call_function` and `instance_method_call`, binds the arguments to
-the view `fit` gives of each overload in turn, keeping the first binding
-with no error, retargets them to the implementation's parameters, and
-`overload_result` reads the call's result through `tested_as`, the checked
-cast of `typing.cast`. `check_against_overloads` checks the body once more
-for each overload as a look with `body_signature`, keeping the errors the
-check of the body did not report, labelled with the overload, while
-`Program::overload_look` lets `test_reach` decide code by a `LiteralTest`'s
-`may_hold` and `may_fail`.
+E0432 each overload `overload_fit::fit_generic` refuses; `fit` pairs each
+overload parameter with the implementation's through `place`, by name, or
+for a positional-only one by its place, `*args` taking each later
+positional value, and `typed_pairs` gives the same pairs for solving a
+generic implementation (ADR-0140); `passed_alike` also lets a keyword-only
+parameter fit one the implementation takes by position or keyword, and
+`*args` or `**kwargs` fits the implementation's by their item types; and
+one whose result `body::can_test` cannot tell from the implementation's
+others. `Program::overloads_of` finds the overloads of a copy of a generic
+class's method, of a class method's bridge and of a protocol's dispatcher,
+which take the overloads of what they copy. `overloaded_call`, from
+`call_function`, `instance_method_call`, `static_call`, `nested_call`,
+`call_named_value` and `instance_made`, which so checks a call of a class
+against the overloads of its `__init__`, solves each overload's type
+parameters with `solved_overload`, binds the arguments to the view `fit`
+gives of it, and keeps the first binding with no error. When that binding
+converts an `Any` value and `later_fits` finds a later overload that takes the
+call too, a non-generic implementation is called with the arguments bound to
+its own signature, and the call's type is `Any` (TYP-25).
+`implementation_types` solves a generic implementation's type parameters
+from the overload, `object` for one it leaves open, and
+`implementation_copy` asks for its copy: for a function that is not a
+method, `request_overload_copy` makes one whose parameters have the
+overload's types where they are narrower, kept apart from the plain copy
+by `GenericCopy::narrowed`, which `check_nested_body` also reads for a
+nested function's copy (ADR-0138). A call in a generic body gets no copy
+and is read with the types it gives. The arguments are retargeted to the
+implementation's parameters, or for a call that unpacks bound to the
+overload's adapter, which `Program::overload_adapter` makes once per
+overload and calls the implementation with them. `overload_result` reads
+the call's result through `tested_as`, the checked cast of `typing.cast`,
+and an operator's result through `special_overload_result`.
+`check_against_overloads` checks the body once more for each overload as a
+look with `body_signature`, keeping the errors the check of the body did
+not report, labelled with the overload, while `Program::overload_look`
+lets `test_reach` decide code by a `LiteralTest`'s `may_hold` and
+`may_fail`. `test_reach` decides `x is None` by `none_test_reach`
+everywhere: always for a value of type `None`, never for one of a type
+that does not hold `None`. `generic_call::solve` puts aside a `lambda` or
+a built-in function given for a `Callable` whose result names a type
+parameter, and `value_for_solving` reads it, under a `Program::snapshot`
+it then undoes, with the parameter types the other arguments solve
+(ADR-0139). `Program::undo` also forgets the closures, cells, spreads and
+inferred results of the function IDs it gives back.
+`definition::named_copy` keeps the `self` of an `__init__` overload that
+names a copy of its generic class as the overload's first parameter type,
+which `overload_fit::names_a_copy` lets fit the implementation's `self`,
+and `class_to_call` takes the copy from `copy_from_overloads`
+(`body/init_overload.rs`): the first overload that `takes` the arguments
+gives the copy its `self` names, or the copy its parameter types solve the
+class's type parameters to, the overload's own type parameters, from
+`own_parameters`, solved in the same pass (ADR-0141). `check_body_of` sets
+`Program::generic_pass` while it checks a copy whose types hold a type
+parameter, so a function nested in it, such as a generator expression,
+keeps no body either, and `Program::undo` forgets the overloads of the
+function IDs it gives back.
 `check/abstract_class.rs` reads the classes of `abc` before the dataclass
 expansion (CLS-45, ADR-0093, ADR-0115). `read` takes `ABC` out of each
 class's bases and the last `@abstractmethod` out of each function's
@@ -1300,14 +1534,35 @@ refuses, with E0434, `super_method`, `unbound_call` and
 finds as the nearest class defining the name.
 `check/dataclass/enum_class.rs` expands a class whose base is `enum.Enum`
 into an ordinary class before the checker reads it (CLS-44, ADR-0093,
-ADR-0116). `expand_enum` reads each `name = value` of the body as a
-member, its value a `LiteralValue` or what `next_value` gives `auto()`,
-and an alias when its value `equals` an earlier member's; it writes each
+ADR-0116). `expand_enum` reads the members each statement of the body
+`assignments` gives: each target of `X = Y = value`, the later ones
+aliases of the first (`alias_target`), each name of a tuple paired with a
+tuple display of as many values, and an annotated `X: T = value`
+(CLS-47). A member's value is a `LiteralValue`, the value `auto(value)`
+names, or what `next_value` gives `auto()`; an `IntEnum` member's `str`
+becomes the `int` `int_of_text` reads, and the member is an alias when
+its value `equals` an earlier member's. `ignored_names` drops the names
+`_ignore_` lists, `order_refused` checks `_order_`, and a `_sunder_` name
+or a `str` `int()` does not read is `value_error`, E0404 with CPython's
+text. `mixin_kind` reads `class C(str, Enum)` and `class C(int, Enum)` as
+a `StrEnum` or an `IntEnum` whose `__str__` shows `C.NAME` and whose
+hidden method `ENUM_MIXED` makes an f-string field or `format` with a
+specification format `str(member)`. `@unique` is checked by `duplicates`
+and taken off the class. A body that defines `_missing_` gets a lookup
+that calls it before CPython's `ValueError`. A class derived from an enum
+class without members (`Dataclasses::enums` holds each one's members,
+kind and mixin) keeps that class as its base, inherits its order, hash
+and truth methods, and reads its value back from the base's `_value_`,
+an `object`, by `type(found) is T`. Its hidden static methods are named
+after their class by `enum_static_name`, so none overrides its base's,
+and `check_override` leaves out every name with a space. It writes each
 member's class variable as a call of `ENUM_MEMBER` followed by the class
 name, or the class variable of the member an alias names, then the body
 the class wrote, then `__init__`, `name`, `value`, `__repr__`, `__str__`
 and the static methods `ENUM_LOOKUP`, `ENUM_NAMED` and `ENUM_MEMBERS`,
-whose names `class_type.rs` holds. `Dataclasses::enums` notes each enum
+whose names `class_type.rs` holds. A `__repr__` or `__str__` the body
+defines stands in place of the written one, as an override does in
+CPython. `Dataclasses::enums` notes each enum
 class, so a class derived from one is reported. In `body/enum_call.rs`,
 `enum_member_made` reads the member call as `instance_made`;
 `new_instance` calls `enum_lookup`, the subscript `enum_named`, and
@@ -1332,7 +1587,12 @@ composite in the module variable `composites` writes after the class,
 `ENUM_FLAG_WIDTH` and `ENUM_FLAG_BINARY`, which write the bits of its
 `ValueError`; `rename_hidden` gives the names the source writes their
 hidden forms, and `Dataclasses::following` places the variable after the
-class. `enum_members` reads a flag as its `ENUM_BITS` list, and
+class. A member of `0` or of several bits is a `Member` with `composite`
+set (CLS-47): its bits count in the mask, it is no member a loop lists or
+`ENUM_BITS` splits into, and `named_composites` writes, after the
+variable, the statement that keeps it there by its value, so `ENUM_FLAG`
+gives it for that value. A composite of no named bit has no name.
+`enum_members` reads a flag as its `ENUM_BITS` list, and
 `enum_operands` keeps a flag the operand of `|`, `&` and `^`, as the
 unary arm does for `~`.
 `BodyChecker::statements` stops at the first statement no path reaches,
@@ -1340,7 +1600,10 @@ unary arm does for `~`.
 checked nor compiled (TYP-34, ADR-0111). `flow::test_reach` says whether a
 test may hold and may fail: a constant `bool`, and an `IsInstanceTest`
 whose `always`, `none_matches`, `checks` and `held` show the outcome, with
-`not`, `and` and `or` combined. An `if` starts a branch its test rules
+`not`, `and` and `or` combined. `instance_outcome` makes the test of an
+instance of one class of the program against another it is not related to
+`Never`, as a class has one base; a protocol and a generic class are tested
+when the program runs. An `if` starts a branch its test rules
 out unreachable, an `assert` whose test never holds leaves what follows
 unreachable, and `flow::pattern_reach` does the same for a `case`. A
 class, sequence or mapping pattern no value of the subject's type matches
@@ -1372,6 +1635,26 @@ pattern covering the member of an equal constant, and a case of
 alternatives that are each one test leaves the facts of all failing to
 the next case. A `Literal[...]` read as a value is a typing value, written
 as CPython writes it and equal whatever the order of its values.
+A class derived from `typing.TypedDict` (TYP-32, ADR-0157) is
+`Type::TypedDict` of a `TypedDictClass`, its ID, name and the `TypedDict`
+classes it derives from, which `class_types` gives it, and its keys, each a
+`TypedKey` of a name, a type, whether it is required and whether it is
+`ReadOnly`, are `ClassInfo::typed_keys`, which `check/typed_dict.rs`
+`read_keys` reads from the class's body after its base's, with `total` and
+`key_annotation`'s qualifiers; `ClassDef` keeps the class's keywords for
+`total`. Lowering holds a value as `dict[str, Any]`: `tyir_type` and
+`dict_types` give it that type, and `built_in_view` gives an expression of
+it that type where no key types it. `body/typed_dict.rs` checks a key named
+by a `str` literal: `typed_dict_item` reads a `DictItem` of the held dict
+and converts it from `Any` to the key's type, `typed_entry_target` passes
+a value of the key's type to `entry_target`, which boxes it,
+`typed_dict_deletion` removes a key the class does not require, and
+`typed_dict_method` types `get`, `pop`, `setdefault` and `copy`, `get`
+without a default passing `None`. `typed_dict_made` and
+`typed_dict_display` build a `TypedExprKind::Dict` of `Any` values of the
+class's type after checking each key. `known_type` gives a key's type to
+the value written to it, a dict display compared with a `TypedDict` value
+is a `dict[str, Any]`, and `isinstance` with the class is E0401.
 `AbstractType::takes` and `member_for` decide assignability, with a
 derived class's instances for the items of a collection that
 `reads_only`, a dict of any other part for a member that reads one part,
@@ -1417,7 +1700,14 @@ be in a list or tuple`. `body/spread.rs` checks a display with `*` as
 `Spread { kind, parts }`, each part an item or the `LoopSource` of an
 iterable; the items have the type the context expects or the first
 item's, and an iterable's values must be held alike, the same type, the
-optional of a type other than a tuple, or a base class, E0409. A dict
+optional of a type other than a tuple, or a base class, E0409. A tuple
+display whose every `*` unpacks a tuple of a fixed number of items, one or
+more, is that kind of tuple instead, unless its context expects a
+`tuple[T, ...]`, an iterable, an abstract collection or `Any`:
+`body/fixed_spread.rs` stores each unpacked tuple in a hidden
+`<unpacked N>` variable through `TypedExprKind::Named` and reads its
+items with `TupleItem`, so the result is a `TypedExprKind::Tuple` of the
+items in their places (EXP-17). A dict
 display with `**` is `DictSpread`, whose dicts must have its key and
 value types. `body/unpacking.rs` checks a target of several elements
 over anything but a tuple of as many items: a starred target over a
@@ -1562,12 +1852,15 @@ builtin only when no local or program function of the same name hides it,
 as a call resolves it, so a program's own `range` is called by `for`. Over a
 fixed tuple whose items differ, and over any other value, a `for` is E0411.
 `enumerate`, `zip` and `reversed` outside a `for`, a comprehension or an
-iterable argument are E0201, planned for after 1.0 (CST-09). `x in
+iterable argument are E0201, planned for 1.0 (LIB-45). `x in
 xs` needs an `x` of the item type; on a `str` it is a substring test and
 needs a `str`; on a tuple it compares with each item, which must all compare
 with `x` for equality, or E0407, and two lists compare with `==` when
 their item types are equal, because the runtime compares items by the
-list's own item kind. A list holds items of any type: `int`, `float`,
+list's own item kind, or when one holds `Any` (`Type::holds_any`), which
+`typy_rt_list_equal` and `typy_rt_list_compare` compare item by item as
+each list holds its items, ordering the first unequal pair as objects
+through `values_order` (TYP-25). A list holds items of any type: `int`, `float`,
 `bool`, `None`, `str`, lists and tuples of these.
 
 In a comparison chain, an empty display takes its type from a neighbouring
@@ -1710,70 +2003,141 @@ what that look reports dropped, solves the parameters with `generic::infer`,
 joining two solutions into a union, checks bounds and constraints, and asks
 `Program::request_copy` for the copy of the arguments, which
 `check::generic_copies::check` checks at the end of the module as an ordinary
-function with `Program::type_arguments` naming the arguments. A copy made inside
+function with `Program::type_arguments` naming the arguments. The body's check
+keeps, through `body::copy_locals`, the type of each variable without an
+annotation in `Program::generic_locals`, by the function's definition span, and
+a copy's first assignment of the variable expects that type with the arguments
+in place, so `measure = shape.area` holds the protocol's or the bound's method
+signature in every copy (ADR-0155). A copy whose
+arguments hold a constrained parameter of an enclosing generic, such as `Box[S]`
+inside a class over `S: (str, bytes)`, is checked once for each combination of
+those constraints, with its class's copy for them, and kept without a body. A
+method's `self` is its class's copy for a constraint, which
+`Program::make_class_copies` makes before the body is read. A copy made inside
 64 others is E0428. `generic::infer` and `Type::substituted_with` reach every
 type that can hold a parameter, the parameters and result of a `Callable` and
 the three types of a `Generator` included, so `apply(1, increment)` with
-`change: Callable[[T], T]` solves `T` from both arguments (ADR-0081). A copy
-of another module's generic, a function or a method
-of a generic class, is checked in that module's names, which
-`Program::context_of` kept when the module ended, from the definitions
-`ModuleDefinitions` holds for it, so its body reads its own module's functions,
-classes and variables (GEN-07). The module body's first look gives back the
-copies it made, with the function IDs they took. Generic classes (ADR-0028) are
-noted before any signature is read, by
-`check::generic_class::note_generic_classes`, in `body::ClassCopies`
-behind a `RefCell` the annotation scope shares, so `Box[int]` in a signature
-asks for a copy, which takes a class ID after the module's classes.
-`ClassCopies::applied` gives the generic class's own instances for its own
-parameters and otherwise the copy's, an `InstanceClass` whose `generic` names
-the class and the type arguments. The generic class's methods are generic over
-its parameters; `Program::make_class_copies` adds each copy's `ClassInfo`, with
-its attribute types substituted, which `Program::attribute_ty` also reads from
-the generic class while the copy's are unknown, and a copy of each method,
-checked as function copies are. `Program::substitute` maps a copy to the copy
-for the substituted arguments, so a recursive class such as `Node[T]` refers to
-its own copies. A call of a generic class solves its type arguments from
-`__init__` in `BodyChecker::class_to_call`. A static method that names no type
-parameter of its class, in its signature or in its body, is left out of
-`finish_generic_class`'s copies, so it is compiled once; any other static or
-class method called through the generic class takes the type arguments its
-arguments give, solved by `BodyChecker::solved_arguments`, and a class method
-then runs the copy's method with the copy as `cls`. `Class[arguments].name(...)`
-calls the method of the copy `BodyChecker::applied_class` names. A class
-variable or a default of a generic class is one module variable, `Class.name`,
-which a copy's `ClassInfo`, cloned from the generic class's, names as the
-generic class does, so every copy shares it as every instance shares it in
-CPython. One whose annotation names a type parameter of the class, which
-`check::class::refuse_shared_parameter` finds, is E0201, planned for 0.13
-(GEN-11), and `class_values` makes no module variable for it. A generic class
-may derive from a class of the program (GEN-08, ADR-0040): its
+`change: Callable[[T], T]` solves `T` from both arguments (ADR-0081). A copy of
+another module's generic, a function or a method of a generic class, is checked
+in that module's names, which `Program::context_of` kept when the module ended,
+from the definitions `ModuleDefinitions` holds for it, so its body reads its own
+module's functions, classes and variables (GEN-07). The module body's first look
+gives back the copies it made, with the function IDs they took. Generic classes
+(ADR-0028) are noted before any signature is read, by
+`check::generic_class::note_generic_classes`, in `body::ClassCopies` behind a
+`RefCell` the annotation scope shares, so `Box[int]` in a signature asks for a
+copy, which takes a class ID after the module's classes. `ClassCopies::applied`
+gives the generic class's own instances for its own parameters and otherwise the
+copy's, an `InstanceClass` whose `generic` names the class and the type
+arguments. The generic class's methods are generic over its parameters;
+`Program::make_class_copies` adds each copy's `ClassInfo`, with its attribute
+types substituted, which `Program::attribute_ty` also reads from the generic
+class while the copy's are unknown, and a copy of each method, checked as
+function copies are. `Program::substitute` maps a copy to the copy for the
+substituted arguments, so a recursive class such as `Node[T]` refers to its own
+copies. A call of a generic class solves its type arguments from `__init__` in
+`BodyChecker::class_to_call`. Where a copy of the class the call names is
+expected, `BodyChecker::class_call_expecting` sets `BodyChecker::expected_copy`
+while it checks the call, and `class_to_call` takes that copy in place of
+solving one, before it reads an argument, so a call inside an argument never
+sees it (GEN-19, ADR-0144). The hidden function that a built-in type passed as a
+`Callable` value calls declares the result expected when it takes no arguments,
+so `list` where a `Callable[[], list[int]]` is expected makes an empty
+`list[int]`; `Program::builtin_value` keys it by that result. A static method
+that names no type parameter of its class, in its signature or in its body, is
+left out of `finish_generic_class`'s copies, so it is compiled once; any other
+static or class method called through the generic class takes the type arguments
+its arguments give, solved by `BodyChecker::solved_arguments`, and a class
+method then runs the copy's method with the copy as `cls`.
+`Class[arguments].name(...)` calls the method of the copy
+`BodyChecker::applied_class` names. A class variable or a default of a generic
+class is one module variable, `Class.name`, which a copy's `ClassInfo`, cloned
+from the generic class's, names as the generic class does, so every copy shares
+it as every instance shares it in CPython. A default whose annotation names a
+type parameter of the class is held as an `object` (GEN-11, ADR-0132):
+`class_values` writes its module variable with that annotation, and
+`Program::default_reads` reads it in each copy through `BodyChecker::from_any`,
+the checked conversion to the copy's attribute type. In every class,
+`class_names::read_class_names` rewrites each name a value of the body reads
+that an earlier statement gave a value to the module variable that holds it,
+so `b = a + 1` reads `Class.a`, as CPython reads the class's namespace first;
+a lambda's body and a comprehension, past its first iterable, keep their
+names (CLS-11).
+`check::class::refuse_shared_parameter` refuses a `ClassVar` that names a type
+parameter and a default that is not a constant of the declared type. A generic
+class may derive from a class of the program (GEN-08, ADR-0040): its
 `GenericClass::instance` holds the chain `class_types` gives it, and
-`ClassCopies::applied` gives each copy that chain through `copy_ancestors`,
-each copy in it made again for the copy's arguments by
-`ClassCopies::substitute`, which `Program::substitute` now calls. A copy's
-`ClassInfo` keeps the generic class's base, so its layout and method table
-extend the base's. `isinstance` with a generic class does not narrow a
-variable, since `Program::is_opaque_class` holds for the generic class
-(GEN-14); for the same reason `@dataclass` refuses the comparison methods of
-a generic dataclass derived from a dataclass, and a generic exception class or
-protocol is E0201 from `refuse_generic_kind` (GEN-12, GEN-13). A base that
-names a copy, `Box[int]` or `Box[T]`, is read after the module's generic classes
-are noted, by `check::generic_base::derive_from_copies`, which goes over the
-classes in source order, gives each class whose base is a copy, and each class
-derived from one, the chain of the copy, and gives a generic class its new
+`ClassCopies::applied` gives each copy that chain through `copy_ancestors`, each
+copy in it made again for the copy's arguments by `ClassCopies::substitute`,
+which `Program::substitute` now calls. A copy's `ClassInfo` keeps the generic
+class's base, so its layout and method table extend the base's. `isinstance` and
+a class pattern with a generic class narrow to `Program::copy_view`, the generic
+class's instance type with `Any` for each type parameter, which
+`copy_view::view_root` recognises; reads, assignments and calls through it go to
+`view_read`, `view_target` and `view_call`, each calling a dispatcher `<copies
+Class.name>` of `Program::copy_views` that takes the object as an `object`, made
+at the first use and given its body by `write_copy_views` once every copy is
+known: an `EachMember` over the made copies of the generic class, each arm using
+the copy's member with `Any` arguments converted through `from_any` (GEN-14,
+ADR-0135). A generic exception class keeps its exception class in
+`GenericClass::exception`, and `ClassCopies::applied` makes each copy an
+exception class through `ExceptionClass::copy_of`, whose
+`ProgramException::generic` names the generic class and the arguments;
+`Type::substituted_with` maps a generic exception class as it maps an instance
+class, `derive_from_copies` makes a class derived from such a copy an exception
+class, and an `except` clause and `isinstance` bind the view (GEN-12, ADR-0136).
+A copy of a generic protocol is a protocol (GEN-13): `ClassCopies::applied`
+keeps the flag, and `Program::make_class_copies` gives each protocol copy its
+dispatchers and notes every class against it. `BodyChecker::solve` solves a
+generic protocol's arguments from the members of the class a protocol parameter
+is given, or of the protocol that bounds a parameter given, through
+`protocol_member_pairs`. A parameter that takes values of a generic protocol,
+as a special method's does, solves through `protocol_value_pairs`: the class
+given is paired member by member with the one protocol of the parameter's
+type, such as `Getter[T]` of `Getter[T] | str`, that no other member takes
+the class for (both in `body/protocol_pairs.rs`). `solved_bounds` checks the
+class against the copy those arguments make. `generic::infer` solves a union
+of several open members, such as `S | PathLike[S]`, from the members
+`may_take` keeps: a constrained parameter a constraint of which takes the
+value, a protocol parameter given
+an instance or a parameter, and a copy of a generic class, such as the
+`Pattern[S]` of `S | Pattern[S]`, given an instance or a parameter; a union
+given is solved member by member. A protocol
+parameter `protocol_parameters` adds defaults to its protocol, which
+`with_made_defaults` makes the copy of for the solutions before it, and
+`solved_arguments` gives a constrained parameter the result does not name its
+first constraint when no argument solves it, as for `int | S | PathLike[S]`
+given an `int`, and a protocol parameter no argument solves, alone among the
+protocols of its union, the other member of that union, so `S | PathLike[S]`
+given only `str` values is `str`. A value `*` unpacks into a tail whose item
+type is a union of its type, such as `int` for `*values: int | str`, is
+`SpreadPart::Widened`, which lowering's `spread` converts one value at a time
+through `union_converted`. `generic_body::bounded_by_choices` bounds each opaque
+parameter of a pass by the copy its bound names for the pass's constraints, so
+the copy's members are read (ADR-0149). The generic protocol's own dispatchers
+are generic functions, checked and never compiled. A base that names a copy,
+`Box[int]` or `Box[T]`, is read after the module's generic classes are noted, by
+`check::generic_base::derive_from_copies`, which goes over the classes in source
+order, gives each class whose base is a copy, and each class derived from one,
+the chain of the copy, and gives a generic class its new
 `GenericClass::instance`; `class_types` passes over such a base, and a bare
 generic class as a base is E0408. Collecting the members reads a copy base
 through `Classes::get`, which gives the generic class's `ClassInfo`, its
 attributes taking the copy's arguments through `Classes::as_member_of`, and an
 override is checked against the base method's signature with the arguments of
-each copy `inherited_method` passed through. `make_class_copy` gives a copy of
-a generic class derived from a copy the copy of that base for its own
-arguments, and `make_class_copies` adds the bridges of the copies it made once
-all are, since a base copy may be made after the copy that names it. A class
-derived from a copy whose generic class has class methods, and a dataclass
-derived from a copy of a generic dataclass, are E0201, planned for 0.13
-(GEN-15). Since a class may derive from a copy with a higher ID,
+each copy `inherited_method` passed through. `make_class_copy` gives a copy of a
+generic class derived from a copy the copy of that base for its own arguments,
+and `make_class_copies` adds the bridges of the copies it made once all are,
+since a base copy may be made after the copy that names it, and
+`Program::begin_module` makes the copies a module's classes name before it adds
+their bridges. A class derived from a copy inherits the generic class's class
+methods (GEN-15): `check::class::through_copy` gives `ClassMethodCopies::make`
+the generic class and its parameters with the copy's arguments, which read the
+method's signature and, through `Definition::type_arguments`, its body. A
+dataclass derived from a copy takes the generic dataclass's fields from
+`Dataclasses::through_copy`, each annotation with the parameters replaced by the
+copy's arguments, and its methods compare the copy, written again by
+`dataclass::written`. Since a class may derive from a copy with a higher ID,
 `lower::methods::MethodTables::new` lays out the tables with each base first,
 and the TyIR verifier walks a chain of bases as far as there are classes,
 refusing one that comes back to its class. A copy whose arguments hold a
@@ -1782,13 +2146,33 @@ empty and their methods are stubs. A copy's `TyirClass::public` names the
 generic class, which codegen writes as the type object's base and as its
 `public` field, which `typy_rt_object_type` returns.
 
-A method with type parameters of its own (GEN-01) is a generic function owned
-by its class: `check::class::method_definition` resolves its parameters in a
-scope that adds them to the class's, and notes its name in
+A `generic::TypeParameter` has a `TypeParameterKind` and a `default` (GEN-06,
+ADR-0131). `check::spread_annotation` reads `*Ts` among the items of a tuple or
+a `Callable`'s parameters as the opaque `Type::Parameter` of a type variable
+tuple, `Callable[P, R]` and `Concatenate[A, P]` as that list ending with the
+parameter specification, and `*args: *Ts`, `*args: P.args` and
+`**kwargs: P.kwargs` as the parameter's whole type. In a copy a type variable
+tuple's argument is a `Type::Tuple` that `substituted_with` splices into the
+list it stands in, and a parameter specification's is a `Type::Parameters`,
+each `callable_signature::CallableParameter` with its name, kind and
+`DefaultValue`, which turns a `Callable` into a `Type::SignedCallable`.
+`generic::infer` solves a `*Ts` from the items between those around it and a
+`P` from `Type::callable_signature`, and `generic::with_defaults` gives an
+unsolved parameter its default. `callable_signature::expanded` spells each out
+in a copy's signature, recording a `Spread` in `Program::spreads`: positional
+parameters `<args N>` and a body that first assigns their tuple to `args`, or
+the parameters of `P`, which `BodyChecker::spread_arguments` passes where the
+body calls with `*args, **kwargs`. A function read where a signature is wanted,
+`ValueContext::Signed`, is a `SignedCallable`, and `body::signed_call` binds a
+call through one by its names and fills each default left out.
+
+A method with type parameters of its own (GEN-01) is a generic function owned by
+its class: `check::class::method_definition` resolves its parameters in a scope
+that adds them to the class's, and notes its name in
 `ClassInfo::generic_methods`. `BodyChecker::method_target` sends a call of such
 a method, through an instance, its class or `super()`, to
-`BodyChecker::call_target`, which solves the parameters from the arguments
-after the first `skip` and returns the copy and its signature; the call does not
+`BodyChecker::call_target`, which solves the parameters from the arguments after
+the first `skip` and returns the copy and its signature; the call does not
 dispatch. A generic method may override one with as many type parameters, in
 classes that are not generic: `check_override` compares it with its own
 parameters named as the base's, `as_parameters_of`, and when the copies of a
@@ -1797,24 +2181,40 @@ overridden generic method, and the copy of each override for the same type
 arguments, a place in their classes' methods under the key `name[arguments]`,
 which no Python name can be, so lowering's method tables dispatch a call through
 the base to the object's class's copy; the generic stand-ins themselves stay out
-of the tables. Other overrides of or by a generic method are E0201, planned for
-0.13 (GEN-16). A class method's own type parameters are resolved for each class's
-copy in `ClassMethodCopies::make`, which also lets a protocol parameter make it
-generic; a call through a class goes to `call_target_with` with the arguments of
-a copy of a generic class first, `copy_arguments_of`. Such a class method has no
-bridge, so a call through an instance is E0201, and so are type parameters of a
-special method or a property, from `later_generic_method`, all planned for 0.13
-(GEN-16). A method of a generic class with type parameters of its own is generic
-over the class's first and its own after them, two lists with two owners that
-`Program::substitute_each` replaces in turn; `finish_generic_class` keeps it out
-of the copies' methods, and a call takes the class's arguments from the copy
-that holds the method, `holder_arguments`, solves the method's own by
-`solve_each`, and runs the copy `call_target_with` makes for the copy of the
-class. A static method that names none of the class's type parameters is generic
-over its own alone. A generic type alias (SMT-10) is expanded by
-`check::type_alias` before any annotation is read: `Pair[int]` becomes the
-alias's value with `int` in place of `T`, and a type parameter of an enclosing
-function or class hides an alias of its name.
+of the tables. An override `check_override` cannot settle at the class, one with
+other type parameters or none, or of or under a generic class, is recorded in
+`ClassInfo::per_copy_overrides` and fitted to each copy by
+`Program::override_for_copy`: `arguments_from_base` solves its type parameters
+from the base copy's signature after a class copy's arguments, `Override::check`
+compares the two, and an adapter holds a method without type parameters, or one
+held otherwise, under the key; a refusal is kept in `Program::override_refusals`
+and reported when the module's copies are checked (GEN-16, ADR-0133). A generic
+method over one without type parameters keeps the types the base gives in
+`ClassInfo::solved_overrides`, held by `hold_solved_overrides`, and for each
+copy of a generic class by `hold_copied_solved_overrides`. A class method's own
+type parameters are resolved for each class's copy in `ClassMethodCopies::make`,
+which also lets a protocol parameter make it generic; a call through a class
+goes to `call_target_with` with the arguments of a copy of a generic class
+first, `copy_arguments_of`. A call through an instance,
+`class_method_through_instance`, records the class, name and type arguments in
+`Program::instance_class_methods`, and `make_class_method_bridges` adds a bridge
+of each class's copy under the key in that class and each class derived from it.
+A special method that an operator, a subscript or `in` calls with values runs
+the copy `special_target` makes for their types, and a comparison bridge runs
+the one `slot_copy` makes for the class's instances; a property, and a special
+method no operator passes a value whose type names its type parameters to, takes
+their defaults in `take_defaults`, its body reading them through
+`Definition::type_arguments` (GEN-16). A method of a generic class with type
+parameters of its own is generic over the class's first and its own after them,
+two lists with two owners that `Program::substitute_each` replaces in turn;
+`finish_generic_class` keeps it out of the copies' methods, and a call takes the
+class's arguments from the copy that holds the method, `holder_arguments`,
+solves the method's own by `solve_each`, and runs the copy `call_target_with`
+makes for the copy of the class. A static method that names none of the class's
+type parameters is generic over its own alone. A generic type alias (SMT-10) is
+expanded by `check::type_alias` before any annotation is read: `Pair[int]`
+becomes the alias's value with `int` in place of `T`, and a type parameter of an
+enclosing function or class hides an alias of its name.
 
 A protocol (GEN-04, ADR-0023) is a class whose base names `typing.Protocol`;
 `check::class::class_types` marks its `InstanceClass::protocol`. It has no
@@ -1844,8 +2244,8 @@ generic class `make_class_copies` makes too. It notes each pair in the table of
 ends, and `InstanceClass::derives_from` holds for a class and a protocol it
 satisfies, so every conversion that takes an instance of a base takes one of a
 satisfying class as an `Upcast`. `begin_module` gives a protocol no bridges and
-makes its dispatchers, `<protocol Protocol.name>`, one for each method, with
-the method's signature, and a getter for each attribute; `Program::method` of a
+makes its dispatchers, `<protocol Protocol.name>`, one for each method, with the
+method's signature, and a getter for each attribute; `Program::method` of a
 protocol gives the dispatcher, so a call through a protocol value, by a method
 call, an operator or a builtin such as `len`, reaches it, and an attribute read
 calls the getter through `protocol_attribute`. Once every module is checked,
@@ -1854,11 +2254,34 @@ satisfying classes, the most derived first, each arm calling the class's method
 through its table with the arguments and the result converted, or reading its
 attribute. `==` and `!=` of protocol values call `typy_rt_objects_equal`, which
 the `equal` slot of the class that decides answers. A mismatch where a protocol
-is wanted takes the reason as its help, from `protocol_help`. Assigning an
-attribute through a protocol value, a class derived from a protocol, a
-protocol's properties, static and class methods, class variables and defaults,
-a protocol in its own methods' signatures, and a value of a built-in type held
-as a protocol are E0201, planned for 0.13 (GEN-17).
+is wanted takes the reason as its help, from `protocol_help`. The dispatchers
+live in `body/protocol_dispatcher.rs`: `make_protocol_dispatchers` makes one for
+each member, its `Member` kind recorded in `ProtocolValues::members`: a method,
+an attribute and its setter (key `name=`), a property and its setter, a static
+method and a class method, which take the protocol value first, and a class
+variable. `dispatcher_arm` reaches the member of each class: an attribute read
+or stored through `TypedExprKind::Stored`, a property's getter or setter, a
+static method called without the object, a class method called with the class
+object, a class variable read through its chain (`class_variable_read`), and a
+method copied for the protocol's parameter types when it names a protocol itself
+(`ProtocolValues::arm_methods`, made by `copy_arm_methods` when the fit is
+noted). `body/protocol_members.rs` holds the fit rules of these members
+(`other_members_unmet`), and `note_protocol_fits` notes a pair while it checks
+it, so a protocol may name itself (GEN-17, ADR-0134). Assigning through a
+protocol value goes to `protocol_attribute_target`, which returns an
+`AssignTarget::Property` with the setter dispatcher. A class may name a protocol
+as its base: the protocol's members whose bodies are trivial
+(`check::is_trivial_body`) are abstract (`ClassInfo::abstract_methods`), its
+other methods are checked and kept in its table, and the TyIR verifier takes a
+union and an instance as one convention in a table slot.
+`body/builtin_protocol.rs` checks a built-in type against a protocol with a
+hidden function for each member, records the answer in
+`ProtocolValues::builtin_reasons` and a fit in `builtin_types` and the scoped
+table `protocol_fits::note_builtin`, which `Type::is_assignable_to` and
+`is_upcast_to` read, and makes the `Any` arm of each dispatcher
+(`builtin_arms`), which `dispatcher_body` calls as the `EachMember` otherwise;
+`expression_expecting` asks for the fit where a value meets a protocol, and
+`unsatisfied` where a protocol bounds a type parameter.
 
 `Type::Object` is `object` (TYP-23, ADR-0090): every type with a value when
 the program runs is assignable to it through `Upcast` (`Type::has_value`
@@ -1868,7 +2291,12 @@ and so is `object | None`. Lowering holds it as `TypeId::UNION`. `FunctionLowere
 a `bool` or `None` through `typy_rt_box_int`, `typy_rt_box_float`,
 `typy_rt_box_bool` and `typy_rt_box_none`, an optional by its presence, a tagged
 union member by member, and a fixed tuple as a tuple object of its items, each
-boxed. Without a test an `object` takes `==`, `!=` and `is` with any value
+boxed. `default_value` boxes the constant default of an `object` or `Any`
+parameter the same way; the object is the call's, so `default_lowered` and
+the lowering's own `call` release it after the call. A default other than
+`None` of an optional union, such as `True` for `tzinfo | None | bool`, is
+tagged as the union's member first, then wrapped as the optional's value.
+Without a test an `object` takes `==`, `!=` and `is` with any value
 (`Type::can_test_equality`, `body::operator::objects_compared`, which holds the
 other operand as an `object` too, and `x in items` of `object` items), `str`,
 `repr`, an f-string, `type()`, a truth test and `isinstance`; any other operation
@@ -1896,6 +2324,358 @@ value: unboxed from an `object`, unwrapped from an optional, read from a
 tagged union, or downcast. A `T` no test decides, such as `list[int]`, and a
 cast that can never hold are E0404.
 
+`typing.Any` (TYP-25, ADR-0125) is `AnnotationName::Any` and `Type::Any`, which
+lowering holds as `TyirType::OPEN`, as it holds `Type::Object`: any object, held
+as `TyirType::UNION` is, which the verifier takes for it (`held_alike`); a list,
+a set or a dict of such items records the item kind code 12, which the
+runtime's `ItemType::of` reads as `Object` with `is_open` set, so a write
+through `Any` may add any object to it (ADR-0126). `Type::is_open` is true for
+both, and the conversions, narrowings and comparisons of an
+`object` take an `Any` alike. Any value is assignable to `Any`, and an `Any`
+value to a type `Type::is_decided_by_class` accepts: `converted` gives it as
+`TypedExprKind::Cast` of a `CastCheck` whose `from_any` is set, built by
+`BodyChecker::from_any`, and lowering calls `typy_rt_any_failed`, which raises
+`TypeError: Any holds C, not T`, when the test fails. `member_checks` adds a
+test for `None` when the value is open and the target holds `None`, since an
+open value holds `None` as an object, and `member_unboxed` gives `None` or
+wraps the member for an optional target that is not tagged. `dict.get(key)` of
+a value type that holds `None`, an optional, `object` or `Any`, is
+`get(key, None)`.
+
+An `Any` value converts to a list, a set, a dict or a `tuple[T, ...]` of
+declared item types through `TypedExprKind::AnyToContainer` (ADR-0127), which
+`from_any` builds first. `body::any_shape` writes the declared type as a shape
+the runtime reads: `L`, `S`, `T` and `D` for the containers, `i`, `f`, `b`,
+`n`, `s` and `y` for `int`, `float`, `bool`, `None`, `str` and `bytes`, `a` for
+`Any` and `object`, `o` before an optional item, and `c` with an index into a
+list of type objects for a class; an item of a union of several types or of a
+fixed tuple has no shape, and its conversion stays E0405. Each shape gives the
+item kind lowering's `item_kind` gives the type. `typy_rt_any_to_container`
+raises `Any holds tuple, not list[int]` for a value of another kind, gives the
+same object when its item kinds are the shape's and each object item passes its
+test, recursively for a nested container, and otherwise builds a new container
+of the shape's item kinds, converting each item with `ItemType::taken` for a
+value held by value, a test of its type for an object, and this rule again for
+a container; lowering downcasts the result to the target's type.
+
+`Override::check` takes an override with parameters after its base's when
+each has a default or is variadic, as an adapted fit, so the class holds an
+adapter of the base's signature whose call leaves the others to their defaults
+(CLS-52, ADR-0148). `check/class/class_method_override.rs` checks each class
+method a class defines again against its base's copy the same way (CLS-04) and
+notes an adapted one in `ClassInfo::adapted_class_methods`;
+`Program::add_class_method_bridges` then records the class's bridge with the
+base's bridge in `ClassInfo::adapted`, so the bridge gets the adapter an
+instance method gets.
+
+A class variable declared `ClassVar[T]` without a value is a class variable
+whose class value is the declaration `Class.name: T` (CLS-51, ADR-0147);
+`class_var_type` reads a quoted annotation too. Lowering's `check_bound` raises
+`class_attribute_error` for an unbound module variable named `Class.name`.
+
+A class's numeric conversions and `__format__` are special methods too
+(CLS-50, ADR-0146). `check_number_method` checks their signatures. The
+checker writes `float(x)` and `int(x)` of an instance as calls of
+`__float__` and `__int__` through `operator_unary`, `round` as a call of
+`__round__` through `instance_method_call`, `math.floor`, `math.ceil` and
+`math.trunc` through `rounded_instance`, and `divmod` through
+`operator_method_call` with `__divmod__` and `__rdivmod__`.
+`TyirClass::format` names `__format__`, which codegen's `format_function`
+calls from the type object's `format` slot; `typy_rt_format_object`
+calls the slot, and lowering's `format_through_class` sends a field or a
+`format()` of an instance whose class, a base or a derived class defines
+`__format__` to it. A comparison slot calls the comparison bridge when
+the method holds the other operand otherwise than as an object, such as
+an `int | float`.
+
+`copy.copy` and `copy.deepcopy` are written in Python and call
+`_typy.copy` and `_typy.deepcopy` (LIB-33, ADR-0152). The checker's
+`system_call` gives such a call the type of the value it copies, read
+before the value becomes an `object`; lowering's `system_call` unboxes
+the runtime's object to that type with `unboxed`, and a type that holds a
+fixed tuple by value converts as an `Any` value does, through
+`converted_from_any`. The runtime's `copy` module gives
+`typy_rt_system_copy` and `typy_rt_system_deepcopy`. `shallow` and
+`Deep::object` read the object's header: an atomic object is its own
+copy; a list, a dict, a set and a `bytearray` copy with their item kinds;
+`reconstruct` makes an instance, an exception or a derived container of
+its class without `__init__` and copies its attributes by the class's
+descriptor; `iterator::copied` copies an iterator; `cdata::copied` copies
+a `ctypes` value's bytes. `Deep` keeps the memo, a `dict[int, Any]` of
+inline `int` keys, through `memo::note` and `memo::keep_alive`, calls
+`typy_rt_check_stack` at each object, and replaces each object an item
+holds by its copy with `in_place`, so an item that fails part way still
+holds references of its own. `check_copy_method` checks `__copy__` and
+`__deepcopy__`; `TyirClass::copy` and `TyirClass::deep_copy` name them,
+and codegen's `copy_functions` writes the type object's `copy` and
+`deep_copy` slots, which the runtime calls before it copies by layout.
+An enum class's expansion writes both, each returning the member.
+
+A call of an `Any` value runs the boxed entry of the function it holds
+(ADR-0128); a function whose signature holds a type parameter, such as a
+`lambda` in a generic class's method, is checked and never run, so
+`write_boxed_entries` gives it none. A function descriptor's sixth field, after
+the identity, is the descriptor of that entry, null when the program has none; `TyirFunction::boxed`
+names the entry and, for one that captures the function object, its capture
+layout, which codegen emits as `closure_descriptor`. `typy_rt_any_call` reads the
+field of a function value's descriptor and calls the entry's code with the
+function object, a list of the positional arguments and a dict of the keyword
+arguments, all objects; an entry with captures first gets a function object of
+its own whose first capture is the callee. Any other value raises `TypeError:
+'int' object is not callable`. The entry binds the arguments with
+`typy_rt_any_bind`, which reads the callee's description as `typy_rt_call_check`
+does, raises the same `TypeError` for a call that does not fit, and gives one
+object for each parameter: the positional argument, the keyword argument or the
+next of the defaults the entry passes, a tuple of the positional arguments left
+for `*args`, and a dict of the keyword arguments left for `**kwargs`.
+
+The checker makes a call of an `Any` value `CollectionOperation::Call` of the
+callee, a `list[Any]` display of the positional arguments and a `dict[str, Any]`
+display of the keyword arguments (`body/any_call.rs`), and notes it in
+`Program::calls_any_values`. Each place that makes a function value notes the
+function in `Program::valued`: a function read as a value, a built-in's hidden
+function, a `lambda`, a closure adapter and a nested `def`. Once every module is
+checked, `write_boxed_entries` writes, for each of them, the hidden function
+`<boxed N>(arguments: list[Any], keywords: dict[str, Any]) -> Any`, whose body
+assigns `<bind N>(arguments, keywords)`, the `TypedExprKind::AnyBind` of the
+function, to `<slots>` and returns the call of the function with each slot, by
+position, by keyword, or for `*args` and `**kwargs` through `<as M>`, which
+converts the slot to the parameter's own type (ADR-0127). A function of the module
+or a method is called by its number, as `<function N name>` is; a nested function
+or a `lambda` through the function object the entry captures, as a closure
+adapter calls it. These names hold `<`, so no program writes them. A class of
+plain instances gets a boxed constructor, `<boxed class N>`, which
+`TyirClass::constructor` names and codegen writes into the type object's last
+field, `call`, which `typy_rt_any_call` reads for a type object. It binds
+`[None, *arguments]` to `__init__`, the `None` standing for `self` so CPython's
+counts in its messages hold, and makes the instance through `<class N>`; a class
+without `__init__` raises `TypeError: C() takes no arguments` for any argument.
+A bound method's descriptor names the boxed entry of its method, which
+`typy_rt_any_call` runs with the method's instance, or a class method's class,
+first in the list of positional arguments; the entry of a class method passes its
+own class, `<class object N>`, in place of the slot of `cls`. An entry whose body
+does not check, as one with a parameter of a type no `Any` value converts to, is
+checked again with a body that raises `TypeError`, so its slot holds code that
+runs. An attribute read through `Any` takes a class variable, a property, a class
+method and a static method as the names of a candidate class. Where `Any` or
+`object` is expected, a function read as a value needs no `Callable` spelling
+(`BodyChecker::open_value`), and a `lambda` takes `Any` parameters.
+
+The rest of what `Any` values need is hidden Python functions (ADR-0129).
+`body::hidden_syntax::Write` writes their syntax at one span, and
+`BodyChecker::hidden_function` checks a body in `Program::neutral_context`, the
+tables of a module that binds no name, so `len` or `isinstance` in a body is the
+built-in whatever the program binds; a body that does not check is replaced by
+one that raises `TypeError`. Where the declared type names a type parameter,
+`converted_from_any` gives the value that type unconverted, since only the
+generic body sees it and each copy converts it again (ADR-0142);
+`bool_operation` gives `and` and `or` with an `Any` operand the type `Any`,
+each operand boxed; `yielded`
+reads a generator expression's element without an expected type while its
+item type is still inferred. `Program::any_conversions` keeps each hidden
+function by a key, and `Program::undo` forgets those a first look made:
+
+| Hidden function | Made by | Body |
+| --- | --- | --- |
+| `<from any>` of a type | `converted_from_any` | a new container, fixed tuple, optional or `lambda` of the value |
+| `<affixes>` | `any_affixes` | one affix as a one-item tuple, or the tuple |
+| an entry named as the built-in | `builtin_any_value`, `builtin_any_method` | checks keywords and counts, then calls the built-in |
+| an entry of a built-in type | `type_entry`, `dict_entry` | as a built-in's entry |
+| `<call any>` | `call_dispatcher` | `callee is int` and so on for each noted type, then `<call>` |
+| `<adder>` | `any_adder` | `arguments[0] + arguments[1]` |
+
+`converted_from_any` runs where an expression is checked against an expected
+type, at `expected`, which takes the place of `expect` where a builtin or a
+method reads a typed argument, and at `<as N>`; a value of a type it does not
+convert stays `Any`, which `expect` reports as E0404. A built-in's entry and the
+adder take a call as a boxed entry does, so each is its own boxed entry:
+`Program::boxed` maps it to itself, and codegen writes its own descriptor into
+the descriptor's `boxed` field. A call of an `Any` value calls `<call any>`, whose
+body `write_call_dispatcher` writes once every module is checked, from
+`Program::valued_types`, the built-in types and exception classes the program
+reads as values, and the common ones when it calls `type()`; `<call>` is
+`CollectionOperation::Call`. `boxed_class` writes the boxed constructor of each
+kind of class: an enum's tests for a member and for the value type, an exception
+class without `__init__` calls `<class N>(*arguments)`, a dataclass field with a
+factory takes the entry's `arguments` list as the default the binding passes, so
+`<made K>` calls the factory only where the slot is that list, and a protocol,
+an abstract class and a generic class raise `TypeError`. In an arm of `**` on an
+`Any` value, `BodyChecker::any_operator` lets two `int`s raise to a power through
+`typy_rt_any_binary`, which gives an `int` for an exponent that is not negative
+and a `float` otherwise. Codegen adds no traceback frame for a function whose
+name holds `<`, other than CPython's own such names, or that stands for a
+built-in.
+
+The runtime adds `typy_rt_any_isinstance` and `typy_rt_any_issubclass`, which
+walk a class's bases, and its generic class's, against a class or a tuple of
+them; `typy_rt_any_delete_item`, `typy_rt_any_merge`, and a slice key of
+`typy_rt_any_set_item`, which converts the values to the list's item type through
+`extend`; a third operand of `typy_rt_any_sum`, the adder or `None`, which it
+calls for an instance; and `percent::dynamic::unboxed`, which formats a boxed
+number as its type.
+
+`body::any_operation` binds an attribute, a method, a binary operator, an
+ordering and a unary operator of an `Any` value (ADR-0125). It stores each
+operand in a hidden variable with `Named`, in source order, except a literal,
+which stays as written since some checks read its value, then checks the
+operation, written with the variables' names, once for each candidate: the
+scalar types, `bool` before `int`, each class that defines the name where
+its base does not, and for an attribute or a method each class itself whose
+class variable, class method or static method of the name it or a base
+defines, found by `MemberTest::Identical`, the identity of its type object, and
+read in the arm as that class exactly (CLS-39). A candidate whose check gives
+E0401, E0407, E0411 or E0412
+at the operation's own places does not define it and has no arm; one whose
+check fails otherwise gets an arm that raises `TypeError` with the reason; and
+when no candidate passes, the first failure is reported. The result is
+`EachMember` whose `otherwise` is `TypedExprKind::AnyFailure`, which lowering's
+`any_failure` turns into `typy_rt_any_attribute_error`,
+`typy_rt_any_operands_error`, `typy_rt_ordering_unsupported` or
+`typy_rt_any_unary_error` of the operands' type objects, the attribute error
+also of the receiver's word, which names a class held as `Any` as CPython
+does; with `otherwise`,
+every arm is tested. `x += y` with an `Any` operand is `x = x + y`, the item or
+attribute of an expression read and assigned through hidden variables.
+Assigning an attribute of an `Any` object is `AssignTarget::Dispatched`: the
+value goes to the hidden variable `holder`, and each arm of `dispatch` is
+`TypedExprKind::Stored` of the target `attribute_target` gives for the
+candidate, the value converted to the attribute's type; `AnyOperation::Store`
+raises `typy_rt_any_store_error`, worded as CPython 3.15 words it.
+`objects_compared` boxes two fixed tuples whose items differ in being open, and
+reads a fixed tuple an open value is looked for in as the `tuple[object, ...]`
+its boxing makes.
+
+`body::any_collection` binds an item, an item assignment, `len` and `in` of an
+`Any` value: each class that defines `__getitem__`, `__setitem__`, `__len__` or
+`__contains__` gets an arm that calls the method, and `Fallback::Collection`
+makes the `otherwise` arm `TypedExprKind::AnyCollection`, which lowering's
+`any_collection` turns into `typy_rt_any_get_item`, `typy_rt_any_set_item`,
+`typy_rt_any_length` or `typy_rt_any_contains`. Those read a list, a tuple, a
+dict, a set, a dict's view, `str`, `bytes`, a bytearray or a range by its type
+ID, raising CPython's error for any other object, and use
+`ItemType::object`, which boxes an item, a tuple held in place as a tuple
+object, and `ItemType::taken`, which gives an object as an item of the kind:
+any object for open items, a number of the kind for items held by value, and
+nothing for object items of one declared type. `x in c` of an `Any` value and
+a built-in collection of typed items is `AnyCollection` itself. A list, set or
+dict display, or comprehension, where `Any` is expected is built with `Any`
+items (`open_display`).
+
+A loop, a comprehension, `yield from` and unpacking go over an `Any` value
+through `TypedExprKind::AnyIterator`, of type `Iterator[Any]`, which
+`body::loop_source` makes for the source and lowering's `assign_unpacked` makes
+for an unpacked value. It calls `typy_rt_any_iterator`, which wraps the
+iterator of the value's type in one of `IteratorKind::Boxed`: each step steps
+the wrapped iterator and boxes its item by the item type of the source, which
+a generator's descriptor, an iterator class's `__next__`, or the collection
+gives. A view of a dict's items is gone over as a list of tuple objects that
+`pairs` builds, and a bytearray through `IteratorKind::Bytearray`, which reads
+the bytearray's buffer at each step. Two lists, dicts or sets of different item
+types compare item by item: `values_equal` boxes an object item and the other
+item and compares the objects, and a dict or a set looks for each key of the
+other by `ItemType::sought`, which gives any object among object items, a value
+`taken` gives among items held by value, and the equal number among numbers of
+another type, so `1.0` is found among `int` keys. Among tuples held by value it
+builds a tuple of their layout in room of its own, each field the tuple object's
+item sought as the field's type, so `(1, 2.0)` is found among `tuple[int, int]`
+items; `release_sought` releases that tuple with its room, and `moved_sought`
+frees the room of one a list took. A key or a member looked for
+or stored through `Any` is first checked by `unhashable`, which names the object,
+or the item of a tuple, whose type has no hash function. `objects_order` orders
+two objects through the order function of their type only when they are of one
+type, or instances of a class and a class derived from it; two numbers compare
+through `numbers_compared`, and any other pair leaves CPython's `TypeError` with
+the runtime through `typy_rt_slot_failed`, as a slot's method does (ADR-0039).
+
+A method call on an `Any` value whose name a list, a tuple, a dict or a set has
+(`body::any_method::COLLECTION_METHODS`) falls back to `Fallback::Method`: after
+the arms of the candidate types, among them `bytearray` and `range`, the
+`otherwise` arm runs `CollectionOperation::MethodFound`, which raises CPython's
+`AttributeError` before the arguments are evaluated, then
+`CollectionOperation::Method` with the name, the receiver, a `list[Any]` of the
+arguments and a `dict[str, Any]` of the keywords. The runtime's
+`any_container::method` finds the method in its table, checks the arguments as
+CPython 3.15 does, and calls the collection's own function on items converted
+by `taken` for a write and `sought` for a lookup; a set operation whose result
+holds items the set's kind does not take builds a set of open items. `sort`
+reads `reverse` by its truth, as CPython 3.12 and later do. `sort` with a key
+that is not `None`, and no other argument than `reverse`, is
+`BodyChecker::any_keyed_sort`: after `MethodFound`, the key, which may be any
+function value of one parameter whose results order, is held in a hidden
+variable, a comprehension over the `AnyIterator` of the receiver calls it on
+each item, passed as an `Any` value, and `CollectionOperation::SortKeyed` gives
+the receiver, `reverse` as an object and the keys to `typy_rt_any_sort_keyed`,
+which sorts the list by them through `typy_rt_list_sort_keyed`, or raises
+`ValueError` when a key function changed the list's length.
+
+A builtin given an `Any` argument goes through `body::any_builtin`. `abs`,
+`int`, `float`, `round`, `divmod` and `ord` dispatch the call as an operator
+does, with `AnyOperation::Builtin` as the failure, whose message
+`typy_rt_any_builtin_error` words as CPython 3.15 words it; for them an error
+E0404 at the `Any` argument's own place also says a candidate type does not take
+it. `chr`, `hex`, `oct`, `bin` and `range`, which read integers through
+`__index__`, first read the `Any` argument with `any_index`, whose arms are
+`int(x)` for a `bool` and an `int`, and then check the call with an `int`. An
+`Any` index goes through `index_of`, whose failure names the container, as
+`list index`, which `typy_rt_any_builtin_error` words as each type words its
+error, and an `Any` slice bound through `slice_bound`, whose
+`CollectionOperation::SliceBound` calls `typy_rt_any_slice_bound` for an
+`int | None`. An operator no candidate type defines falls back on
+`CollectionOperation::Binary`, whose operands end with the operator's symbol,
+`+=` for an augmented one, and `typy_rt_any_binary` performs it on the built-in
+containers: `+` and `*` of lists and tuples, and the set and dict operators
+through the collection methods, an augmented one in place; any other pair gets
+the `TypeError` `typy_rt_any_operands_error` words. A slice of an `Any` value is
+`CollectionOperation::Slice`, whose operands are the container and its three
+bounds, `None` for a missing one; `typy_rt_any_slice` reads the bounds and calls
+the slice function of the container's type, and looks a slice up as a dict key,
+which raises `KeyError` as Python 3.12 and later do.
+
+`sum`, `dict` and `reversed` of `Any` values are checked in `body/any_iterable.rs`.
+`sum` of items of type `Any`, or from a start that is `Any` before the cast its
+expected type adds, is `CollectionOperation::Sum`, whose operands are the iterable
+as an object and the start, the `int` 0 when the call gives none; an iterable an
+`Any` value is read from is passed as that value, so the runtime reads a
+generator one item at a time. `typy_rt_any_sum` asks for the iterator first, then
+refuses a `str`, `bytes` or bytearray start, and keeps its total in the three
+forms CPython 3.14 keeps it: a C `long` that `int` and `bool` items add to, a
+`float` with Neumaier's compensation, to which an `int` item adds as a `float`,
+and any other object, to which each item is added with `+`. The total moves from
+the first form to the second when an item's sum is a `float`, and to the third
+when it leaves a C `long` or meets an item of another type, and never back. The
+runtime reaches no class's `__add__`, so the checker refuses `sum` of `Any`
+values, as planned, in a program where a class defines `__add__` or `__radd__`.
+`dict` of `Any` items is `CollectionOperation::Dict`, a `dict[Any, Any]`
+(`Type::is_open_dict`), which `pairs_of` also gives for the `Any` pairs of
+`dict` with keyword arguments, whose keys stay `Any`, and of `dict.update`,
+where `AnyToContainer` converts it to the receiver's types. `next` of an `Any`
+value steps `CollectionOperation::AsIterator`, whose `typy_rt_any_as_iterator`
+wraps an iterator, a generator, a file or an instance whose class has a `next`
+entry in the iterator that boxes items, sharing its position, and raises
+`TypeError` for any other value. The dict of `Any` pairs is one
+`typy_rt_any_dict` fills through `dict.update`. `reversed` of an `Any` value is
+the loop source `AnyIterator` of `CollectionOperation::Reversed`:
+`typy_rt_any_reversed` gives the reversed iterator of the value's type, of a
+list of tuple objects for a view of items and of a copy of the bytes for a
+bytearray, and the `AnyIterator` boxes each item. `min` and `max` of several
+values, one of them `Any`, convert each to `Any` and become `IterableBuiltin` of
+a `list[Any]` display, or the keyed form for a `key`, which orders the objects
+through `objects_order`.
+
+An f-string field of a value held as an object, `object` or `Any`, is
+formatted by `typy_rt_format_object`, which reads the object's type: an `int`,
+a `bool`, a `float` and a `str` by their own functions, and any other by
+`object.__format__`'s rule, which `typy_rt_format_other` applies.
+
+`Type::can_order` accepts `Any`, and `BodyChecker::orders` notes a program that
+orders a type `Type::orders_when_run` finds `Any` in (`orders_any_values`). Such
+a program tests for the runtime's pending exception after each runtime call
+that may compare items, as one whose slot methods may raise does (ADR-0039), so
+`objects_order`'s `TypeError` for two types that do not order reaches the
+program from `sort`, `sorted`, `min`, `max` and the comparisons of lists and
+tuples. An ordering of two `Any` values that no candidate type defines falls
+back on `CollectionOperation::Order`, which `typy_rt_any_order` performs.
+
 Unions (TYP-14, ADR-0027) add `Type::Union(members)`, which `Type::union` builds
 in normal form in `union_type`: nested unions flatten, `None` makes the union
 optional, a member another member accepts is dropped, the members are sorted by
@@ -1920,7 +2700,11 @@ member class whose truth comes from `__len__`, is E0201, planned for 0.5.
 comparison other than `is`, or a builtin call other than `print`, `str`, `repr`,
 `type`, `isinstance` and `bool`, whose operand is a variable that holds a union
 of members with no shared class, once for each member with `Fact::Narrowed` set
-to it, and joins the results with `Type::union`. `TypedExprKind::EachMember`
+to it, and joins the results with `Type::union`. `body::union_chain` checks a
+chain of two comparisons or more, one of whose operands holds such a union, as
+its comparisons joined by `and`, each through `each_member`, when every middle
+operand is a name or a constant, which gives the same value read twice.
+`TypedExprKind::EachMember`
 keeps the variable's read and, for each member, a `MemberTest` with its checked
 expression. The test is the member's class, or for an iterator, a traceback, a
 module, a file, a type alias, `sys.version_info` and `NotImplemented` the
@@ -1977,7 +2761,12 @@ conditional expression, and converts a tuple display item by item. An instance,
 or an optional one, that meets the type of a class it derives from becomes
 `TypedExprKind::Upcast(value)`, and so does the receiver of an inherited method
 (CLS-04). A display, and a conditional expression with a `None` branch, join
-their items' types, so `[1, None]` is `list[int | None]`. An optional value is
+their items' types, so `[1, None]` is `list[int | None]`. A conditional expression
+where a type other than `float` is declared checks each branch for it, so an
+empty display in a branch takes it and branches of two members of a union, as
+in `value: int | str = 1 if flag else "a"`, both become the union (EXP-11); an
+`int` branch where `float` is declared stays E0402, as CPython keeps it an
+`int` (TYP-09). An optional value is
 compared with `None` by `is`, tested for truth and written as text. `==` and
 `!=` take it with `None`, with another optional value or with a value of its
 base: `None` equals only `None`, and two values compare as their base does,
@@ -2003,6 +2792,34 @@ starts from what the body left. A name whose fact holds reads as
 `TypedExprKind::Unwrap(local)` of type `T`. `dict.get(key)` without a default
 gives `V | None`, or `V` when `V` is optional, as `get(key, None)`;
 `setdefault(key)` without a default needs an optional `V`, E0404 otherwise.
+
+Attribute paths extend the flow state (TYP-38, ADR-0124).
+`body::attribute_path::AttributePath` is a variable followed by
+`(ClassId, index)` steps, and `Paths` numbers the paths of a function, so
+`Fact::PathNotNone(position)` joins as the other facts do. `test_facts`
+gives the fact for the tests that show a path is not `None`, and
+`narrow_assigned` for the assignment of a value that is not `None`, read
+through the `Wrap` that holds it as an optional. `attribute_assigned`
+forgets the path an assignment targets and each path read on from it, or
+every path through the attribute when the object is no path; `assign`
+forgets the paths read from the variable it assigns, and `forget_not_none`
+those read from a variable, or through an attribute name, that a loop body
+assigns. A call forgets nothing. A read of a path whose fact holds is
+`TypedExprKind::NoneChecked { value, raised }` of type `T`.
+`checked_for_attribute` and `checked_for_iteration` give `raised` as
+CPython's `AttributeError` or `TypeError` for an attribute, a method's
+receiver, a loop's source and a `yield from`; any other use raises
+`TypeError: the attribute 'x' is None`. Lowering's `none_checked` tests the
+optional with `IsNone`, throws `raised` on the `None` branch and unwraps
+the value on the other. `body::bool_operation` types `a or b` as the type
+`a` holds when `a` is optional and the last operand is never `None`, and
+lowering's `bool_operation` unwraps an optional operand on the branch
+where it gives the result. `truth_test`, which checks a condition and the
+operand of `not`, checks `and` and `or` with `truth_only`: operands of
+other types are each read as `bool(operand)` (`truth_of`), so the result is
+a `bool`, and `test_facts` reads `bool(x)` as `x`, so the narrowings stand
+(EXP-09). An operand is checked with `tested_value`, which keeps a nested
+`and` or `or` a value where the outer one is.
 
 Comprehensions (EXP-12) add `TypedExprKind::Comprehension { element, value,
 generators }`, a `value` only for a dict, and each `Generator { target,
@@ -2166,7 +2983,8 @@ the program runs, E0202.
 
 Exceptions (ADR-0013) are `Type::Exception(ExceptionClass)`, written with the
 class name. `ExceptionClass::Builtin` holds a `BuiltinException`, one of the
-classes of EXC-02 and EXC-10, each with its CPython base.
+classes of EXC-02 and EXC-10 or a warning category of LIB-38, each with its
+CPython base.
 `ExceptionClass::Class` holds a shared `ProgramException`: a class of the
 program, its ancestors that are classes of the program, nearest first, and the
 built-in class its chain reaches. `derives_from` compares the IDs of the
@@ -2179,18 +2997,21 @@ CLS-04). A class derived from an exception class is an exception type; any
 other is `Type::Instance(InstanceClass)`, which holds the class, its name and
 its ancestors that are classes of the program, nearest first, so
 `is_assignable_to` accepts an instance where its class or any base is declared
-without the class table, as for exceptions, and two instances of related
-classes compare with `==` and `is`. A base defined after the class, or the
+without the class table, as for exceptions, a `tuple[T, ...]` of them where a
+tuple of a base's instances is, since a tuple never changes and holds its items
+as objects either way, and two instances of related classes compare with `==`
+and `is`. A base defined after the class, or the
 class itself, is E0306, `UnicodeDecodeError` and `UnicodeEncodeError` are
 E0417, any other base, such as `int` or `list`, is E0201 (CLS-04), and several
-bases are E0201, planned for after 1.0. A class whose base is the program's
+bases are E0201, planned for 2.0 (CLS-59). A class whose base is the program's
 holds its base's attributes first, counted in `ClassInfo::inherited`, and the
 type of an inherited attribute is read from the class that declares it; a
 subclass may declare an inherited attribute again only with the type its base
 declares, E0202 otherwise and when the base assigns it without declaring it
 (ADR-0021). A method is looked up in the class, then in each base. A method
 that a base defines too is checked against it by `check::overriding::Override`,
-except `__init__`: the same number of parameters with the same names, each of a
+except `__init__`: the same number of parameters with the same names, but for
+those the base takes by position only, each of a
 type that accepts the base's, taken by position and by keyword wherever the base
 takes it so, and with a default where the base has one, and a
 result the base's result type accepts, E0404 otherwise (CLS-04, CLS-13). A
@@ -2300,7 +3121,12 @@ as `cls`, makes an instance of `C`. Before any module is checked,
 `check::subclass_variables` reads every module for `Class.name = value` of a
 class that only inherits `name`, following the bases by name, and notes the
 class in `SubclassVariables::own` and the class whose body gives `name` in
-`shared` (ADR-0037). Each such class holds a module variable `Class.name` of its
+`shared` (ADR-0037); a base whose variable a subclass's body gives again, but
+for a special name, is in `shared` too, and the getter of each class reads the
+variable of the nearest class whose body gives it with a value of the base's
+type (`nearest_holder`), as the base's type; a value of another type is E0402,
+reported with `Program::override_refusals`. Each such class holds a module
+variable `Class.name` of its
 own; a read through a class is `TypedExprKind::ClassVariable` of the holders
 from that class up, which lowering reads as the first one bound, and a read
 through an instance of a `shared` class's chain calls the getter
@@ -2370,7 +3196,12 @@ may give way is the first step of an `OperatorCall` whose symbol is `+=`.
 `body::in_place::pinned_augmented` first holds the object and the key of an
 item or an attribute of an expression in hidden variables, so the target is
 evaluated once; an in-place method that only a class derived from the
-target's defines is E0201, planned for 0.14 (CLS-32). `body::container_method` calls
+target's defines is E0201, planned for 0.14 (CLS-32).
+`body::in_place::narrowed_augmented` writes `name op= value` for a variable a
+test narrowed, such as a `str | None` known not to be `None`, as the narrowed
+read assigned to a hidden variable, the operator applied to that variable, in
+place for a list, and the hidden variable assigned back, so lowering combines
+values of the narrowed type (TYP-07). `body::container_method` calls
 `__len__` for `len`, wrapped in `TypedExprKind::CheckedLength`, which lowers to
 `int_length` and raises CPython's `ValueError` or `OverflowError`;
 `__getitem__` for a subscript; `__setitem__` for `variable[key] = value`, as a
@@ -2453,6 +3284,47 @@ as a value or through the class, planned for 0.14 (CLS-43).
 `isinstance` of one against `tuple` is
 always true, and `TypedClass::named_tuple` becomes `TyirClass::tuple_base`,
 which gives the type object the runtime's `tuple` as its base.
+A class whose base is `dict[K, V]` or `list[T]` gets
+`InstanceClass::builtin`, the built-in its instances are, from
+`generic_base::derive_from_copies`, which reads the base through
+`names_built_in_container`; a class derived from it and each copy of a
+generic one inherit it, a copy with its own type arguments (CLS-48,
+ADR-0145). `body/built_in_class.rs` gives `built_in_view`, an `Upcast` of
+such an instance to its built-in, which the subscript, the item target,
+`sequence_of`, the builtins that do not read the class
+(`reads_its_class`), the comparison operands (`built_in_operands`) and a
+method the class does not define (`built_in_receiver`) take;
+`Type::is_assignable_to` holds the instance where its built-in is, and
+`converted` views it first, but for a class or an open type.
+`Operators::of` marks a class that defines a method of `dict` or of
+`list` again (`DICT_METHODS`, `LIST_METHODS`), inherited as the other
+marks are; `InstanceClass::held_built_in` gives no built-in for one whose
+own base is that built-in, so `is_assignable_to` and `converted` hold it
+only where `Type::reads_only_items` holds: an iterable, a collection, a
+container or a reversible (CLS-49, ADR-0145).
+`built_in_contents` types `dict(...)` or `list(...)` of a constructor's
+arguments, which `New` of a class without `__init__` carries and
+`super().__init__(...)` passes to `update` or `extend` through `filled`.
+`refused_override` refuses with E0201 a method that reads or writes the
+items, `ITEM_METHODS`, defined again; `__missing__` is taken in a class
+derived from `dict`. `isinstance` of the instance against what its built-in always
+is holds, and a dict or a list tested against a class narrows to the
+class, or the copy of a generic one, whose built-in it is. Lowering's
+`made_instance` makes the built-in empty, calls `dict_derive` or
+`list_derive`, which grow it to hold the attributes and set its `class`
+field, and downcasts it; `fill_derived` fills it from the constructor's
+contents; `instance_text` writes it through its type; and `DictItem` of a
+dict type some class with `__missing__` derives from reads through
+`dict_item_or_missing`, a test of the key, then `__missing__` of the first
+such class the dict is an instance of, else `KeyError`.
+`TypedClass::builtin` becomes `TyirClass::container_base`, which TyIR's
+`derives_from` takes from the class to `dict` or `list`, and codegen's
+`instance_layout` places the attributes after `DICT_PREFIX` or
+`LIST_PREFIX` bytes and fills the type object's empty slots with the
+runtime's `typy_rt_dict_slot_*` or `typy_rt_list_slot_*`, with no hash.
+The runtime's `DictObject` and `ListObject` end with `class`, null for a
+plain one; `type_of` gives it, and `destroy` releases the attributes
+through `derived::release_attributes`.
 `check::builtin_iterators` adds to a module that calls `map` or `filter`,
 and binds neither name nor `next`, a generic iterator class for each form
 it calls (LIB-23, ADR-0089): `map` with each number of iterables, which
@@ -2997,10 +3869,27 @@ waits, and one still waiting when no look makes progress calls itself.
 When any method's result was inferred, the module variables take their
 types from before the first look again, so the module body types them
 from the inferred results. The body check takes an inferred result from
-`Program::result_of`. A static or class method, a special method, a
-property and a nested function keep their annotations (ADR-0109);
-`function_definition` gives a nested function's E0204 the release that
-infers it (TYP-33). Parallel checking
+`Program::result_of`. A static or class method, a special method and a
+property keep their annotations (ADR-0109).
+
+A nested function without a result annotation gets the error type from
+`function_definition`, and `nested_def` replaces it with what
+`body/nested_result.rs` finds when the outer body reaches the `def`
+(TYP-33). `nested_result` keeps the annotation, E0204 with the reason, of
+a generator, of a function whose body reads its own name
+(`names_itself`) and of one with type parameters of its own.
+`look_at_nested` checks each other body with the closure the `def`
+built, so a captured name has the type it holds there, while
+`Program::inferring` notes the returned types and the diagnostics are
+dropped; `Program::undo`, `forget_function` and the removal of the
+function's cells undo the look, and the body is checked again with the
+other nested functions after the outer body. A look whose result holds
+the error type, without an error of its own, read a name with no type
+yet, such as a variable assigned after the `def` or a function defined
+after it, and gives E0204. A look that found an error reports it, and the
+check that follows finds the same one, which `Diagnostics` keeps once.
+
+Parallel checking
 (architecture section 7.5) is added when the build-time benchmarks of
 NFR-04 call for it.
 
@@ -3070,80 +3959,204 @@ declare a `DeclaredFunction`, whose
 `argtypes` and `restype` then leave the module. Each type is a `CData`
 (section 7.5): `CType::from_name` maps each scalar name of `ctypes` to a
 `CType`, with the sizes of 64-bit Linux, so `c_long` is `Int64`;
-`POINTER(T)` of a scalar is `CData::Pointer`; and a name an earlier
-module-level assignment binds to either stands for it, while the
-assignment stays in the module. A library named other than by one
+`POINTER(T)` of any class is `CData::Pointer`; `T * n` is
+`CData::Array`; and a name an earlier module-level assignment binds to a
+class stands for it, while the assignment stays in the module. A
+declaration fixes a layout, so an array's length is one
+`length::Lengths` knows when compiling: an integer literal, a name an
+earlier statement declares `Final` with such a length, or `+`, `-`, `*`
+and `//` of them (FFI-10, ADR-0162). A library named other than by one
 literal, a value that is not a list or tuple of types or a type or
-`None`, a type `ctypes` has but TyPy does not compile, and a declaration
-made twice are E0430; a pointer to a pointer is E0201 under FFI-10.
+`None`, a type `ctypes` has but TyPy does not compile, any other length,
+and a declaration made twice are E0430.
 
-A class statement whose one base is `ctypes.Structure` is read by
-`structure::fields` (ADR-0049): a docstring, `pass` and one `_fields_`
-list of `(name, type)` pairs, whose types `Types::declared` reads with
-arrays allowed and with the structures of this module and of the modules
-it imports, by `from` or by `import`. `StructureClass::new` places each
-field at the next offset its alignment allows and rounds the size up to
-the largest alignment. The structure joins the program's table, and the
-statement becomes `NAME = <structure N>`, a hidden name the body checker
-reads as the class. Any other statement in the body, a bit field, a
-decorator, a `Union` base, other bases, and a subclass of a structure are
-E0201 under FFI-11; a field listed twice, `_fields_` other than a literal
-list, and an item other than a pair of a string literal and a type are
-E0430.
+A class statement whose one base is `ctypes.Structure`, `ctypes.Union`
+or a structure class of the program is read by `structure::read_class`
+(ADR-0049, FFI-11): a docstring, `pass`, one `_fields_` list of
+`(name, type)` pairs and `(name, type, bits)` triples, whose types
+`Types::declared` reads with arrays allowed and with the structures of
+this module and of the modules it imports, `_pack_`, `_align_`,
+`_layout_` and `_anonymous_`, and the statements that define members.
+`StructureClass::declared` makes the class with its base and its layout
+options, each inherited where the class sets none, and `lay_out` in
+`ctypes::structure::layout` places the fields as CPython 3.15's
+`ctypes._layout` does: after the base's, in GCC's layout, or Microsoft's
+under `_layout_ = "ms"` or `_pack_` without `_layout_`, each bit field in
+an integer of its type at a bit offset. The layout is fixed once, through
+a `OnceLock` the class shares with every copy of it, when `_fields_` is
+read: in the class, or from `NAME._fields_ = [...]` at module level after
+it, so a `POINTER` to the class named before reaches the finished layout.
+A class compares and hashes by its number, so a class that holds a
+pointer to itself is no endless value. A field refers to each class
+behind a pointer or in a prototype through a copy that does not hold its
+layout, and `StructureField::class` gives the class back holding it;
+`TypedProgram::foreign_structures` holds every class until the program
+is dropped, so a class that points to itself is freed with it
+(ADR-0172). A class whose `_fields_` are never
+assigned takes its base's layout, or none. The structure joins the
+program's table, and the statement becomes `NAME = <structure N>`, a
+hidden name the body checker reads as the class, after
+`<warnings>.warn(...)` when `_pack_` without `_layout_` warns, through the
+hidden import of `warnings` that `typy_source` adds to a module whose text
+holds `_pack_`. `members::members` turns each member into a module
+statement under the hidden name `<structure N> name` (ADR-0163): a method,
+a property's getter, a static method and a class method into a function
+whose first parameter is annotated as the class's objects, or `type[...]`
+of the class, a setter into `<structure N> name=`, and a class variable
+into a variable. A layout CPython refuses, a field listed twice,
+`_fields_` other than a literal list, an item other than a pair or a
+triple, `_fields_` assigned twice, a field of a class not laid out yet,
+and a base not laid out yet are E0430; several bases are E0201 under
+CLS-59, other statements of the body under CLS-54, and decorators on the
+class, other special methods, a member defined again and other
+decorators on a method under FFI-16.
 
 The body checker's `Foreign` holds the declarations and the
-`ForeignLibrary` and `ForeignFunction` tables `TypedProgram` carries. A
-call whose span a declaration names is `TypedExprKind::ForeignLibrary` of
-type `Type::ForeignLibrary`, before its callee is checked. A method call
-whose receiver is a module variable a library is bound to, which no local
-name hides, is `TypedExprKind::ForeignCall`: E0430 without both
-declarations, or at module level before them; E0404 for a keyword, a wrong
-count, or an argument `CData::accepts` refuses, and a truth test for a
-`c_bool`. An argument `ctypes.byref(x)` is checked where the call is, as
+`ForeignLibrary` and `ForeignFunction` tables `TypedProgram` carries, with
+the module and variable of each library. A call whose span a declaration
+names is `TypedExprKind::ForeignLibrary` of type
+`Type::ForeignLibrary(Some(index))`, before its callee is checked; an
+annotation `ctypes.CDLL` is `Type::ForeignLibrary(None)`, any library,
+which two libraries join to in a display, a conditional expression or a
+union (ADR-0164). A method call whose receiver is of a library type is
+`TypedExprKind::ForeignCall`, after the receiver in a
+`TypedExprKind::Sequence` when it is no variable: through one library,
+E0430 without both of its declarations, or at module level before them;
+through `ctypes.CDLL`, E0430 when a library the program declares does not
+declare the function whole, and E0201 under FFI-16 when two declare it
+differently. Either way, E0404 for a keyword, a wrong count, or an
+argument `CData::accepts` refuses, and a truth test for a `c_bool`. An
+argument `ctypes.byref(x)` is checked where the call is, as
 `CDataExpr::Reference` of `x` with `x`'s type. The call's type is
-`CData::result_type`. A library read as a value is E0201 under FFI-09.
+`CData::result_type`.
+
+`body/foreign_value.rs` reads a library's attributes (FFI-09). `_name` is
+`CDataExpr::LibraryName`, of type `str | None`. A C function the library
+declares is the value of a hidden function `Called::Foreign`, made once per
+library, function and `Callable` type, whose body calls `<library N>.name`
+with its parameters; `<library N>` is a hidden name the checker reads as
+library `N` in any module. Its parameters are those of the `Callable` its
+context expects, or else `CData::value_parameter` of each `argtypes`
+entry, and E0203 when one has no single type. Its qualified name is
+`<library N>.name`, so the hidden functions of one C function share an
+identity, and `BuiltinValue::ForeignFunction` makes its object a
+`_FuncPtr`. A function read through `ctypes.CDLL`, `_handle`, and
+`argtypes`, `restype` or `errcheck` read as values are E0201 under
+FFI-16; assigning them outside the module's declarations is E0430.
 
 ### 7.5 ctypes objects
 
 `CData` is a `ctypes` class (ADR-0048): `Scalar(CType)`, `Pointer` of a
-class, or `Array` of a class and a length. `class_name` gives CPython's
-name, `size` the bytes of an object's buffer on 64-bit Linux, and
-`accepts` what a C function's argument of the class takes. A class read as
-a value, such as `ctypes.c_int`, `POINTER(T)` or `T * 3`, is
-`CDataExpr::Class` of type `Type::CDataClass`, which lowers to nothing.
-`BodyChecker::expression` refuses such a value with E0201 under FFI-10,
-unless `class_allowed` is set, which an assignment to names sets for its
-value; a call's callee, the operands of `*`, and the argument of
-`POINTER` and `sizeof` are checked with `expression_or_class`, which takes
-one. `POINTER`, `pointer`, `byref`, `sizeof`, `CDLL` and `cdll` themselves
-read as values are E0201 under FFI-10 (`BodyChecker::ctypes_value`), and
-so are `enumerate`, `zip` and `reversed` outside a loop, a comprehension
-or an iterable argument, as their calls are (`BodyChecker::loop_only`).
+class, `Array` of a class and a length, `Structure`, or `Function` of a
+`Prototype`, the class `CFUNCTYPE` makes (FFI-06). The length is
+`None` for an array known only when the program runs, and `is_static`
+is false for a class that holds such an array (ADR-0162). `class_name`
+gives CPython's name, `size` the bytes of an object's buffer on 64-bit
+Linux, `accepts` what a C function's argument of the class takes,
+`may_be` whether an object of another class may stand where this one is
+written, the same class or one that differs only in a length known when
+running, and `field_text` the type a structure's field of `c_char` or
+`c_wchar` items reads and takes: `bytes` or a `str`.
+
+A class read as a value, such as `ctypes.c_int`, `POINTER(T)` or `T * 3`,
+has type `Type::CDataClass` and lowers to its type object: a static class
+is `CDataExpr::Class`, the constant of the class's address, and one made
+when running is `CDataExpr::ArrayClass` or `CDataExpr::PointerClass`,
+which make it then. `type(x)` of an object is its class, `__name__` reads
+the class's name, `isinstance` with a class tests the object's class when
+the program runs, and an annotation `ctypes.c_int`, `c_int` imported from
+`ctypes` or a structure class names `Type::CData` of the class.
+`POINTER`, `pointer`, `byref`, `sizeof`, `cast`, `addressof`,
+`create_string_buffer`, `CDLL` and `cdll` read as values have type
+`Type::CtypesFunction` and are `CDataExpr::Function`, an immortal object;
+a call through such a value is checked as the function's own call.
 
 An object has type `Type::CData`, which lowers to the runtime's `CDATA`
-objects; it has identity, no hash and a truth. `TypedExprKind::CData`
-holds each `CDataExpr`:
+objects; it has identity, no hash and a truth. `byref(x)` as a value has
+type `Type::CtypesReference`, CPython's `CArgObject`, which is also a
+`CDATA` object and which a C function's pointer parameter takes as
+`byref(x)` written in the call. `TypedExprKind::CData` holds each
+`CDataExpr`:
 
 | `CDataExpr` | Source | Checks |
 | --- | --- | --- |
 | `New(arguments)` | `T(...)` | A scalar takes 0 or 1 value it stores, an array its items, a pointer class 0 or 1 object of its target; E0404 for a keyword, a count or a type |
-| `Pointer(target)` | `pointer(x)`, `POINTER(T)(x)` | A scalar object; a pointer or an array is E0201 under FFI-10 |
+| `NewOf { class, arguments }` | `T(...)` of a class made when running | As `New`, with the class read from the value |
+| `Pointer(target)` | `pointer(x)`, `POINTER(T)(x)` | Any object; the pointer class of a class made when running is made then |
 | `Value(object)` | `x.value` | A scalar; its type is `CType::result_type` |
 | `Contents(pointer)` | `p.contents` | A pointer; E0412 for any other attribute |
-| `Item { object, index }` | `p[i]`, `a[i]` | A pointer or an array of scalars and an `int` index; a slice is E0201 under FFI-10 |
+| `Item { object, index }` | `p[i]`, `a[i]` | A pointer or an array and an `int` index |
+| `Slice { object, bounds }` | `p[i:j:k]`, `a[i:j:k]` | A pointer or an array: `bytes` of `c_char`, a `str` of `c_wchar`, a list of the values of other items |
 | `Length(array)` | `len(a)` | An array |
-| `Size(object)` | `sizeof(x)` | An object; `sizeof(T)` is a constant |
+| `Size(object)`, `ClassSize(class)` | `sizeof(x)`, `sizeof(T)` | An object; `sizeof(T)` of a static class is a constant |
 | `NewStructure(fields)` | `S(...)` | Positional values in field order, keywords by name, each field once; E0404 otherwise |
-| `Field { object, field }` | `s.name` | A field of the structure: a scalar's value, or a new object over the field |
-| `Reference(object)` | `byref(x)` | Only as a C function's argument; elsewhere E0201 under FFI-10 |
+| `Field { object, field }` | `s.name` | A field of the structure: a scalar's value, the text of `c_char` or `c_wchar` items, or a new object over the field |
+| `Text { object, raw }` | `a.value`, `a.raw` | An array of `c_char`, or the `value` of an array of `c_wchar` |
+| `Reference(object)` | `byref(x)` | As a C function's argument: the object's address |
+| `ReferenceValue { object, offset }` | `byref(x, n)` | Elsewhere, or with an offset: a `CArgObject` |
+| `Cast { object, class }` | `cast(x, T)` | A pointer, an array, `c_void_p`, `c_char_p`, `c_wchar_p`, `byref`, `bytes`, `int` or `None`, cast to a pointer class or one of those three scalars; E0404 otherwise |
+| `Address(object)` | `addressof(x)` | An object; E0404 otherwise |
+| `StringBuffer { init, size }` | `create_string_buffer(init, size)` | `bytes` with an `int` or `None` size, or an `int`; E0404 otherwise |
+| `LibraryName(library)` | `library._name` | A library value (FFI-09) |
+| `Callback(index)` | `Prototype(function)` | A function of the program the callback calls (FFI-06) |
 
-`AssignTarget::CData` writes `CDataPlace::Value`, `Item(index)` or
-`Field(position)` of an object, after `check_value` accepts the value's
-type, E0402 otherwise: a scalar takes what `CType::stores` accepts and a
-`c_bool` any value with a truth, a structure or an array an object of its
-class, and a pointer one of its class or `None`. An augmented assignment to a value
-or an item is checked as the assignment of the combined value, with the
-object held in a hidden variable as for a property. A `for` loop, a
+`body/callback.rs` checks `CFUNCTYPE` (ADR-0165). `CFUNCTYPE(restype,
+*argtypes)` is a `Type::CDataClass` of `CData::Function`, whose classes
+other than arrays the declarations reader also reads, so an alias of one
+stands in `argtypes`, `restype`, `_fields_` and annotations. Calling the
+class with no argument makes a null function pointer. Called with a
+function, it makes a callback: a hidden function `<callback>` whose
+parameters have the types `CData::result_type` gives the prototype's
+parameters, as a C function's results have, and whose body returns the
+call of the function, or for a `lambda` its body, as the result the
+wrapper converts: an `int`, a `float`, a `bool` through `bool()`, or an
+`int` or `None` for `c_void_p`. The function is a function, a class or a
+built-in the module binds, a function of a module, a static method, a C
+function, or a `lambda` that reads no variable of the function around
+it; anything else is E0201 under FFI-16, and so is a prototype that
+takes a structure or returns a structure, a pointer, a string or a
+character. `Foreign::callbacks` keeps each `ForeignCallback`, by the
+module and the call that made it, so a body checked again finds it. A
+call of a function pointer object, held in a variable, read from a
+structure's field or given by an expression, is `ForeignCall` of the
+`indirect` function of its prototype, with the object first.
+
+`ctypes_address::bound_arguments` binds the arguments of `cast` and
+`create_string_buffer` by position or by name, as their Python
+definitions take them. Any other name of `ctypes` is E0201 under FFI-16,
+planned for 1.0, and `pydll`, `PyDLL`, `pythonapi`, `py_object` and
+`PYFUNCTYPE`, which reach CPython's C API, are E0202.
+
+`AssignTarget::CData` writes `CDataPlace::Value`, `Item(index)`,
+`Field(position)`, `Text { raw }` or `Contents` of an object, after the
+value's type is accepted, E0402 otherwise: a scalar takes what
+`CType::stores` accepts and a `c_bool` any value with a truth, a
+structure or an array an object `may_be` accepts, a pointer one of those
+or `None`, a field of `c_char` or `c_wchar` items `bytes` or a `str`, and
+`contents` any object, as CPython's takes it. Assigning a slice of an
+array is E0201 under FFI-16.
+
+A field is found through `StructureClass::path`, which also leads through
+the fields `_anonymous_` names, each a `Field` read of the object on the
+way. A bit field reads and writes its bits through `CdataGetBits` and
+`CdataSetBits`, a `c_bool` one by the value's truth. An object of a
+derived structure is held where its base is, an `Upcast` that lowers to
+nothing, and a C function's argument of the base takes it.
+`structure_member` reaches a member that is no field: a class variable,
+read or written through its hidden variable; a property, through its
+getter or setter; a method, called with the object; a static method; and
+a class method, called with the class, or the object's class, `TypeOf`.
+`structure_new` makes an object through `__init__` when the class has
+one, binding the new object to a hidden local, `Named`, then calling
+`__init__` with it, and of the class a class value holds,
+`NewStructureOf`, when a class of the program derives from it. In a
+method, the checker's `structure_owner` takes `super().__init__(...)` to
+`InitFields`, or to the base's `__init__`, and `super().name(...)` to the
+base's method. Any other member read as a value, an attribute assigned
+that is no field or property, and other `super()` forms are E0201 under
+FFI-16 or CLS-62. An augmented assignment to a value or an
+item is checked as the assignment of the combined value, with the object
+held in a hidden variable as for a property. A `for` loop, a
 comprehension, `in` and the iterable built-ins read an array's items as
 `LoopSource::Items`, each of its item's value type.
 
@@ -3214,7 +4227,10 @@ a class derived from a class of the program has that class as its base.
 A function object is `TyirType::FUNCTION`, `Object(TypeId::FUNCTION)`, the
 type ID 24 (FUN-05, ADR-0060). `Constant::Function(id)` is the immortal
 object of function `id`, which captures nothing, and
-`TyirFunction::qualified_name` is the `__qualname__` its `repr` writes. An
+`TyirFunction::qualified_name` is the `__qualname__` its `repr` writes, and
+`TyirFunction::span` the definition that lowering records through
+`FunctionBuilder::set_span`, `None` for a function the compiler makes,
+which debug information places (CLI-34). An
 invoke of `Callee::Value` calls the code of the function object that is
 its first argument, with the other arguments, in the raising form whatever
 the function, since a `Callable` type does not say whether it raises; its
@@ -3567,6 +4583,41 @@ processor and the features, and nothing reaches LLVM's global command line
 `--target-cpu native` (CLI-21), and `write_processor_help` makes LLVM list
 a triple's processors on standard error.
 
+`CodegenOptions::runtime_bitcode` is the path of the runtime's bitcode for
+`-C inline-runtime=yes`, and `None` otherwise (CLI-31, ADR-0167). With a
+path, `inline_runtime::link_runtime` reads the bitcode after the program's
+functions are emitted, gives it the program's triple and data layout, links
+it into the program's module and makes internal each function and variable
+of the runtime it defines, those whose names start with `typy_rt_`. The
+pipeline of the build's level then runs over the whole module, so the
+optimiser inlines the runtime and drops what the program never calls. The
+runtime's other exports keep their linkage: `main`, and
+`rust_eh_personality`, which the archive's `compiler_builtins` members
+name, so a link that takes one of those members finds the personality in
+the program and never takes the runtime's own member, which would define
+every runtime function a second time. A bitcode file that cannot be read or
+linked is a `CodegenError`, an internal error.
+
+`CodegenOptions::debug_info` is the `DebugInfo` level of CLI-34: `None`,
+`LineTables` or `Full`, and `source_directory` the directory the program's
+paths are relative to (ADR-0168). Without `None`, `dwarf::Dwarf::new`
+makes a compile unit of language `DW_LANG_Python`, adds the module flags
+"Debug Info Version" 3 and "Dwarf Version" 4, the latter with behaviour
+`Max` as a metadata node, and attaches to each declared function a
+subprogram named by its `qualified_name` at the line of its definition,
+`TyirFunction::span`, or of its first instruction. `FunctionEmitter` sets
+the builder's location to the function's line before `prepare`, so every
+instruction has one, then to each instruction's span and each `Invoke`'s.
+At `Full`, `declare_slots` declares each slot with storage whose name does
+not start with `$` as a variable of the function's line, with the type
+`dwarf::types::Describe` gives: `int` as a signed word read through
+`DW_OP_deref, DW_OP_constu 1, DW_OP_shra, DW_OP_stack_value`, `float`,
+`bool`, an object as a pointer to a structure named after its class or
+built-in type, and a tuple as a structure of its items `_N` in storage
+order. `declare::at_end` inserts each record through
+`LLVMDIBuilderInsertDeclareRecordAtEnd`. `Dwarf::finish` finalises the
+builder before the module is verified.
+
 | Function | Returns |
 | --- | --- |
 | `object(module, target, options, lookup)` | The `ObjectFile`: its target and its bytes |
@@ -3627,6 +4678,9 @@ conversion in place, calls and counting, terminators, and emission.
 | Method of a built-in type | A method of a built-in type read through the type: a function object of the hidden function that calls the method on its first argument, emitted immortal with the type ID 29. Its type `method_descriptor`, `typy_rt_type_method_descriptor`, writes `<method 'upper' of 'str' objects>` from the descriptor's name and the type's name before the dot of its qualified name, and compares and hashes as a function (FUN-08, ADR-0077) |
 | Built-in method | A method of a built-in type read through a value: a bound method of the hidden function and the value, made by `typy_rt_builtin_method_new(descriptor, value)` under the type ID 30, which holds a reference to the value. Its type is `builtin_function_or_method`, which writes it `<built-in method append of list object at 0x...>`; two are equal when they bind one value to functions of one identity, as bound methods of the program are, whose `equal` and `hash` also compare the identity their descriptors name (FUN-08, ADR-0076) |
 | Built-in type as a function | A built-in type where a `Callable` is expected: a function object of the hidden function that calls the type, emitted immortal with the type ID 31. Its type, `typy_rt_type_builtin_type_function`, is named `type`, writes `<class 'int'>` from the descriptor's name, and compares and hashes as a function (FUN-14, ADR-0077) |
+| Library | A library a `ctypes` declaration loads: the private constant `typy.cdll.N`, an immortal header with the type ID 39, then the name the declaration gives as a `str`, or null for `CDLL(None)`. Its type is `CDLL`, `typy_rt_ctypes_cdll`, which writes `<CDLL 'NAME', handle ADDRESS at 0xADDRESS>` with the object's address as the handle and hashes by identity. `typy_rt_ctypes_library_name` reads `_name`, `copy.copy` makes a counted library of the same name and `copy.deepcopy` raises `ValueError` (FFI-09, ADR-0164) |
+| Callback | `typy.callback.N`, an internal function with the C types of `TyirCallback`: it converts each value C passes as a C function's result converts, calls the callback's hidden function directly, releases what it converted, and converts the result back, an `int` wrapped to its width, a narrow result widened as clang widens it. An exception is passed with the function's name and the wrapper's address to `typy_rt_ctypes_callback_failed`, which writes `Exception ignored while calling ctypes callback function <function NAME at 0x...>:` and the report, and C gets zero. A function pointer object is a `ctypes` object of a class of kind 5, `typy_rt_ctypes_callback(class, address)`, whose buffer holds the address it passes; a call through it takes the address from `typy_rt_ctypes_function_address`, which raises `ValueError: NULL pointer access` for null, and calls it with the prototype's types (FFI-06, ADR-0165) |
+| C function | A C function held as a value: a function object of the hidden function that makes the call, emitted immortal with the type ID 40. Its type `_FuncPtr` of `ctypes`, `typy_rt_type_foreign_function`, writes `<_FuncPtr object at 0x...>`, hashes by identity, and its copies raise `ValueError` (FFI-09, ADR-0164) |
 | Boxed value | A value TyPy holds by value, boxed where a value of type `object` holds it (TYP-23, ADR-0090): an `int` as a `BoxedInt` of the header and the word under the type ID 32, which holds a reference to a large integer; a `float` as a `BoxedFloat` of the header and the double under the type ID 33; `True` and `False` as two immortal objects of the type ID 34; and `None` as one immortal object of the type ID 35. `typy_rt_box_int`, `typy_rt_box_float`, `typy_rt_box_bool` and `typy_rt_box_none` make them, and `typy_rt_unbox_int`, `typy_rt_unbox_float` and `typy_rt_unbox_bool` read them back; a large integer and `True` or `False` unbox as `int` words too. Their types are `int`, `float`, `bool` and `NoneType`, whose slots write, hash and test them; an `int`, a `float` and a `bool` compare by their numbers, exactly, also across the three, and equal numbers hash alike, as in CPython (`boxed::numbers_equal`, which `list::objects_equal` calls first) |
 | Cell | Header with the type ID 26, `layout: ptr` to the tuple descriptor of its value and its flag, then that tuple. `typy_rt_cell_new(layout)` makes one with every byte zero, no value; freeing it releases the value through the descriptor. `typy_rt_free_variable_unbound(name)` returns `NameError: cannot access free variable 'NAME' where it is not associated with a value in enclosing scope`, as CPython 3.12 to 3.15 word it (FUN-04) |
 | Bound method | Header with the type ID 25, `descriptor: ptr`, then `instance: ptr`, the one capture, which it holds a reference to. `typy_rt_method_new(descriptor, instance)` makes one, and freeing it releases the instance. The method's descriptor, `typy.method.descriptor.N`, has the code `typy.method_thunk.` and the method's symbol, which reads the instance from the bound method and calls the method with it first. The type `method`, `typy_rt_type_method`, is equal for one descriptor and one instance, hashes the two addresses, and writes `<bound method QUALNAME of REPR>`, the instance through its type's `repr`, whose exception it passes on (FUN-05) |
@@ -3694,7 +4748,11 @@ code.
 and `foreign_functions` holds each `TyirForeignFunction`: its symbol, its
 library and the `CType` of each parameter and of the result, from
 `Int8` to `UInt64`, `Float`, `Double`, `Bool`, `CharPointer`,
-`VoidPointer` and `Pointer` of a class of `cdata_classes`. Lowering gives
+`VoidPointer`, `Char`, `WideChar`, `WideCharPointer` and `Pointer` of a
+class of `cdata_classes`. A `c_char` argument passes the byte of `bytes`
+or an `int` in `range(256)`, a `c_wchar` the code point of a `str` of one
+character, each raising `ctypes.ArgumentError` otherwise, and a
+`c_wchar_p` a buffer of the code points of a `str`. Lowering gives
 each argument the type its C type takes: a `bool` becomes an `int` for an
 integer type, an `int` becomes a `float` through `CtypesFloatArgument`,
 which raises `ctypes.ArgumentError` for one too large, any value becomes
@@ -3722,17 +4780,33 @@ results go through `typy_rt_int_from_int64`, `typy_rt_int_from_uint64`,
 `typy_rt_cdata_argument`, and a `Pointer` result becomes a new pointer
 object through `typy_rt_cdata_from_address`.
 
-`TyirModule::cdata_classes` holds each `TyirCDataClass` a program uses,
-which lowering's `CDataClasses` adds the first time it meets one, the
-class of its item first: its name, its `CDataShape` (`Scalar`, `Pointer`
-or `Array` of another entry, or `Structure` with each field's offset and
-class), its size and its alignment. `Constant::CDataClass(index)` is the
-class's address, of type `bits`, which `cdata::cdata_class` emits
-once as the private constant `typy.cdata.N` in the layout of the runtime's
-`CDataClass`. Each `CDataExpr` and `AssignTarget::CData` lowers to calls
-of the `Cdata*` runtime functions: a read of an item takes a short-lived
+`TyirModule::cdata_classes` holds each static `TyirCDataClass` a program
+uses, which lowering's `CDataClasses` adds the first time it meets one,
+the class of its item first: its name, its `__name__` and module, its
+`CDataShape` (`Scalar`, `Pointer` or `Array` of another entry, or
+`Structure` with each field's offset and class), its size and its
+alignment. The item class of an array a loop reads is kept apart by
+`CDataClasses::remember`, since it may be made only when running.
+`Constant::CDataClass(index)` is the class's address, of type `bits`, and
+`Constant::CDataType(index)` the same address as a type object, which
+`cdata::cdata_class` emits once as the private constant `typy.cdata.N`:
+a type object based on `typy_rt_cdata_type`, then the fields of the
+runtime's `CDataClass`, whose last word, `pointers`, is 1 when a value of
+the class holds a pointer, which `copy` refuses (LIB-33). When the module
+has array or pointer classes, `cdata::register_classes` passes the list
+of them to `typy_rt_cdata_register` as the entry function starts, so a
+class made while running is the emitted one when they agree (ADR-0162).
+`CDataShape::Structure` holds the fields and the class a structure
+derives from, whose type object its own is based on, and which its
+runtime class names as its item; `TyirCDataClass::repr` and `str` are its
+`__repr__` and `__str__`, which `named_writer` puts in the slots of its
+type object (FFI-11). A class takes its index before its fields are
+interned, so a pointer to it among its own fields finds it.
+Each `CDataExpr` and `AssignTarget::CData` lowers to calls of the `Cdata*`
+and `Ctypes*` runtime functions: a read of an item takes a short-lived
 object over it from `CdataItem`, reads it with the getter of its type and
-releases it.
+releases it, and the expressions on classes made while running and on
+addresses lower in `cdata_made`.
 
 A `CType::Structure` parameter or result passes by value as the target's
 C calling convention passes a C struct (ADR-0052), which
@@ -3813,6 +4887,9 @@ object file the same way.
 | `library` | `Option<LibraryKind>` | `None` | `Static` or `Shared` builds a C library instead of an executable (CLI-09) |
 | `processor` | `Option<String>` | `None` | A processor of the target, checked by the command line; `None` for the baseline (CLI-21) |
 | `features` | `String` | empty | Features beside the processor's, as LLVM writes them (CLI-30) |
+| `inline_runtime` | `bool` | `false` | Links the runtime into the program as LLVM bitcode (CLI-31); the driver then sets `CodegenOptions::runtime_bitcode` to `RuntimeArchive::bitcode` |
+| `sanitizer` | `Option<Sanitizer>` | `None` | The sanitizer the build links with, `Sanitizer::Address` for `--sanitize address` (CLI-35, ADR-0169); the driver then opens `RuntimeArchive::sanitized` and gives the linker `with_sanitizer` |
+| `debug_info` | `DebugInfo` | `None` | The debug information level (CLI-34). `strips_debug_info()` is true for a mode that optimises with `None`, and the linker then strips; the driver sets `CodegenOptions::source_directory` to the project's root made absolute |
 
 Each field has a `with_` method that returns the changed request;
 `with_processor` sets the processor and the features together, and
@@ -3825,7 +4902,13 @@ Each field has a `with_` method that returns the changed request;
 `RuntimeArchive::open(path)` opens an archive by path. Both read the archive and
 find the runtime's version marker, `typy-runtime-version:` and the version,
 which must equal the compiler's package version. A missing archive, a file
-without the marker and another version each give E0703 with the path. The driver
+without the marker and another version each give E0703 with the path.
+`RuntimeArchive::bitcode()` returns `libtypy_runtime.bc` beside the archive,
+which the same build of the runtime writes, so the archive's version stands
+for it; a missing file gives E0703 with its path (CLI-31).
+`RuntimeArchive::sanitized(executable, triple, sanitizer)` opens
+`<prefix>/lib/typy-asan/<triple>/libtypy_runtime.a`, the directory
+`Sanitizer::runtime_directory` names, with the same check (CLI-35). The driver
 opens the archive before it compiles a build that links, so a bad installation
 fails before any work and `typy check` never needs it.
 
@@ -3840,6 +4923,8 @@ as a subprocess with an argument list and no shell:
 | `x86_64-unknown-linux-musl` | `musl-gcc` | `-static`, then the same |
 | `aarch64-apple-darwin` | `cc` | `-o WORK/NAME -arch arm64 -mmacosx-version-min=11.0 WORK/program.o -lm RUNTIME_ARCHIVE [LIBRARY] -Wl,-dead_strip`, then `-Wl,-S` for a release or `-Wl,-oso_prefix,WORK/` for a debug build (ADR-0056) |
 
+`Linker::with_sanitizer(sanitizer)` puts `-fsanitize=address` before the
+object, so `cc` links GCC's AddressSanitizer library (CLI-35).
 `Linker::with_libraries(libraries)` adds each argument that links a
 library after the runtime archive, and `with_library_paths(paths)` adds
 `-L` and each path before the object. The driver passes `-l` and the
@@ -3954,11 +5039,12 @@ copies nothing.
 | Output | `Reporter` writes diagnostics in the `--error-format` the command line chose, a global flag: sorted, rendered with `render_text`, or `render_coloured` when the global `--color` asks for colour, and written to standard error with a blank line between two of them, or with `render_json` one per line. `output::colours` decides: `always`, `never`, or for `auto` when standard error is a terminal and `NO_COLOR` is not set or is empty (CLI-26). The panic guard and internal errors use the same reporter, so a tool reading JSON also gets E9001 as JSON (UC-10). `--emit` takes stages separated by commas, and may be given again. The output of one stage goes to `-o`, or to standard output without it; several stages go each to `EmitStage::path_beside` the output path, `-o` or the main file without `.py` (CLI-29). A file that cannot be written gives E0106 |
 | `typy explain CODE` | Prints the section of `docs/diagnostics/troubleshooting.md` for the code, embedded in the binary with `include_str!`, so the page and the command never disagree: its heading and prose, its samples indented by four spaces without their fences and `typy-expect` comments, links as their text, then the rule from the registry (CLI-10, UC-04). A retired code says so and names its replacement. A text that is not a code, or a code the registry lacks, is wrong usage, status 2. Every section of a code whose cause is one program file holds a program that gives it and the corrected program, which the documentation test runs; the codes about files, settings, the C toolchain and imports between modules show their files as text, and E0429, which only a library build gives, shows modules that are correct as programs |
 | Exit status | `ExitStatus` is `Success = 0`, `ProgramErrors = 1`, `Usage = 2` and `Internal = 101` (CLI-06); a failure with any `E9xxx` diagnostic is `Internal`. `typy run` exits with the program's status, or 128 plus the signal that ended it |
-| Panic guard | The command runs on a thread of its own with a 512 MiB stack (ADR-0020), inside `std::panic::catch_unwind`, with a panic hook that records the location in a thread-local; a panic becomes E9001 with the location and message, and exit status 101 |
+| Panic guard | The command runs on a thread of its own with a 1 GiB stack (ADR-0020, ADR-0173), inside `std::panic::catch_unwind`, with a panic hook that records the location in a thread-local; a panic becomes E9001 with the location and message, and exit status 101 |
 | Warnings | `Reporter::warnings` writes the warnings of a `Success` before the command's output. `--deny-warnings` is a global flag. `arguments::Levels` holds `-W`, `-A` and `-D CODE`, flattened into `typy` itself and into `check`, `build` and `run`, since clap drops a global option's values from before the command when the command has its own. `Arguments::global` turns them into `WarningLevels`: `--deny-warnings` first as `-D warnings`, then the options before the command, then those after it, each in the order clap's `indices_of` gives (CLI-27). `Pipeline::with_warning_levels` takes them. `typy run` checks a program whose build it takes from the cache, so its warnings show on every run, and the cache key includes the levels |
 | `typy print WHAT` | `command::print` writes one fact a line, in `typy.toml`'s form (CLI-25): `targets` from `TargetTriple::ALL` with `builds_on` the host; `target-cpus` the triple's baseline `TargetTriple::cpu`, `native` with `typy_codegen::host_processor` for the host, and the processors LLVM lists, which it writes only to standard error, so `print` runs its own `typy` with the hidden command `llvm-processor-help` and reads them from the child; `paths` from `RuntimeArchive::path_beside` and the cache directory; `settings` from `ProjectSettings::read` with the command line's overrides, refused as `typy check` refuses them; and `version` |
-| Code generation flags | `arguments::Generation` holds `--release`, `--release-small`, `-O LEVEL`, `--target-cpu` and each `-C KEY=VALUE` of `build` and `run`; `Generation::choice` gives one level and one processor, and two flags that give two values are wrong usage, while two that give one agree (CLI-20, CLI-30, ADR-0104). `command::generation::resolve` turns `native` into `host_processor` and `host_features`, only when the build is for the host, and checks any other name against `print::known_processors` (CLI-21). `main` answers `-C help` in any of its spellings before the command is parsed, from `CODEGEN_KEYS`, so it needs no file. The `run` cache key adds the processor and the features to the mode's name (CLI-33) |
+| Code generation flags | `arguments::Generation` holds `--release`, `--release-small`, `-O LEVEL`, `--target-cpu` and each `-C KEY=VALUE` of `build` and `run`; `Generation::choice` gives one level and one processor, and two flags that give two values are wrong usage, while two that give one agree (CLI-20, CLI-30, ADR-0104). `command::generation::resolve` turns `native` into `host_processor` and `host_features`, only when the build is for the host, and checks any other name against `print::known_processors` (CLI-21). `main` answers `-C help` in any of its spellings before the command is parsed, from `CODEGEN_KEYS`, so it needs no file. `-C inline-runtime=yes` or `no` sets `Choice::inline_runtime`, and two values are wrong usage (CLI-31). `-g` and `-C debuginfo=0`, `1` or `2` set `Choice::debug_info`, `-g` standing for `2` (CLI-34). `--sanitize address` sets `Choice::sanitizer`, and `generation::resolve` refuses it as wrong usage on a host other than Linux with the GNU C library, for another target, for a library and with `-C inline-runtime=yes` (CLI-35, ADR-0169). The `run` cache key adds the processor, the features, whether the runtime is inlined, the debug information level and the sanitizer to the mode's name (CLI-33) |
 | Inspection | `-v` and `--timings` are global options, and `--save-temps` an option of `build` and `run` (ADR-0104). `Pipeline::with_verbose` passes `-v` to `Linker::with_verbose` and `Toolchain::with_verbose`, whose `run` writes `typy_build::command_line` of each tool before running it; `typy run -v` writes the program's command too (CLI-23). `Pipeline::timed` records each stage it runs, `load`, `check`, `lower`, `generate` and `link`, behind a `Mutex` of the pipeline, which the conformance suite shares between threads; `command::write_timings` writes them and their total after the command, also when it fails (CLI-22). `Pipeline::with_save_temps` writes the object a build generated beside its output, named after the output up to its first dot, E0106 when it cannot (CLI-24) |
+| `typy bind HEADER...` | `command::bind` builds a `typy_bind::BindRequest` from the headers, `--library`, `-I` and `--define`, and calls `typy_bind::bind` without making a pipeline (FFI-07, ADR-0166). `BindError::Header` is E0105, `CompilerNotFound` E0701 and `Preprocessor` E0704, with the command and what it wrote in the help. Each `Skipped` becomes W0701 at its line of its header, through `Headers`, a `SourceLookup` over the headers' text whose file is the header's position; each is reported, two on one line too, at the level `WarningLevels::level` gives it, and a denied one is an error that writes no module. The module goes to `-o` or standard output, E0106 when it cannot be written |
 | External commands | clap's external subcommand gives `typy NAME ARGS` for any NAME that is not a command; `command::external` accepts a NAME of letters, digits, `-` and `_` only, so it never names a path, finds the first executable `typy-NAME` in `PATH`, and runs it with ARGS, `TYPY` set to `typy`'s own path, its streams and status passed through as `typy run` passes a program's; otherwise exit status 2 (CLI-32, ADR-0105) |
 | `typy run` | Builds into `cache/<key>/<name>`, where the cache is `$TYPY_HOME/cache`, else `$XDG_CACHE_HOME/typy` or `~/.cache/typy`, and `key` is the SHA-256 of the compiler version, the mode, the target, the main file's name and its text, each preceded by its length; a module counts as `-m NAME` and code as `-c`, and the code is the text of the file `<string>`. A build already in the cache is run again without compiling. The executable gets the arguments after `--` and the same standard input, output and error. `arguments::Main` is a clap group that takes one of FILE, `-c CODE` and `-m MODULE` and gives the `MainSource` (CLI-28); for code the program's `argv[0]` is `-c`, and for a module the full path of its file, set with `CommandExt::arg0`, as CPython sets `sys.argv[0]` |
 | Logging | `--log-level` arrives in 0.3 with UC-10; the 0.1 compiler has no log events |
@@ -3967,6 +5053,23 @@ The pipeline is created with the path of the running executable, so an
 installed `typy` finds `<prefix>/lib/typy/` and `<prefix>/lib/typy-small/`,
 and a `typy` in `<target>/debug/` finds the archives `make runtime` stages.
 
+### 13.1 typy-bind
+
+`typy-bind` turns C headers into the module `typy bind` writes (FFI-07,
+ADR-0166). It depends on no crate of the workspace.
+
+| Module | Design |
+| --- | --- |
+| `preprocess` | Writes `#include "PATH"` for the absolute path of each header to the standard input of `cc -E -dD -I... -D... -x c -`, and returns its output; a missing `cc` is `BindError::CompilerNotFound`, a failure `BindError::Preprocessor` |
+| `lexer` | Splits the output into `Token`s, each with the `Place` of a header it comes from, the header's position and line, or none, which line markers set. Keeps each `#define` of a header as a `Macro`, with its body's tokens and whether it takes parameters, dropped again by `#undef` |
+| `parser` | `Parser::read` reads declarations at file scope into `Declaration`s: `Function`, `Variable`, `Typedef`, `Record` with its `Field`s or none, `Enum` with its constants, and `Unreadable`. `specifiers` reads storage classes, type specifiers, typedef names, structures, unions and enumerations; `declarator` reads pointers, arrays, functions and nested declarators, applied from the name out, and adjusts an array or a function parameter to a pointer. `skip_extensions` passes over `__attribute__`, `__asm__` and the like; a function body is skipped by its braces; a packed or aligned record is unreadable. A declaration that fails is passed over to its `;`, or past its body when no declarator follows |
+| `constant` | Evaluates integer constant expressions by precedence, with casts to integer types and names of enumeration constants; `macro_value` reads an object-like macro as an integer, a float or bytes |
+| `emit` | Writes the module: the headers' enumeration constants and macros, `library`, the records, the typedef aliases, and each function's `argtypes` and `restype`. `types::Types` writes a type's `ctypes` expression, through typedefs and `KNOWN`, the classes of common typedefs; `records::Tables` finds the records the headers' declarations reach, leaves out one with a field of no `ctypes` form and each that holds it, orders them by the records they hold by value, declares first one a pointer reaches before its class or one whose fields name a class whose name Python would change in a class body, and names an anonymous record by its typedef or its number |
+| `python` | Writes Python string, bytes and float literals, and tests for keywords |
+
+A declaration of a header with no `ctypes` form is a `Skipped` with its
+header, its line and the reason, which `typy-cli` reports as W0701.
+
 ## 14. typy-runtime
 
 ### 14.1 Types
@@ -3974,7 +5077,7 @@ and a `typy` in `<target>/debug/` finds the archives `make runtime` stages.
 | Type | Layout | Rule |
 | --- | --- | --- |
 | `ObjectHeader` | `reference_count: u32`, `type_id: u32` | The first 8 bytes of every heap object (NFR-12) |
-| `TypeObject` | Header, `name`, `name_length`, `base`, the functions `truth`, `hash`, `equal`, `order` and `repr`, then `module`, `module_length`, `fields` and `str`, as in section 10.2 | An immortal object of type `type`; every chain of bases ends at `object`, which has none (ADR-0012, CLS-10). The runtime's own types are statics, and the compiler emits one for each class |
+| `TypeObject` | Header, `name`, `name_length`, `base`, the functions `truth`, `hash`, `equal`, `order` and `repr`, then `module`, `module_length`, `fields` and `str`, as in section 10.2, then `public`, `next`, `iter`, `next_kind`, `next_tuple`, `call`, `format`, `copy` and `deep_copy` | An immortal object of type `type`; every chain of bases ends at `object`, which has none (ADR-0012, CLS-10). The runtime's own types are statics, and the compiler emits one for each class |
 | `InstanceObject` | Header, `class: *const TypeObject`, then the attributes | An instance of a class, under the type ID 11; its class's `fields` lays out the attributes |
 | `Int` | One `u64` word, as in section 8.1 | Arithmetic on two inline values that does not overflow never calls the runtime |
 | `BigInt` | Header, `sign_and_length: i32`, then that many `u64` limbs, least significant first | Normalised: no leading zero limb, and a value that fits inline is never a `BigInt` |
@@ -4003,11 +5106,11 @@ and a `typy` in `<target>/debug/` finds the archives `make runtime` stages.
 | Module | Behaviour |
 | --- | --- |
 | `entry` | `main` keeps its arguments for `sys.argv`, records the stack limit, calls `__typy_main`, reports an uncaught exception, releases it and closes the generators it kept, through the hook making a generator installs, calls `__typy_finish`, closes the open files, flushes standard output and returns the exit status `sys::exit_status` gives |
-| `cdata` | `typy_rt_cdata_new(class)` makes an object, every byte zero; the getters and setters read and write a scalar of each C type, wrapping an `int` to its width; `typy_rt_cdata_pointer(class, target)` points to an object and keeps it; `typy_rt_cdata_from_address` makes a pointer of a C result; `typy_rt_cdata_contents` and `typy_rt_cdata_item` give an object over the target or an item, `ValueError: NULL pointer access` for a null pointer and `IndexError: invalid index` outside an array, which counts from its end when negative; `typy_rt_cdata_argument` gives the address a C function takes; `typy_rt_cdata_field` gives an object over a structure's field, `typy_rt_cdata_copy` copies an object's bytes into another of its class and keeps the source, and `typy_rt_cdata_set_pointer` writes a pointer field or item. The type object's slots give CPython's truth and `repr` (FFI-03, ADR-0048) |
+| `cdata` | `typy_rt_cdata_new(class)` makes an object, every byte zero; the getters and setters read and write a scalar of each C type, wrapping an `int` to its width; `typy_rt_cdata_pointer(class, target)` points to an object and keeps it; `typy_rt_cdata_from_address` makes a pointer of a C result; `typy_rt_cdata_contents` and `typy_rt_cdata_item` give an object over the target or an item, `ValueError: NULL pointer access` for a null pointer and `IndexError: invalid index` outside an array, which counts from its end when negative; `typy_rt_cdata_argument` gives the address a C function takes; `typy_rt_cdata_field` gives an object over a structure's field, `typy_rt_cdata_copy_checked` copies an object's bytes into another of its shape and keeps the source, and `typy_rt_cdata_set_pointer_checked` writes a pointer field or item, each raising `TypeError` for classes of another shape. `made` makes and keeps the array and pointer classes known only when running, after the emitted ones `typy_rt_cdata_register` lists; `address` gives `byref` values of the class `CArgObject`, `cast`, `addressof`, `contents` assignment and `create_string_buffer`; `slice` gives slices; `text` reads and writes `c_char` and `c_wchar` values, arrays and fields; `bits` reads and writes bit fields. An object of a derived structure is of one shape with its base, which a structure class names as its item. Each class opens with its type object, whose slots give CPython's truth and `repr`, or a structure class's own `__repr__` and `__str__` (FFI-03, FFI-10, FFI-11, ADR-0048, ADR-0162, ADR-0163) |
 | `foreign` | `typy_rt_int_low_bits(word)` gives the low 64 bits of an `int` word in two's complement, and 0 for the word 0; `typy_rt_int_from_uint64`, `typy_rt_int_from_address` and `typy_rt_bytes_from_c_string` make a C result a TyPy value, null giving `None`; `typy_rt_ctypes_float_argument(word, position)` converts an `int` for a `c_double`, raising `ctypes.ArgumentError`, a class whose module is `ctypes`, with CPython's text for one too large (FFI-03, ADR-0047) |
 | `library` | `typy_rt_library_load(module)` records the stack limit, keeps `['']` for `sys.argv`, runs the module bodies and flushes standard output; `_unload` flushes it and closes the files; `_enter` records the stack limit for the calling thread, `_leave` flushes standard output; `_raised(exception)` exits with a `SystemExit`'s status, or reports any other exception as uncaught and aborts (ADR-0044). `stack::record_limit` reads `getrlimit` once and measures from the current stack pointer |
 | `allocator` | `allocate`, `reallocate` and `free` over the program object's hooks `typy_rt_heap_allocate`, `typy_rt_heap_reallocate` and `typy_rt_heap_free` (section 10.5), asking for at least one byte. Running out of memory prints `MemoryError` and aborts. The unit tests define the hooks over `malloc`, `realloc` and `free`, since they link no program object |
-| `refcount` | `typy_rt_increment` and `typy_rt_decrement`, not atomic (A-03). A decrement to zero calls the type's `drop`, then frees the memory |
+| `refcount` | `typy_rt_increment` and `typy_rt_decrement`, not atomic (A-03). A decrement to zero calls the type's `drop`, then frees the memory. `refcount::deferred` bounds the nesting of these releases at `DEPTH`, 32: an object whose last reference goes deeper waits on a list, and the outermost release frees what waits, last in first out, so a chain of any length is freed on a stack of bounded depth (MEM-01, ADR-0170) |
 | `int` | Addition, subtraction, multiplication, floor division, modulo, power, negation, comparison, conversion to and from `str` and `float`, all with Python's results (EXP-02, EXP-05). `typy_rt_int_from_int64` and `typy_rt_int_into_int64` convert a C `int64_t` for an export, the second dropping the word and raising `OverflowError: Python int too large to convert to C int64_t` outside its range (FFI-05). The arithmetic of large integers works on `int::limbs::Limbs`, which holds up to 16 limbs, 1024 bits, in place and moves to `malloc` only past them (ADR-0103) |
 | `float` | Division, floor division, modulo and power with the special cases of CPython's `float_divmod` and `float_pow`. `int / int`, `float(int)` and `float(str)` round once to the nearest double, ties to even, by CPython's `long_true_divide` method on exact integers. `int(float)` and `int` against `float` comparisons are exact. `round` rounds half to even on the exact value: `round(x)` to an integer, `round(x, n)` by rounding `x * 10**n` exactly and reading the result back with one correct rounding, as CPython's `_Py_dg_dtoa` and `_Py_dg_strtod` do, so `round(2.675, 2)` is `2.67`. Beyond 323 digits a `float` rounds to itself and below -308 to zero; a result too large raises `OverflowError: rounded value too large to represent`. `round` of an `int` with negative `ndigits` gives the even multiple of `10**-ndigits`, as `long_round` does. `repr` writes the shortest digits that read back as the same double, found exactly with large integers, and breaks an exact tie toward the even digit as CPython does; the layout is positional when the decimal exponent is from -4 to 15, otherwise scientific with a sign and at least two exponent digits, and `inf`, `-inf`, `nan` and `-0.0` are written as CPython writes them (DAT-02) |
 | `libm` | `floor`, `fmod`, `pow` and `ldexp` from the C maths library, which is why every link passes `-lm` |
@@ -4017,7 +5120,7 @@ and a `typy` in `<target>/debug/` finds the archives `make runtime` stages.
 | `iterable_iterator`, `iterator_stepper`, `iter` | `typy_rt_iterable_iterator(source, pair)` makes the iterator a loop steps: a runtime iterator or a generator is its own, a built-in iterable gets one of its kind, and an instance's `iter` entry runs, an instance it gives being wrapped in an iterator of kind `Instance`; it gives back the exception `__iter__` raised. `typy_rt_iterator_stepper(source)` gives what `next()` steps, the iterator itself or a wrapper of an instance, and `typy_rt_iter(source, pair)` gives `iter()` of an `Iterable[T]`, what an instance's `__iter__` returns as it is. A wrapper's step calls the `next` entry into its slot, releasing the item it held first, and ends at a `StopIteration`, which `next()` without a default raises as it is (TYP-20, ADR-0065) |
 | `call_check`, `call_merge`, `call_name` | `typy_rt_call_check(description, positional, names)` checks a call that unpacks as CPython's `initialize_locals` does: each keyword in order, for a parameter a positional value filled, `got multiple values for argument`, for none, `got some positional-only arguments passed as keyword arguments` or `got an unexpected keyword argument` with CPython 3.15's `Did you mean`, found by its weighted edit distance of UTF-8 bytes; then too many positional values, then the missing positional and keyword-only arguments. `typy_rt_call_merge` merges a `**dict` into the call's entries, records each key, and copies the keys no parameter takes by name into `**kwargs`; `typy_rt_call_name` records a keyword. Both raise `got multiple values for keyword argument` with the name and module of the callee (EXP-17, ADR-0073) |
 | `unpack` | `typy_rt_unpack(source, kind, descriptor, before, after, starred)` reads the values of any iterable through its iterator into a new list of the kind given: every value when a target is starred, otherwise at most one past the targets, so an endless iterator ends. Too few values raise `ValueError: not enough values to unpack (expected N, got M)`, `expected at least N` with a starred target, and too many `too many values to unpack (expected N)`, with `, got M` for a list, a tuple or a dict, whose lengths are known, as CPython 3.15 words them (SMT-02, EXP-17) |
-| `format` | `typy_rt_format_int`, `_bool`, `_float`, `_str` and `_other` give `format(value, spec)` as f-strings call it (LEX-07), a port of CPython's `formatter_unicode.c`: the specification `[[fill]align][sign][z][#][0][width][grouping][.precision][type]` is read with CPython's checks and `ValueError` messages, the digits of a number are grouped by `,` or `_` with zeros added inside the groups when `0` pads it after its sign, and the number or text is padded and aligned. A `float` is written as `PyOS_double_to_string` writes it for `e`, `f`, `g` and `repr`, from digits rounded half to even on the exact value with large integers, as `_Py_dg_dtoa` rounds them, then laid out as `format_float_short` lays them out. A `bool` comes as an `int` word, and any other type as its `str` and its type's name, which an empty specification gives back and any other raises `TypeError`. `typy_rt_ascii` escapes every code point outside ASCII for `!a`. `scripts/generate-format-cases.py` writes the test table, 4,628 results that CPython 3.12 to 3.15 all give |
+| `format` | `typy_rt_format_int`, `_bool`, `_float`, `_str` and `_other` give `format(value, spec)` as f-strings call it (LEX-07), a port of CPython's `formatter_unicode.c`: the specification `[[fill]align][sign][z][#][0][width][grouping][.precision][type]` is read with CPython's checks and `ValueError` messages, the digits of a number are grouped by `,` or `_` with zeros added inside the groups when `0` pads it after its sign, and the number or text is padded and aligned. A `float` is written as `PyOS_double_to_string` writes it for `e`, `f`, `g` and `repr`, from digits rounded half to even on the exact value with large integers, as `_Py_dg_dtoa` rounds them, then laid out as `format_float_short` lays them out. A count of significant digits takes the place of the decimal point from the exact value with its fraction dropped, since the shortest digits may put it one place off: `1e23` reads back from `1e+23`, but the double is 99999999999999991611392 (DAT-02). A `bool` comes as an `int` word, and any other type as its `str` and its type's name, which an empty specification gives back and any other raises `TypeError`. `typy_rt_ascii` escapes every code point outside ASCII for `!a`. `scripts/generate-format-cases.py` writes the test table, 4,628 results that CPython 3.12 to 3.15 all give |
 | `message` | Builds an exception message of up to 1024 code points from text, numbers and `repr` of a string, so an error about a long input stays short |
 | `io` | Standard output is buffered in 8 KiB and flushed when full, at exit, and before anything is written to standard error. `string::write_utf8` writes a surrogate as each standard stream's handler in CPython's UTF-8 mode does: `Surrogates::Escape` writes U+DC80 to U+DCFF to standard output as the bytes 0x80 to 0xFF, and `Surrogates::Backslash` writes `\ud800` to standard error and in reports. `string::unescapable` finds the first surrogate outside U+DC80 to U+DCFF and the end of its run, where `typy_rt_write_stdout_checked` and a `write` to `sys.stdout` raise CPython's `UnicodeEncodeError` before writing any of the string (LEX-10) |
 | `text_file` | `TextFile` objects under the type ID 17: a header, a descriptor, flags (readable, writable, closed, standard), the name of a standard file, the path and mode of a file `open` made, its `Reader` or `Writer`, and its place on the list of open files. `sys.stdout` and `sys.stderr` are immortal statics that print as `<_io.TextIOWrapper name='<stdout>' mode='w' encoding='utf-8'>`, and `sys.stdin` one with mode `r`, read through a static `Reader` that escapes a byte outside UTF-8 as U+DC80 to U+DCFF, as CPython 3.15's UTF-8 mode does, and that `input()` shares; writing to it raises `io.UnsupportedOperation: not writable`; standard output is written through its buffer and standard error at once, and closing either only writes it out. `typy_rt_open` installs the functions that free a file and close every open file, which `destroy` and `main` call through a hook, so a program that never opens a file links none of this code (NFR-01) |
@@ -4047,7 +5150,7 @@ and a `typy` in `<target>/debug/` finds the archives `make runtime` stages.
 | `set` | `typy_rt_set_new(kind, descriptor)`, `_add`, `_contains`, `_discard`, `_remove`, `_pop`, `_clear`, `_length`, `_next`, `_item`, `_repr`, `_copy` and `_compare`, a port of CPython's `setobject.c` (ADR-0010). A probe visits a run of ten slots, or one near the end of the table, then jumps to `(slot * 5 + 1 + perturb) & mask` with `perturb` shifted right by 5 from the hash. An item goes to the first empty slot of its probe, or to the last dummy slot before it; when `fill * 5 >= mask * 3` the table is rebuilt for four times the items, or twice above 50000, at the smallest power of two above that, which drops the dummies. A merge into an empty set copies the slots when the tables have one size and no dummies, and otherwise places each item in its first empty slot. `_extend(set, other, skip)`, `_intersect`, `_subtract`, `_remove_all`, `_symmetric`, `_toggle`, `_replace` and `_relation` take another collection by its address and read its type ID, as CPython's `PyAnySet_Check` and `PyDict_CheckExact` do: a set is combined table by table, a dict key by key with the hashes it stored, and a list or `tuple[T, ...]` item by item, in order (DAT-15). With a dict, `_extend` first resizes for every key, `_subtract` tests each item of a set at most four times larger than the dict and otherwise copies and removes, and `_toggle` removes or adds each key directly. They follow CPython's choices: an intersection tests the items of the smaller set, a difference copies and removes when the set is four times larger than the other, a difference update first intersects a set eight times larger and then rebuilds a table more than a quarter dummy, and `^` merges the right operand and updates with the left. With a list, an intersection adds each item the set holds until it is as large as the set, a difference copies the set and removes each item then rebuilds a table more than a quarter dummy, a symmetric difference update first makes a set of the list, and `issubset` intersects and compares sizes. `_remove` raises `KeyError` with the item as its argument and the `repr` of the item as its text, and `_pop` raises `KeyError: 'pop from an empty set'`; `exception::key_error` keeps the key in the exception's argument block with a layout of one field after it, so a tuple key needs no descriptor of the compiler's. `_next(set, slot, length)` returns the next active slot or -1, and raises `RuntimeError: Set changed size during iteration` when the set no longer has `length` items |
 | `dict` | `typy_rt_dict_new(key_kind, key_descriptor, value_kind, value_descriptor, capacity)`, `_set`, `_find`, `_contains`, `_get`, `_get_or`, `_key`, `_value`, `_pop`, `_pop_or`, `_popitem`, `_setdefault`, `_length`, `_clear`, `_next`, `_copy`, `_update`, `_equal`, `_has_value`, `_has_item`, `_repr` and `_view_repr`, a port of CPython's `dictobject.c` for a combined table (ADR-0010). A probe starts at `hash & mask` and jumps to `(slot * 5 + perturb + 1) & mask`, `perturb` shifted right by 5 each time; an entry whose key is the very object looked for matches before its keys are compared, as in CPython. Setting a key that is there keeps its key and position and replaces the value; a new key is written after the last entry, and when no entry is usable the table is rebuilt for `used * 3` slots, at least eight, at the next power of two, which drops the holes; a table holds two thirds of its slots in entries. `capacity` presizes a display's table, as CPython's `BUILD_MAP` does. Removing a key leaves a hole; `popitem` takes the last item and drops the entries after it. `_copy` clones a table at most a third holes and otherwise merges into a new dict; a merge into an empty dict clones a source without holes that is at the minimum size or more than half full, and otherwise resizes the target for both first when it has too few usable entries. `_update` takes a dict or a list of `(key, value)` tuples by its address. `_next(dict, position, length, visited)` returns the next entry that holds an item, or -1, and raises `RuntimeError: dictionary changed size during iteration` when the dict no longer has `length` items, and `dictionary keys changed during iteration` when it finds an item after `visited` reached `length`. `_get` and `_pop` raise `KeyError` with the key as its argument and its `repr` as its text, and `_popitem` raises `KeyError: 'popitem(): dictionary is empty'`. `_view_repr` writes `dict_keys([...])`, `dict_values([...])` or `dict_items([(key, value), ...])`. `typy_rt_dict_view(dict, kind)` makes a view, and `_view_dict`, `_view_length`, `_view_contains(view, item, pair)` and `_view_text` read one; a pair looked for among the items is read through its tuple descriptor. `typy_rt_dict_view_combine(left, right, operator, result)` fills an empty set with `\|`, `&`, `-` or `^` of two operands, one a view, as CPython's `dictviews_or`, `_PyDictView_Intersect`, `dictviews_sub` and `dictviews_xor` do: the left operand becomes a set, a keys view from its dict, and is updated with the right one, read item by item; `&` intersects a set at least as large as the view with the view, puts the larger of two views first, and otherwise adds each item of the other operand that the view holds; `^` of two items views copies the left dict, takes out each key the right maps to an equal value, adds the right's other pairs, then the copy's pairs. `typy_rt_dict_view_compare(left, right, comparison, kind, descriptor)` compares by sizes, then by whether each item of the smaller side is in the other, as `dictview_richcompare` does; a pair tested against a view is looked up by its key, so its value needs no hash. The set functions read a view operand by its type ID, like a list |
 | `module` | A module object is an immortal static object codegen emits for each module: header with the type ID 15, then its name and its path from the project root as `str` objects. The type `typy_rt_type_module` writes it `<module 'm' from 'm.py'>` (OI-20). `typy_rt_module_attribute_error` and `typy_rt_module_import_error` raise CPython's `module 'm' has no attribute 'x'` and `cannot import name 'x' from 'm' (m.py)`; while the module initialises they add CPython 3.13 to 3.15's note `(consider renaming 'm.py' if it has the same name as a library you intended to import)`, the newest oracle's wording (OI-14). `typy_rt_name_error` raises `name 'x' is not defined` |
-| `range` | `typy_rt_range_check_step` raises `ValueError: range() arg 3 must not be zero`, and `typy_rt_range_last(start, stop, step)` returns `start + (n - 1) * step` for the `n` values of the range, by CPython's `compute_range_length`, on `int` words of any size: the last value, or `start - step` for an empty range. `typy_rt_range_new` makes a range value, with the same `ValueError` for a zero step; `_length` raises `OverflowError: Python int too large to convert to C ssize_t` for a length that is not inline, as `len()` does; `_bound` gives the start, stop or step; `_get` raises `IndexError: range object index out of range`; `_slice` builds a range from the slice's indices, as CPython's `compute_slice` does; `_contains` tests an `int` by arithmetic without stepping; `_equal` compares as `==` does. A slice of a range whose length passes `sys.maxsize` raises `OverflowError`, where CPython computes it with large integers |
+| `range` | `typy_rt_range_check_step` raises `ValueError: range() arg 3 must not be zero`, and `typy_rt_range_last(start, stop, step)` returns `start + (n - 1) * step` for the `n` values of the range, by CPython's `compute_range_length`, on `int` words of any size: the last value, or `start - step` for an empty range. `typy_rt_range_new` makes a range value, with the same `ValueError` for a zero step; `_length` gives a length up to `sys.maxsize`, a large integer past 2**62, and raises `OverflowError: Python int too large to convert to C ssize_t` past it, as `len()` does; `_bound` gives the start, stop or step; `_get` raises `IndexError: range object index out of range`; `_slice` builds a range from the slice's indices, as CPython's `compute_slice` does, and finds them with large integers for a length that is not inline, as `_PySlice_GetLongIndices` does; `_contains` tests an `int` by arithmetic without stepping, and `_contains_float` a `float` as the whole number it holds, so a fraction, a NaN or an infinity is in no range; `_equal` compares as `==` does. `reversed()` of a range iterates the range from its last value with the negated step, as CPython's `range_reverse` builds it, so a range of any length reverses |
 | `zip` | `typy_rt_zip_unequal(index, longer)` raises CPython's `ValueError` for a strict `zip`: `zip() argument 2 is shorter than argument 1`, or `zip() argument 3 is longer than arguments 1-2` |
 | `stack` | The check at the start of recursive functions reads the stack pointer register and compares it with the recorded limit; the register is read rather than the address of a local, because a sanitizer may keep locals on a separate fake stack. The limit leaves 64 KiB of stack unused; past it the check raises `RecursionError: maximum recursion depth exceeded`. On Linux the main thread's limit is the stack pointer at the start less `RLIMIT_STACK`; on any other thread the first export call reads the thread's own stack with `pthread_getattr_np` and keeps its limit under a `pthread_key_create` key, since a host may create a thread with a smaller stack and glibc reads `/proc/self/maps` for the main thread's (ADR-0075, FFI-15); on macOS it is the bottom of the calling thread's own stack from `pthread_get_stackaddr_np` and `pthread_get_stacksize_np`, since a thread a C host creates there has 512 KiB where the main thread has 8 MiB (FUN-02) |
 
@@ -4126,12 +5229,17 @@ it because the exponent is a variable.
 
 The suite runs as the tests
 `crates/typy-conformance/tests/integration/suite.rs` and, with the
-sanitizers, `tests/integration/sanitized.rs`, so `make test` and
-`make check` run it on every commit. That test fails on any
-verdict but `Pass`, and on any requirement the test plan gives the suite for
-0.1 that lacks an accepted or a rejected test. A test is built and checked
-at its own floor, through `Pipeline::with_overrides`, as `python-floor` in
-its `typy.toml` would set it (CLI-12).
+sanitizers, `tests/integration/sanitized.rs`, which builds each program with
+AddressSanitizer alone, as the suite's own run checks the plain builds; `make
+test` and `make check-full` run both, and `make check`, the gate of each
+commit, the suite's run alone. `oracle_cache` keeps what each CPython showed
+for a test under `$CARGO_TARGET_DIR/oracle-cache`, found by the SHA-256 of the
+test's files, the interpreter's `sys.version` and the cache's format, so each
+pass and each later gate runs CPython once for each text of a test. The
+suite's test fails on any verdict but `Pass`, and on any requirement the test
+plan gives the suite for 0.1 that lacks an accepted or a rejected test. A test
+is built and checked at its own floor, through `Pipeline::with_overrides`, as
+`python-floor` in its `typy.toml` would set it (CLI-12).
 
 ## 16. Design class diagrams
 

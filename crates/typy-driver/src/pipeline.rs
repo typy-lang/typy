@@ -8,7 +8,7 @@ use typy_build::{
     Artifact, BuildRequest, EmitStage, LibraryKind, LibraryLayout, Linker, RuntimeArchive,
 };
 use typy_check::{TypeChecker, TypedProgram};
-use typy_codegen::{Target, object, outputs};
+use typy_codegen::{CodegenOptions, Target, object, outputs};
 use typy_diagnostics::{Diagnostics, WarningLevels};
 use typy_source::{
     MainSource, Platform, Project, ProjectSettings, SETTINGS_FILE, SettingOverrides,
@@ -235,15 +235,10 @@ impl Pipeline {
         }
         let wanted: Vec<typy_codegen::CodegenOutput> =
             generated.iter().map(|(_, output)| *output).collect();
+        let options = with_sources(self.codegen_options(request)?, &project);
         let written = self
             .timed("generate", || {
-                outputs(
-                    &module,
-                    request.target(),
-                    &request.codegen_options(),
-                    &project,
-                    &wanted,
-                )
+                outputs(&module, request.target(), &options, &project, &wanted)
             })
             .map_err(|diagnostics| with_project(diagnostics, &project))?;
         for ((stage, _), bytes) in generated.into_iter().zip(written) {
@@ -261,6 +256,7 @@ impl Pipeline {
     /// installation fails before any work.
     fn build(&self, request: &BuildRequest) -> Result<(Artifact, Warnings), Failure> {
         let archive = self.runtime_archive(request)?;
+        let options = self.codegen_options(request)?;
         let project = self.timed("load", || {
             self.load(
                 request.main(),
@@ -270,16 +266,12 @@ impl Pipeline {
         })?;
         let (program, warnings) = self.timed("check", || self.check_program(&project))?;
         let module = self.timed("lower", || lower(&program, &project))?;
+        let options = with_sources(options, &project);
         let linker = linker(request, archive, &project, &module).with_verbose(self.verbose);
         let failed = |diagnostics| with_project(diagnostics, &project);
         let object = self
             .timed("generate", || {
-                object(
-                    &module,
-                    request.target(),
-                    &request.codegen_options(),
-                    &project,
-                )
+                object(&module, request.target(), &options, &project)
             })
             .map_err(failed)?;
         let linking = Instant::now();
@@ -358,10 +350,29 @@ impl Pipeline {
         })
     }
 
-    /// Returns the runtime archive installed beside the compiler for the request's target.
+    /// Returns what the request asks of code generation, with the runtime's bitcode installed
+    /// beside the compiler when the request inlines the runtime (CLI-31).
+    fn codegen_options(&self, request: &BuildRequest) -> Result<CodegenOptions, Failure> {
+        let mut options = request.codegen_options();
+        if request.inline_runtime() {
+            let bitcode = self
+                .runtime_archive(request)?
+                .bitcode()
+                .map_err(Failure::without_sources)?;
+            options.runtime_bitcode = Some(bitcode.into_std_path_buf());
+        }
+        Ok(options)
+    }
+
+    /// Returns the runtime archive installed beside the compiler for the request's target, or
+    /// the one built with the sanitizer the request names (CLI-35).
     fn runtime_archive(&self, request: &BuildRequest) -> Result<RuntimeArchive, Failure> {
-        RuntimeArchive::beside(&self.compiler, request.target().triple, request.mode())
-            .map_err(Failure::without_sources)
+        let triple = request.target().triple;
+        match request.sanitizer() {
+            Some(sanitizer) => RuntimeArchive::sanitized(&self.compiler, triple, sanitizer),
+            None => RuntimeArchive::beside(&self.compiler, triple, request.mode()),
+        }
+        .map_err(Failure::without_sources)
     }
 
     /// Loads the program whose main module `main` gives for `target`, whose operating system
@@ -398,6 +409,18 @@ fn with_project(diagnostics: typy_diagnostics::Diagnostics, project: &Project) -
         diagnostics,
         sources: Sources::Project(Box::new(project.clone())),
     }
+}
+
+/// Returns `options` with the project's directory made absolute, which debug information
+/// records so a debugger finds the sources from any directory (CLI-34).
+fn with_sources(mut options: CodegenOptions, project: &Project) -> CodegenOptions {
+    let root = project.settings().root.as_std_path();
+    options.source_directory = std::env::current_dir()
+        .unwrap_or_default()
+        .join(root)
+        .components()
+        .collect();
+    options
 }
 
 /// Writes the C header of `library` beside the library `output`: `NAME.h` for the module
@@ -453,9 +476,6 @@ fn linker(
     project: &Project,
     module: &TyirModule,
 ) -> Linker {
-    // A release build leaves out the debug information, which a debug build keeps for a
-    // debugger (CLI-05).
-    let release = !request.mode().is_debug();
     let settings = project.settings();
     let triple = request.target().triple;
     let paths: Vec<Utf8PathBuf> = settings
@@ -482,7 +502,10 @@ fn linker(
         ));
     }
     let mut linker = Linker::new(triple, archive)
-        .with_strip_debug(release)
+        // A release build leaves out the debug information, which a debug build and `-g`
+        // keep for a debugger (CLI-05, CLI-34).
+        .with_strip_debug(request.strips_debug_info())
+        .with_sanitizer(request.sanitizer())
         .with_libraries(libraries)
         .with_library_paths(paths);
     if let Some(tools) = settings.targets.get(request.target().triple.as_str()) {

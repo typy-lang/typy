@@ -8,7 +8,7 @@ use crate::check::{ClassInfo, Definition};
 use crate::exception::ExceptionClass;
 use crate::typed::{
     Attribute, ClassId, FunctionId, FunctionSignature, Symbol, SymbolId, SymbolKind, TypedClass,
-    TypedFunction, TypedModule, TypedProgram, TypedStmt,
+    TypedExpr, TypedExprKind, TypedFunction, TypedModule, TypedProgram, TypedStmt,
 };
 use crate::types::Type;
 
@@ -25,6 +25,9 @@ pub(crate) struct Program {
     /// The signatures of the `@overload` definitions of each function and method that has
     /// them, in source order, which calls are checked against (TYP-29).
     pub(crate) overloads: BTreeMap<FunctionId, Vec<FunctionSignature>>,
+    /// The overloads of each function defined inside a function, by the span of its
+    /// implementation's name, read when the function around it is checked (TYP-35).
+    pub(crate) nested_overloads: BTreeMap<Span, Vec<typy_source::syntax::Stmt>>,
     /// Whether a body is being checked against one of its function's overloads, where a
     /// test of literal types decides which code runs (TYP-29).
     pub(crate) overload_look: bool,
@@ -107,6 +110,27 @@ pub(crate) struct Program {
     pub(crate) generic_pass: Option<FunctionId>,
     /// The generic functions of the program and the copies made of them (GEN-03).
     pub(crate) generics: super::generic_copy::Generics,
+    /// How the signature of each copy, or nested function in one, spells out `*args: *Ts`
+    /// or `*args: P.args, **kwargs: P.kwargs` (GEN-06, ADR-0131).
+    pub(crate) spreads: BTreeMap<FunctionId, crate::callable_signature::Spread>,
+    /// The type of each variable without an annotation of each function of a generic body,
+    /// by the place of its definition and the variable's name, which the variables of its
+    /// copies expect (ADR-0155).
+    pub(crate) generic_locals: BTreeMap<typy_diagnostics::Span, BTreeMap<String, Type>>,
+    /// The program's source files, which give the place of a call its line's text (LIB-38,
+    /// ADR-0156).
+    pub(crate) sources: super::place::Sources,
+    /// Each class method with type parameters called through an instance: the class the call
+    /// is typed at, the name and the type arguments (GEN-16).
+    pub(crate) instance_class_methods: Vec<(ClassId, String, Vec<Type>)>,
+    /// Each override that does not fit a copy of the generic method it overrides, reported
+    /// once the module's copies are made (GEN-16).
+    pub(crate) override_refusals: Vec<typy_diagnostics::Diagnostic>,
+    /// The dispatchers of views of every copy of a generic class (GEN-14, ADR-0135).
+    pub(crate) copy_views: super::copy_view::CopyViews,
+    /// The adapter of each overload a call that unpacks goes through, by the overloaded
+    /// function and the overload's position (TYP-35).
+    pub(crate) overload_adapters: BTreeMap<(FunctionId, usize), FunctionId>,
     /// The classes that satisfy each protocol, and the dispatchers of protocol values
     /// (GEN-10, ADR-0041).
     pub(crate) protocol_values: super::protocol_value::ProtocolValues,
@@ -117,6 +141,8 @@ pub(crate) struct Program {
     /// names bound to those modules, which annotations read (TYP-15).
     pub(super) annotation_names: BTreeMap<String, crate::check::AnnotationName>,
     pub(super) annotation_modules: BTreeMap<String, String>,
+    /// The `ctypes` structure classes the module binds, which annotations name (FFI-10).
+    pub(super) annotation_structures: BTreeMap<String, crate::ctypes::CData>,
     /// The functions of built-in modules the module imports by name, each under its name
     /// (ADR-0018).
     pub(super) module_functions: BTreeMap<String, super::builtin_module::ModuleFunction>,
@@ -124,6 +150,34 @@ pub(crate) struct Program {
     pub(super) builtin_modules: BTreeSet<String>,
     /// Whether the program closes a text file, by `close()` or a `with` block (LIB-14).
     pub(super) closes_text_files: bool,
+    /// Whether the program orders `Any` values (TYP-25).
+    pub(super) orders_any_values: bool,
+    /// Whether the program calls an `Any` value, whose function then needs its boxed entry
+    /// (TYP-25, ADR-0128).
+    pub(super) calls_any_values: bool,
+    /// The functions the program makes a value of, each of which a call of an `Any` value may
+    /// run.
+    pub(super) valued: BTreeSet<FunctionId>,
+    /// The types the hidden name `<as N>` converts a value to, by `N`.
+    pub(super) hidden_targets: Vec<Type>,
+    /// The boxed entry of each function the program makes a value of, when it calls an `Any`
+    /// value.
+    pub(super) boxed: BTreeMap<FunctionId, FunctionId>,
+    /// The boxed constructor of each class, when the program calls an `Any` value.
+    pub(super) boxed_classes: BTreeMap<ClassId, FunctionId>,
+    /// The hidden function that converts an `Any` value to each type the runtime's own test
+    /// does not decide, such as `list[int | str]`, by the type's text; `None` for a type no
+    /// `Any` value converts to (TYP-25).
+    pub(super) any_conversions: BTreeMap<String, Option<FunctionId>>,
+    /// The built-in types and exception classes the program reads as values, by name, which a
+    /// call of an `Any` value may call (TYP-25).
+    pub(super) valued_types: Vec<String>,
+    /// The factory and the type of each dataclass field the hidden name `<made N>` makes, by
+    /// `N` (TYP-25).
+    pub(super) factories: Vec<(String, Type)>,
+    /// The dispatcher of calls of `Any` values, with where the first call stands, once a call
+    /// needs it.
+    pub(super) call_dispatcher: Option<(FunctionId, Span)>,
     /// Whether the program can make a `str` with a surrogate standard output cannot write
     /// (LEX-10).
     pub(super) makes_surrogates: bool,
@@ -140,6 +194,10 @@ pub(crate) struct Program {
     /// the import for it. Its IDs are the same in the first look and in the final check of a
     /// module body, since only module bodies add functions while checking.
     pub(super) lazy_names: BTreeMap<(String, String), FunctionId>,
+    /// The parameters a Python after 3.12 adds to each function of a standard library module
+    /// TyPy gives in Python, with their positions and the minor version that adds each, which
+    /// a call of the program refuses under an earlier floor (LIB-32).
+    pub(super) added_parameters: BTreeMap<FunctionId, Vec<super::added_name::AddedParameter>>,
     /// The module variables some other module assigns through its module object, such as
     /// `settings.debug = True`, which a test cannot narrow either.
     pub(super) assigned_elsewhere: BTreeSet<(String, String)>,
@@ -230,6 +288,7 @@ impl Program {
             final_variables: BTreeMap::new(),
             provisional: false,
             inferring: None,
+            nested_overloads: BTreeMap::new(),
             overloads: BTreeMap::new(),
             overload_look: false,
             inferred_results: BTreeSet::new(),
@@ -256,19 +315,38 @@ impl Program {
             type_arguments: BTreeMap::new(),
             generic_pass: None,
             generics: super::generic_copy::Generics::default(),
+            spreads: BTreeMap::new(),
+            generic_locals: BTreeMap::new(),
+            sources: std::sync::Arc::new(BTreeMap::new()),
+            instance_class_methods: Vec::new(),
+            override_refusals: Vec::new(),
+            copy_views: std::collections::BTreeMap::new(),
+            overload_adapters: BTreeMap::new(),
             protocol_values: super::protocol_value::ProtocolValues::default(),
             class_copies: std::cell::RefCell::default(),
             annotation_names: BTreeMap::new(),
             annotation_modules: BTreeMap::new(),
+            annotation_structures: BTreeMap::new(),
             module_functions: BTreeMap::new(),
             builtin_modules: BTreeSet::new(),
             closes_text_files: false,
+            orders_any_values: false,
+            calls_any_values: false,
+            valued: BTreeSet::new(),
+            hidden_targets: Vec::new(),
+            boxed: BTreeMap::new(),
+            boxed_classes: BTreeMap::new(),
+            any_conversions: BTreeMap::new(),
+            valued_types: Vec::new(),
+            factories: Vec::new(),
+            call_dispatcher: None,
             makes_surrogates: false,
             floor: 12,
             platform: typy_source::Platform::host(),
             lazy_modules: BTreeSet::new(),
             lazy_imports: BTreeMap::new(),
             lazy_names: BTreeMap::new(),
+            added_parameters: BTreeMap::new(),
             assigned_elsewhere: BTreeSet::new(),
             creations: crate::exception_arguments::Creations::default(),
             known_creations: None,
@@ -300,6 +378,16 @@ impl Program {
         self.loaded = loaded;
         self.standard = standard;
         self.assigned_elsewhere = assigned_elsewhere;
+    }
+
+    /// Keeps the source file of each module of `project`, for the places of calls.
+    pub(crate) fn set_sources(&mut self, project: &typy_source::Project) {
+        let files = project
+            .modules()
+            .filter_map(|module| project.file(module.file))
+            .map(|file| (file.id(), file.clone()))
+            .collect();
+        self.sources = std::sync::Arc::new(files);
     }
 
     /// Returns the name of the module being checked.
@@ -363,6 +451,9 @@ impl Program {
                 .iter()
                 .map(|definition| definition.signature.clone()),
         );
+        if typy_source::is_embedded_path(path) {
+            self.note_added_parameters(module.name.as_str(), first, definitions);
+        }
         module.name.as_str().clone_into(&mut self.module);
         path.clone_into(&mut self.path);
         self.package = module.package();
@@ -386,10 +477,17 @@ impl Program {
             note_bases(*class, instance);
         }
         self.instances.extend(instances);
+        // A copy the module's classes name, such as a base `Pair[str, int]`, is made first,
+        // so a bridge of a class derived from it finds its methods (GEN-15).
+        let own_classes = self.classes.len();
+        self.make_class_copies();
+        for index in first_class..own_classes {
+            self.hold_solved_overrides(ClassId(id(index)));
+        }
         // A generic class's copies are made from its definitions, which have no bridges
         // (CLS-30); a protocol has no instances, and a value of it reaches the methods of the
         // object's class (ADR-0041).
-        for index in first_class..self.classes.len() {
+        for index in first_class..own_classes {
             let class = ClassId(id(index));
             if self.is_protocol(class) {
                 self.make_protocol_dispatchers(class);
@@ -551,6 +649,11 @@ impl Program {
         id
     }
 
+    /// Returns the type of the symbol `symbol`.
+    pub(crate) fn symbol_type(&self, symbol: SymbolId) -> &Type {
+        &self.symbols[symbol.0 as usize].ty
+    }
+
     /// Returns, for each name bound to a module, that module's classes.
     pub(crate) fn module_classes_of(
         &self,
@@ -687,6 +790,7 @@ impl Program {
         self.imported_aliases = annotations.aliases;
         self.annotation_names = annotations.names;
         self.annotation_modules = annotations.standard;
+        self.annotation_structures = annotations.structures;
     }
 
     /// Starts the module body `body` by initialising `packages`, outermost first, as CPython
@@ -760,13 +864,18 @@ impl Program {
     }
 
     /// Returns the type of the instances of a class: an exception for an exception class.
-    pub(super) fn instance_type(&self, class: ClassId) -> Type {
-        self.instances.get(&class).cloned().unwrap_or_else(|| {
-            Type::instance(crate::class_type::InstanceClass::root(
-                class,
-                &self.classes[class.0 as usize].name,
-            ))
-        })
+    pub(crate) fn instance_type(&self, class: ClassId) -> Type {
+        if let Some(instance) = self.instances.get(&class) {
+            return instance.clone();
+        }
+        // A copy of a generic class named before it is made is known by its type (ADR-0028).
+        if let Some(copy) = self.class_copies.borrow().copy(class) {
+            return copy.instance.clone();
+        }
+        Type::instance(crate::class_type::InstanceClass::root(
+            class,
+            &self.classes[class.0 as usize].name,
+        ))
     }
 
     /// Returns true when the class is a protocol, which has no instances (GEN-04).
@@ -774,17 +883,89 @@ impl Program {
         matches!(self.instances.get(&class), Some(Type::Instance(instance)) if instance.protocol)
     }
 
-    /// Returns the method `name` of a class, its own or the nearest base's.
-    /// Returns the method `name` a base of `class` defines, when it has overloads (TYP-29).
-    pub(crate) fn overloaded_base_method(&self, class: ClassId, name: &str) -> Option<FunctionId> {
-        let base = self.classes.get(class.0 as usize)?.base?;
-        self.method(base, name)
-            .filter(|method| self.overloads.contains_key(method))
+    /// Holds, for each generic method of `class` that overrides a method without type
+    /// parameters, the copy for the types the base method gives them where a call through
+    /// the base reaches it; a call by the class itself still finds the generic method, which
+    /// comes first (GEN-16).
+    fn hold_solved_overrides(&mut self, class: ClassId) {
+        // A generic class keeps them for its copies, each of which holds its own (GEN-16).
+        if self.class_copies.borrow().roots.contains_key(&class) {
+            return;
+        }
+        let solved = std::mem::take(&mut self.classes[class.0 as usize].solved_overrides);
+        for (name, arguments) in solved {
+            let Some(generic) = self.classes[class.0 as usize].method(&name) else {
+                continue;
+            };
+            let copy = self.made_copy(generic, arguments, None);
+            let info = &mut self.classes[class.0 as usize];
+            info.methods.push((name.clone(), copy));
+            // An adapter a call through the base needs takes the copy's signature.
+            for adapted in &mut info.adapted {
+                if adapted.0 == name && adapted.2 == generic {
+                    adapted.2 = copy;
+                }
+            }
+        }
     }
 
+    /// Returns each parameter of the copy `function` whose annotation names a protocol, by
+    /// its name, with the protocol: the copy's generic function gives it a type parameter
+    /// bounded by the protocol (GEN-04, TYP-35).
+    pub(crate) fn protocol_parameters(&self, function: FunctionId) -> BTreeMap<String, ClassId> {
+        let Some(copy) = self
+            .generics
+            .copies
+            .iter()
+            .find(|copy| copy.copy == function)
+        else {
+            return BTreeMap::new();
+        };
+        self.signatures[copy.generic.0 as usize]
+            .parameters
+            .iter()
+            .filter_map(|parameter| {
+                let Type::Parameter(made) = &parameter.ty else {
+                    return None;
+                };
+                let protocol = made.bound.as_ref()?.class_id()?;
+                self.is_protocol(protocol)
+                    .then(|| (parameter.name.clone(), protocol))
+            })
+            .collect()
+    }
+
+    /// Returns the overloads of `function`: its own, or for the copy of a class method a
+    /// class derived from the one that defines it has, that one's (TYP-35).
+    pub(crate) fn overloads_of(
+        &self,
+        function: FunctionId,
+    ) -> Option<&Vec<crate::typed::FunctionSignature>> {
+        if let Some(found) = self.overloads.get(&function) {
+            return Some(found);
+        }
+        self.classes.iter().find_map(|info| {
+            let (name, _) = info
+                .class_methods
+                .iter()
+                .find(|(_, each)| *each == function)?;
+            let (_, origin) = info
+                .class_method_origins
+                .iter()
+                .find(|(each, _)| each == name)?;
+            self.overloads.get(origin)
+        })
+    }
+
+    /// Returns the method `name` of a class, its own or the nearest base's.
     pub(super) fn method(&self, class: ClassId, name: &str) -> Option<FunctionId> {
-        // A method of a protocol is reached through its dispatcher (ADR-0041).
-        if self.is_protocol(class) && self.classes[class.0 as usize].method(name).is_some() {
+        // A method of a protocol, a class method too, is reached through its dispatcher
+        // (ADR-0041, GEN-17).
+        let info = &self.classes[class.0 as usize];
+        if self.is_protocol(class)
+            && (info.method(name).is_some()
+                || info.class_methods.iter().any(|(each, _)| each == name))
+        {
             return self.dispatcher(class, name);
         }
         let mut current = Some(class);
@@ -796,6 +977,37 @@ impl Program {
             current = info.base;
         }
         None
+    }
+
+    /// Returns each attribute of `class` with a default, its own or a base's, with the read
+    /// of the module variable that holds it (ADR-0024). A default whose type names a type
+    /// parameter of its class is one `object` every copy shares, which each copy reads as
+    /// its attribute's type through a test (GEN-11, ADR-0132).
+    fn default_reads(&self, class: ClassId) -> Vec<(usize, TypedExpr)> {
+        let attributes = &self.classes[class.0 as usize].attributes;
+        self.default_variables(class)
+            .into_iter()
+            .map(|(index, symbol)| {
+                let held = self.symbols[symbol.0 as usize].ty.clone();
+                let span = self.symbols[symbol.0 as usize].span;
+                let read = TypedExpr {
+                    kind: TypedExprKind::ModuleVariable(symbol),
+                    ty: held.clone(),
+                    span,
+                };
+                let read = match &attributes[index].ty {
+                    Some(wanted)
+                        if held == Type::Object
+                            && *wanted != Type::Object
+                            && !wanted.has_parameter() =>
+                    {
+                        super::BodyChecker::from_any(read, wanted).unwrap_or_else(|read| read)
+                    }
+                    _ => read,
+                };
+                (index, read)
+            })
+            .collect()
     }
 
     /// Returns each attribute of `class` with a default, its own or a base's, with the module
@@ -987,15 +1199,42 @@ impl Program {
         // The hidden functions of built-ins the look made are made again (FUN-08).
         self.builtin_values
             .retain(|(_, _, _, function, _)| *function < first_new);
+        // So are the callbacks, whose hidden functions the look made (FFI-06).
+        self.foreign.forget_callbacks_from(first_new);
+        // So are the conversions of `Any` values, and the values a look made (TYP-25).
+        self.any_conversions
+            .retain(|_, function| function.is_none_or(|function| function < first_new));
+        self.valued.retain(|function| *function < first_new);
+        self.boxed.retain(|function, _| *function < first_new);
+        // An ID given back is taken again by another function, which is no closure of the
+        // look's (TYP-35).
+        self.closures.retain(|function, _| *function < first_new);
+        self.cells.retain(|function, _| *function < first_new);
+        self.spreads.retain(|function, _| *function < first_new);
+        self.inferred_results
+            .retain(|function| *function < first_new);
+        self.overloads.retain(|function, _| *function < first_new);
+        self.copy_views.retain(|_, function| *function < first_new);
+        self.overload_adapters
+            .retain(|_, function| *function < first_new);
+        if self
+            .call_dispatcher
+            .is_some_and(|(function, _)| function >= first_new)
+        {
+            self.call_dispatcher = None;
+        }
         self.functions.truncate(snapshot.functions);
         self.signatures.truncate(snapshot.signatures);
         self.classes.truncate(snapshot.first_class);
         self.classes.extend(snapshot.classes);
+        // A copy the look made noted its module too, so each class keeps its own module.
+        self.class_modules.truncate(self.classes.len());
         // The copies the look made took IDs it gives back; the module body makes them again.
         self.generics = snapshot.generics;
         self.class_copies.replace(snapshot.class_copies);
         self.protocol_values = snapshot.protocol_values;
         crate::protocol_fits::reset(&self.protocol_values.fits);
+        crate::protocol_fits::reset_builtins(&self.protocol_values.builtin_types);
         crate::iterator_fits::reset(&self.protocol_values.iterations);
     }
 
@@ -1060,7 +1299,9 @@ impl Program {
                             })
                             .collect()
                     },
-                    methods: if opaque {
+                    // A protocol's methods with bodies of their own are inherited by the
+                    // classes derived from it (GEN-17).
+                    methods: if opaque && !self.is_protocol(class.id) {
                         Vec::new()
                     } else {
                         class.methods.clone()
@@ -1070,7 +1311,7 @@ impl Program {
                     } else {
                         self.method(class.id, "__init__")
                     },
-                    defaults: self.default_variables(class.id),
+                    defaults: self.default_reads(class.id),
                     adapters: if opaque {
                         Vec::new()
                     } else {
@@ -1091,6 +1332,7 @@ impl Program {
                         ),
                     iterates: !opaque && self.protocol_values.iterations.contains_key(&class.id),
                     named_tuple: class.frozen == Some(crate::check::Frozen::NamedTuple),
+                    builtin: super::built_in_class::built_in_of(&self.instance_type(class.id)),
                 }
             })
             .collect()
@@ -1128,6 +1370,9 @@ impl Program {
             type_aliases: self.type_alias_objects,
             typing_values: self.typing_value_objects,
             closes_text_files: self.closes_text_files,
+            orders_any_values: self.orders_any_values,
+            boxed: self.boxed,
+            boxed_classes: self.boxed_classes,
             makes_surrogates: self.makes_surrogates
                 || self.signatures.iter().any(|signature| {
                     signature.parameters.iter().any(|parameter| {
@@ -1140,6 +1385,8 @@ impl Program {
             entry,
             foreign_libraries: self.foreign.libraries,
             foreign_functions: self.foreign.functions,
+            foreign_callbacks: self.foreign.callbacks,
+            foreign_structures: self.foreign.structures,
             exports: None,
             library_version: None,
             warnings: typy_diagnostics::Diagnostics::new(),
@@ -1158,6 +1405,7 @@ impl Program {
                 protocols: self.protocol_values.fits.clone(),
                 iterations: self.protocol_values.iterations.clone(),
                 bases: crate::class_bases::table(),
+                builtins: self.protocol_values.builtin_types.clone(),
             },
         }
     }

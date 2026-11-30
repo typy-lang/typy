@@ -19,6 +19,8 @@ pub(crate) struct GenericClass {
     pub(crate) parameters: Vec<TypeParameter>,
     /// The type of its own instances, inside its body, where its parameters are opaque.
     pub(crate) instance: InstanceClass,
+    /// For a generic exception class, the class as an exception class (GEN-12).
+    pub(crate) exception: Option<crate::exception::ExceptionClass>,
 }
 
 /// A copy of a generic class for its type arguments.
@@ -68,15 +70,37 @@ impl ClassCopies {
         let given: Vec<String> = arguments.iter().map(ToString::to_string).collect();
         let name = format!("{}[{}]", generic.instance.name, given.join(", "));
         let operators = generic.instance.operators;
-        let ancestors = self.copy_ancestors(root, &arguments);
-        let instance = Type::instance(InstanceClass {
-            id,
-            name,
-            ancestors,
-            operators,
-            generic: Some((root, arguments.clone())),
-            protocol: false,
+        // A copy of a generic protocol is a protocol (GEN-13), and a copy of a generic
+        // exception class an exception class (GEN-12).
+        let protocol = generic.instance.protocol;
+        // A copy of a class derived from `dict` or `list` holds its own type arguments in the
+        // built-in it is (CLS-48).
+        let builtin = generic.instance.builtin.as_ref().map(|base| {
+            let owner = generic.parameters.first().map(|parameter| parameter.owner);
+            Box::new(owner.map_or_else(
+                || base.as_ref().clone(),
+                |owner| base.substituted(owner, &arguments),
+            ))
         });
+        let exception = generic.exception.clone();
+        let instance = if let Some(crate::exception::ExceptionClass::Class(class)) = exception {
+            Type::Exception(crate::exception::ExceptionClass::copy_of(
+                &class,
+                (id, name),
+                (root, arguments.clone()),
+            ))
+        } else {
+            let ancestors = self.copy_ancestors(root, &arguments);
+            Type::instance(InstanceClass {
+                id,
+                name,
+                ancestors,
+                operators,
+                generic: Some((root, arguments.clone())),
+                protocol,
+                builtin,
+            })
+        };
         self.copies.push(ClassCopy {
             root,
             arguments,
@@ -183,7 +207,20 @@ impl Program {
                 made.push(copy.id);
             }
         }
-        for class in &made {
+        // A copy of a generic protocol is reached through dispatchers of its own, and every
+        // class is looked at again for it (GEN-13).
+        let protocols: Vec<ClassId> = made
+            .iter()
+            .copied()
+            .filter(|class| self.is_protocol(*class))
+            .collect();
+        for protocol in &protocols {
+            self.make_protocol_dispatchers(*protocol);
+        }
+        if !protocols.is_empty() {
+            self.note_protocol_fits(None);
+        }
+        for class in made.iter().filter(|class| !protocols.contains(class)) {
             self.add_comparison_bridges(*class);
             self.add_truth_bridge(*class);
             self.add_override_adapters(*class);
@@ -235,6 +272,27 @@ impl Program {
                 renamed.insert(*method, made);
             }
         }
+        // A copy of a method with overloads takes them with the copy's type arguments (TYP-35).
+        for (method, made) in &renamed {
+            let Some(overloads) = self.overloads.get(method).cloned() else {
+                continue;
+            };
+            let replaced = overloads
+                .iter()
+                .map(|overload| crate::typed::FunctionSignature {
+                    parameters: overload
+                        .parameters
+                        .iter()
+                        .map(|parameter| crate::typed::SignatureParameter {
+                            ty: self.substitute(&parameter.ty, owner, &copy.arguments),
+                            ..parameter.clone()
+                        })
+                        .collect(),
+                    returns: self.substitute(&overload.returns, owner, &copy.arguments),
+                })
+                .collect();
+            self.overloads.insert(*made, replaced);
+        }
         let rename = |id: &FunctionId| renamed.get(id).copied().unwrap_or(*id);
         info.methods = root
             .methods
@@ -254,11 +312,48 @@ impl Program {
             .collect();
         info.adapters = Vec::new();
         info.static_bridges = Vec::new();
+        info.solved_overrides = Vec::new();
+        if let Type::Exception(exception) = &copy.instance {
+            info.exception = Some(exception.clone());
+        }
         let module = self.class_modules[copy.root.0 as usize].clone();
         self.classes.push(info);
         self.class_modules.push(module);
         super::program::note_bases(copy.id, &copy.instance);
         self.instances.insert(copy.id, copy.instance.clone());
+        self.hold_copied_solved_overrides(&root, copy, owner);
+    }
+
+    /// Holds in the copy `copy` of the generic class `root` the copy of each generic method
+    /// of `root` that overrides one without type parameters, for the copy's type arguments
+    /// and the types the base method gives its own, where a call through the base reaches it
+    /// (GEN-16).
+    fn hold_copied_solved_overrides(
+        &mut self,
+        root: &crate::check::ClassInfo,
+        copy: &ClassCopy,
+        owner: Span,
+    ) {
+        let solved_overrides = root
+            .solved_overrides
+            .iter()
+            .filter_map(|(name, solved)| Some((name, solved, root.method(name)?)));
+        for (name, solved, generic) in solved_overrides {
+            let mut arguments = copy.arguments.clone();
+            arguments.extend(
+                solved
+                    .iter()
+                    .map(|ty| self.substitute(ty, owner, &copy.arguments)),
+            );
+            let made = self.made_copy(generic, arguments, Some(copy.id));
+            let info = &mut self.classes[copy.id.0 as usize];
+            info.methods.push((name.clone(), made));
+            for adapted in &mut info.adapted {
+                if adapted.0 == *name && adapted.2 == generic {
+                    adapted.2 = made;
+                }
+            }
+        }
     }
 
     /// Returns true when the function is a copy whose type arguments hold a type parameter,

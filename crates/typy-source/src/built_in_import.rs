@@ -48,6 +48,83 @@ pub(crate) fn add_built_in_imports(
     body.insert(usize::from(docstring), import);
 }
 
+/// The name under which a module that may lay out a `ctypes` structure with `_pack_` imports
+/// `warnings`, which no program can write (FFI-11).
+pub const WARNINGS: &str = "<warnings>";
+
+/// Adds `import warnings as <warnings>` to the start of a module whose text holds the word
+/// `_pack_`, after its docstring, so a structure class it declares with `_pack_` and without
+/// `_layout_` warns as CPython does (FFI-11). A word that is no class attribute adds an import
+/// that changes nothing the module does.
+pub(crate) fn add_warnings_import(body: &mut Vec<Stmt>, text: &str, file: FileId) {
+    if !holds_word(text, "_pack_") {
+        return;
+    }
+    let span = Span::empty(file, TextOffset(0));
+    let import = Stmt::Import {
+        names: vec![Alias {
+            name: Identifier {
+                name: "warnings".to_owned(),
+                span,
+            },
+            as_name: Some(Identifier {
+                name: WARNINGS.to_owned(),
+                span,
+            }),
+        }],
+        is_lazy: false,
+        span,
+    };
+    let docstring = matches!(
+        body.first(),
+        Some(Stmt::Expr {
+            value: Expr::Constant { .. },
+            ..
+        })
+    );
+    body.insert(usize::from(docstring), import);
+}
+
+/// The names a template string calls, `string.templatelib`'s `Template` and `Interpolation`
+/// under names no program can write (LEX-12).
+pub(crate) const TEMPLATE: &str = "<template>";
+pub(crate) const INTERPOLATION: &str = "<interpolation>";
+
+/// Adds `from string.templatelib import Template as <template>, Interpolation as
+/// <interpolation>` to the start of a module that holds a template string, after its
+/// docstring, so each template string makes its `Template` as CPython does (LEX-12).
+pub(crate) fn add_template_import(body: &mut Vec<Stmt>, file: FileId) {
+    let span = Span::empty(file, TextOffset(0));
+    let identifier = |name: &str| Identifier {
+        name: name.to_owned(),
+        span,
+    };
+    let import = Stmt::ImportFrom {
+        module: Some(identifier("string.templatelib")),
+        names: vec![
+            Alias {
+                name: identifier("Template"),
+                as_name: Some(identifier(TEMPLATE)),
+            },
+            Alias {
+                name: identifier("Interpolation"),
+                as_name: Some(identifier(INTERPOLATION)),
+            },
+        ],
+        level: 0,
+        is_lazy: false,
+        span,
+    };
+    let docstring = matches!(
+        body.first(),
+        Some(Stmt::Expr {
+            value: Expr::Constant { .. },
+            ..
+        })
+    );
+    body.insert(usize::from(docstring), import);
+}
+
 /// Returns true when `text` holds `word` with no letter, digit or underscore on either side.
 fn holds_word(text: &str, word: &str) -> bool {
     let is_name = |character: Option<char>| {
