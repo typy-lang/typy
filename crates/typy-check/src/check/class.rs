@@ -2610,35 +2610,24 @@ fn check_exit(method: &Definition<'_>, name: &Identifier, diagnostics: &mut Diag
 }
 
 /// Reports a special method a class may not define yet, naming the release that plans it
-/// (ADR-0161), or a release after 1.0 for one no requirement plans yet.
+/// (ADR-0161).
 fn planned_method(name: &Identifier) -> Diagnostic {
-    let planned = match name.name.as_str() {
-        "__del__" => Some(("1.0", RuleId::CLS_56)),
+    let (release, rule) = match name.name.as_str() {
+        "__del__" => ("1.0", RuleId::CLS_56),
         "__call__" | "__index__" | "__reversed__" | "__bytes__" | "__complex__"
         | "__length_hint__" | "__init_subclass__" | "__set_name__" | "__class_getitem__" => {
-            Some(("1.0", RuleId::CLS_57))
+            ("1.0", RuleId::CLS_57)
         }
-        "__get__" | "__set__" | "__delete__" => Some(("1.0", RuleId::CLS_60)),
+        "__get__" | "__set__" | "__delete__" => ("1.0", RuleId::CLS_60),
         "__aenter__" | "__aexit__" | "__aiter__" | "__anext__" | "__await__" => {
-            Some(("1.1", RuleId::FUN_21))
+            ("1.1", RuleId::FUN_21)
         }
         "__getattr__" | "__getattribute__" | "__setattr__" | "__delattr__" => {
-            Some(("2.0", RuleId::CLS_61))
+            ("2.0", RuleId::CLS_61)
         }
         "__new__" | "__prepare__" | "__instancecheck__" | "__subclasscheck__"
-        | "__mro_entries__" => Some(("2.0", RuleId::CLS_63)),
-        _ => None,
-    };
-    let Some((release, rule)) = planned else {
-        return Diagnostic::new(
-            DiagnosticCode::error(201),
-            name.span,
-            format!(
-                "the special method `{}` is planned for a release after TyPy 1.0 (CLS-07)",
-                name.name
-            ),
-        )
-        .with_rule(RuleId::CLS_07);
+        | "__mro_entries__" => ("2.0", RuleId::CLS_63),
+        _ => ("1.0", RuleId::CLS_65),
     };
     Diagnostic::new(
         DiagnosticCode::error(201),

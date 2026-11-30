@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy test plan |
-| Version | 1.128 |
+| Version | 1.129 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -326,6 +326,7 @@ that the specification does not define.
 | CLI-12 | 0.3 | E2E | `crates/typy-cli/tests/end_to_end/cli.rs`, tests named for CLI-12 |
 | CLI-38 | 1.0 | IT, E2E | `typy-cli` tests of the protocol's messages over standard input and output: diagnostics, hover, completion and definition |
 | CLI-39 | 1.0 | E2E | `crates/typy-cli/tests/end_to_end/command_line.rs`, a test on macOS that runs a program with a double free through the C library and reads the report |
+| CLI-40 | 1.0 | IT, E2E | ShellCheck over `install.sh`; a test that runs it in a clean container against a local HTTPS server serving a release archive: it installs and `typy --version` runs, a wrong checksum or a cut-off download installs nothing, `TYPY_VERSION` installs that version beside the other, and an unsupported machine is refused |
 | LEX-01 | 0.1 | IT | `tests/conformance/lex/LEX-01_*.py` |
 | LEX-02 | 0.1 | IT | `tests/conformance/lex/LEX-02_*.py` |
 | LEX-03 | 0.1 | IT | `tests/conformance/lex/LEX-03_*.py` |
@@ -521,6 +522,7 @@ that the specification does not define.
 | CLS-46 | 0.14 | IT | `tests/conformance/cls/CLS-46_*.py` |
 | CLS-47 | 0.13 | UT, IT | `crates/typy-check/tests/integration/enum_classes.rs` for the members of several targets, tuples, annotations and `auto(value)`, flag members of several bits and of `0`, `str` and `int` mixins, `@unique`, `_missing_` and classes derived from an enum class without members, and what CPython raises for an enum body; `tests/conformance/cls/CLS-47_*.py` |
 | CLS-64 | 1.0 | IT | `crates/typy-check/tests/integration/enum_classes.rs` for each form refused while it is planned; `tests/conformance/cls/CLS-64_*.py` |
+| CLS-65 | 1.0 | IT | `tests/conformance/cls/CLS-65_*.py`, a refusal while it is planned, then each method called where CPython calls it |
 | CLS-48 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for a class derived from `dict` and from `list`, a generic one and one derived from it, and a dict narrowed to a class derived from it; `tests/conformance/cls/CLS-48_*.py` comparing dict and list classes with CPython, through a reference of the built-in's type and through `Any` |
 | CLS-49 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for a method of the built-in defined again, an instance of its class refused where the built-in or a mapping is declared and held as an iterable, and the methods that read or write the items refused; `tests/conformance/cls/CLS-49_*.py` comparing dict and list classes that define the built-in's methods and operators again with CPython |
 | CLS-50 | 0.13 | IT | `crates/typy-check/tests/integration/built_in_bases.rs` for the signatures refused; `tests/conformance/cls/CLS-50_*.py` comparing `float`, `int`, `round`, `math.floor`, `math.ceil`, `math.trunc`, `divmod` and formatting of instances, typed and through `Any`, with CPython |

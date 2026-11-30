@@ -133,6 +133,8 @@ impl RuleId {
     pub const CLS_63: Self = Self("CLS-63");
     /// An enum class with members of other values than constants, such as a `float` or a computed value, with `__init__`, `__new__` or `_generate_next_value_`, with members named `name` or `value`, with other decorators than `@unique` or with type parameters, derived from `ReprEnum`, with the `boundary` keyword, with other bases than one `str` or `int` mixin, or derived from a flag without members, and the names `member`, `nonmember` and `verify` of `enum`, shall be accepted as CPython gives them.
     pub const CLS_64: Self = Self("CLS-64");
+    /// Every other method whose name begins and ends with two underscores shall be accepted, and called where CPython calls it, such as `__post_init__` of a dataclass, `__replace__`, `__sizeof__`, `__dir__`, `__getstate__`, `__setstate__` and `__reduce__`.
+    pub const CLS_65: Self = Self("CLS-65");
     /// `for` shall iterate over `range`, `str`, `bytes`, `list`, `tuple`, `dict`, `set` and any class with `__iter__` and `__next__`.
     pub const CST_03: Self = Self("CST-03");
     /// `try` with `except`, `else` and `finally` clauses shall be accepted, and `finally` shall run on `return`, `break`, `continue` and exceptions.
@@ -664,6 +666,7 @@ impl RuleId {
         Self::CLS_62,
         Self::CLS_63,
         Self::CLS_64,
+        Self::CLS_65,
         Self::CST_03,
         Self::CST_04,
         Self::CST_05,

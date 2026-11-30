@@ -424,6 +424,9 @@ All notable changes to TyPy are recorded here. The format follows
 
 ### Changed
 
+- A special method that no other requirement plans, such as `__post_init__`
+  of a dataclass, is refused naming TyPy 1.0 (CLS-65), where it named a
+  release after 1.0.
 - `import unittest`, `weakref` and `cmath` are refused with E0201 naming
   1.0 (LIB-49, MEM-07, LEX-13), and `import threading`, `queue`,
   `concurrent.futures` and `asyncio` naming 1.1 (LIB-46, FUN-21), where

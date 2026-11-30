@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy software requirements specification |
-| Version | 1.183 |
+| Version | 1.184 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-29 |
@@ -180,6 +180,7 @@ or later.
 | CLI-37 | `-C profile-generate=DIR` and `-C profile-use=FILE` shall build with profile-guided optimisation. | C | 1.0 |
 | CLI-38 | `typy lsp` shall serve the Language Server Protocol, giving diagnostics, the type of the name under the cursor, completion and the definition of a name. | C | 1.0 |
 | CLI-39 | `--sanitize address` shall build for macOS on Apple silicon, with the runtime built with AddressSanitizer and without leak detection, which that platform lacks (ADR-0169). | C | 1.0 |
+| CLI-40 | `https://typy-lang.org/install.sh`, run as `curl -fsSL https://typy-lang.org/install.sh \| sh`, shall install the release archive for the machine, or the version `TYPY_VERSION` names, into `~/.typy/VERSION/` after checking its SHA-256, and its attestation where `gh` is installed; point `~/.typy/current` at it; print the line that adds `~/.typy/current/bin` to `PATH`; and refuse a machine no archive runs on with a message that names it, without `sudo` and without editing a shell's files. | S | 1.0 |
 
 TyPy has no formatter of its own. TyPy source is Python, so a standard
 formatter applies; Ruff's formatter is the project's recommendation.
@@ -434,6 +435,7 @@ formatter applies; Ruff's formatter is the project's recommendation.
 | CLS-62 | An attribute shall be added to, replaced on or deleted from an instance, a class, a module or a function when the program runs, by assignment, `setattr` or `delattr`, as in CPython, in place of the rejection CLS-02 gives up to then (OI-56). | C | 2.0 | 3.3.2 |
 | CLS-63 | A metaclass, the keywords of a class statement, a class decorator that returns another object than the class it is given, and `type()` with three arguments shall be accepted, each class made as CPython makes it (OI-34). | C | 2.0 | 3.3.3 |
 | CLS-64 | An enum class with members of other values than constants, such as a `float` or a computed value, with `__init__`, `__new__` or `_generate_next_value_`, with members named `name` or `value`, with other decorators than `@unique` or with type parameters, derived from `ReprEnum`, with the `boundary` keyword, with other bases than one `str` or `int` mixin, or derived from a flag without members, and the names `member`, `nonmember` and `verify` of `enum`, shall be accepted as CPython gives them. | C | 1.0 | |
+| CLS-65 | Every other method whose name begins and ends with two underscores shall be accepted, and called where CPython calls it, such as `__post_init__` of a dataclass, `__replace__`, `__sizeof__`, `__dir__`, `__getstate__`, `__setstate__` and `__reduce__`. | S | 1.0 | |
 
 ### 3.11 Generics and protocols (GEN)
 
@@ -757,6 +759,7 @@ resolved issues below.
 | OI-55 | How does a program use a CPython extension module such as NumPy, built against CPython's C API and object layout? The options are to emulate the C API over TyPy's objects, as PyPy's cpyext does, to support HPy, the API an extension can be built for several Pythons with, or to give native implementations of the most used packages. | 2.0 |
 | OI-56 | How are objects laid out once a program may add attributes when it runs, read them through `__getattr__` or list them with `vars()` (CLS-61, CLS-62, LIB-47), without slowing the typed code of classes that never do? | 2.0 |
 | OI-57 | How does a class with several bases lay out its instances and find its methods, so that the methods of each base, compiled once for that base, read their attributes (CLS-59)? CPython keeps attributes in a dictionary and refuses bases whose layouts in C conflict; C++ places a part of the instance for each base and moves `self` to it. 1.x keeps the layouts of 1.0 (ADR-0074), so the answer comes with 2.0. | 2.0 |
+| OI-60 | Should every refusal of a planned feature carry E0201? `int ** int` with an exponent that is not a literal (E0302), imaginary literals (E0104), `del` of a variable (E0421), an import inside `__init__` of a module that imports this one (E0426) and a codec held in a variable (E0404) name their release in the message but keep the code of the check that refuses them. | 0.14 |
 
 ## 8. Resolved issues
 
