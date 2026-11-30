@@ -29,8 +29,9 @@ const LATER_STAGES: [&str; 3] = [
     "crates/typy-driver/src",
 ];
 
-/// Returns the directory the cache is kept in, under the build directory Cargo uses, or `None`
-/// when no build directory is set or `switch`, the value of `TYPY_RESULT_CACHE`, is `off`.
+/// Returns the directory the cache is kept in, under `root`, the value of `TYPY_CACHE_DIR` or
+/// else of `CARGO_TARGET_DIR`, or `None` when neither is set or `switch`, the value of
+/// `TYPY_RESULT_CACHE`, is `off`.
 #[must_use]
 pub(crate) fn directory(target: Option<&str>, switch: Option<&str>) -> Option<Utf8PathBuf> {
     if switch == Some("off") {

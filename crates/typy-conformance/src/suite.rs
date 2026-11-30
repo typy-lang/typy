@@ -79,7 +79,11 @@ impl Suite {
     fn results(&self) -> Option<(&Utf8Path, &str)> {
         self.results
             .get_or_init(|| {
-                let target = std::env::var("CARGO_TARGET_DIR").ok();
+                // CI keeps `TYPY_CACHE_DIR` between runs; elsewhere the build directory holds
+                // the cache.
+                let target = std::env::var("TYPY_CACHE_DIR")
+                    .or_else(|_| std::env::var("CARGO_TARGET_DIR"))
+                    .ok();
                 let switch = std::env::var("TYPY_RESULT_CACHE").ok();
                 let directory =
                     crate::result_cache::directory(target.as_deref(), switch.as_deref())?;

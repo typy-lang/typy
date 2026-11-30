@@ -1,8 +1,11 @@
 # Runs the quality gate and the package check on every pull request, in the
 # same dev container and through the same make targets as a developer's
-# machine; a pull request of documents alone gets the light run, which
-# scripts/changes.sh decides. `main` changes only through pull requests that are up to date and
-# pass this job, so a second run after the merge would test the same tree.
+# machine, as jobs side by side (ADR-0178): the static checks, the tests with
+# coverage, and on each platform the tests and the conformance suite's three
+# extra passes. A pull request of documents alone gets the light run, which
+# scripts/changes.sh decides. `main` changes only through pull requests that
+# are up to date and pass these jobs, so a run after the merge would test the
+# same tree.
 # Run by hand, it also runs Miri and fuzzes for 30 minutes, which a release
 # needs (NFR-09); CI minutes are spent on whole changes, not on a schedule.
 name: CI
@@ -19,16 +22,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    name: Quality gate and package
+  # What the pull request touches, which every other job reads.
+  changes:
+    name: Changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    outputs:
+      light: ${{ steps.changes.outputs.light || 'false' }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # A pull request that changes only documents that no compiled test
-      # reads gets the light run, which checks them without the dev image.
       - name: Find what the pull request changes
         id: changes
         if: github.event_name == 'pull_request'
@@ -37,10 +40,22 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "${BASE}"
           scripts/changes.sh "${BASE}" >> "${GITHUB_OUTPUT}"
+
+  # Every static check; for documents alone, the checks that read them,
+  # without the dev image.
+  check:
+    name: Static checks
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       # setup-uv publishes no tag of its major version, so its release is
       # pinned; Dependabot raises it.
       - uses: astral-sh/setup-uv@v10.3.3
-        if: steps.changes.outputs.light == 'true'
+        if: needs.changes.outputs.light == 'true'
         with:
           version: "0.13.7"
           enable-cache: false
@@ -48,7 +63,7 @@ jobs:
       # version the dev image pins, with the Makefile's globs, the strict site
       # build and its navigation check, the diagrams, ASCII and traceability.
       - name: Check the documents
-        if: steps.changes.outputs.light == 'true'
+        if: needs.changes.outputs.light == 'true'
         env:
           DOCS_TOOLS: ${{ runner.temp }}/docs-tools
         run: |
@@ -59,95 +74,151 @@ jobs:
           scripts/check-diagrams.sh
           scripts/check-ascii.sh
           scripts/check-traceability.sh
-      # The build and the two coverage builds need more space than the runner
-      # leaves free, so unused preinstalled toolchains go, in the background
-      # while the image loads; the quality gate waits for the room.
-      - name: Free disk space
-        if: steps.changes.outputs.light != 'true'
-        run: |
-          nohup sh -c 'sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; touch "${RUNNER_TEMP}/disk-freed"' > /dev/null 2>&1 &
       - uses: ./.github/actions/dev-image
-        if: steps.changes.outputs.light != 'true'
+        if: needs.changes.outputs.light != 'true'
       - name: Start the dev container
-        if: steps.changes.outputs.light != 'true'
+        if: needs.changes.outputs.light != 'true'
         run: make dev
-      - name: Wait for the disk space
-        if: steps.changes.outputs.light != 'true'
-        run: while [ ! -f "${RUNNER_TEMP}/disk-freed" ]; do sleep 2; done
-      - name: Quality gate
-        if: steps.changes.outputs.light != 'true'
-        run: make check-full
-      - name: Release archive
-        if: steps.changes.outputs.light != 'true'
-        run: make dist
-      # After the archive, whose release build of the compiler it reuses.
-      - name: Build-time benchmark
-        if: steps.changes.outputs.light != 'true'
-        run: make bench
+      - name: Static checks
+        if: needs.changes.outputs.light != 'true'
+        run: make check-static
 
-  # The tests on an AArch64 host: every unit, integration and conformance test
-  # natively, and the conformance suite built for x86-64 under qemu-x86_64
-  # (NFR-16, ADR-0051). The coverage, Miri and fuzzing stay on x86-64.
-  arm64:
-    name: AArch64 tests
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04-arm
+  # Every test but the conformance suite's three extra passes, with line and
+  # branch coverage (NFR-11), then the release archive and the build-time
+  # benchmark.
+  coverage:
+    name: Tests with coverage and package
+    needs: changes
+    if: needs.changes.outputs.light != 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      TYPY_CACHE_DIR: /workspaces/typy-lang/.tmp/ci-cache
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Find what the pull request changes
-        id: changes
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+      # The build, the coverage build and the release build need more space
+      # than the runner leaves free, so unused preinstalled toolchains go, in
+      # the background while the image loads; the tests wait for the room.
+      - name: Free disk space
         run: |
-          git fetch --no-tags --depth=1 origin "${BASE}"
-          scripts/changes.sh "${BASE}" >> "${GITHUB_OUTPUT}"
+          nohup sh -c 'sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; touch "${RUNNER_TEMP}/disk-freed"' > /dev/null 2>&1 &
       - uses: ./.github/actions/dev-image
-        if: steps.changes.outputs.light != 'true'
       - name: Start the dev container
-        if: steps.changes.outputs.light != 'true'
         run: make dev
+      # CPython's results of the last run of this job, so CPython runs only
+      # for a test that changed.
+      - uses: actions/cache/restore@v5
+        with:
+          path: .tmp/ci-cache
+          key: typy-tests-coverage-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: typy-tests-coverage-${{ runner.arch }}-
+      - name: Wait for the disk space
+        run: while [ ! -f "${RUNNER_TEMP}/disk-freed" ]; do sleep 2; done
+      - name: Tests with coverage
+        run: make coverage SCOPE=quick
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: .tmp/ci-cache
+          key: typy-tests-coverage-${{ runner.arch }}-${{ github.sha }}
+      - name: Release archive
+        run: make dist
+      # After the archive, whose release build of the compiler it reuses.
+      - name: Build-time benchmark
+        run: make bench
+
+  # The tests on each platform: every test but the three extra passes, and
+  # those passes in a job of their own, side by side. On x86-64 the passes
+  # build every program with the sanitizers, twice to compare the bytes, and
+  # for AArch64 under qemu; on AArch64 the tests run natively and the passes
+  # build for x86-64 under qemu-x86_64 (NFR-07, NFR-06, NFR-16, ADR-0051).
+  linux:
+    name: ${{ matrix.name }}
+    needs: changes
+    if: needs.changes.outputs.light != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x86-64 passes
+            runner: ubuntu-24.04
+            scope: passes
+          - name: AArch64 tests
+            runner: ubuntu-24.04-arm
+            scope: tests
+          - name: AArch64 passes
+            runner: ubuntu-24.04-arm
+            scope: passes
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      TYPY_CACHE_DIR: /workspaces/typy-lang/.tmp/ci-cache
+      NEXTEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-image
+      - name: Start the dev container
+        run: make dev
+      # CPython's results and the passes of the last run of this job, so only
+      # a program whose generated code changed is built again (ADR-0177).
+      - uses: actions/cache/restore@v5
+        with:
+          path: .tmp/ci-cache
+          key: typy-tests-${{ matrix.scope }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: typy-tests-${{ matrix.scope }}-${{ runner.arch }}-
       # The runner's 14 GB disk holds the dev image and a build whose debug
       # information is line tables only, as Cargo.toml sets it.
-      - name: Unit, integration and conformance tests
-        if: steps.changes.outputs.light != 'true'
-        env:
-          NEXTEST_PROFILE: ci
-        run: make test-all
+      - name: Tests
+        if: matrix.scope == 'tests'
+        run: make test
+      - name: The conformance suite's three extra passes
+        if: matrix.scope == 'passes'
+        run: make test-all SCOPE=passes
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: .tmp/ci-cache
+          key: typy-tests-${{ matrix.scope }}-${{ runner.arch }}-${{ github.sha }}
       # The archive for AArch64 hosts, which builds and runs a program itself,
       # so a release finds no new fault in it.
       - name: Release archive
-        if: steps.changes.outputs.light != 'true'
+        if: matrix.scope == 'tests'
         run: make dist
 
   # The tests on macOS for Apple silicon, natively, without the dev container
   # (NFR-17, ADR-0055): the LLVM that llvm.lock pins, from the local action
   # pinned-llvm, the CPython oracles the dev image holds, installed with uv,
-  # and `make EXEC= test-all`, which runs the targets on the runner itself, then
-  # the release archive for macOS.
+  # and `make EXEC=`, which runs the targets on the runner itself; the tests
+  # and the passes side by side, then the release archive for macOS.
   macos:
-    name: macOS tests
-    if: github.event_name == 'pull_request'
+    name: ${{ matrix.name }}
+    needs: changes
+    if: needs.changes.outputs.light != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS tests
+            scope: tests
+          - name: macOS passes
+            scope: passes
     runs-on: macos-15
     timeout-minutes: 120
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      TYPY_CACHE_DIR: ${{ github.workspace }}/.tmp/ci-cache
+      NEXTEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Find what the pull request changes
-        id: changes
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git fetch --no-tags --depth=1 origin "${BASE}"
-          scripts/changes.sh "${BASE}" >> "${GITHUB_OUTPUT}"
       - uses: ./.github/actions/pinned-llvm
-        if: steps.changes.outputs.light != 'true'
       - name: Read the pinned tools
         id: pins
-        if: steps.changes.outputs.light != 'true'
         run: |
           {
             echo "nextest=$(sed -n 's/^ARG CARGO_NEXTEST_VERSION=//p' .devcontainer/Dockerfile)"
@@ -157,12 +228,10 @@ jobs:
       # setup-uv publishes no tag of its major version, so its release is
       # pinned; Dependabot raises it.
       - uses: astral-sh/setup-uv@v10.3.3
-        if: steps.changes.outputs.light != 'true'
         with:
           version: "0.13.7"
           enable-cache: false
       - name: Install the CPython oracles
-        if: steps.changes.outputs.light != 'true'
         env:
           PYTHONS: ${{ steps.pins.outputs.pythons }}
         run: |
@@ -170,23 +239,52 @@ jobs:
           UV_PYTHON_BIN_DIR="${HOME}/.local/bin" uv python install "${versions[@]}"
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
       - uses: taiki-e/install-action@v2
-        if: steps.changes.outputs.light != 'true'
         with:
           tool: cargo-nextest@${{ steps.pins.outputs.nextest }},cargo-about@${{ steps.pins.outputs.about }}
-      - name: Unit, integration and conformance tests
-        if: steps.changes.outputs.light != 'true'
-        env:
-          NEXTEST_PROFILE: ci
-        run: make EXEC= test-all
+      - uses: actions/cache/restore@v5
+        with:
+          path: .tmp/ci-cache
+          key: typy-tests-macos-${{ matrix.scope }}-${{ github.sha }}
+          restore-keys: typy-tests-macos-${{ matrix.scope }}-
+      - name: Tests
+        if: matrix.scope == 'tests'
+        run: make EXEC= test
+      - name: The conformance suite's three extra passes
+        if: matrix.scope == 'passes'
+        run: make EXEC= test-all SCOPE=passes
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: .tmp/ci-cache
+          key: typy-tests-macos-${{ matrix.scope }}-${{ github.sha }}
       # The archive for macOS, which builds and runs a program itself; GNU tar
       # writes its entries in a fixed order.
       - name: Release archive
-        if: steps.changes.outputs.light != 'true'
+        if: matrix.scope == 'tests'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
           command -v gtar > /dev/null || brew install gnu-tar
           make EXEC= dist
+
+  # The one check the branch rules of `main` require: every job above
+  # passed, or was left out for a pull request of documents alone.
+  gate:
+    name: Quality gate and package
+    needs: [changes, check, coverage, linux, macos]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in ${RESULTS}; do
+            case "${result}" in
+              success | skipped) ;;
+              *) echo "a job of the gate ended with ${result}"; exit 1 ;;
+            esac
+          done
 
   weekly:
     name: Miri and fuzzing

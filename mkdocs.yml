@@ -312,6 +312,7 @@ nav:
           - adr/0175-check-each-commit-by-what-it-changes.md
           - adr/0176-measure-coverage-in-ci-and-classify-changes-once.md
           - adr/0177-reuse-a-tests-result-while-its-generated-code-is-unchanged.md
+          - adr/0178-run-ci-as-jobs-side-by-side-that-keep-the-test-caches.md
       - Detailed design: design/detailed-design.md
       - Test plan: testing/test-plan.md
       - Benchmark report: testing/benchmark-report.md

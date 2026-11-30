@@ -23,6 +23,10 @@ All notable changes to TyPy are recorded here. The format follows
   LLVM IR, runtime or later stages changed since it last passed; a gate of a
   commit that changes the code takes minutes. `TYPY_RESULT_CACHE=off` builds
   every program (ADR-0177).
+- CI runs its static checks, the tests with coverage, and the tests and the
+  conformance suite's three extra passes on each platform as jobs side by
+  side, each keeping CPython's results and the passes between its runs on a
+  pull request; `make check-static` runs every static check (ADR-0178).
 
 ## [0.13.0] - 2026-11-30
 

@@ -183,3 +183,4 @@ supersedes it.
 | [ADR-0175](0175-check-each-commit-by-what-it-changes.md) | Check each commit by what it changes | Superseded by ADR-0176 | 2026-11-30 |
 | [ADR-0176](0176-measure-coverage-in-ci-and-classify-changes-once.md) | Measure coverage in CI and classify changes once | Accepted | 2026-11-30 |
 | [ADR-0177](0177-reuse-a-tests-result-while-its-generated-code-is-unchanged.md) | Reuse a test's result while its generated code is unchanged | Accepted | 2026-11-30 |
+| [ADR-0178](0178-run-ci-as-jobs-side-by-side-that-keep-the-test-caches.md) | Run CI as jobs side by side that keep the test caches | Accepted | 2026-11-30 |

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy development guide |
-| Version | 0.39 |
+| Version | 0.40 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-30 |
@@ -244,17 +244,23 @@ installed on the host.
 ## 8. Continuous integration
 
 CI runs the same `make` targets as a working copy, in the same containers,
-so a change that passes `make check-full` locally passes CI. Every workflow holds
+so a change that passes `make check-full` and `make test-all` locally passes
+CI. It runs them as jobs side by side, each of which keeps the conformance
+suite's caches between its runs on a pull request in `.tmp/ci-cache`,
+which `TYPY_CACHE_DIR` names (ADR-0178). Every workflow holds
 read-only permissions; only the jobs that create a release may write to the
 repository, and only the job that deploys the documentation site may write
 to GitHub Pages.
 
 | Workflow | Job | Runs on | Does |
 | --- | --- | --- | --- |
-| `ci.yml` | Quality gate and package | Every pull request | `make check-full`, then `make dist`; for a pull request of documents alone, the light run below |
+| `ci.yml` | Changes | Every pull request | `scripts/changes.sh` against the base, whose `light` the other jobs read |
+| `ci.yml` | Static checks | Every pull request | `make check-static`; for a pull request of documents alone, the light run below, without the dev image |
+| `ci.yml` | Tests with coverage and package | Every pull request but one of documents alone | `make coverage SCOPE=quick`, every test but the conformance suite's three extra passes with line and branch coverage (NFR-11), then `make dist` and `make bench` |
+| `ci.yml` | x86-64 passes, AArch64 tests, AArch64 passes | Every pull request but one of documents alone, on `ubuntu-24.04` and `ubuntu-24.04-arm` runners | `make test` on AArch64 natively, then `make dist`; `make test-all SCOPE=passes` on each: the sanitizers, the determinism pass, and the suite built for the other architecture under qemu (NFR-06, NFR-07, NFR-16) |
+| `ci.yml` | macOS tests, macOS passes | Every pull request but one of documents alone, on `macos-15` runners | `make EXEC= test` and `make EXEC= test-all SCOPE=passes` natively, with the LLVM `llvm.lock` pins from the local action `pinned-llvm` and the CPython oracles installed with uv (NFR-17, ADR-0055), then `make EXEC= dist` |
+| `ci.yml` | Quality gate and package | Every pull request | Passes when every job above passed or was left out for documents alone; the one check the rules of `main` require (ADR-0178) |
 | `ci.yml` | Miri and fuzzing | On demand, before a release | `make miri`, then `FUZZ_SECONDS=1800 make fuzz`; the inputs that crashed are kept as an artifact |
-| `ci.yml` | AArch64 tests | Every pull request but one of documents alone, on an `ubuntu-24.04-arm` runner | `make test`: every unit, integration and conformance test natively, and the conformance suite built for x86-64 under `qemu-x86_64` (NFR-16), then `make dist` |
-| `ci.yml` | macOS tests | Every pull request but one of documents alone, on a `macos-15` runner | `make EXEC= test` natively, with the LLVM `llvm.lock` pins from the local action `pinned-llvm` and the CPython oracles installed with uv (NFR-17, ADR-0055), then `make EXEC= dist`; the sanitizer run and the other architecture under qemu stay on Linux |
 | `ci.yml` | Dependency review | Every pull request | Fails on a new dependency with a known vulnerability |
 | `image-cache.yml` | Dev image | A push to `main` that changes `.devcontainer/`, `rust-toolchain.toml` or the dev image action, for x86-64 and arm64; on demand | Builds the dev image into GitHub's Actions cache, which the jobs below read |
 | `codeql.yml` | Analyze | Every push to `main` that changes more than documents, and weekly | Code scanning of the Rust sources and the workflows, leaving out the test files that `.github/codeql/codeql-config.yml` lists |
@@ -263,8 +269,8 @@ to GitHub Pages.
 | `pages.yml` | Build the site, then Deploy | Called by `release.yml` once a release is created; a release published by hand; on demand, on a release tag | Builds the site with `scripts/build-docs.sh` on the runner after `astral-sh/setup-uv`, without the dev image, and deploys it to GitHub Pages at <https://typy-lang.org> (DOC-05) |
 
 A pull request whose every file is a document that no compiled test reads
-gets a light run of the same job, which builds no dev image and takes a
-minute or two: markdownlint, the strict site build with its navigation
+gets a light run of the static checks, which builds no dev image and takes a
+minute or two, and no other job: markdownlint, the strict site build with its navigation
 check, the diagrams, the ASCII check and traceability. `scripts/changes.sh`,
 which the gate of a commit reads too, decides from the files the pull
 request changes. The engineering documents,

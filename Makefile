@@ -9,14 +9,16 @@ COMPOSE := USER_UID=$(shell id -u) USER_GID=$(shell id -g) \
 # CARGO_PROFILE_DEV_DEBUG and NEXTEST_PROFILE pass through when set, so a
 # debugging session can build with full debug information and a CI job can
 # choose nextest's `ci` profile, which runs every test; TYPY_CONFORMANCE_ONLY
-# names the conformance tests the gate of a commit judges alone (ADR-0176).
-EXEC := $(COMPOSE) exec -T -e CARGO_PROFILE_DEV_DEBUG -e NEXTEST_PROFILE -e TYPY_CONFORMANCE_ONLY dev
+# names the conformance tests the gate of a commit judges alone (ADR-0176), and
+# TYPY_CACHE_DIR the directory CI keeps the conformance caches in (ADR-0178).
+EXEC := $(COMPOSE) exec -T -e CARGO_PROFILE_DEV_DEBUG -e NEXTEST_PROFILE -e TYPY_CONFORMANCE_ONLY \
+	-e TYPY_CACHE_DIR dev
 DIAGRAMS := $(filter-out docs/diagrams/style.puml,$(wildcard docs/diagrams/*.puml))
 MARKDOWN := "**/*.md" "\#.tmp/**" "\#target/**" "\#dist/**" "\#site/**"
 
 
 .PHONY: dev image shell runtime fmt fmt-check lint type test test-int test-e2e test-docs test-all coverage sweep docs docs-lint ascii-check traceability \
-	build dist bless typeshed stdlib-signatures bench-peers bench-compare bench-agreement corpus corpus-select corpus-check miri fuzz runtime-size diagrams diagrams-check unicode-tables format-cases stdlib-names errno-texts tables-check mutants mutants-package bench check check-push check-full hooks clean
+	build dist bless typeshed stdlib-signatures bench-peers bench-compare bench-agreement corpus corpus-select corpus-check miri fuzz runtime-size diagrams diagrams-check unicode-tables format-cases stdlib-names errno-texts tables-check mutants mutants-package bench check check-static check-push check-full hooks clean
 
 dev: ## Start the dev service, building its image the first time
 ifneq ($(EXEC),)
@@ -70,8 +72,8 @@ test-e2e: runtime ## Run the end-to-end tests of the typy executable
 test-docs: build ## Check every Python sample of the user documentation against the compiler (DOC-04)
 	@$(EXEC) cargo nextest run -p typy-conformance --test integration --locked -E 'test(/^documentation::/)'
 
-test-all: build ## Run every test, the conformance suite's three extra passes included, without coverage
-	@$(EXEC) cargo nextest run --workspace --locked
+test-all: build ## Run every test, the conformance suite's three extra passes included, without coverage; SCOPE=passes runs the three passes alone
+	@$(EXEC) cargo nextest run --workspace --locked $(if $(filter passes,$(SCOPE)),-E '$(PASSES)')
 coverage: build ## Measure line and branch coverage with nightly over every test, and fail below 96 percent of either (NFR-11); SCOPE=quick leaves out the three extra passes
 	@$(EXEC) scripts/coverage-branches.sh $(if $(filter quick,$(SCOPE)),--quick)
 
@@ -186,8 +188,9 @@ STATIC_CHECKS = sweep fmt-check ascii-check docs-lint traceability stdlib-signat
 check: ## Run the gate of a commit: the checks and tests of the files it changes, without coverage (ADR-0176)
 	@scripts/gate.sh
 
-check-push: $(STATIC_CHECKS) test ## Run the gate of a push: every check, and every test but the conformance suite's three extra passes, without coverage (ADR-0176)
-check-full: $(STATIC_CHECKS) coverage ## Run the whole quality gate in CI: every check, and every test with line and branch coverage (NFR-11)
+check-static: $(STATIC_CHECKS) ## Run every static check: the formatting, the lints, the documents, the tables, the diagrams and the runtime's size; CI's first job runs it
+check-push: check-static test ## Run the gate of a push: every check, and every test but the conformance suite's three extra passes, without coverage (ADR-0176)
+check-full: check-static coverage ## Run the whole quality gate on one machine: every check, and every test with line and branch coverage (NFR-11); CI runs its parts side by side (ADR-0178)
 
 hooks: ## Use the hooks in .githooks for this clone
 	git config core.hooksPath .githooks
