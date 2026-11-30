@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy development guide |
-| Version | 0.35 |
+| Version | 0.36 |
 | Status | Draft |
 | Owner | typy-lang contributors |
-| Last updated | 2026-11-29 |
+| Last updated | 2026-11-30 |
 
 ## 1. Purpose
 
@@ -347,8 +347,10 @@ each release's branch stays on origin and an issue can be traced to it.
 `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` or
 `aarch64-apple-darwin`: the `typy` executable in `bin/` and the runtime archives
 in `lib/typy/<triple>/` and `lib/typy-small/<triple>/` for each target the host
-builds for, which `scripts/host-targets.sh` lists, in the layout of an
-installation prefix, with the licences, the third-party notices, README and
+builds for, which `scripts/host-targets.sh` lists, each with its LLVM bitcode
+for `-C inline-runtime=yes` (ADR-0167), and on a Linux host its runtime built
+with AddressSanitizer in `lib/typy-asan/<triple>/` (ADR-0169), in the layout of
+an installation prefix, with the licences, the third-party notices, README and
 changelog. Its `licenses/` directory holds the licences of the crates `typy`
 links, which cargo-about lists with `about.toml` and `about.hbs`, of LLVM and of
 Rust's standard library; a crate under a licence `about.toml` does not accept
