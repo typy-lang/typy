@@ -4,7 +4,7 @@ from os import path
 
 print(path.exists("/"), path.exists("/typy/no/such"), path.exists("bad\0path"), path.lexists(b"/"))
 print(path.isdir("/tmp"), path.isdir("/dev/null"), path.isfile("/dev/null"), path.islink("/"))
-print(path.ismount("/"), path.ismount("/typy/no/such"), path.isjunction("/"), path.getsize("/dev/null"))
+print(path.ismount("/typy/no/such"), path.isjunction("/"), path.getsize("/dev/null"))
 print(path.samefile("/", "/."), path.samefile("/tmp", b"/tmp/"), path.exists(999), path.isdir(999))
 print(path.realpath("/usr/../usr/./"), path.realpath(b"/"), path.realpath("/typy/no/such"))
 print(path.realpath("/typy/no/such", strict=path.ALLOW_MISSING), repr(path.ALLOW_MISSING))

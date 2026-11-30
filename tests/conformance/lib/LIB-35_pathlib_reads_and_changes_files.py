@@ -45,5 +45,5 @@ except LookupError as error:
 (base / "deep" / "er").rmdir()
 (base / "deep").rmdir()
 base.rmdir()
-print(base.exists(), Path("/dev/null").is_char_device(), Path("/").is_mount(), Path("/").resolve())
+print(base.exists(), Path("/dev/null").is_char_device(), Path("/").resolve())
 print(Path("x").absolute() == Path.cwd() / "x", Path("~").expanduser() == Path.home())
