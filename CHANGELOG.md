@@ -507,8 +507,9 @@ All notable changes to TyPy are recorded here. The format follows
 - A library's export may no longer be named `time`, `mktime`,
   `strftime`, `tzset`, `nanosleep`, `clock_gettime`, `gmtime_r`,
   `localtime_r`, `getrandom` or `getentropy`, which the runtime now calls
-  in the C library for `time` and `random`; such a build reports E0429.
-  Give the export another name (FFI-05, LIB-30).
+  in the C library for `time` and `random`, or on macOS
+  `memset_pattern16`; such a build reports E0429. Give the export another
+  name (FFI-05, LIB-30).
 - A built-in held as a value no longer adds a frame of its own to a
   traceback, as CPython adds none for it.
 

@@ -23,8 +23,9 @@ pub struct Export {
 /// host. On AArch64, Rust's `compiler_builtins` in the archive calls `getauxval` to learn
 /// which atomic instructions the processor has; on macOS the runtime reads `errno` through
 /// `__error`, an error's text from `strerror`, and the calling thread's stack from the
-/// `pthread` functions (ADR-0057), and Rust's `core` there calls `bzero`, `memcmp` and
-/// `sysctlbyname`. On Linux a library reads the stack of a thread other than the main one,
+/// `pthread` functions (ADR-0057), Rust's `core` there calls `bzero`, `memcmp` and
+/// `sysctlbyname`, and LLVM turns a loop that fills memory with a repeated value into
+/// `memset_pattern16`. On Linux a library reads the stack of a thread other than the main one,
 /// told apart by `getpid` and the `gettid` of `syscall`, with `pthread_getattr_np`, and keeps
 /// it under a `pthread` key (ADR-0075). The functions of `_typy` read the clocks, the
 /// calendar and the zone of the C library, and the system's random bytes from `getrandom` on
@@ -32,7 +33,7 @@ pub struct Export {
 /// working directory, links, the environment and the users' home directories (ADR-0149), and
 /// for `pathlib` the entries of directories. The compiler turns the runtime's loop over a
 /// `wchar_t` string of `ctypes` into `wcslen` (FFI-10).
-pub const RUNTIME_C_FUNCTIONS: [&str; 99] = [
+pub const RUNTIME_C_FUNCTIONS: [&str; 100] = [
     "__error",
     "abort",
     "acos",
@@ -90,6 +91,7 @@ pub const RUNTIME_C_FUNCTIONS: [&str; 99] = [
     "memcpy",
     "memmove",
     "memset",
+    "memset_pattern16",
     "mkdir",
     "mktime",
     "modf",

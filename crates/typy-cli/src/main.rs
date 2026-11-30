@@ -11,9 +11,10 @@ mod output;
 use std::io::IsTerminal as _;
 
 /// The stack the compiler runs on. Its passes recurse over the syntax tree, which nests up to
-/// `typy_source::MAX_DEPTH` levels; the memory is reserved, and only what a program's nesting
-/// uses is taken (NFR-09).
-const COMPILER_STACK: usize = 512 * 1024 * 1024;
+/// `typy_source::MAX_DEPTH` levels, and a debug build's frames on AArch64 need more than
+/// 512 MiB for that; the memory is reserved, and only what a program's nesting uses is taken
+/// (NFR-09, ADR-0173).
+const COMPILER_STACK: usize = 1024 * 1024 * 1024;
 
 fn main() -> std::process::ExitCode {
     // `-C help` lists the code generation options and needs no file, as `rustc -C help` does.

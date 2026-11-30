@@ -528,11 +528,12 @@ fn cli_35_a_sanitized_build_reports_a_leak_and_a_double_free_through_c_at_their_
 #[test]
 fn cli_35_a_sanitizer_the_build_cannot_link_is_wrong_usage() {
     let project = Project::new();
-    for flags in [
-        &["--lib", "static"][..],
-        &["-C", "inline-runtime=yes"],
-        &["--target", "x86_64-unknown-linux-musl"],
-    ] {
+    let mut cases: Vec<&[&str]> = vec![&["--lib", "static"], &["-C", "inline-runtime=yes"]];
+    // A host builds for musl on Linux only.
+    if cfg!(target_os = "linux") {
+        cases.push(&["--target", "x86_64-unknown-linux-musl"]);
+    }
+    for flags in cases {
         let arguments = [&["build", "app.py", "--sanitize", "address"][..], flags].concat();
         let refused = project.typy(&arguments, None);
         assert_eq!(status(&refused), 2, "{flags:?}: {}", stderr(&refused));
