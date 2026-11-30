@@ -6,6 +6,9 @@
 # directory of its own, whose profiles a stable build would not match.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Coverage counts what the tests run, so every program is built and run again, whatever
+# the conformance suite's result cache holds (ADR-0177).
+export TYPY_RESULT_CACHE=off
 
 target="${CARGO_TARGET_DIR:-target}"
 coverage="${target}/coverage-branches"

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy detailed design |
-| Version | 2.212 |
+| Version | 2.213 |
 | Status | Approved |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-30 |
@@ -5231,11 +5231,20 @@ The suite runs as the tests
 `crates/typy-conformance/tests/integration/suite.rs` and, with the
 sanitizers, `tests/integration/sanitized.rs`, which builds each program with
 AddressSanitizer alone, as the suite's own run checks the plain builds; `make
-test` and `make check-full` run both, and `make check`, the gate of each
-commit, the suite's run alone. `oracle_cache` keeps what each CPython showed
-for a test under `$CARGO_TARGET_DIR/oracle-cache`, found by the SHA-256 of the
-test's files, the interpreter's `sys.version` and the cache's format, so each
-pass and each later gate runs CPython once for each text of a test. The
+test-all` and `make check-full` run both, and `make test`, which the gates of
+a commit and of a push run, the suite's run alone; `TYPY_CONFORMANCE_ONLY`
+judges the files it names alone (ADR-0176). `oracle_cache` keeps what each
+CPython showed for a test under `$CARGO_TARGET_DIR/oracle-cache`, found by
+the SHA-256 of the test's files, the interpreter's `sys.version` and the
+cache's format, so each pass and each later gate runs CPython once for each
+text of a test. `result_cache` keeps each accepted test that passed under
+`$CARGO_TARGET_DIR/result-cache`, found by the SHA-256 of the target, what
+CPython showed, the program's LLVM IR before optimisation in debug and in
+release mode, and a fingerprint, found once per suite, of the runtime
+archive, the sources of `typy-codegen`, `typy-build` and `typy-driver`, the
+lock file and `cc --version`. A program whose key passed before is not built
+again; the IR costs about a tenth of the two builds. `TYPY_RESULT_CACHE=off`,
+which `make coverage` sets, builds every program (ADR-0177). The
 suite's test fails on any verdict but `Pass`, and on any requirement the test
 plan gives the suite for 0.1 that lacks an accepted or a rejected test. A test
 is built and checked at its own floor, through `Pipeline::with_overrides`, as

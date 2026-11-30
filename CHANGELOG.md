@@ -19,6 +19,10 @@ All notable changes to TyPy are recorded here. The format follows
   generated tables; `make test` runs every test but the conformance suite's
   three extra passes, `make test-all` every test, and `make test-docs` the
   documentation's samples.
+- The conformance suite builds and runs again only an accepted program whose
+  LLVM IR, runtime or later stages changed since it last passed; a gate of a
+  commit that changes the code takes minutes. `TYPY_RESULT_CACHE=off` builds
+  every program (ADR-0177).
 
 ## [0.13.0] - 2026-11-30
 

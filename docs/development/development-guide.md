@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document | TyPy development guide |
-| Version | 0.38 |
+| Version | 0.39 |
 | Status | Draft |
 | Owner | typy-lang contributors |
 | Last updated | 2026-11-30 |
@@ -94,7 +94,7 @@ The `macos-15` job of CI does the same on every pull request.
 | `make fmt` | Formats the Rust code |
 | `make lint` | Runs Clippy on every crate and test, with warnings as errors |
 | `make type` | Type checks every crate and test |
-| `make test` | Runs every test but the conformance suite's three extra passes, on the debug build without coverage; `ONLY="FILES"` judges those conformance tests alone |
+| `make test` | Runs every test but the conformance suite's three extra passes, on the debug build without coverage; `ONLY="FILES"` judges those conformance tests alone; the suite reuses a program's pass while its generated code, runtime and later stages are unchanged, and `TYPY_RESULT_CACHE=off` builds every program (ADR-0177) |
 | `make coverage` | Runs every test with line and branch coverage on the pinned nightly toolchain and fails below 96 percent of either (NFR-11); `SCOPE=quick` leaves out the three conformance passes; `make check-full` runs it |
 | `make test-int` | Runs the integration tests: the conformance suite and its sanitizer run, the golden files and the pipeline |
 | `make test-e2e` | Runs the end-to-end tests of the `typy` executable |
